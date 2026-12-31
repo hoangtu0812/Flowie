@@ -76,14 +76,16 @@ export function withBots(room: PmRoom, asks: BotAsk[]): RoomNow {
 export const liveIn = ({ jobs }: RoomNow) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
 export const needsYou = ({ state, waits }: JobNow) => state === 'ask' || state === 'broken' || !!waits;
 // How many jobs there are, how many of them really run, and how many wait for the person. VI: Có bao nhiêu việc, bao nhiêu việc đang chạy thật, và bao nhiêu việc chờ người dùng.
-export function countsOf(room: RoomNow): Words {
-   const live = liveIn(room);
-   const run = live.filter((job) => job.state === 'run' && !job.waits).length;
-   const wait = live.filter(needsYou).length;
-   if (!live.length) return { vi: 'đang rảnh', en: 'free' };
+export function tallyOf(rooms: RoomNow[]) {
+   const live = rooms.flatMap(liveIn);
+   return { all: live.length, run: live.filter((job) => job.state === 'run' && !job.waits).length, wait: live.filter(needsYou).length };
+}
+export function countsOf(...rooms: RoomNow[]): Words {
+   const { all, run, wait } = tallyOf(rooms);
+   if (!all) return { vi: 'đang rảnh', en: 'free' };
    return {
-      vi: [`${live.length} việc`, `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
-      en: [`${live.length} ${live.length === 1 ? 'job' : 'jobs'}`, `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
+      vi: [`${all} việc`, `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
+      en: [`${all} ${all === 1 ? 'job' : 'jobs'}`, `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
    };
 }
 

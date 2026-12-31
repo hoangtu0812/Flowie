@@ -86,7 +86,7 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string; i
    // VI: Thứ đang mở ở nhánh khác đứng sau các file của nhánh đang xem, không hiện trước khi đọc xong các file đó, và ghi rõ nhánh nào: một tên
    // VI: có thể là file của từng nhánh, và Enter sẽ mở nhầm.
    const elsewhere = ({ worktreeId, contentType }: Tab) => worktreeId !== work && worktreeId !== DESK && contentType !== 'agent-session';
-   const openTabs = (some: (tab: Tab) => boolean) => typed && !ask && open !== 'file' ? matching((tabs ?? []).filter(some).map((tab) => ({ id: tab.id, name: tab.customLabel ?? tab.label, more: tab.path, hint: elsewhere(tab) ? labelOf(useApp.getState().listings, tab.worktreeId)?.text : 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(desk, tab.id) })), typed) : [];
+   const openTabs = (some: (tab: Tab) => boolean) => typed && !ask && open !== 'file' ? matching((tabs ?? []).filter(some).map((tab) => ({ id: tab.id, name: tab.contentType === 'flow' ? tabTitle(tab) : (tab.customLabel ?? tab.label), more: tab.path, hint: elsewhere(tab) ? labelOf(useApp.getState().listings, tab.worktreeId)?.text : 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(desk, tab.id) })), typed) : [];
    const rows: Entry[] = [...openTabs((tab) => !elsewhere(tab)), ...((typed && !ask) || open === 'file' ? matching(files ?? [], typed, MOST_FILES) : []), ...(files ? openTabs(elsewhere) : [])];
    const all = [...shownCards, ...rows];
    const at = Math.min(picked, all.length - 1);
@@ -263,7 +263,7 @@ export function Opened({ docked }: { docked?: boolean }) {
       };
       const tabs = (desk ? (tabsByDesk(state)[desk] ?? []) : []).filter(({ chatId }) => !chatId).map((tab) => ({
          id: tab.id,
-         name: tab.customLabel ?? tab.label,
+         name: tab.contentType === 'flow' ? tabTitle(tab) : (tab.customLabel ?? tab.label),
          more: tab.path,
          // On another branch than the tile in front. VI: Ở nhánh khác với ô đang ở trước.
          note: tab.worktreeId !== work ? labelOf(state.listings, tab.worktreeId)?.text : undefined,

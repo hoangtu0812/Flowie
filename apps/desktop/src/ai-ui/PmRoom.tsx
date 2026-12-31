@@ -6,22 +6,21 @@
 // VI: hoạch đang nằm trong tầm mắt, và daemon quyết định đó có phải lời đồng ý không.
 import { ArrowUp, Check, CircleCheck, GitMerge, History, Info, Lock, MessageCircle, Paperclip, Pause, Rocket, TriangleAlert, Undo2, UserRound } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { useShallow } from 'zustand/react/shallow';
 import { KINDS, type Words } from '../ai/flow';
 import { accessFor, asksStill, needsChoice, roleOf, type Commands, type Job, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Tab } from '../ai/types';
 import { api } from './api';
-import { ApprovalCard, askWords } from './chat/Approval';
+import { ApprovalCard } from './chat/Approval';
 import { AttachmentChip, useAttached } from './chat/Attachment';
 import { Markdown, OpenFile, OpenJob } from './chat/Markdown';
 import { deskOf } from './desk-of';
 import { ACCESS_WORDS } from './flow-words';
 import { act, roomOf, useFlows } from './flows';
 import { still } from './motion';
+import { useBots } from './pm-bots';
 import { PmSide, type Open } from './PmSide';
-import { cardInSight, countsOf, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, opened, readLines, roleIn, setWords, shownFor, standingOf, usePm, withBots, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
-import { pendingIn } from './ReplyCard';
-import { agentWord, openChat, showProblem, useApp, useChats, useSay, worktreeById } from './store';
+import { cardInSight, countsOf, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, opened, readLines, roleIn, setWords, shownFor, standingOf, usePm, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
+import { agentWord, showProblem, useApp, useSay, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
 import { dayOf, dayWords, timeOf } from './TeamRoom';
@@ -94,44 +93,21 @@ export function useFlash(box: RefObject<HTMLElement | null>, stuck: RefObject<bo
    });
 }
 
-// The room with the requests its bots wait on in their own chats. A chat that waits and was not read here is read, which starts nothing.
-// VI: Phòng kèm các yêu cầu mà bot đang chờ trong chat riêng của chúng. Chat đang chờ mà chưa đọc ở đây thì được đọc, việc đó không khởi động gì.
-function useBots(room: PmRoom, visible: boolean): RoomNow {
-   const runs = useFlows((state) => state.runs);
-   const bots = useMemo(() => room.jobs.flatMap(({ id }) => (runs.find((run) => run.id === id)?.steps ?? []).flatMap(({ id: step, state, agent, chatId, worktreeId }) => ((state === 'run' || state === 'ask') && chatId && worktreeId && agent ? [{ job: id, step, state, agent, chatId, worktreeId }] : []))), [room, runs]);
-   const pending = useChats(useShallow((chats) => bots.map(({ chatId }) => chats[chatId] && pendingIn(chats[chatId]))));
-   const unread = useChats((chats) => bots.filter(({ chatId, state }) => {
-      const chat = chats[chatId];
-      return chat ? chat.partial && chat.state.status === 'waiting' && !pendingIn(chat) : state === 'ask';
-   }).map(({ chatId }) => chatId).join(' '));
-   useEffect(() => {
-      if (visible) for (const { chatId, worktreeId, agent } of bots) if (unread.split(' ').includes(chatId)) void openChat(chatId, worktreeId, agent).catch(() => {});
-   }, [unread, visible]);
-   const { desk } = room;
-   const asking = bots.filter((_, index) => pending[index]).map(({ chatId }) => chatId).join(' ');
-   useEffect(() => {
-      if (!visible || !asking) return;
-      usePm.setState((state) => ({ asking: { ...state.asking, [desk]: asking.split(' ') } }));
-      return () => usePm.setState((state) => ({ asking: { ...state.asking, [desk]: [] } }));
-   }, [visible, desk, asking]);
-   return useMemo(() => withBots(room, bots.flatMap(({ job, step, chatId, agent, worktreeId }, index): BotAsk[] => {
-      const approval = pending[index];
-      if (!approval) return [];
-      const root = worktreeById(worktreeId)?.path;
-      const asks = askWords(approval, root);
-      const command = approval.toolName === 'Bash' && String(approval.input.command ?? '').trim().split('\n')[0];
-      return [{ job, step, chatId, agent, root, approval, words: command ? { vi: `xin chạy lệnh: ${command}`, en: `asks to run: ${command}` } : { vi: `hỏi: ${asks.vi}`, en: `asks: ${asks.en}` } }];
-   })), [room, bots, pending]);
-}
-
 export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: PmRoom[]; visible: boolean; onSetup: () => void }) {
    const say = useSay();
    const call = usePm((state) => state.call);
    const show = useFlows((state) => state.show);
    const runs = useFlows((state) => state.runs);
    const [chosen, setChosen] = useState('');
-   const room = useBots(rooms.find(({ desk }) => desk === chosen) ?? rooms[0]!, visible);
+   const at = rooms.find(({ desk }) => desk === chosen) ?? rooms[0]!;
+   const room = useBots(useMemo(() => [at], [at]))[0]!;
    const { desk } = room;
+   const asking = room.jobs.flatMap(({ waits = [] }) => waits.map(({ chatId }) => chatId)).join(' ');
+   useEffect(() => {
+      if (!visible || !asking) return;
+      usePm.setState((state) => ({ asking: { ...state.asking, [desk]: asking.split(' ') } }));
+      return () => usePm.setState((state) => ({ asking: { ...state.asking, [desk]: [] } }));
+   }, [visible, desk, asking]);
    const steps = useMemo(() => membersOf(room), [room]);
    const [open, setOpen] = useState<Open>();
    const [flash, setFlash] = useState<{ id: string }>();

@@ -25,13 +25,16 @@ import { projectsOf, type Project } from './project-desks';
 import { addProject, ProjectMenu, SharedMenu } from './Sidebar';
 import { deskFor, isAway, tabsByDesk } from './desk-of';
 import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, SLIM, toggleFolded, togglePin, useApp, useSay, worktreeById } from './store';
-import { RENAME, RenameBox, TabIcon, tabTitle, useTabName } from './Tile';
+import { PmPicture, RENAME, RenameBox, TabIcon, tabTitle, useTabName } from './Tile';
 import { useTabTasks } from './task-hands';
 import { useTasks } from './tasks';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
 import { SETUP_WORDS, stuckOn, waitsFor, waitsUnder, workerState, type nestedTabs } from './worker-tree';
-import { useFlowAsks } from './flows';
+import { useFlowAsks, usePmRooms } from './flows';
+import { useBots } from './pm-bots';
+import { countsOf, tallyOf } from './pm-room';
+import { Dots } from './TeamBot';
 import { usePeople } from './people';
 import { useNest, useReports, useWorkers } from './workers';
 
@@ -426,7 +429,10 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
       const now = worker ? workerState(worker, live, workers) : live;
       return now === 'blocked' ? 'waiting' : now;
    }));
-   const state = below ? 'waiting' : own;
+   // The room of a PM tells how its jobs stand, in the same numbers as its head. VI: Phòng của PM cho biết các việc đang ra sao, cùng những con số như ở đầu phòng.
+   const pms = useBots(usePmRooms(tab));
+   const jobs = pms.length ? tallyOf(pms) : undefined;
+   const state = jobs ? (jobs.wait ? 'waiting' : jobs.run ? 'working' : undefined) : below ? 'waiting' : own;
    const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const [naming, setNaming] = useState(false);
    const line = useRef<HTMLDivElement>(null);
@@ -460,7 +466,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
       <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-glow={glows || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, 'pr-2', side && 'h-[50px]! rounded-[9px]!', two && 'h-[46px]!', glows && 'row-glow', on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
          {/* It slides over the rows, so it lets presses through: the second of a double click must reach its row. VI: Nó trượt trên các dòng nên cho cú bấm đi qua: cú thứ hai của bấm đúp phải tới được dòng của nó. */}
          {on && <span aria-hidden data-flip="row" className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
-         <TabIcon tab={tab} />
+         {jobs ? <PmPicture pose={jobs.wait ? 'ask' : 'wait'} className="-mr-[3px] -ml-1 size-[22px]" /> : <TabIcon tab={tab} />}
          {naming ? (
             <RenameBox
                tab={tab}
@@ -485,6 +491,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
                className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', !kids && 'group-hover/row:pr-11', side || two ? 'flex-col justify-center' : 'items-center gap-1.5')}
             >
                <span className={cn('max-w-full shrink-0 truncate', side && 'font-medium')}>{name}</span>
+               {jobs && <span className="sr-only">{say(countsOf(...pms))}</span>}
                {side && <span data-doing className="flex max-w-full min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">{place}{place && '·'}{whose && !label ? `${whose} · ` : ''}<span className="min-w-0 flex-1 truncate">{waiting || <Doing tab={tab} />}</span></span>}
                {two && <span className="flex max-w-full min-w-0 items-center gap-1.5">{place}{(waiting || (working && status.detail)) && <span className="min-w-0 truncate text-[11.5px] leading-4 text-muted-foreground">· {waiting || status!.detail}</span>}{cutOff}</span>}
                {!side && !two && place}
@@ -505,7 +512,9 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
          {(!!kids || !!time || !!state) && (
             <span data-row-end={kids ? 'keeps' : 'goes'} className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-11 justify-end group-hover/row:invisible' : 'group-hover/row:hidden')}>
                {time && <span className={cn('text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
-               {state && <StatusGlyph state={state} />}
+               {jobs?.wait ? <span aria-hidden data-pm-waits className="text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{say({ vi: `${jobs.wait} chờ bạn`, en: `${jobs.wait} for you` })}</span>
+                  : jobs?.run ? <span data-beat={4} className="flex"><Dots /></span>
+                  : state && <StatusGlyph state={state} />}
             </span>
          )}
          {!naming && (

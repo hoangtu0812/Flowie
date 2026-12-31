@@ -28,6 +28,7 @@ test('the counts tell what runs from what there is', () => {
    const { countsOf } = room;
    assert.equal(countsOf(ROOMS.first).en, 'free');
    assert.equal(countsOf(ROOMS.working).vi, '3 việc, 2 đang chạy');
+   assert.equal(countsOf(ROOMS.working, ROOMS.approve).vi, '5 việc, 3 đang chạy, 1 chờ bạn', 'a desk with two repositories adds them up');
    assert.equal(countsOf(ROOMS.working).en, '3 jobs, 2 running');
    assert.equal(countsOf(ROOMS.approve).vi, '2 việc, 1 đang chạy, 1 chờ bạn');
    assert.equal(countsOf(ROOMS.trouble).vi, '2 việc, 0 đang chạy, 2 chờ bạn');

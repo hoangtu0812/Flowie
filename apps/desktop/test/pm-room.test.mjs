@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { contentSize, openMenu, until, zoomTile } from './wait.mjs';
+import { contentSize, openMenu, tabRows, until, zoomTile } from './wait.mjs';
 
 let work, bin, ROOMS, JOURNAL, plan;
 const room = () => work.pane.locator('[data-pm-room]:visible');
@@ -388,6 +388,43 @@ test('narrow, the thread lies over the room; nothing moves while the room is out
    await until('they move again', async () => (await time()) !== still);
 });
 
+test('the line of the room in the list is the PM, with its dots and what waits', async () => {
+   const { pane } = work;
+   const row = tabRows(pane, 'flow').first();
+   await put(ROOMS.first);
+   await until('it is free', async () => (await row.getAttribute('data-state')) === null);
+   assert.equal(await row.locator('.team-dots').count(), 0);
+   await put(ROOMS.working);
+   await row.getByRole('button', { name: /^PM\s*3 jobs, 2 running$/ }).waitFor();
+   assert.equal(await row.locator('.team-dots').count(), 1);
+   assert.equal(await row.locator('[data-bot-picture="wait"]').count(), 1);
+   await put(ROOMS.approve, JOURNAL);
+   await row.locator('[data-pm-waits]').getByText('1 for you', { exact: true }).waitFor();
+   assert.equal(await row.locator('[data-bot-picture="ask"]').count(), 1);
+   assert.equal(await row.locator('.team-dots').count(), 0);
+   // A bot's own request counts here too. VI: Yêu cầu của chính bot cũng được tính ở đây.
+   const { at, more } = asking();
+   await put(at, JOURNAL.slice(0, 2), more);
+   await row.getByRole('button', { name: /3 jobs, 1 running, 1 for you/ }).waitFor();
+   const filter = pane.locator('[data-list-filter]');
+   await filter.fill('pm');
+   await pane.locator('[data-found="1"]').waitFor();
+   assert.equal(await row.isVisible(), true);
+   await filter.fill('');
+   assert.equal(await row.getByRole('button', { name: 'Close PM' }).count(), 1);
+   // The shared desk has no project and so no PM. VI: Bàn chung không có dự án nên không có PM.
+   await pane.getByRole('button', { name: 'Shared desk', exact: true }).first().click();
+   await openMenu(pane, 'Team');
+   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   const other = tabRows(pane, 'flow', 'Team');
+   await other.waitFor();
+   assert.equal(await other.locator('[data-bot-picture]').count(), 0);
+   await other.hover();
+   await other.getByRole('button', { name: 'Close Team' }).click();
+   await row.getByRole('button').first().click();
+   await room().waitFor();
+});
+
 test('after the daemon started again nothing is sent before the PM is open, and the words stay', async () => {
    const at = { ...ROOMS.working, pm: { agent: 'claude', state: 'rest' } };
    await put(ROOMS.working, JOURNAL.slice(0, 2));
@@ -425,7 +462,11 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await room().waitFor();
       await work.theme(scheme, lang);
       await room().getByText(lang === 'vi' ? /mình là PM/ : /I am the PM/).waitFor();
-      const take = async (name) => (await pane.waitForTimeout(350), await shot(`${name}-${scheme}`));
+      const take = async (name) => {
+         await pane.waitForTimeout(350);
+         await shot(`${name}-${scheme}`);
+         if (['1-vao-phong', '5-ba-task', '7-chot-duyet'].includes(name)) await pane.locator('[data-desk-list]').screenshot({ path: join(EVIDENCE, `cot-trai-${name}-${scheme}.png`) });
+      };
       for (const [name, at, lines, more] of [
          ['1-vao-phong', ROOMS.first, []], ['8-loi', ROOMS.trouble, JOURNAL.slice(0, 2)], ['8-pm-het', ROOMS.pmLimit, JOURNAL.slice(0, 2)],
          ['8-dung-hai-lan', stopped(), JOURNAL.slice(0, 2)], ['4-chon-lenh', ROOMS.choose, JOURNAL.slice(0, 3)], ['4-chon-lenh-van-hoi', asksOn(), JOURNAL.slice(0, 3)], ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['9-viec-nho', ROOMS.paused, JOURNAL.slice(0, 7)], ['10-doi', ROOMS.mixed, JOURNAL.slice(0, 7), run(second)],

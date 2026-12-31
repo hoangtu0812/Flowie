@@ -2,7 +2,9 @@
 // VI: Các lần chạy quy trình (DTD-2281) theo lời daemon, và các lối tới ô Quy trình và tới phiên của một bước.
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import type { FlowEntry } from '../ai/flow-log';
+import type { PmRoom } from '../ai/flow-plan';
 import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
 import { DESK, type AgentId, type Tab } from '../ai/types';
@@ -116,6 +118,9 @@ export async function addGitProject() {
 // The PM rooms a desk shows: its project's, or one for each repository of a project that has several.
 // VI: Các phòng PM mà một bàn hiện: phòng của dự án, hoặc mỗi repository một phòng khi dự án có nhiều repository.
 export const pmRoomsAt = (desk: string) => (usePm.getState().rooms ?? []).filter((room) => deskFor(useApp.getState(), room.desk) === desk);
+// The same for a tab, followed; none for a tab that is no room. VI: Cũng vậy cho một tab, có theo dõi; tab không phải phòng thì không có.
+const NO_ROOMS: PmRoom[] = [];
+export const usePmRooms = (tab: Tab) => usePm(useShallow(() => (tab.contentType === 'flow' ? pmRoomsAt(tab.worktreeId) : NO_ROOMS)));
 // Where the project has a PM, the task goes into the box of its room and is not sent: the person sends it, and the PM answers with a plan.
 // VI: Nơi dự án có PM, task được đặt vào ô nhập của phòng và chưa gửi: người dùng tự gửi, rồi PM trả lời bằng một kế hoạch.
 export function giveTask(giving: Giving) {
