@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pageErrors } from './page-errors';
 
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
@@ -55,8 +56,7 @@ for (const entityType of ['issue', 'project'])
    }) => {
       // Settle the prior document before observing errors: WebKit reports cancelled old fetches as page errors during navigation.
       await page.waitForLoadState('networkidle');
-      const errors: string[] = [];
-      page.on('pageerror', (error) => errors.push(error.message));
+      const errors = pageErrors(page);
       const response = await context.request.post(`${api}/views`, {
          data: {
             workspaceId: fixture.workspace_id,

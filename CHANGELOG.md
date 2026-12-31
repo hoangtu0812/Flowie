@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- CI: browser tests no longer fail by chance on WebKit when a page starts a request while it is already being left, and two of them notice a real CORS failure again. Tests only, nothing to deploy. (DTD-2391, #773)
+  VI: CI: các bài thử trình duyệt không còn hỏng ngẫu nhiên trên WebKit khi trang bắt đầu gọi một yêu cầu trong lúc đang bị rời đi, và hai bài trong số đó lại phát hiện được lỗi CORS thật. Chỉ đổi bài thử, không cần triển khai. (DTD-2391, #773)
+
 ## [0.46.0] — 2026-12-30 11:58 +07
 
 ### Changed

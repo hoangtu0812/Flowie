@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pageErrors } from './page-errors';
 
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
@@ -33,8 +34,7 @@ test('list commands stay in the toolbar, report errors recover and dialogs resto
    page,
    browserName,
 }) => {
-   const errors: string[] = [];
-   page.on('pageerror', (error) => errors.push(error.message));
+   const errors = pageErrors(page);
    let reports = 0;
    await page.route('**/api/v1/issues/bug-report?**', async (route) => {
       reports++;

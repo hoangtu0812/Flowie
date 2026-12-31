@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pageErrors } from './page-errors';
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
    userId: string;
@@ -15,8 +16,7 @@ test('timezone and week start persist and optional self-assignment respects clea
    browserName,
 }) => {
    test.setTimeout(90000);
-   const errors: string[] = [];
-   page.on('pageerror', (value) => errors.push(value.message));
+   const errors = pageErrors(page);
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);

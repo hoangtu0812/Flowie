@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pageErrors } from './page-errors';
 
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
@@ -31,8 +32,7 @@ test('initiative Activity composes updates, keeps failed drafts and refreshes Ov
    context,
    browserName,
 }) => {
-   const errors: string[] = [];
-   page.on('pageerror', (error) => errors.push(error.message));
+   const errors = pageErrors(page);
    const created = await context.request.post(`${api}/initiatives`, {
       data: { workspaceId: fixture.workspace_id, name: 'Activity regression initiative' },
    });
