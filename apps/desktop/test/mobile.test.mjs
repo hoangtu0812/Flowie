@@ -539,8 +539,9 @@ test('the phone starts a chat on a branch of its own, moves it with a file, take
 
    assert.deepEqual(await go({ keep: 'leave', files: [] }), {});
    await until('the chat in the main folder again', async () => (await place()) === main);
-   await paired.call('chat.message', made.chatId, 'where are you');
-   await until('the answer from the main folder', () => says(`In ${folderOf(main).replaceAll('\\', '/')} now.`));
+   // The agent is told of its new place with the next message, which it repeats here. VI: Agent được báo nơi làm mới cùng tin kế tiếp, và ở đây nó nhắc lại tin đó.
+   await paired.call('chat.message', made.chatId, 'go on');
+   await until('the answer from the main folder', () => says('this chat now works'));
 
    await rm(own, { recursive: true, maxRetries: 20, retryDelay: 200 });
    await assert.rejects(paired.call('mobile.newWorktree', main, { branch: 'never-made', again: true }), /is gone/);
