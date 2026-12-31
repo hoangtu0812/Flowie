@@ -73,6 +73,11 @@ function ask(method, params) {
 }
 
 async function turn(thread, turnId, params) {
+   // As Codex 0.180: where nobody says who answers, a turn that may write in its folder approves its own requests, and says so to no one.
+   // VI: Như Codex 0.180: khi không ai nói người trả lời là ai, lượt được ghi trong thư mục của nó tự duyệt yêu cầu của mình, và không báo cho ai.
+   thread.reviewer = params.approvalsReviewer ?? thread.reviewer;
+   const alone = thread.reviewer !== 'user' && params.approvalPolicy === 'on-request' && params.sandboxPolicy?.type === 'workspaceWrite';
+   const leave = (method, asked) => (alone ? { decision: 'accept' } : ask(method, asked));
    const text = params.input.map((part) => part.text ?? '').join('\n');
    const last = text.split('\n\n').at(-1);
    const base = { threadId: thread.id, turnId };
@@ -114,7 +119,7 @@ async function turn(thread, turnId, params) {
    const collab = params.collaborationMode?.mode ?? 'none';
 
    // A dispatched worker reports done with the real `flowie` CLI. VI: Worker được giao việc báo xong bằng CLI `flowie` thật.
-   if (/You are a dispatched worker/.test(text)) {
+   if (/You are a dispatched worker/.test(text) && !/hold for approval/.test(text)) {
       // It works for a moment, as a real one does: the window lists the worktrees before it opens the worker's tab. VI: Nó làm việc một lúc như worker thật: cửa sổ đọc danh sách worktree rồi mới mở tab của worker.
       if (/Do the SQL part/.test(text)) await sleep(1500);
       const out = execFileSync(
@@ -140,7 +145,7 @@ async function turn(thread, turnId, params) {
          exitCode: null,
       };
       emit('item/started', { item, startedAtMs: Date.now() });
-      const { decision } = await ask('item/commandExecution/requestApproval', {
+      const { decision } = await leave('item/commandExecution/requestApproval', {
          ...base,
          itemId: 'cmd-1',
          command: 'npm test',
@@ -162,13 +167,14 @@ async function turn(thread, turnId, params) {
       return end();
    }
 
-   if (/\bedit\b/.test(last)) {
+   // A worker told to `hold for approval` asks to write, too. VI: Worker được giao `hold for approval` cũng xin ghi file.
+   if (/\bedit\b/.test(last) || /hold for approval/.test(text)) {
       const changes = [
          { path: join(cwd, 'notes.md'), kind: { type: 'add' }, diff: '+notes from codex\n' },
       ];
       const item = { type: 'fileChange', id: 'patch-1', changes, status: 'inProgress' };
       emit('item/started', { item, startedAtMs: Date.now() });
-      const { decision } = await ask('item/fileChange/requestApproval', {
+      const { decision } = await leave('item/fileChange/requestApproval', {
          ...base,
          itemId: 'patch-1',
       });
@@ -282,6 +288,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
          cwd = params.cwd ?? cwd;
          const thread = {
             id: method === 'thread/resume' ? params.threadId : randomUUID(),
+            reviewer: params.approvalsReviewer,
             resumed: method === 'thread/resume',
          };
          threads.set(thread.id, thread);

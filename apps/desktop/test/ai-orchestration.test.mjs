@@ -302,6 +302,30 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    await pane.locator('[data-running-workers]').waitFor({ state: 'detached' });
 });
 
+test('a Codex worker that may edit files still waits for the person, who sees it under Needs you', async () => {
+   await coordinator().getByRole('button', { name: /Ask for approval/ }).click();
+   await pane.getByRole('button', { name: /Accept edits/ }).last().click();
+   await send('start a held worker named codex-part with codex');
+   await showLead('Held codex-part started.');
+   // The list holds still under the pointer. VI: Danh sách đứng yên khi con trỏ ở trên.
+   await coordinator().hover();
+   const needs = pane.locator('[data-needs]', { hasText: 'codex-part' });
+   await needs.waitFor();
+   const { worktreeId } = (await saved()).workers.find(({ name }) => name === 'codex-part');
+   const notes = join(worktreeId.slice(worktreeId.indexOf('::') + 2), 'notes.md');
+   assert.equal(existsSync(notes), false);
+   await needs.click();
+   await pane.locator('[data-chat]:visible [data-approval]').getByRole('button', { name: 'Deny', exact: true }).click();
+   await pane.locator('[data-chat]:visible').getByText('Not edited.').waitFor();
+   assert.equal(existsSync(notes), false);
+   await showLead('Held codex-part started.');
+   await send('stop the worker codex-part');
+   await until('the Codex worker ended', async () => (await saved()).workers.find(({ name }) => name === 'codex-part').status === 'ended');
+   await coordinator().getByRole('button', { name: 'Accept edits' }).click();
+   await pane.getByRole('button', { name: /Ask for approval/ }).last().click();
+   await coordinator().getByRole('button', { name: /Ask for approval/ }).waitFor();
+});
+
 test("a worker's request nobody answers reaches the coordinator, which approves it only once the person allows that", async () => {
    await send('start a held worker named asked-part');
    await showLead('Held asked-part started.');
