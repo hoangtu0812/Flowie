@@ -27,6 +27,9 @@ import { electronNaming, endApp, letGo, stopApp, stopDaemon } from '../test/stop
 import * as here from '../test/wait.mjs';
 import { APP, claudeOnPath } from '../test/workspace-app.mjs';
 
+// Before anything is awaited, so that it runs before the runner looks for what was left. VI: Đặt trước mọi await, để chạy trước khi bộ chạy test tìm thứ còn sót.
+let app, pane, running, use;
+after(() => endApp({ profile, running, server, folder }));
 const { callDaemon, daemonInfo, painted, readJson, until } = here;
 const PART = process.env.FLOWIE_UPGRADE;
 assert.ok(['tabs', 'queue', 'finish'].includes(PART), 'FLOWIE_UPGRADE is tabs, queue or finish');
@@ -88,8 +91,6 @@ const env = {
    FLOWIE_MOBILE_PORT: String(await freePort()),
    FLOWIE_GIT_HOSTING: 'none',
 };
-let app, pane, running, use;
-after(() => endApp({ profile, running, server, folder }));
 
 async function open(which) {
    use = APPS[which];
@@ -137,7 +138,8 @@ async function tabsGoOn() {
          process.stdout.write('\\x1b]0;work ' + n + '\\x07');
       }, 1000);`);
    const count = (id) => readJson(join(folder, `${id}.json`));
-   const chatFile = join(profile, 'ai-chats', `${chatId(2)}.jsonl`);
+   const notes = join(folder, 'fix-total', 'notes.md');
+   const allow = () => tile('t4').getByRole('button', { name: 'Allow', exact: true });
 
    await open('old');
    const pids = {};
@@ -175,8 +177,10 @@ async function tabsGoOn() {
          assert.equal(now.pid, pids[id], `${stage}: ${id} is the same process`);
       }
       assert.equal((await daemonInfo(profile)).pid, daemon.pid, `${stage}: the daemon with the work goes on`);
-      assert.doesNotMatch(await readFile(chatFile, 'utf8'), /Done writing|Not written/, `${stage}: the chat still waits`);
       if (use === APPS.new) await onDesksOfProjects(stage);
+      await show('t4');
+      await allow().waitFor();
+      assert.equal(existsSync(notes), false, `${stage}: the chat still waits`);
       console.log(`ok: ${stage}`);
    };
    await look('old');
@@ -187,9 +191,7 @@ async function tabsGoOn() {
       if (stage === 'new') await branchMenuSaysWhy();
       if (stage !== 'new once more') await quit();
    }
-   await show('t4');
-   await tile('t4').getByRole('button', { name: 'Allow', exact: true }).click();
-   const notes = join(folder, 'fix-total', 'notes.md');
+   await allow().click();
    await until('the chat that waited all along writes its file', () => existsSync(notes));
 }
 
@@ -261,6 +263,10 @@ async function queueGoesOn() {
    const before = await runs();
    console.log(`ok: beside the old daemon. Runs: ${titles(before)}. Waiting: ${await queued()}`);
 
+   // On Windows the system's own key is written seconds after the first start, and without it nothing sealed can be read again. A person's
+   // computer has had it since the first day. VI: Trên Windows khoá của hệ thống được ghi vài giây sau lần mở đầu, thiếu nó thì không đọc lại
+   // VI: được gì đã niêm. Máy của người dùng đã có khoá này từ ngày đầu.
+   if (process.platform === 'win32') await until('the system key is on the disk', async () => /os_crypt/.test(await readFile(join(profile, 'daemon', 'Local State'), 'utf8').catch(() => '')), 60_000);
    // As when the computer goes off. The app first, as it starts another daemon. VI: Như khi máy tắt. App trước, vì nó sẽ mở daemon khác.
    stopApp(running);
    stopDaemon(profile);
