@@ -1,7 +1,7 @@
 'use client';
 
 import { Paperclip } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
@@ -77,6 +77,7 @@ const EVENTS = {
    proposed: 'suggested closing this request',
    withdrawn: 'withdrew this request',
    reopened: 'reopened this request',
+   edited: 'edited this request',
    taken: 'started to look at this request',
    triaged: 'decided what happens with this request',
    closed: 'closed this request',
@@ -111,7 +112,7 @@ export function usePages<T extends { id: string }>(
    };
 }
 
-function Files({ files }: { files: IntakeFile[] }) {
+export function Files({ files }: { files: IntakeFile[] }) {
    if (!files.length) return null;
    return (
       <VStack gap={1}>
@@ -131,8 +132,15 @@ function Files({ files }: { files: IntakeFile[] }) {
    );
 }
 
+/** The sender, or both people when it was sent for somebody. VI: Người gửi, hoặc cả hai khi bài được gửi hộ. */
+export function useSenders() {
+   const tx = useMessages(messages);
+   return (sender: string, onBehalfOf?: string | null) =>
+      onBehalfOf ? tx('{sender} for {person}', { sender, person: onBehalfOf }) : sender;
+}
+
 /** Text of a post with the files its text does not show. VI: Chữ của bài kèm các tệp chưa hiện trong chữ. */
-function Post({ content, files }: { content: string; files: IntakeFile[] }) {
+export function Post({ content, files }: { content: string; files: IntakeFile[] }) {
    return (
       <VStack gap={3} className="min-w-0">
          {content && <MarkdownPreview content={content} appearance="issue" attachmentsOnly />}
@@ -152,7 +160,10 @@ export function Conversation({
    files,
    thread,
    submitter,
+   editor,
 }: {
+   /** Takes the place of the text while it is being changed. VI: Thay chỗ phần chữ trong lúc đang sửa. */
+   editor?: ReactNode;
    content: string;
    files: IntakeFile[];
    thread: IntakeMessage[];
@@ -164,12 +175,15 @@ export function Conversation({
       submitter
          ? // A message without an author comes from Flowie itself. VI: Tin không có tác giả là của chính Flowie.
            `${message.author ?? 'Flowie'}${message.viaMcp ? ' (AI)' : ''}`
-         : tx(message.mine ? 'You' : 'The team');
+         : // Only the other person of a request sent for somebody has a name here. VI: Ở đây chỉ người còn lại của bài gửi hộ mới có tên.
+           (message.author ?? tx(message.mine ? 'You' : 'The team'));
    return (
       <VStack gap={4} data-image-gallery className="min-w-0">
-         <Card>
-            <Post content={content} files={files} />
-         </Card>
+         {editor || (
+            <Card>
+               <Post content={content} files={files} />
+            </Card>
+         )}
          {thread.length > 0 && <Heading level={3}>{tx('Conversation')}</Heading>}
          {thread.map((message) =>
             message.kind === 'event' ? (

@@ -34,7 +34,8 @@ async function join(browser: Browser, email: string): Promise<Page> {
    await page.getByLabel('Email', { exact: true }).fill(email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);
    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-   await expect(page).toHaveURL(new RegExp(`${portal}$`));
+   // The first visit opens the description. VI: Lần vào đầu tiên mở phần mô tả.
+   await expect(page).toHaveURL(new RegExp(`${portal}(/overview)?$`));
    await expect(page.getByRole('heading', { name: 'Regression portal' })).toBeVisible();
    return page;
 }
@@ -77,6 +78,91 @@ test.afterEach(async () => {
    for (const page of contexts.flatMap((context) => context.pages()))
       await page.unrouteAll({ behavior: 'ignoreErrors' });
    await Promise.all(contexts.splice(0).map((context) => context.close()));
+});
+
+/** The team's page, signed in as the owner. VI: Trang của team, đăng nhập bằng tài khoản owner. */
+async function openTeam(browser: Browser) {
+   const context = await browser.newContext();
+   contexts.push(context);
+   const team = await context.newPage();
+   await team.goto('/auth/login');
+   await team.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await team.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await team.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(team).toHaveURL(new RegExp(`/${fixture.slug}/`));
+   return team;
+}
+
+test('a lead writes the portal description with pictures and people read it on its own tab', async ({
+   browser,
+}) => {
+   test.slow();
+   const team = await openTeam(browser);
+   await team.goto(`/${fixture.slug}/intake?tab=portals`);
+   await team.getByRole('button', { name: 'Settings' }).first().click();
+   const dialog = team.getByRole('dialog');
+   const text = dialog.getByRole('textbox', { name: 'Description' });
+   await expect(text).toBeVisible();
+   await text.fill('');
+   await text.pressSequentially('# Một\nChữ đầu\nChữ cuối');
+   // A picture chosen from the disk lands at the cursor. VI: Ảnh chọn từ máy nằm đúng chỗ con trỏ.
+   await text.getByText('Chữ đầu').click();
+   await team.keyboard.type('.');
+   await dialog.locator('input[type=file]').setInputFiles({
+      name: 'chon.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(PNG, 'base64'),
+   });
+   await expect(text.locator('img[src^="blob:"]')).toHaveCount(1);
+   // A heading pasted into a line that has text joins that line. VI: Tiêu đề dán vào dòng đang có chữ sẽ nhập vào dòng đó.
+   await text.getByText('Chữ cuối').click();
+   await team.keyboard.press('End');
+   await team.keyboard.press('Enter');
+   await paste(text, {
+      html: `<h2>Hai</h2><ul><li>mục</li></ul><img src="data:image/png;base64,${PNG}"><h2>Ba</h2><p><a href="https://flowie.test/x">link</a></p>`,
+      text: 'Hai Ba',
+   });
+   await expect(text.locator('img[src^="blob:"]')).toHaveCount(2);
+
+   // Closing asks first, and both modes keep everything. VI: Đóng thì hỏi trước, và hai chế độ đều giữ đủ nội dung.
+   await dialog.getByRole('button', { name: 'Close' }).first().click();
+   await team.getByRole('alertdialog').getByRole('button', { name: 'Keep editing' }).click();
+   await dialog.getByRole('button', { name: 'Markdown' }).click();
+   const source = await text.inputValue();
+   expect(source.match(/!\[/g)).toHaveLength(2);
+   expect(source.indexOf('![')).toBeGreaterThan(source.indexOf('Chữ đầu'));
+   expect(source.indexOf('![')).toBeLessThan(source.indexOf('Chữ cuối'));
+   await text.fill(
+      `${source}\n\n<script>window.hacked = 1</script>\n<img src=x onerror="window.hacked = 1">`
+   );
+   await dialog.getByRole('button', { name: 'Rich Text' }).click();
+   await expect(text.locator('img[src^="blob:"]')).toHaveCount(2);
+   await dialog.getByRole('button', { name: 'Save' }).click();
+   await expect(dialog).toHaveCount(0);
+
+   const reader = await join(browser, fixture.intakeColleagueEmail);
+   await reader.goto(`${portal}/overview`);
+   await expect(reader.getByRole('button', { name: 'Tổng quan' })).toBeVisible();
+   await expect(reader.locator('img[data-gallery-src^="blob:"]')).toHaveCount(2);
+   await expect(reader.getByRole('navigation', { name: 'Mục lục' }).getByRole('link')).toHaveText([
+      'Một',
+      'Hai',
+      'Ba',
+   ]);
+   expect(await reader.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
+   await reader.setViewportSize({ width: 360, height: 740 });
+   const overflow = await reader.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+   );
+   expect(overflow).toBeLessThanOrEqual(0);
+   await reader.getByRole('button', { name: 'Danh sách yêu cầu' }).click();
+   await expect(reader).toHaveURL(new RegExp(`${portal}$`));
+
+   // The stored pictures come back into the editor. VI: Ảnh đã lưu hiện lại trong trình soạn.
+   await team.getByRole('button', { name: 'Settings' }).first().click();
+   await expect(text.locator('img[src^="blob:"]')).toHaveCount(2);
+   await dialog.getByRole('button', { name: 'Close' }).first().click();
+   await expect(dialog).toHaveCount(0);
 });
 
 test('a colleague outside the workspace sends text with pictures, and only the team reads it', async ({
@@ -162,12 +248,70 @@ test('a colleague outside the workspace sends text with pictures, and only the t
    await expect(colleague.getByText(`YC-${number}`, { exact: true })).toHaveCount(0);
 });
 
+test('a sent request is changed by both sides, and every version stays readable', async ({
+   browser,
+}) => {
+   test.slow();
+   const sender = await join(browser, fixture.intakeSenderEmail);
+   const stamp = `Bản đầu ${Date.now()}`;
+   await openForm(sender);
+   await sender.getByLabel(/Phòng ban/).fill('Kế toán');
+   await editor(sender).fill(`${stamp} nút ẩn`);
+   await paste(editor(sender), { files: [{ name: 'image.png', type: 'image/png' }] });
+   await sendButton(sender).click();
+   const number = await sentNumber(sender);
+   const team = await openTeam(browser);
+   await team.goto(`/${fixture.slug}/intake`);
+   await team.getByRole('button', { name: new RegExp(stamp) }).click();
+
+   // Both open the same version. VI: Cả hai cùng mở một bản.
+   await sender.getByRole('button', { name: 'Sửa', exact: true }).click();
+   await team.getByRole('button', { name: 'Edit', exact: true }).click();
+   const senderText = sender.getByRole('textbox', { name: 'Nội dung yêu cầu' });
+   await expect(senderText.locator('img[src^="blob:"]')).toHaveCount(1);
+   await senderText.fill(`${stamp} nút mờ`);
+   await sender.getByRole('button', { name: 'Lưu', exact: true }).click();
+   await expect(sender.getByRole('button', { name: 'Đã chỉnh sửa' })).toBeVisible();
+   await expect(sender.locator('img[data-gallery-src^="blob:"]')).toHaveCount(0);
+
+   const teamText = team.getByRole('textbox', { name: 'Your request' });
+   await teamText.fill('Chữ của team');
+   await team.getByRole('button', { name: 'Save', exact: true }).click();
+   await expect(team.getByText(/Someone else changed this/)).toBeVisible();
+   await expect(teamText).toHaveText('Chữ của team');
+   await team.reload();
+   await team.getByRole('button', { name: new RegExp(stamp) }).click();
+   await team.getByRole('button', { name: 'Edit', exact: true }).click();
+   await teamText.fill(`${stamp} nút mờ trên Edge`);
+   await team.getByRole('button', { name: 'Save', exact: true }).click();
+   await team.getByRole('button', { name: 'Edited' }).click();
+   const versions = team.getByRole('dialog');
+   await expect(versions.getByText('Version 3')).toBeVisible();
+   await expect(versions.locator('ins').first()).toHaveText(/^\s*trên Edge$/);
+
+   await sender.reload();
+   await expect(sender.getByText(/Team tiếp nhận đã sửa yêu cầu này/)).toBeVisible();
+   await sender.getByRole('button', { name: 'Đã chỉnh sửa' }).click();
+   const history = sender.getByRole('dialog');
+   await expect(history.getByText('Bản gốc')).toBeVisible();
+   await expect(history.getByText(/^Team tiếp nhận ·/)).toBeVisible();
+   await expect(history.locator('del', { hasText: 'ẩn' })).toBeVisible();
+   // The picture that was taken out still opens from the original. VI: Ảnh đã bỏ vẫn mở được từ bản gốc.
+   await expect(history.locator('img[data-gallery-src^="blob:"]')).toHaveCount(1);
+   await sender.setViewportSize({ width: 360, height: 740 });
+   expect(
+      await history.evaluate((node) => node.scrollWidth - node.clientWidth)
+   ).toBeLessThanOrEqual(0);
+   expect(number).toBeTruthy();
+});
+
 test('a picture the browser was not given stops the send until its frame is dealt with', async ({
    browser,
 }) => {
    const page = await join(browser, fixture.intakeSenderEmail);
    await openForm(page);
-   await page.getByLabel(/Phòng ban/).fill('Kế toán');
+   // The department may be left empty. VI: Phòng ban để trống được.
+   await page.getByLabel(/Phòng ban/).fill('');
    await paste(editor(page), {
       html: '<p>Từ Word</p><p><img src="file:///C:/temp/msohtmlclip1/01/clip_image002.png" width="300"></p><p>Sau ảnh</p>',
       text: 'Từ Word Sau ảnh',
@@ -176,7 +320,7 @@ test('a picture the browser was not given stops the send until its frame is deal
    await expect(frame).toHaveCount(1);
    await expect(editor(page)).toContainText('Sau ảnh');
    await sendButton(page).click();
-   await expect(page.getByText('1 ảnh chưa dán được')).toBeVisible();
+   await expect(page.getByText('Thiếu 1 ảnh')).toBeVisible();
    await expect(page).toHaveURL(new RegExp(`${portal}/new$`));
 
    // Excel attaches a drawing of the cells it copied; the cells are enough.
@@ -273,7 +417,13 @@ test('the portal fits a phone, speaks two languages and refuses a wrong link', a
 }) => {
    const page = await join(browser, fixture.intakeSenderEmail);
    await page.setViewportSize({ width: 360, height: 740 });
-   for (const path of ['/intake', portal, `${portal}/new`, `${portal}/mine`]) {
+   for (const path of [
+      '/intake',
+      portal,
+      `${portal}/overview`,
+      `${portal}/new`,
+      `${portal}/mine`,
+   ]) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       const overflow = await page.evaluate(
@@ -549,4 +699,42 @@ test('a sender switches the emails of a portal off and on', async ({ browser }) 
    await expect(control).not.toBeChecked();
    await control.click();
    await expect(control).toBeChecked();
+});
+
+test('a request is sent for a colleague chosen from the directory, never for a typed name', async ({
+   browser,
+}) => {
+   const page = await join(browser, fixture.intakeSenderEmail);
+   await openForm(page);
+   await editor(page).fill('Gửi giúp đồng nghiệp');
+   await page.getByRole('switch', { name: 'Gửi hộ người khác' }).click();
+   await expect(sendButton(page)).toBeDisabled();
+   const picker = page.getByRole('combobox', { name: /Gửi hộ ai/ });
+
+   // This server has no Microsoft directory. VI: Server này không có danh bạ Microsoft.
+   await picker.pressSequentially('bí');
+   await expect(page.getByText('Flowie chưa tìm được trong danh bạ công ty.')).toBeVisible();
+
+   await page.route('**/people?*', (route) =>
+      route.fulfill({
+         json: { data: [{ id: 'object-1', name: 'Bích Trần', email: 'bich@example.test' }] },
+         headers: {
+            'access-control-allow-origin': new URL(page.url()).origin,
+            'access-control-allow-credentials': 'true',
+         },
+      })
+   );
+   await picker.pressSequentially('ch');
+   await expect(sendButton(page)).toBeDisabled();
+   await page.getByRole('option', { name: /Bích Trần/ }).click();
+   await expect(page.getByText('bich@example.test')).toBeVisible();
+   const sent = page.waitForRequest((request) => request.url().endsWith('/submissions'));
+   await sendButton(page).click();
+   expect((await sent).postData()).toContain('object-1');
+   // The text stays when the directory refuses. VI: Chữ còn nguyên khi danh bạ từ chối.
+   await expect(editor(page)).toContainText('Gửi giúp đồng nghiệp');
+
+   await page.getByRole('switch', { name: 'Gửi hộ người khác' }).click();
+   await sendButton(page).click();
+   await sentNumber(page);
 });

@@ -93,10 +93,10 @@ export function chatFeed() {
 // request of Claude Code, which has the id of its tool call, would write over that call.
 // VI: Bản ghi thay bản cùng loại, cùng id, hoặc thêm vào cuối; trả danh sách mới, danh sách đưa vào giữ nguyên. Nếu chỉ theo id thì
 // VI: yêu cầu của Claude Code, vốn mang id của lần gọi tool, sẽ ghi đè lên chính lần gọi đó.
-// The oldest go as they do in the daemon, or a chat at work for days would grow without end. They go some hundreds at a time, as
-// the steps of a long turn are drawn anew in other parts then. The words that began the turn the cut falls in stay: the turn is drawn under their id.
-// VI: Bản ghi cũ nhất bị bỏ như ở daemon, nếu không chat làm việc nhiều ngày sẽ phình mãi. Mỗi lần bỏ vài trăm, vì khi đó
-// VI: các bước của một lượt dài được vẽ lại trong cụm khác. Lời mở đầu của lượt bị cắt ngang thì ở lại: lượt được vẽ theo id của nó.
+// The oldest go as they do in the daemon, or a chat at work for days would grow without end. They go some hundreds at a time, so
+// the page above a reader seldom changes. The words that began the turn the cut falls in stay: the turn is drawn under their id.
+// VI: Bản ghi cũ nhất bị bỏ như ở daemon, nếu không chat làm việc nhiều ngày sẽ phình mãi. Mỗi lần bỏ vài trăm, để
+// VI: phần trang phía trên người đọc ít khi đổi. Lời mở đầu của lượt bị cắt ngang thì ở lại: lượt được vẽ theo id của nó.
 export function upsert(list: ChatRecord[], record: ChatRecord) {
    const records = list.slice();
    let index = records.length - 1;
