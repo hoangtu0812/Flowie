@@ -19,12 +19,6 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
-<<<<<<< HEAD
-### Fixed
-
-- The Desktop checks of the PM's room and of Chat no longer fail on a slow computer or on macOS: they wait until the window shows what they read, look for a question in its dialog, and press ⌘F on macOS. A new check has two deploys waiting at once and proves that each button lets go only the job of its own card. The app itself is unchanged. (DTD-2423, DTD-2417, #825)
-  VI: Các bài kiểm tra Desktop của phòng PM và Chat không còn hỏng trên máy chậm hay trên macOS: chúng chờ cửa sổ hiện đúng thứ cần đọc, tìm câu hỏi trong hộp thoại của nó, và bấm ⌘F trên macOS. Có thêm bài kiểm tra với hai lần deploy cùng chờ duyệt, chứng minh mỗi nút chỉ cho chạy đúng việc của thẻ mình. Bản thân app không đổi.
-=======
 ### Changed
 
 - The app test of the project's PM in Flowie Desktop waits for the answer to its own message, and no longer takes for it what the PM says when a job ends. On a quick computer it looked before the PM had done anything. (DTD-2428)
@@ -34,7 +28,8 @@ pull request and commit references, which are for us.
 
 - Tests of Flowie Desktop only: five tests no longer fail on a busy or a macOS machine. They press ⌘F there to search in Chat, look for a question in the dialog that is open, read again what is just being drawn anew, and repeat a touch or a scroll that the machine held up; no limit is wider. (DTD-2397, #824)
   VI: Chỉ test của Flowie Desktop: năm bài thử không còn hỏng trên máy đang bận hoặc máy macOS. Ở đó chúng bấm ⌘F để tìm trong Chat, tìm câu hỏi trong đúng hộp thoại đang mở, đọc lại thứ vừa được vẽ lại, và làm lại lần chạm hay lần cuộn bị máy làm chậm; không giới hạn nào được nới.
->>>>>>> origin/claude/release-v0.51.0
+- Tests of Flowie Desktop only: the checks of the PM's room wait until the window shows what they read, so a slow computer no longer fails them. A new one has two deploys waiting at once and proves that each button lets go only the job of its own card. (DTD-2423, #825)
+  VI: Chỉ test của Flowie Desktop: các bài thử phòng PM chờ cửa sổ hiện đúng thứ cần đọc, nên máy chậm không còn làm chúng hỏng. Có thêm bài thử với hai lần deploy cùng chờ duyệt, chứng minh mỗi nút chỉ cho chạy đúng việc của thẻ mình.
 
 ## [0.51.0] — 2027-01-01 05:30 +07
 
