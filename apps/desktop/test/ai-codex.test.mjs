@@ -156,7 +156,8 @@ test('Create worktree with Codex opens a chat that streams the answer from a new
    const log = await readFile(join(home, 'codex.log'), 'utf8');
    assert.match(log, /"clientInfo":\{"name":"flowie_desktop"/);
    assert.match(log, /"experimentalApi":true/);
-   assert.match(log, /"method":"thread\/start".*"sandbox":"read-only"/);
+   assert.match(log, /"method":"thread\/start".*"approvalsReviewer":"user".*"sandbox":"read-only"/);
+   assert.match(log, /"method":"turn\/start".*"approvalsReviewer":"user"/);
    // The daemon's journal names the running app-server, so a daemon after a crash can report it. On a busy computer each
    // may come late: it is asked for again until the system answers (process-tree.ts).
    // VI: Journal của daemon ghi app-server đang chạy, để daemon sau một lần sập báo được nó. Trên máy đang bận, cả hai có thể
@@ -328,11 +329,15 @@ test('after a restart the Codex chat resumes the same thread', async () => {
    await chat()
       .getByText(/Echo: Say hello/)
       .waitFor();
+   // Off Full access, which asks nobody. VI: Rời Full access, chế độ không hỏi ai.
+   await chat().getByRole('button', { name: /Full access/ }).click();
+   await pane.getByRole('button', { name: /Ask for approval/ }).last().click();
+   await chat().getByRole('button', { name: /Ask for approval/ }).waitFor();
    await send('after restart');
    await chat()
       .getByText(/Echo: after restart \| model gpt-mini .* resumed/)
       .waitFor();
-   assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"thread\/resume"/);
+   assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"thread\/resume".*"approvalsReviewer":"user"/);
    await until('what the resumed turn used', async () => (await chat().locator('[data-turn-use] > button').last().innerText()) === '2k in · 80% cache · 200 out');
 });
 
