@@ -58,7 +58,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- When the sessions of Flowie Desktop stop twice within a minute, Flowie now always opens new ones by itself when that minute is over, as it says. Now and then it gave up instead and said that they keep stopping, until you did something. (DTD-2397, #XXX)
+- When the sessions of Flowie Desktop stop twice within a minute, Flowie now always opens new ones by itself when that minute is over, as it says. Now and then it gave up instead and said that they keep stopping, until you did something. (DTD-2397, #821)
   VI: Khi các phiên của Flowie Desktop dừng hai lần trong một phút, Flowie nay luôn tự mở phiên mới khi hết phút đó, đúng như đã báo. Trước đây thỉnh thoảng nó bỏ cuộc và báo rằng các phiên liên tục tự dừng, cho tới khi bạn làm gì đó.
 - Flowie Desktop: a test covers the request of a PM's bot while the page of Chat lies over the PM's room: it is answered from the card in the corner. Nothing changes in the app. (#816)
   VI: Flowie Desktop: có bài thử cho yêu cầu của bot do PM dẫn khi trang Chat nằm trên phòng PM: người dùng trả lời từ thẻ ở góc. App không đổi gì.
