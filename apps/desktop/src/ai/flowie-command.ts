@@ -1,6 +1,7 @@
 // Reads one shell command an agent wants to run, for the rules that let some of Flowie's own through without asking (daemon.ts).
 // VI: Đọc một lệnh shell mà agent muốn chạy, cho các luật cho một số lệnh của chính Flowie đi qua mà không hỏi (daemon.ts).
 import { parse } from '../cli';
+import { PM_COMMANDS } from './flow-plan';
 
 // Whether a shell would run or read more than the one command it seems to be: chaining, redirection, `(…)`, and a
 // substitution, which works inside double quotes too. A quote behind a backslash, a “curly” quote on Windows (PowerShell
@@ -59,13 +60,16 @@ function flowieOnly(toolName: string, input: Record<string, unknown>) {
 // VI: Vài lệnh mà một lần chạy quy trình cần để đi tiếp, người dùng đã cho phép khi bắt đầu nó (DTD-2281): trưởng nhóm mở các bước và
 // VI: xem đang ở đâu, worker của một bước báo cáo. Flowie tự quyết mỗi lệnh được làm gì (flow-runs.ts). File chỉ được lấy trong thư
 // VI: mục agent đang làm, để không thứ gì nó không đọc được lại được chuyển đi.
+// The PM of a room has the commands of PM_COMMANDS with the options written there, and none that takes a file (flow-pm.ts). VI: PM của phòng có các lệnh trong PM_COMMANDS với đúng tuỳ chọn ghi ở đó, và không lệnh nào nhận file (flow-pm.ts).
 // Any other chat may ask to start one, as Flowie then looks at what the person wrote (flow-ask.ts). VI: Chat khác thì được xin bắt đầu, vì khi đó Flowie xem người dùng đã viết gì (flow-ask.ts).
-export function runsFlow(toolName: string, input: Record<string, unknown>, role: 'lead' | 'worker' | 'chat') {
+export function runsFlow(toolName: string, input: Record<string, unknown>, role: 'lead' | 'worker' | 'chat' | 'pm') {
    const { words, options } = flowieOnly(toolName, input) ?? { words: [], options: {} };
    const command = words.slice(0, words[0] === 'send' ? 1 : 2).join(' ');
    const taken: Record<string, string[]> =
       role === 'lead'
          ? { 'run show': [], 'run skip': ['why'], 'run done': ['summary'], 'run open': [], 'worker start': ['step', 'task', 'task-file', 'name', 'worktree', 'request-id'], 'worker list': [], send: ['to', 'type', 'text', 'text-file'], check: [] }
+         : role === 'pm'
+           ? Object.fromEntries(Object.entries(PM_COMMANDS).map(([name, usage]) => [name, [...usage.matchAll(/--([a-z-]+)/g)].map(([, key]) => key!)]))
          : role === 'chat'
            ? { 'run start': ['task', 'flow'] }
            : { 'worker done': ['summary', 'summary-file', 'verdict'], send: ['to', 'type', 'text', 'text-file'], check: [] };

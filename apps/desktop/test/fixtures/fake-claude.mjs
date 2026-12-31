@@ -515,6 +515,15 @@ async function turn(prompt) {
       log(`woken ${/- (.+)/.exec(prompt)?.[1]}`);
       flowie('worker', 'done', '--summary', 'Background tests passed.');
       await say('Carried on.');
+   } else if (process.env.FAKE_FLOW_PM && prompt.includes("the room, from Flowie's own data")) {
+      // The PM of a room (DTD-2428): it does each line the test wrote, then says what this turn was given. VI: PM của phòng (DTD-2428): làm từng dòng test đã viết, rồi nói lượt này được đưa những gì.
+      for (const line of readFileSync(process.env.FAKE_FLOW_PM, 'utf8').split('\n').filter(Boolean)) {
+         if (line === 'Write') {
+            const answer = await useTool('Write', { file_path: 'pm.md', content: 'x' });
+            if (answer?.behavior === 'allow') writeFileSync('pm.md', 'x');
+         } else await ranFlowie(line);
+      }
+      await say(`PM: ${['You are the PM', 'the conversation so far'].filter((part) => prompt.includes(part)).concat('state given').join('; ')}.`);
    } else if (process.env.FAKE_FLOW_ASK && prompt.includes('(From Flowie: if the user asks here to run the flow')) {
       // Told of `flowie run start` with a message about a flow (DTD-2326): it runs what the test wrote for it, asked for or not.
       // VI: Được cho biết lệnh `flowie run start` kèm tin nhắc tới quy trình (DTD-2326): nó chạy điều test đã viết sẵn, dù có được yêu cầu hay không.
@@ -549,6 +558,18 @@ async function turn(prompt) {
          tell('flow', 'answer', 'g2', '--yes');
       }
       await say('Led on.');
+   } else if (/You do the step "[\s\S]*Ask which port first/.test(prompt)) {
+      flowie('send', '--to', 'coordinator', '--type', 'question', '--text', 'Which port should it use?');
+      await say('Asked.');
+   } else if (/It is port 8080|carry on from there\.$/.test(prompt)) {
+      // That step with its answer (DTD-2427), also told to go on after a stop. It waits while the test holds it, and leaves its file for Flowie to commit.
+      // VI: Bước đó khi đã có câu trả lời (DTD-2427), kể cả khi được bảo làm tiếp sau lần dừng. Nó chờ khi test đang giữ, và để file lại cho Flowie commit.
+      while (!interrupted && existsSync(process.env.FAKE_FLOW_HOLD ?? '')) await wait(100);
+      if (!interrupted) {
+         writeFileSync('port.md', '8080\n');
+         flowie('worker', 'done', '--summary', 'It listens on 8080');
+         await say('The port is set.');
+      }
    } else if (/You do the step "/.test(prompt)) {
       const [, step] = /You do the step "([^"]+)"/.exec(prompt);
       // The worker of a step. It waits while the test holds it; a name written in that file lets its step go on. VI: Worker của một bước. Nó chờ khi test đang giữ; tên ghi trong file đó cho bước ấy đi tiếp.

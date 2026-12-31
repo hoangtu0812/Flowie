@@ -94,7 +94,7 @@ async function begin(flow, { hosted = false, beside, set = { team: {}, commands:
          all.opened.push({ run: prepared.runId, step: prepared.step.id, id, where, brief, words: prepared.words, ...prepared.options });
       },
       goOn: (id, text) => all.wentOn.push([id, text]),
-      lower: (id, mode) => all.lowered.push([id, mode]),
+      lower: async (id, mode) => (all.lowered.push([id, mode]), !!all.keeps),
       team: () => all.set,
       note: (desk, line_) => all.notes.push(line_),
       wake: (desk, why, text, job) => all.woken.push({ why, text, job }),
@@ -246,6 +246,26 @@ test('the access of a bot: the choice for the project, the ceiling of its own be
    low.steps[1].access = 'ask';
    const other = await begin(low, { set: { team: { code: { access: 'full' } }, commands: 'alone' } });
    assert.equal((await other.bot('c1')).permission, 'default');
+});
+
+test('from “run by itself” to “ask”, a Codex bot at work stops its turn and goes on with less; that is no failure of it', async () => {
+   const flow = small();
+   Object.assign(flow.steps[1], { agent: 'codex', access: 'edit' });
+   const all = await begin(flow, { set: { team: {}, commands: 'alone' } });
+   const { id, permission } = await all.bot('c1');
+   assert.equal(permission, 'acceptEdits');
+   all.keeps = true;
+   all.set = { team: {}, commands: 'ask' };
+   all.it.lowered(all.main);
+   await until(() => all.halted.length, 'its turn is stopped');
+   assert.deepEqual([all.lowered, all.halted], [[[id, 'default']], [id]]);
+   all.it.broke(id, 'Interrupted by the user.');
+   assert.match(all.wentOn[0][1], /lowered what you may do/);
+   await all.it.tick();
+   assert.deepEqual([all.at('c1').state, all.wentOn.length, all.opened.length, all.view().asks], ['run', 1, 1, []]);
+   // The next stop is one of its own again. VI: Lần dừng kế tiếp lại là của chính nó.
+   all.it.broke(id, 'crashed');
+   await until(() => all.wentOn.length + all.opened.length > 2, 'it is started again as after any fault');
 });
 
 test('Flowie closed in the middle: the bot at work goes on in its session, nothing is opened twice, and nothing opens without the window', async () => {

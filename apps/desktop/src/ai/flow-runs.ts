@@ -206,7 +206,8 @@ export interface FlowHost {
    work?(folder: string, ...args: string[]): Promise<GitWork>;
    // Whether a file's name says it may hold secrets. VI: Tên file có cho thấy nó chứa bí mật không.
    secret?(path: string): boolean;
-   lower?(workerId: string, mode: ChatPermissionMode): void;
+   // True when its turn at work goes on with what it had, as the agent takes its access only with a turn. VI: True khi lượt đang chạy vẫn giữ quyền cũ, vì agent chỉ nhận quyền lúc mở lượt.
+   lower?(workerId: string, mode: ChatPermissionMode): Promise<boolean> | void;
    // What the person set for a bot in the Team panel, and how they let commands run in this project. VI: Những gì người dùng đặt cho một bot ở bảng Đội, và cách họ cho chạy lệnh trong dự án này.
    team?(desk: string): { team: Team; commands?: Commands };
    note?(desk: string, line: NewLine): void;
@@ -1048,6 +1049,7 @@ export class FlowRuns {
 
    // A step's worker stopped without a result: its agent failed or its chat was closed. VI: Worker của một bước dừng mà không có kết quả: agent lỗi hoặc chat của nó bị đóng.
    broke(workerId: string, error = '') {
+      if (this.turned(workerId)) return;
       const found = this.byWorker(workerId);
       if (found?.at.state !== 'run') return;
       const { run, step } = found;
@@ -1401,9 +1403,23 @@ export class FlowRuns {
          if (!run.led || run.endedAt || deskOf(run.desk ?? run.worktreeId) !== desk) continue;
          for (const step of run.flow.steps) {
             const { state, workerId, agent = step.agent } = run.steps[step.id]!;
-            if (workerId && ['run', 'limit', 'ask'].includes(state)) this.host.lower?.(workerId, MODE[this.accessOf(run, step, agent)]);
+            if (!workerId || !['run', 'limit', 'ask'].includes(state)) continue;
+            void this.host.lower?.(workerId, MODE[this.accessOf(run, step, agent)])?.then((keeps) => {
+               if (!keeps || this.byWorker(workerId)?.at.state !== 'run') return;
+               this.turning.add(workerId);
+               this.host.interrupt(workerId);
+            }).catch((cause: unknown) => console.error('[daemon] lowering a bot:', cause));
          }
       }
+   }
+   // Bots whose turn was ended only to go on with less access. VI: Các bot bị dừng lượt chỉ để làm tiếp với quyền thấp hơn.
+   private readonly turning = new Set<string>();
+   private turned(workerId: string) {
+      if (!this.turning.delete(workerId)) return false;
+      const found = this.byWorker(workerId);
+      // A paused job tells it to go on by itself later. VI: Việc đang tạm dừng sẽ tự bảo nó làm tiếp sau.
+      if (found?.at.state === 'run' && !found.run.led!.paused) this.host.goOn?.(workerId, 'The person lowered what you may do without asking, so your turn was stopped. See what is done already, then carry on from there.');
+      return true;
    }
 
    private noteTo(run: Run, id: string, words: string) {
@@ -1463,6 +1479,7 @@ export class FlowRuns {
    }
    // Its turn ended without a report: it is reminded once. VI: Lượt của nó kết thúc mà không báo gì: được nhắc một lần.
    quiet(workerId: string, said: string) {
+      if (this.turned(workerId)) return;
       const found = this.byWorker(workerId);
       if (!found?.run.led || found.at.state !== 'run') return;
       const { run, step } = found;
