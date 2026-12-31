@@ -28,6 +28,17 @@ export function refreshRooms(): Promise<void> {
    );
 }
 
+// The PM takes nothing before its chat is there: one never opened has none, and neither has one from before the daemon started again. So what is
+// sent to it waits for this, and an opening under way is shared. VI: PM chưa nhận gì khi chat của nó chưa có: phòng chưa từng mở thì chưa có, phòng
+// VI: đã mở từ trước khi daemon khởi động lại cũng vậy. Nên những gì gửi cho PM phải chờ hàm này, và lần mở đang dở được dùng chung.
+const opening = new Map<string, Promise<void>>();
+export function opened(desk: string): Promise<void> {
+   if (usePm.getState().rooms?.find((room) => room.desk === desk)?.pm.chatId) return Promise.resolve();
+   const at = opening.get(desk) ?? api.pm.open(desk).then(refreshRooms).finally(() => opening.delete(desk));
+   opening.set(desk, at);
+   return at;
+}
+
 // Read on from the last line known, one reading at a time, so no line is there twice. VI: Đọc tiếp từ dòng cuối đã biết, mỗi lúc một lần đọc, để không dòng nào có hai lần.
 const reading = new Map<string, Promise<void>>();
 export function readLines(desk: string): Promise<void> {

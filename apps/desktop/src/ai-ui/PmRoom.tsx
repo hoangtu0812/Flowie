@@ -19,7 +19,7 @@ import { ACCESS_WORDS } from './flow-words';
 import { act, roomOf, useFlows } from './flows';
 import { still } from './motion';
 import { PmSide, type Open } from './PmSide';
-import { cardInSight, countsOf, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, usePm, withBots, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
+import { cardInSight, countsOf, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, opened, readLines, roleIn, setWords, shownFor, standingOf, usePm, withBots, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
 import { pendingIn } from './ReplyCard';
 import { agentWord, openChat, showProblem, useApp, useChats, useSay, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
@@ -168,13 +168,10 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
       if (id) setFlash({ id });
       useFlows.setState({ show: undefined });
    });
-   const visited = useRef('');
    useEffect(() => {
-      if (!visible || room.pm.chatId || visited.current === desk) return;
-      visited.current = desk;
-      // Asked again on the next visit when it failed; the room shows its journal without it.
-      // VI: Lỗi thì lần vào sau hỏi lại; không có nó phòng vẫn hiện nhật ký.
-      void api.pm.open(desk).then(refreshRooms, (cause) => ((visited.current = ''), showProblem(cause)));
+      // Asked again on the next visit, or by what is sent, when it failed; the room shows its journal without it.
+      // VI: Lỗi thì lần vào sau, hoặc lần gửi sau, hỏi lại; không có nó phòng vẫn hiện nhật ký.
+      if (visible && !room.pm.chatId) void opened(desk).catch(showProblem);
    }, [visible, desk, room.pm.chatId]);
    const openJob = (job: string) => (setFlash(undefined), setOpen({ job }));
    // A card that is gone once answered leaves the keyboard in the room. VI: Thẻ biến mất sau khi trả lời thì bàn phím vẫn ở lại trong phòng.
@@ -441,9 +438,9 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
          {choose && <Hint icon={<TriangleAlert aria-hidden />}>{say({ vi: 'Tự chạy thì bot có thể chạy cả lệnh ngoài ý muốn, nên khoá nhánh chính trên GitHub hoặc Azure DevOps. Chọn một lần cho dự án, đổi lại ở bảng Đội.', en: 'Alone, a bot may also run commands you did not want, so protect the main branch on GitHub or Azure DevOps. Chosen once for the project; the team panel changes it.' })}</Hint>}
          {asksOn && <Hint icon={<Info aria-hidden />}>{say({ vi: `${asksOn} vẫn hỏi từng lệnh dù bạn chọn tự chạy.`, en: `${asksOn} still asks before each command, even if you let the bots run them alone.` })}</Hint>}
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
-            {choose ? FIRST_YES.map(([one, words]) => <Press key={one} look="main" disabled={busy} onClick={() => run(api.pm.agree(room.desk, shown, one))}>{say(words)}</Press>)
-               : <Press look="main" disabled={busy} onClick={() => run(api.pm.agree(room.desk, shown))}>{say({ vi: 'Làm đi', en: 'Go ahead' })}</Press>}
-            <Press disabled={busy} onClick={() => run(api.pm.drop(room.desk, plan.id))}>{say({ vi: 'Thôi', en: 'Drop it' })}</Press>
+            {choose ? FIRST_YES.map(([one, words]) => <Press key={one} look="main" disabled={busy} onClick={() => run(opened(room.desk).then(() => api.pm.agree(room.desk, shown, one)))}>{say(words)}</Press>)
+               : <Press look="main" disabled={busy} onClick={() => run(opened(room.desk).then(() => api.pm.agree(room.desk, shown)))}>{say({ vi: 'Làm đi', en: 'Go ahead' })}</Press>}
+            <Press disabled={busy} onClick={() => run(opened(room.desk).then(() => api.pm.drop(room.desk, plan.id)))}>{say({ vi: 'Thôi', en: 'Drop it' })}</Press>
             <span className="text-[12.5px] text-muted-foreground">{say({ vi: 'hoặc nhắn để đổi', en: 'or write to change it' })}</span>
          </div>
       </div>
@@ -506,7 +503,7 @@ function Hello({ room, steps }: { room: PmRoom; steps: Member[] }) {
             {rules.map(([icon, title, what]) => <div key={title.en} className="bg-background px-3.5 py-3 text-[13px] leading-normal"><b className="mb-[3px] flex items-center gap-[7px] font-semibold [&_svg]:size-3.5">{icon}{say(title)}</b><span className="text-muted-foreground">{say(what)}</span></div>)}
          </div>
          <div className="mt-4 flex flex-wrap justify-center gap-[7px]">
-            {[{ vi: 'Hôm nay có gì cần làm?', en: 'What is there to do today?' }, { vi: 'Đội có những ai?', en: 'Who is on the team?' }].map((words) => <button key={words.en} type="button" disabled={busy} onClick={() => run(api.pm.send(room.desk, say(words), []))} className="h-8 rounded-full border border-border px-[13px] text-[13.5px] hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">{say(words)}</button>)}
+            {[{ vi: 'Hôm nay có gì cần làm?', en: 'What is there to do today?' }, { vi: 'Đội có những ai?', en: 'Who is on the team?' }].map((words) => <button key={words.en} type="button" disabled={busy} onClick={() => run(opened(room.desk).then(() => api.pm.send(room.desk, say(words), [])))} className="h-8 rounded-full border border-border px-[13px] text-[13.5px] hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">{say(words)}</button>)}
          </div>
       </div>
    );
@@ -523,7 +520,7 @@ function PmBar({ room: { desk, pm } }: { room: PmRoom }) {
       <div role="status" data-pm-bar={pm.state} className="mx-auto mb-2 flex min-h-9 w-[calc(100%-32px)] max-w-[752px] shrink-0 items-center gap-[9px] rounded-xl bg-agent-question/11 py-[7px] pr-2 pl-[13px] text-[13px]">
          <TriangleAlert aria-hidden className="size-[15px] shrink-0 text-agent-question" />
          <span className="min-w-0 flex-1">{pm.state === 'limit' ? say({ vi: `PM hết hạn mức ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục.`, en: `The PM has no ${name} usage left${till && ` till ${till}`}. Running jobs go on.` }) : say({ vi: 'Lượt vừa rồi của PM bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để PM thử lại.', en: 'The PM’s last turn failed. Running jobs go on. Write again to have it try once more.' })}</span>
-         {pm.other && <Press look="main" small disabled={busy} onClick={() => run(api.pm.choose(desk, pm.other!))}>{say({ vi: `Đổi PM sang ${agentWord(pm.other)}`, en: `Run the PM on ${agentWord(pm.other)}` })}</Press>}
+         {pm.other && <Press look="main" small disabled={busy} onClick={() => run(opened(desk).then(() => api.pm.choose(desk, pm.other!)))}>{say({ vi: `Đổi PM sang ${agentWord(pm.other)}`, en: `Run the PM on ${agentWord(pm.other)}` })}</Press>}
       </div>
    );
 }
@@ -545,7 +542,10 @@ function Box({ room, input, inSight }: { room: PmRoom; input: React.RefObject<HT
       if (!ready) return;
       setBusy(true);
       try {
-         await api.pm.send(desk, words, attached.map(({ file }) => file.path), shownFor(room, begun.current, inSight));
+         // What was in sight at the press, not after the wait. VI: Thứ nằm trong tầm mắt lúc bấm, không phải sau khi chờ.
+         const shown = shownFor(room, begun.current, inSight);
+         await opened(desk);
+         await api.pm.send(desk, words, attached.map(({ file }) => file.path), shown);
          // What was typed meanwhile stays. VI: Chữ gõ thêm trong lúc đó vẫn còn.
          if ((usePm.getState().words[desk] ?? '') === text) setWords(desk, '');
          begun.current = undefined;

@@ -81,6 +81,7 @@ before(async () => {
          if (method === 'flow.log') return { value: (logs[args[0]] ?? []).filter(({ n }) => n > args[1]) };
          if (method.startsWith('pm.') || ['flow.answer', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
             globalThis.pm.asked.push([method, ...args]);
+            if (method === 'pm.open' && globalThis.pm.hold) await new Promise((go) => void (globalThis.pm.release = go));
             if (globalThis.pm.fail === method) return { error: { vi: 'Không gửi được.', en: 'It could not be sent.' } };
             return { value: method === 'pm.open' ? { chatId: 'pm-chat' } : null };
          }
@@ -382,6 +383,29 @@ test('narrow, the thread lies over the room; nothing moves while the room is out
    assert.equal(await time(), still);
    await seen(true);
    await until('they move again', async () => (await time()) !== still);
+});
+
+test('after the daemon started again nothing is sent before the PM is open, and the words stay', async () => {
+   const at = { ...ROOMS.working, pm: { agent: 'claude', state: 'rest' } };
+   await put(ROOMS.working, JOURNAL.slice(0, 2));
+   const [opens, sent] = [(await asked('pm.open')).length, (await asked('pm.send')).length];
+   await work.app.evaluate(() => void (globalThis.pm.hold = true));
+   await put(at, JOURNAL.slice(0, 2));
+   await told('pm.open', opens + 1);
+   await input().click();
+   await work.pane.keyboard.type('still there?');
+   await work.pane.keyboard.press('Enter');
+   await work.pane.waitForTimeout(500);
+   assert.equal((await asked('pm.send')).length, sent);
+   assert.equal(await input().inputValue(), 'still there?');
+   assert.equal((await asked('pm.open')).length, opens + 1, 'one opening is enough');
+   await work.app.evaluate(() => {
+      globalThis.pm.hold = false;
+      globalThis.pm.room.pm.chatId = 'pm-chat';
+      globalThis.pm.release();
+   });
+   assert.equal((await told('pm.send', sent + 1))[1], 'still there?');
+   await until('the box is empty', async () => (await input().inputValue()) === '');
 });
 
 test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () => {
