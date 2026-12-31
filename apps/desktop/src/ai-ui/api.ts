@@ -85,7 +85,7 @@ import type { Proposal } from '../ai/flow-propose';
 import type { FlowEntry } from '../ai/flow-log';
 import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
-import type { PmRoom, RoleId, RoleSet, RoomLine, PlanShown } from '../ai/flow-plan';
+import type { Commands, PmRoom, RoleId, RoleSet, RoomLine, PlanShown } from '../ai/flow-plan';
 import type { Pm, SavedFlows } from '../ai/flow-saved';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
@@ -234,6 +234,7 @@ export const api = {
       agree: (desk: string, shown: PlanShown) => call<void>('daemon:call', 'pm.agree', desk, shown),
       drop: (desk: string, plan: string) => call<void>('daemon:call', 'pm.drop', desk, plan),
       team: (desk: string, role: RoleId, set: RoleSet) => call<void>('daemon:call', 'pm.team', desk, role, set),
+      commands: (desk: string, choice: Commands) => call<void>('daemon:call', 'pm.commands', desk, choice),
       pause: (desk: string, job: string) => call<void>('daemon:call', 'pm.pause', desk, job),
       resume: (desk: string, job: string) => call<void>('daemon:call', 'pm.resume', desk, job),
       first: (desk: string, job: string) => call<void>('daemon:call', 'pm.first', desk, job),

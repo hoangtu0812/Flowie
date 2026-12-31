@@ -38,7 +38,7 @@ export const plan = (id: string, title: string, more: Partial<Plan> = {}): Plan 
    steps: SHORT.map(([step, kind]) => ({ id: step, kind, name: nameOf({ kind, name: '' }), agent: KINDS[kind].agent, access: KINDS[kind].access, brief: kind === 'gate' ? '' : 'Đọc trang Đơn hàng rồi làm theo phạm vi đã nêu.' })),
    files: ['src/orders/list.tsx', 'src/orders/filter.ts'], state: 'open', ...more,
 });
-const room = (more: Partial<PmRoom>): PmRoom => ({ desk: 'repo::C:/work/shop', pm: { chatId: 'pm-chat', agent: 'claude', state: 'rest' }, most: 2, team, plans: [], jobs: [], ...more });
+const room = (more: Partial<PmRoom>): PmRoom => ({ desk: 'repo::C:/work/shop', pm: { chatId: 'pm-chat', agent: 'claude', state: 'rest' }, most: 2, commands: 'ask', team, plans: [], jobs: [], ...more });
 
 const working = [
    job('140', 'Bảng phí giao hàng theo vùng', { now: doing('c1', 'code', 'Đang sửa file', 'Changing files', 12), branch: 'kv-140-fee' }),
@@ -48,6 +48,8 @@ const working = [
 export const ROOMS = {
    first: room({ pm: { agent: 'claude', state: 'new' } }),
    working: room({ jobs: working }),
+   // The person has not chosen yet how commands run. VI: Người dùng chưa chọn cách chạy lệnh.
+   choose: room({ commands: undefined, plans: [plan('152', 'Lọc đơn theo ngày')] }),
    plan: room({ plans: [plan('152', 'Lọc đơn theo ngày')], jobs: working.slice(0, 1) }),
    twoPlans: room({ plans: [plan('152', 'Lọc đơn theo ngày'), plan('147', 'Trang đơn hàng mở chậm', { goal: 'Tải đơn theo trang, 50 đơn mỗi lần.' })] }),
    approve: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'ask', steps: steps('done', 'done', 'ask'), asks: [deploy], branch: 'kv-131-cancel' }), working[0]!] }),
