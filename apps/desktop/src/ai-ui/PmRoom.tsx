@@ -8,7 +8,7 @@ import { ArrowUp, Check, CircleCheck, GitMerge, History, Info, Lock, MessageCirc
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { KINDS, type Words } from '../ai/flow';
-import { accessFor, asksStill, type Commands, type Job, type PmRoom, type RoomLine } from '../ai/flow-plan';
+import { accessFor, asksStill, needsChoice, roleOf, type Commands, type Job, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard, askWords } from './chat/Approval';
@@ -404,16 +404,13 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
    const shown = { id: plan.id, rev: plan.rev, hash: plan.hash };
    // No job that changes code begins before that is chosen, so the first yes has two buttons and neither stands out.
    // VI: Chưa chọn thì không việc nào có sửa code được bắt đầu, nên lời đồng ý đầu tiên có hai nút và không nút nào nổi hơn.
-   const choose = !room.commands && plan.steps.some(({ kind, skip }) => (kind === 'code' || kind === 'test') && !skip);
+   const choose = needsChoice(plan.steps, room.commands);
    // Agents that would ask before each command even so; a bot with an access of its own is not one of them.
    // VI: Các agent dù vậy vẫn hỏi trước từng lệnh; bot có mức quyền đặt riêng thì không tính.
    const asksOn = choose ? [...new Set(plan.steps.filter(({ kind, agent, access, skip }) => !skip && access === accessFor(kind, agent) && asksStill(kind, agent, undefined, 'alone')).map(({ agent }) => agentWord(agent!)))].join(', ') : '';
    const first = plan.after && room.jobs.find(({ id }) => id === plan.after);
    // The bot of a step: the first of a kind and the second are two bots, as in the team. VI: Bot của một bước: bước đầu và bước thứ hai cùng loại là hai bot, như trong đội.
-   const roles = plan.steps.map(({ kind, id }) => {
-      const at = plan.steps.filter((one) => one.kind === kind).findIndex((one) => one.id === id);
-      return at > 0 ? `${kind}-${at + 1}` : kind;
-   });
+   const roles = plan.steps.map((step) => roleOf(plan, step));
    return (
       <div data-card={plan.id} data-rev={plan.rev} role="group" tabIndex={-1} aria-label={say({ vi: `Kế hoạch cho ${name}`, en: `The plan for ${name}` })} className={cn(CARD, QUIET)}>
          <div>
