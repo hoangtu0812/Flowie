@@ -20,7 +20,7 @@ before(async () => {
    wish = join(bin, 'wish');
    await writeFile(wish, '');
    const pulls = join(bin, 'gh.json');
-   await writeFile(pulls, JSON.stringify({ created: [], real: true, checks: [] }));
+   await writeFile(pulls, JSON.stringify({ created: [], real: true, checks: [{ name: 'build', conclusion: 'SUCCESS' }] }));
    work = await openWorkspaceApp({
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_GIT_HOSTING: 'github', FLOWIE_GH_PATH: fileURLToPath(new URL('fixtures/fake-gh.mjs', import.meta.url)), FAKE_GH_STATE: pulls },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
@@ -49,7 +49,8 @@ const give = async (app) => {
    const here = pane.locator('[data-pm-room]:visible');
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
-   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"');
+   // This brief makes the played agent leave a file, so there is a commit to merge. VI: Đề bài này làm agent đóng giả để lại một file, nên có commit để gộp.
+   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: It is port 8080" --brief "rc: Read them" --brief "dep: Open the pull request"');
    await here.locator('[data-pm-input]').click();
    await pane.keyboard.type('Please write the notes');
    await pane.keyboard.press('Enter');
