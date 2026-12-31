@@ -23,6 +23,9 @@ const MOST_KEPT = 30;
 // A phone on its side is wide enough but too low; a tablet keeps about 550 beside its system bars.
 // VI: Điện thoại nằm ngang đủ rộng nhưng quá thấp; máy tính bảng vẫn còn chừng 550 sau khi trừ các thanh hệ thống.
 export const isTablet = ({ width, height }: { width: number; height: number }) => width >= 600 && height >= 540;
+// A phone on its side, the smallest being 640 wide. Half of a folding phone's upright screen is less, and has no room for all of it in one row.
+// VI: Điện thoại nằm ngang, máy nhỏ nhất rộng 640. Nửa màn hình dựng dọc của điện thoại gập hẹp hơn thế, không đủ chỗ xếp mọi thứ trên một hàng.
+export const isSide = ({ width, height }: { width: number; height: number }) => width >= 640 && width > height && height < 540;
 // The inner screen of a phone that folds, on its side, is about 780 to 970 wide and less high; a tablet upright may be as wide, and keeps its drawer.
 // VI: Màn trong của điện thoại gập, khi nằm ngang, rộng chừng 780 tới 970 và thấp hơn thế; máy tính bảng dựng dọc có thể rộng bằng, và vẫn dùng ngăn kéo.
 const isBook = ({ width, height }: { width: number; height: number }) => width >= 780 && width < 1000 && width > height;

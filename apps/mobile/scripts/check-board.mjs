@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/board.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): các ô của bàn nằm ở đâu trên máy tính bảng, ô nào nhường chỗ cho
 // VI: bàn phím, trang nào dùng hết chỗ và những gì được đọc lại từ thiết bị.
 import assert from 'node:assert/strict';
-import { barsOf, BESIDE_FROM, boxesOf, EVEN, fills, GAP, hasBeside, isColumn, isTablet, keptFrom, keptOf, LEAST_TILE, listIn, listWidth, newestKept, overKeyboard, PAD, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
+import { barsOf, BESIDE_FROM, boxesOf, EVEN, fills, GAP, hasBeside, isColumn, isSide, isTablet, keptFrom, keptOf, LEAST_TILE, listIn, listWidth, newestKept, overKeyboard, PAD, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
 
 assert.equal(isTablet({ width: 900, height: 411 }), false, 'a phone on its side is no tablet');
 const tiles = [{ name: 'home' }, { name: 'session' }];
@@ -17,6 +17,11 @@ for (const [width, height] of [[932, 696], [816, 609], [832, 750], [970, 875]]) 
    assert.ok(width - 16 >= BESIDE_FROM, 'which then has room');
    assert.equal(hasBeside({ width: height, height: width }, tiles, 1), height >= 840, `${height} upright: a drawer unless as wide as before`);
 }
+// Both halves of a split fold use a phone's layout; only a real phone on its side puts the header in one row.
+// VI: Cả hai nửa khi chia đôi màn hình máy gập dùng bố cục điện thoại; chỉ điện thoại thật nằm ngang mới dồn đầu trang vào một hàng.
+for (const [width, height] of [[609, 400], [400, 609]]) assert.ok(!isSide({ width, height }) && !isTablet({ width, height }));
+for (const [width, height] of [[640, 360], [740, 360], [915, 412]]) assert.ok(isSide({ width, height }));
+
 // Three tiles or more, with two side by side: the list stays only while those keep the room for the keys of a terminal, as the tiles really lie.
 // VI: Từ ba ô, có hai ô nằm cạnh nhau: danh sách chỉ ở lại khi hai ô đó còn đủ chỗ cho hàng phím terminal, tính theo cách các ô thật sự nằm.
 for (const [width, height, stays] of [[932, 696, true], [816, 609, false], [832, 750, false], [970, 875, true]]) {

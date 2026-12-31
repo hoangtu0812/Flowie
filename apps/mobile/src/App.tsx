@@ -196,6 +196,13 @@ function Screens({ stack, left, width, shown, active }: { stack: Route[]; left: 
       const kept = new Set([...stack, ...(leaving ? [leaving.route] : [])].map(keyOf));
       for (const key of moves.keys()) if (!kept.has(key)) moves.delete(key);
    }, [stack, leaving, list]);
+   // A swipe may choose another tile, and leaves this one's page where the finger had it. VI: Cú vuốt có thể chọn ô khác, để lại trang của ô này ở chỗ ngón tay đã kéo tới.
+   useEffect(() => {
+      if (active) return;
+      dragged.current = 0;
+      setSwiping(false);
+      movesOf(top).side.setValue(0);
+   }, [active]);
    const now = useRef({ stack, width, left, spot, tablet, list });
    now.current = { stack, width, left, spot, tablet, list };
    const [pan] = useState(() => {
