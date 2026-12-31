@@ -37,7 +37,7 @@ import { CallerTokens } from './ai/caller-token';
 import { Chats, type ChatChange, type ChatRules } from './ai/chat';
 import { ChatMoves } from './ai/chat-move';
 import { placesOf as placesOfChats } from './ai/chat-place';
-import { defaultBaseRef, git, listWorktrees, needFolder, Problem, samePath } from './ai/git';
+import { gitWork, defaultBaseRef, git, listWorktrees, needFolder, Problem, samePath } from './ai/git';
 import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, type AutomationStart } from './ai/automations';
@@ -46,6 +46,8 @@ import { FlowAsk, speaksOfFlow } from './ai/flow-ask';
 import { FLOW_HINT } from './ai/orchestration-guide';
 import { BUILDERS, propose, readGuides } from './ai/flow-propose';
 import { FlowLogs } from './ai/flow-log';
+import { jobNamed, jobsOf, teamOf } from './ai/flow-jobs';
+import type { Agreed, JobSide, PmSide } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
@@ -657,8 +659,13 @@ function serve(home: string, appKey: string, pipe: string) {
    const sealKey = flowKey(join(home, 'flow-key'));
    const shelf = new FlowShelf(join(home, 'flows.json'), sealKey);
    const logs = new FlowLogs(join(home, 'flow-logs'), sealKey);
-   const flows = new FlowRuns(join(home, 'flow-runs.json'), sealKey, {
+   // The PMs of the rooms, whose own half comes with DTD-2428. Until then no room has one, so no job is led by Flowie.
+   // VI: Các PM của phòng, nửa còn lại nằm ở DTD-2428. Trước đó chưa phòng nào có PM, nên chưa việc nào do Flowie dẫn.
+   const pms: PmSide = { part: () => ({ pm: { agent: 'claude', state: 'new' }, plans: [] }), deskOf: () => undefined, note: () => {}, refit: () => {}, wake: () => {} };
+   const flows: FlowRuns = new FlowRuns(join(home, 'flow-runs.json'), sealKey, {
       git: (folder, ...args) => git(folder, ...args),
+      work: (folder, ...args) => gitWork(folder, args),
+      secret: isSecret,
       folderOf: (id) => worktreePath(id),
       worker: (id) => orchestration.workers().find((worker) => worker.id === id),
       stop: (id) => orchestration.halt(id),
@@ -681,6 +688,20 @@ function serve(home: string, appKey: string, pipe: string) {
          rooms.look();
       },
       log: (runId, entries) => logs.add(runId, entries),
+      window: () => watchers().length > 0,
+      open: async (prepared, brief, lead) => {
+         const place = flows.views().find(({ id }) => id === prepared.runId)!.worktreeId;
+         folders.set(place, worktreePath(place));
+         await orchestration.openStep(prepared, brief, lead, place);
+      },
+      goOn: (id, text) => orchestration.goOn(id, text),
+      lower: (id, mode) => {
+         const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
+         if (chatId) void chats.lower(chatId, mode).catch((cause: unknown) => console.error('[daemon] lowering a bot:', cause));
+      },
+      team: (desk) => rooms.teamOf(deskAt(desk)),
+      note: (desk, line) => pms.note(deskAt(desk), line),
+      wake: (desk, why, text, job) => pms.wake(deskAt(desk), why, text, job),
    });
    orchestration.flows = flows;
    // The desk of each repository, as last read from the app's file (savedWorkspace), so that a file that cannot be read for a moment takes no
@@ -689,11 +710,13 @@ function serve(home: string, appKey: string, pipe: string) {
    let deskOfRepo: Record<string, string> = {};
    const deskAt = (place: string) => deskFor({ deskOfRepo }, place);
    // The rooms of the desks (DTD-2329). VI: Phòng của các bàn (DTD-2329).
-   const rooms = new FlowRooms(join(home, 'flow-rooms.json'), sealKey, {
+   const rooms: FlowRooms = new FlowRooms(join(home, 'flow-rooms.json'), sealKey, {
       runs: () => flows.views().map((run) => ({ ...run, desk: deskAt(run.desk) })),
       deskOf: deskAt,
       cameFrom: (id) => flows.cameFrom(id),
-      start: (given) => startFlow(given, true),
+      start: (given) => (given.agreed ? startJob(given as Parameters<typeof startJob>[0]) : startFlow(given, true)),
+      pause: (runId, by) => flows.pause(runId, by),
+      resume: (runId, now) => flows.resume(runId, now),
       // A run is made with the app, which owns the worktrees. VI: Lần chạy được mở cùng với app, nơi quản lý worktree.
       open: () => watchers().length > 0,
       forget: (runId) => logs.drop(runId),
@@ -765,6 +788,66 @@ function serve(home: string, appKey: string, pipe: string) {
       return run;
    };
 
+   // A job that Flowie leads: in a worktree of its own, with the PM of its room for the chat its bots ask. No chat is opened for it.
+   // VI: Một việc do Flowie dẫn: trong worktree riêng, và chat mà các bot hỏi là PM của phòng. Không mở chat nào cho nó.
+   const startJob = async ({ agreed, flow, desk, queued }: { agreed: Pick<Agreed, 'plan' | 'consent'>; flow: Agreed['flow']; desk: string; queued: string }) => {
+      await flows.ready;
+      const lead = pms.part(desk).pm.chatId;
+      if (!lead) throw new Problem('Phòng này chưa có PM.', 'This room has no PM yet.');
+      const { task } = agreed.plan;
+      flows.mayLead({ ...agreed, flow }, desk);
+      const place = (await ask('worktree.create', [{ from: desk, name: [task.identifier, task.title].filter(Boolean).join(': ').slice(0, 60), fresh: true }])) as { id: string; path: string };
+      folders.set(place.id, place.path);
+      return flows.start({ flow, task, worktreeId: place.id, lead, desk, queued, agreed });
+   };
+   // What the PM's half may ask of the jobs (flow-pm.ts), and the window and the PM's commands with it. VI: Những gì nửa phía PM được hỏi về các việc (flow-pm.ts), và qua đó là cửa sổ cùng các lệnh của PM.
+   const jobsAt = (desk: string) => jobsOf(flows.views().filter((run) => deskAt(run.desk) === desk), rooms.waiting(desk));
+   const jobSide: JobSide = {
+      commands: async (desk, choice) => {
+         await rooms.setCommands(desk, choice);
+         flows.lowered(desk, deskAt);
+      },
+      facts: async (desk) => {
+         await Promise.all([flows.ready, rooms.ready]);
+         const [jobs, set] = [jobsAt(desk), rooms.teamOf(desk)];
+         const { flows: known } = await shelf.of(projectOf(desk), 'vi', await flowAgents());
+         return { most: rooms.mostOf(desk), ...(set.commands && { commands: set.commands }), team: teamOf(known, jobs, set), jobs };
+      },
+      begin: async (desk, agreed) => {
+         await Promise.all([flows.ready, rooms.ready]);
+         const { plan, flow, consent } = agreed;
+         if (!plan.job) throw new Problem('Kế hoạch chưa có mã việc.', 'The plan has no id for its job.');
+         if (rooms.waiting(desk).some(({ id }) => id === plan.job) || flows.cameFrom(plan.job)) return;
+         flows.mayLead(agreed, desk);
+         await rooms.give(desk, { task: plan.task, flow, desk, worktreeId: desk, agreed: { plan, consent } });
+      },
+   };
+   // `desk` is a place as the window knows it. A job with a chat of its own takes none of these. VI: `desk` là một nơi theo cách cửa sổ gọi. Việc có chat riêng dẫn thì không nhận lệnh nào trong số này.
+   const onJob = async (desk: string, id: string, what: 'pause' | 'resume' | 'first') => {
+      await Promise.all([flows.ready, rooms.ready]);
+      const job = jobsAt(desk).find((one) => one.id === id);
+      if (!job) throw new Problem('Không có việc này.', 'There is no such job.');
+      if (what === 'first') await rooms.first(desk, id);
+      else if (what === 'resume') await rooms.resume(desk, id);
+      else if (job.state === 'queue') throw new Problem('Việc này chưa bắt đầu nên không cần tạm dừng.', 'This job has not begun, so there is nothing to pause.');
+      else await flows.pause(id, 'person');
+      rooms.look();
+   };
+   orchestration.jobs = async (command, options, chatId) => {
+      const desk = chatId && pms.deskOf(chatId);
+      if (!desk) throw new Problem('Chỉ PM của một phòng dùng được lệnh này.', 'Only the PM of a room can use this command.');
+      await Promise.all([flows.ready, rooms.ready]);
+      const job = jobNamed(jobsAt(desk), options.id);
+      const what = command.slice('job.'.length);
+      if (what === 'tell') {
+         const step = String(options.step ?? '');
+         if (!job.steps.some(({ id }) => id === step)) throw new Problem('Không có bước này.', `Name the step with --step: ${job.steps.map(({ id }) => id).join(', ')}.`);
+         await flows.tell(job.id, step, options.text, 'pm');
+      } else if (what === 'pause' || what === 'resume' || what === 'first') await onJob(desk, job.id, what);
+      const now = jobNamed(jobsAt(desk), job.id);
+      return now.state === 'queue' ? `${now.task.identifier ?? now.id} waits in the queue, number ${now.place}${now.problem ? `: ${now.problem.en}` : ''}.` : `${now.paused ? 'This job is paused.\n' : ''}${flows.words(now.id)}`;
+   };
+
    // A task given to a desk, by the person in the app or by a chat they asked (flow-ask.ts). VI: Một task giao cho bàn, do người dùng trong app hoặc do chat họ đã nhờ (flow-ask.ts).
    // `place` is a worktree or a desk: the task waits in the room of its project, and starts from the worktree in `wanted`, otherwise from `place`.
    // VI: `place` là một worktree hoặc một bàn: task chờ ở phòng của dự án, và bắt đầu từ worktree nêu trong `wanted`, không có thì từ `place`.
@@ -775,6 +858,7 @@ function serve(home: string, appKey: string, pipe: string) {
       const chat = typeof wanted.chatId === 'string' ? chats.stateOf(wanted.chatId) : undefined;
       return rooms.give(desk, { worktreeId: place, ...(chat && { agent: chat.agent, permissionMode: chat.permissionMode, model: chat.model, effort: chat.effort }), ...wanted, desk });
    };
+   const roomAt = (desk: unknown) => (worktreePath(String(desk)), deskAt(String(desk)));
    const gitRepos = () => (savedWorkspace().repos ?? []).filter(({ kind }) => kind !== 'folder');
    const flowAsk = new FlowAsk({
       chat: (chatId) => {
@@ -1112,6 +1196,23 @@ function serve(home: string, appKey: string, pipe: string) {
       'flow.next': (desk) => rooms.next(deskAt(String(desk))),
       'flow.unqueue': (desk, id) => rooms.remove(deskAt(String(desk)), String(id)),
       'flow.most': (desk, most) => (desk === DESK || worktreePath(String(desk)), rooms.setMost(deskAt(String(desk)), Number(most))),
+      // The room of a project's PM: only the window calls these (PM_CALLS in ai/flow-plan.ts). VI: Phòng PM của một dự án: chỉ cửa sổ gọi được (PM_CALLS trong ai/flow-plan.ts).
+      'pm.rooms': async () => {
+         const desks = [...new Set((savedWorkspace(), gitRepos()).map(({ id }) => deskOfRepo[id]).filter((desk) => desk !== undefined))];
+         return Promise.all(desks.map(async (desk) => ({ desk, ...pms.part(desk), ...(await jobSide.facts(desk)) })));
+      },
+      'pm.team': async (desk, role, set) => {
+         await rooms.setRole(roomAt(desk), String(role), set);
+         flows.lowered(roomAt(desk), deskAt);
+         pms.refit(roomAt(desk));
+      },
+      'pm.commands': async (desk, choice) => {
+         await jobSide.commands(roomAt(desk), choice);
+         pms.refit(roomAt(desk));
+      },
+      'pm.pause': (desk, job) => onJob(roomAt(desk), String(job), 'pause'),
+      'pm.resume': (desk, job) => onJob(roomAt(desk), String(job), 'resume'),
+      'pm.first': (desk, job) => onJob(roomAt(desk), String(job), 'first'),
       'orch.workers': () => orchestration.shown(),
       'orch.prepared': (worktreeId, setup) => orchestration.prepared(String(worktreeId), setup as Setup),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),

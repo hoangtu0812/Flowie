@@ -30,10 +30,11 @@ after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 const DESK = 'repo::C:/work/shop';
 const soon = () => new Promise((done) => setTimeout(done, 20));
 const refused = (promise, words) => assert.rejects(promise, (cause) => words.test(cause.en) || assert.fail(`refused for another reason: ${cause.en}`));
-function begin() {
+// One at a time unless a test says otherwise; a new room has two places. VI: Mỗi lúc một task trừ khi bài thử nói khác; phòng mới có hai chỗ.
+async function begin(most = 1) {
    const home = join(folder, `h${(count += 1)}`);
    mkdirSync(home);
-   const all = { runs: [], began: [], dropped: [], open: true, deskOf: (desk) => desk, file: join(home, 'rooms.json') };
+   const all = { calls: [], runs: [], began: [], dropped: [], open: true, deskOf: (desk) => desk, file: join(home, 'rooms.json') };
    const host = {
       runs: () => all.runs.map((run) => ({ ...run, desk: all.deskOf(run.desk) })),
       deskOf: (desk) => all.deskOf(desk),
@@ -49,6 +50,14 @@ function begin() {
       open: () => all.open,
       forget: (id) => all.dropped.push(id),
       changed: () => {},
+      pause: async (id, by) => {
+         all.calls.push(['pause', id, by]);
+         all.runs = all.runs.map((run) => (run.id === id ? { ...run, paused: by } : run));
+      },
+      resume: async (id, now = true) => {
+         all.calls.push(['resume', id, now]);
+         all.runs = all.runs.map((run) => (run.id === id ? { ...run, paused: now ? undefined : 'room' } : run));
+      },
    };
    all.again = () => (all.it = new rooms.FlowRooms(all.file, Promise.resolve('k'.repeat(40)), host));
    all.again();
@@ -61,11 +70,12 @@ function begin() {
       await soon();
       await soon();
    };
+   if (most !== 2) await all.it.setMost(DESK, most);
    return all;
 }
 
 test('one task runs at a time and the next begins by itself; two or three may run when the person says so', async () => {
-   const room = begin();
+   const room = await begin();
    assert.equal((await room.give('one')).run.id, 'r1');
    assert.ok((await room.give('two')).waiting);
    await room.give('three');
@@ -83,7 +93,7 @@ test('one task runs at a time and the next begins by itself; two or three may ru
 });
 
 test('after a stop or a failure the queue waits for the person, and a failed task takes no place', async () => {
-   const room = begin();
+   const room = await begin();
    await room.give('one');
    await room.give('two');
    await room.give('three');
@@ -109,7 +119,7 @@ test('after a stop or a failure the queue waits for the person, and a failed tas
 });
 
 test('a task that cannot begin says why and is not tried again by itself; one taken off never runs', async () => {
-   const room = begin();
+   const room = await begin();
    room.fails = true;
    await assert.rejects(room.give('one'), /already/);
    assert.deepEqual(room.waits(), []);
@@ -133,7 +143,7 @@ test('a task that cannot begin says why and is not tried again by itself; one ta
 });
 
 test('the queue is there after a restart, waits while the app is closed, and no task begins twice', async () => {
-   const room = begin();
+   const room = await begin();
    await room.give('one');
    await room.give('two');
    await room.give('three');
@@ -165,7 +175,7 @@ test('the queue is there after a restart, waits while the app is closed, and no 
 });
 
 test('a queue an agent wrote into the file never runs, and the file is kept aside', async () => {
-   const room = begin();
+   const room = await begin();
    await room.give('one');
    await room.give('two');
    const saved = JSON.parse(readFileSync(room.file, 'utf8'));
@@ -178,7 +188,7 @@ test('a queue an agent wrote into the file never runs, and the file is kept asid
 });
 
 test('a desk keeps its last fifty tasks, and the log of one that falls off goes with it', async () => {
-   const room = begin();
+   const room = await begin();
    await soon();
    room.runs = Array.from({ length: 53 }, (_, at) => ({ id: `r${at}`, desk: DESK, task: { title: `${at}` }, flow: { name: 'x' }, worktreeId: DESK, lead: 'l', state: 'done', startedAt: 0, endedAt: 1000 + at }));
    room.it.look();
@@ -213,7 +223,7 @@ test('the log of a run is only added to, and shows no line that Flowie did not w
 
 test('the rooms of worktrees that are one desk now become one, in the order the tasks were given, and nothing runs twice (DTD-2400)', async () => {
    const [SIDE, OTHER] = ['repo::C:/work/shop-side', 'lib::C:/work/lib'];
-   const room = begin();
+   const room = await begin();
    const flowOf = flow.sampleFlows('en', ['claude'])[0];
    const give = async (desk, title) => (await room.it.give(desk, { flow: flowOf, task: { title }, desk }), await new Promise((done) => setTimeout(done, 5)));
    await room.it.setMost(DESK, 2);
@@ -248,7 +258,7 @@ test('the rooms of worktrees that are one desk now become one, in the order the 
 
 test('a task that went wrong holds the joined queue until the person goes past it (DTD-2400)', async () => {
    const SIDE = 'repo::C:/work/shop-side';
-   const room = begin();
+   const room = await begin();
    await room.give('one');
    await room.give('two');
    await room.it.give(SIDE, { flow: flow.sampleFlows('en', ['claude'])[0], task: { title: 'side' }, desk: SIDE });
@@ -260,4 +270,142 @@ test('a task that went wrong holds the joined queue until the person goes past i
    await soon();
    await soon();
    assert.deepEqual([room.view().held, room.waits(), room.runs.at(-1).task.title], [undefined, [], 'two']);
+});
+
+/* ---- jobs that Flowie leads (DTD-2427) ---- */
+const settle = async () => {
+   for (let i = 0; i < 6; i += 1) await soon();
+};
+// A job given as the PM's half does (daemon.ts); its run has the id of the job. VI: Một việc giao như nửa phía PM làm (daemon.ts); lần chạy của nó mang mã của việc.
+async function jobs() {
+   const all = await begin(2);
+   const given = flow.sampleFlows('en', ['claude'])[0];
+   all.job = (id, more = {}) => all.it.give(DESK, { flow: given, task: { title: id }, desk: DESK, agreed: { plan: { job: id, ...more }, consent: {} } });
+   all.look = async () => {
+      // The runs of agreed jobs are led, under their own id. VI: Lần chạy của việc đã đồng ý là do Flowie dẫn, theo mã riêng.
+      all.runs = all.runs.map((run) => (run.given?.agreed ? { ...run, id: run.given.queued, led: true, steps: run.steps ?? [] } : run));
+      all.it.look();
+      await settle();
+      all.runs = all.runs.map((run) => (run.given?.agreed ? { ...run, id: run.given.queued, led: true, steps: run.steps ?? [] } : run));
+   };
+   all.set = async (id, more) => {
+      all.runs = all.runs.map((run) => (run.id === id ? { ...run, ...more } : run));
+      await all.look();
+   };
+   all.running = () => all.runs.filter((run) => !run.endedAt && !run.paused && !run.rests).map(({ id }) => id);
+   all.queue = () => all.it.waiting(DESK).map(({ id }) => id);
+   return all;
+}
+
+test('two jobs run side by side; the same id twice is one job; stopping one holds nobody up', async () => {
+   const all = await jobs();
+   for (const id of ['a', 'b', 'c', 'd', 'c', 'a']) {
+      await all.job(id);
+      await all.look();
+   }
+   assert.deepEqual([all.view().most, all.running(), all.queue()], [2, ['a', 'b'], ['c', 'd']]);
+   await all.set('a', { state: 'stopped', endedAt: 5 });
+   assert.deepEqual([all.view().held, all.running(), all.queue()], [undefined, ['b', 'c'], ['d']]);
+});
+
+test('a job that only waits for the yes to a deploy, or that is paused, takes no place, and goes on when the person lets it', async () => {
+   const all = await jobs();
+   for (const id of ['a', 'b', 'c', 'd']) {
+      await all.job(id);
+      await all.look();
+   }
+   await all.set('a', { rests: true });
+   assert.deepEqual([all.running(), all.queue()], [['b', 'c'], ['d']]);
+   await all.set('a', { rests: undefined });
+   assert.deepEqual(all.running(), ['a', 'b', 'c'], 'it goes on beside the others');
+   await all.set('b', { paused: 'person' });
+   assert.deepEqual([all.running(), all.queue()], [['a', 'c'], ['d']]);
+   // No place now: it waits for one, before the queue. VI: Lúc này hết chỗ: nó đợi chỗ, đứng trước hàng chờ.
+   await all.it.resume(DESK, 'b');
+   await all.look();
+   assert.deepEqual([all.calls.at(-1), all.running()], [['resume', 'b', false], ['a', 'c']]);
+   await all.set('a', { state: 'done', endedAt: 5 });
+   assert.deepEqual([all.running(), all.queue()], [['b', 'c'], ['d']]);
+});
+
+test('a job put first takes the place of the newest one, which goes on by itself later; one being deployed is left alone', async () => {
+   const all = await jobs();
+   for (const id of ['a', 'b', 'c', 'd']) {
+      await all.job(id);
+      await all.look();
+   }
+   await all.it.first(DESK, 'd');
+   await all.look();
+   assert.deepEqual([all.runs.find(({ id }) => id === 'b').paused, all.running(), all.queue()], ['room', ['a', 'd'], ['c']]);
+   await all.set('a', { state: 'done', endedAt: 5 });
+   assert.deepEqual([all.running(), all.queue()], [['b', 'd'], ['c']]);
+   for (const id of ['b', 'd']) await all.set(id, { steps: [{ kind: 'dep', state: 'run' }] });
+   await all.it.first(DESK, 'c');
+   await all.look();
+   assert.deepEqual([all.running(), all.queue()], [['b', 'd'], ['c']]);
+   await all.set('d', { state: 'done', endedAt: 6 });
+   assert.deepEqual([all.running(), all.queue()], [['b', 'c'], []]);
+});
+
+test('a job waits for the one it comes after, and one that cannot begin keeps its reason and lets the next go', async () => {
+   const all = await jobs();
+   await all.job('a');
+   await all.look();
+   await all.job('b', { after: 'a' });
+   await all.look();
+   await all.job('c');
+   await all.look();
+   assert.deepEqual([all.running(), all.queue()], [['a', 'c'], ['b']]);
+   await all.set('a', { state: 'done', endedAt: 5 });
+   assert.deepEqual([all.running(), all.queue()], [['c', 'b'], []]);
+   all.fails = true;
+   await all.job('x');
+   await all.set('b', { state: 'done', endedAt: 6 });
+   assert.match(all.it.waiting(DESK)[0].problem.en, /branch is there already/);
+   all.fails = false;
+   await all.job('y');
+   await all.look();
+   assert.deepEqual([all.running(), all.queue()], [['c', 'y'], ['x']]);
+   await all.set('y', { state: 'done', endedAt: 7 });
+   assert.deepEqual(all.queue(), ['x'], 'not tried again by itself');
+   await all.it.resume(DESK, 'x');
+   await all.look();
+   assert.deepEqual(all.running(), ['c', 'x']);
+});
+
+test('the team and the choice of how commands run are kept with the seal, and nothing else gets in', async () => {
+   const all = await jobs();
+   await all.it.setRole(DESK, 'code-2', { agent: 'codex', model: ' m ', access: 'ask', more: 1 });
+   await all.it.setCommands(DESK, 'alone');
+   assert.deepEqual(all.it.teamOf(DESK), { team: { 'code-2': { agent: 'codex', model: 'm', access: 'ask' } }, commands: 'alone' });
+   for (const role of ['gate', 'boss', '__proto__', 'code-0']) await refused(all.it.setRole(DESK, role, {}), /no such bot/);
+   await refused(all.it.setRole(DESK, 'code', { access: 'everything' }), /cannot be used/);
+   await refused(all.it.setCommands(DESK, 'full'), /no such choice/);
+   all.again();
+   await all.it.ready;
+   assert.equal(all.it.teamOf(DESK).commands, 'alone');
+   const saved = JSON.parse(readFileSync(all.file, 'utf8'));
+   writeFileSync(all.file, JSON.stringify({ ...saved, rooms: saved.rooms.replace('"access":"ask"', '"access":"full"') }));
+   all.again();
+   await all.it.ready;
+   assert.deepEqual(all.it.teamOf(DESK), { team: {}, commands: undefined }, 'a file changed outside Flowie grants nothing');
+   await all.it.setRole(DESK, 'code', { access: 'ask' });
+   await all.it.setRole(DESK, 'code', {});
+   assert.deepEqual(all.it.teamOf(DESK).team, {});
+});
+
+test('a queue of 0.59.0 goes on after the update with one at a time as it had, and its file is kept once', async () => {
+   const all = await begin();
+   await all.give('one');
+   await all.give('two');
+   const { v, ...old } = JSON.parse(readFileSync(all.file, 'utf8'));
+   assert.equal(v, 2);
+   const text = JSON.stringify(old);
+   writeFileSync(all.file, text);
+   all.again();
+   await all.it.ready;
+   assert.equal(readFileSync(`${all.file}.before-pm`, 'utf8'), text);
+   assert.deepEqual([all.view().most, all.waits()], [1, ['two']]);
+   await all.end('r1');
+   assert.deepEqual([all.waits(), all.runs.at(-1).task.title], [[], 'two']);
 });

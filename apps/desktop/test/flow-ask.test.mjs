@@ -93,6 +93,8 @@ test('written plainly, the run begins at once and this chat leads it', async () 
 });
 
 test('a second task waits in the queue of the desk, and the agent is told so', async () => {
+   // One at a time, as the person sets it. VI: Mỗi lúc một task, như người dùng đặt.
+   await callDaemon(work.profile, work.app, 'flow.most', (await runs())[0].desk, 1);
    await write(second, 'chạy quy trình cho việc sắp xếp đơn hàng', 'flowie run start --task "sắp xếp đơn hàng"');
    const { failed, content } = await answered();
    assert.ok(!failed && /waits in the queue of this desk, with 0 before it/.test(content), content);
