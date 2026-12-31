@@ -14,6 +14,7 @@ import { listenToFlows, refreshFlows } from './flows';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
 import { followFinished } from './finished';
+import { followPlaces } from './moves';
 import { listenToTiles } from './tile-actions';
 import { tellUpgrade } from './upgrade';
 import { listenForQuit } from './edits';
@@ -128,6 +129,7 @@ addEventListener('DOMContentLoaded', () => {
    );
    listenToTiles();
    followFinished();
+   followPlaces();
    listenToFlows();
    void load().then(() => {
       tellUpgrade();

@@ -23,7 +23,8 @@ type Work = { mode: number; blob: string };
 type Side = { index?: Entry; work?: Work };
 // Where it is left it goes from `from` to `left`; where it arrives, from `before` to `after`.
 // VI: Ở nơi đi, file đổi từ `from` sang `left`; ở nơi đến, từ `before` sang `after`.
-type Carried = { path: string; from: Side; left: Side; before: Side; after: Side };
+// `named`: only its name was staged (`git add -N`); it arrives as a new file. VI: `named`: chỉ mới stage tên của nó (`git add -N`); nó tới nơi như một file mới.
+type Carried = { path: string; from: Side; left: Side; before: Side; after: Side; named?: true };
 export type Carry = { from: string; to: string; fromHead: string; toHead: string; files: Carried[] };
 
 export type Uncommitted = { path: string; status: string; was?: string };
@@ -65,7 +66,7 @@ export async function uncommitted(root: string): Promise<Uncommitted[]> {
    return files;
 }
 
-const headOf = (root: string) => git(root, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '');
+export const headOf = (root: string) => git(root, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '');
 const store = (root: string, bytes: Buffer) => gitBytes(root, ['hash-object', '-w', '--no-filters', '--stdin'], bytes).then((out) => out.toString().trim());
 const bytesOf = (root: string, blob: string) => gitBytes(root, ['cat-file', 'blob', blob]);
 // Git does not wait for the disk to have a loose object unless it is told to, and the journal relies on these. The second name is the
@@ -179,13 +180,14 @@ export async function plan(from: string, to: string, chosen: string[]): Promise<
    const wanted = new Set(chosen);
    const files = [...new Set(changed.filter(({ path }) => wanted.has(path)).flatMap(({ path, was }) => (was ? [was, path] : [path])))];
    for (const file of files) inside(from, file);
-   const [fromHead, toHead, here, there, status, hidden] = await Promise.all([
+   const [fromHead, toHead, here, there, status, hidden, onlyNames] = await Promise.all([
       headOf(from),
       headOf(to),
       look(from, files),
       look(to, files),
       named(to, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all'], files),
       named(to, ['ls-files', '-v', '-z'], files),
+      named(from, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A'], files),
    ]);
    const dirty = new Set(status.map((line) => line.slice(3)));
    // Files git was told not to look at (`assume-unchanged`, a sparse checkout): it would not say that they changed.
@@ -208,13 +210,15 @@ export async function plan(from: string, to: string, chosen: string[]): Promise<
       if (!other.head && other.work) return not('taken');
       if (dirty.has(path) || (other.head && !other.work)) return not('dirty');
       if ([one.head, one.index, one.work, other.head].some((some) => some && big.has(some.blob))) return not('big');
-      const index = await merged(to, other.head, one.head, one.index);
-      const work = sameEntry(one.clean, one.index) ? index : await merged(to, other.head, one.head, one.clean);
+      // Git keeps an empty file under a name staged alone. VI: Git giữ một file rỗng dưới cái tên chỉ mới stage tên.
+      const justNamed = onlyNames.includes(path);
+      const index = justNamed ? other.head : await merged(to, other.head, one.head, one.index);
+      const work = !justNamed && sameEntry(one.clean, one.index) ? index : await merged(to, other.head, one.head, one.clean);
       if (index === CONFLICT || work === CONFLICT) return not('conflict');
       try {
          const left = sameEntry(one.clean, one.head) ? one.work : one.head && (await laid(from, path, one.head, one.work));
          const after = sameEntry(work, other.head) ? other.work : sameEntry(work, one.clean) && sameEntry(one.head, other.head) ? one.work : work && (await laid(to, path, work, other.work ?? one.work));
-         return { path, from: { index: one.index, work: one.work }, left: { index: one.head, work: left }, before: { index: other.index, work: other.work }, after: { index, work: after } };
+         return { path, from: { index: one.index, work: one.work }, left: { index: one.head, work: left }, before: { index: other.index, work: other.work }, after: { index, work: after }, ...(justNamed && { named: true as const }) };
       } catch {
          // Git could not write out what it keeps, as a large file it has yet to download. VI: Git không ghi ra được bản nó giữ, như file lớn còn phải tải về.
          return not('kind');
@@ -239,7 +243,7 @@ function blobNow(full: string, like: string) {
 const changedNow = (path: string) =>
    new Problem(`${path} vừa thay đổi đúng lúc đang chuyển, nên đã dừng lại. Hãy thử lại.`, `${path} changed while it was being moved, so the move stopped. Try again.`);
 
-type Step = { path: string; was: Side; now: Side };
+type Step = { path: string; was: Side; now: Side; named?: boolean };
 // `begins` hears of a file right before it is changed, so one that failed halfway is never taken for one that was not touched.
 // VI: `begins` được báo về một file ngay trước khi file bị đổi, nên file hỏng giữa chừng không bao giờ bị coi là chưa đụng tới.
 async function writeWork(root: string, steps: Step[], begins?: (path: string) => void) {
@@ -273,8 +277,13 @@ async function writeWork(root: string, steps: Step[], begins?: (path: string) =>
 async function writeIndex(root: string, steps: Step[]) {
    const todo = steps.filter(({ was, now }) => (was.index || now.index) && !(sameEntry(was.index, now.index) && sameWork(was.work, now.work)));
    if (todo.length) {
-      const lines = todo.map(({ path, was, now }) => `${now.index?.mode ?? '0'} ${now.index?.blob ?? '0'.repeat(was.index!.blob.length)}\t${path}\0`);
+      const lines = todo.map(({ path, was, now, named }) => {
+         const entry = named ? undefined : now.index;
+         return `${entry?.mode ?? '0'} ${entry?.blob ?? '0'.repeat((was.index ?? now.index)!.blob.length)}\t${path}\0`;
+      });
       await gitBytes(root, ['update-index', '-z', '--index-info'], Buffer.from(lines.join('')));
+      const names = todo.filter(({ named }) => named).map(({ path }) => path);
+      if (names.length) await gitBytes(root, ['--literal-pathspecs', 'add', '-f', '--intent-to-add', '--pathspec-from-file=-', '--pathspec-file-nul'], Buffer.from(names.join('\0')));
    }
    await git(root, 'update-index', '-q', '--refresh').catch(() => {});
 }
@@ -348,7 +357,7 @@ export async function putBack({ from, to, fromHead, toHead, files }: Carry, unto
       const index: Step[] = [];
       for (const file of some) {
          const one = seen.get(file.path)!;
-         const step = { path: file.path, was: file[was], now: file[now] };
+         const step = { path: file.path, was: file[was], now: file[now], named: file.named && now === 'from' };
          const at = (side: Side) => sameWork(one.work, side.work);
          const staged = (side: Side) => sameEntry(one.index, side.index);
          if (one.why) stuck.add(file.path);

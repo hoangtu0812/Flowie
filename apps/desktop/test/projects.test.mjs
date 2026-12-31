@@ -201,6 +201,13 @@ test('a branch is deleted from the branches of its project after the usual quest
    assert.ok(existsSync(join(work.folder, 'banner', 'draft.txt')));
    await branchMenu(pane(), 'banner');
    await pane().getByRole('button', { name: 'Delete worktree…' }).click();
+   await dialog().getByText('1 uncommitted file(s) will be lost.').waitFor();
+   // Written while the question is open: said, and asked about again. VI: Được ghi trong lúc đang hỏi: phải nói ra và hỏi lại.
+   await writeFile(join(work.folder, 'banner', 'late.txt'), 'not committed');
+   await dialog().getByRole('button', { name: 'Delete', exact: true }).click();
+   await dialog().getByRole('alert').getByText(/^Not deleted/).waitFor();
+   await dialog().getByText('2 uncommitted file(s) will be lost.').waitFor();
+   assert.ok(existsSync(join(work.folder, 'banner', 'late.txt')));
    await dialog().getByRole('button', { name: 'Delete', exact: true }).click();
    await until('the folder gone', () => !existsSync(join(work.folder, 'banner')), 30_000);
    await until('it left the branches', async () => (await branchRow(pane(), 'banner').count()) === 0);
