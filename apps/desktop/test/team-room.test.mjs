@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
+import { callDaemon, contentSize, goToDesk, openMenu, until } from './wait.mjs';
 
 let work, bin, hold;
 const tile = () => work.pane.locator('[data-flow]:visible');
@@ -226,6 +226,10 @@ test('the next task waits in the queue; a stop holds it, and the dialog says so 
 test('two tasks have a tab each, with words not sent of their own, and what was said earlier stays over them', async () => {
    const { pane } = work;
    if (!(await tile().count())) await open();
+   // The sessions of the first task took the place of the tile that was closed, so the room has the desk to itself for this.
+   // VI: Các phiên của task đầu đã thế chỗ ô vừa đóng, nên ở đây phòng được chiếm cả bàn.
+   await pane.getByRole('button', { name: 'Zoom the tile in front' }).click();
+   await side().waitFor();
    await call('flow.most', work.worktreeId, 2);
    await button('Give a task').click();
    await give('KV-3: Sort the orders');
@@ -243,7 +247,7 @@ test('two tasks have a tab each, with words not sent of their own, and what was 
    assert.equal(await input().inputValue(), 'for three');
    await feed().locator('[data-task]').getByText('Cancel an order').waitFor();
    // Narrow, the details take the place of the room. VI: Khi hẹp, phần chi tiết thế chỗ phòng.
-   await contentSize(work.app, pane, 820, 800);
+   await contentSize(work.app, pane, 760, 800);
    await side().waitFor({ state: 'detached' });
    await button('Members and details').click();
    await side().waitFor();
@@ -266,7 +270,7 @@ test('a step that fails is said in the room, which stays on the task, and the PM
 
 test('the shared desk has a room of its own', async () => {
    const { pane } = work;
-   await pane.getByRole('button', { name: 'Shared desk' }).first().click();
+   await goToDesk(pane, 'Shared desk');
    await open();
    await tile().locator('[data-resting]').waitFor();
    await tile().locator('[data-team-tasks]').getByText('The team of Shared desk').waitFor();

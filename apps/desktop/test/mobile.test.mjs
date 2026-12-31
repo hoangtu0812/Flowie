@@ -631,6 +631,8 @@ test('the phone sees the desk on the computer with its tiles, the last lines of 
    assert.equal(older.worktrees.some((one) => 'tiles' in one), false, 'an older phone gets what it always got');
    const shellPlace = (await homeOf()).worktrees.find(({ name }) => name === 'Shell-work').id;
    const shell = async () => (await homeOf()).worktrees.find(({ id }) => id === shellPlace);
+   // One desk for the project: its tile may have gone to the shelf for what was opened since. VI: Cả dự án một bàn: ô của nó có thể đã vào khay để nhường chỗ cho thứ mở sau.
+   await goToDesk(pane, 'Shell-work');
    await until('its tiles', async () => (await shell()).tiles?.includes(paired.shell.id));
    assert.equal((await shell()).front, paired.shell.id);
    const chat = (await homeOf()).worktrees.find(({ id }) => id === paired.worktree).tabs.find(({ chatId }) => chatId === paired.chat.chatId);

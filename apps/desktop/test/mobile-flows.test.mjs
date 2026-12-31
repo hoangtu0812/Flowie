@@ -108,6 +108,8 @@ test('a phone saves the flows of a project and has one proposed, by the same rul
    const { pane } = work;
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   // Beside the other tiles of the project the room is narrow, and its details are behind a button. VI: Đứng cạnh các ô khác của dự án thì phòng hẹp, và phần chi tiết nằm sau một nút.
+   if (!(await pane.locator('[data-room-side]:visible').count())) await pane.locator('[data-flow]:visible').getByRole('button', { name: 'Members and details', exact: true }).click();
    await pane.getByRole('button', { name: 'Set up the team and the flows', exact: true }).click();
    await pane.locator('[data-flow-tab]').first().click();
    await pane.locator('[data-flow-tab]').getByText('Short', { exact: true }).waitFor();
