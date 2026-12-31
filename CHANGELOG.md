@@ -32,6 +32,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Tests of Flowie Desktop only: the Chat tests wait until a sent message is confirmed on the screen before they read it. (DTD-2420, #809)
+  VI: Chỉ ở bài thử của Flowie Desktop: các bài thử Chat đợi tin đã gửi được xác nhận trên màn hình rồi mới đọc.
 - Tests of Flowie Desktop only: a test of General settings no longer fails on a slow computer by opening the gear's menu while the list it stands in is closing. The app does not change. (#797)
   VI: Chỉ test của Flowie Desktop: một bài thử trang Cài đặt chung không còn hỏng trên máy chậm vì mở menu bánh răng lúc danh sách chứa nó đang đóng. App không đổi.
 
