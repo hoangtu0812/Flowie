@@ -25,7 +25,6 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: desk mà một tab đang hiện và worktree mà nó làm việc nay được phân biệt ở mọi nơi trong app, để một bản sau cho mỗi dự án một desk chung cho mọi worktree. Hiện chưa có gì khác về hình thức hay cách dùng, và dữ liệu đã lưu không đổi. (DTD-2400, #780)
 - Flowie Desktop: layouts saved with a desk for each worktree turn into one desk for each project without closing a chat, a terminal or a file, and the desk follows its repositories when they join or leave a project. A copy of the old layout is kept, and an older Flowie Desktop still shows the same desks. (DTD-2400)
   VI: Flowie Desktop: bố cục đã lưu theo kiểu mỗi worktree một desk chuyển thành mỗi dự án một desk mà không đóng chat, terminal hay file nào, và desk đi theo các repository khi chúng vào hoặc rời một dự án. Bố cục cũ có một bản sao, và bản Flowie Desktop cũ vẫn hiện đúng các desk đó. (DTD-2400)
-
 - Flowie Desktop: a task given from any branch waits in the one queue of its project, and the queues of its branches are joined in the order the tasks were given. Nothing starts again by itself, and a copy of the old queues is kept. After going back to an older version, and until the sessions left at work by the update have ended, a task may start while one of another branch still runs. (DTD-2400)
   VI: Flowie Desktop: task giao từ bất kỳ nhánh nào cũng chờ trong một hàng chờ của dự án, và hàng chờ của các nhánh được gộp theo thứ tự đã giao. Không task nào tự chạy lại, và hàng chờ cũ có một bản sao. Nếu quay về bản cũ, hoặc khi các phiên đang chạy dở lúc cập nhật chưa xong, có thể có task bắt đầu trong khi task của nhánh khác còn chạy. (DTD-2400)
 - A paired phone can open a chat, Git, files and tasks on the main branch of every project, also when nothing is open there on the computer. It refuses to open anything in a worktree whose folder is gone, and shows a branch an agent switched to as soon as its turn ends. Phone apps already installed keep one desk for each branch. (DTD-2400)
@@ -37,8 +36,23 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: when the folder of a worktree was deleted outside the app, a chat or a terminal there says so instead of starting an agent in a folder that is gone. The chat, and what the terminal last showed, can still be read. (DTD-2400)
   VI: Flowie Desktop: khi thư mục của một worktree đã bị xoá ngoài app, chat và terminal ở đó báo rõ thay vì mở agent ở thư mục không còn. Chat và những gì terminal hiện lần cuối vẫn đọc được. (DTD-2400)
-- Flowie Desktop: a git submodule, or a repository whose git files are kept in another folder, now opens in its own folder, also inside WSL. Its files, chats and terminals used to open among git's own files. Tabs left open there are not shown any more; open those chats again from Session history, with all projects shown. (DTD-2400, #781)
-  VI: Flowie Desktop: git submodule, hoặc repository để file của git ở thư mục khác, nay mở đúng thư mục của nó, kể cả trong WSL. Trước đây file, chat và terminal của nó mở nhầm vào chỗ git giữ file riêng. Các tab còn mở ở chỗ cũ không hiện nữa; hãy mở lại các chat đó từ Lịch sử phiên, chọn xem mọi dự án. (DTD-2400, #781)
+
+## [0.48.0] — 2026-12-31 14:26 +07
+
+### Added
+
+- Chat with your colleagues inside Flowie Desktop. A Chat button beside Activity, Automations and Mobile opens the chat of Flowie web and shows how many messages are unread. The first time you enter your server's address and sign in, with Microsoft too; after that the app connects by itself when it opens. Nothing connects before you sign in, and Sign out of Chat in the gear menu ends it and clears the session from the computer. The computer tells you of a direct message or a mention, never with the message's words; a switch in Settings › Notifications turns that off. With a server older than v0.47.0, browser notifications must also be on in your Flowie account. If they are on there, Flowie's Inbox notices show too while Chat is out of sight. The chat page gets no camera, microphone or location. Needs a new Desktop version; no server change. (DTD-2335, #779, 86b4972e)
+  VI: Nhắn tin với đồng nghiệp ngay trong Flowie Desktop. Nút Chat cạnh Activity, Automations và Mobile mở trang chat của Flowie web và hiện số tin chưa đọc. Lần đầu bạn nhập địa chỉ máy chủ rồi đăng nhập, kể cả bằng Microsoft; các lần sau app tự kết nối khi mở. Chưa đăng nhập thì không có kết nối nào; mục Đăng xuất Chat trong menu bánh răng sẽ ngắt kết nối và xoá phiên khỏi máy. Máy tính báo khi có tin riêng hoặc tin nhắc tên bạn, không kèm nội dung tin; tắt được ở Settings › Thông báo. Với máy chủ cũ hơn v0.47.0, tài khoản Flowie còn phải bật thông báo trình duyệt. Nếu tài khoản đang bật mục đó thì thông báo Inbox của Flowie cũng hiện khi Chat đang khuất. Trang chat không dùng được camera, micro hay vị trí. Cần bản Desktop mới; máy chủ không đổi.
+
+### Fixed
+
+- Flowie Desktop: a git submodule, or a repository whose git files are kept in another folder, now opens in its own folder, also inside WSL. Its files, chats and terminals used to open among git's own files. Tabs left open there are not shown any more; open those chats again from Session history, with all projects shown. (DTD-2400, #781, 22315b93)
+  VI: Flowie Desktop: git submodule, hoặc repository để file của git ở thư mục khác, nay mở đúng thư mục của nó, kể cả trong WSL. Trước đây file, chat và terminal của nó mở nhầm vào chỗ git giữ file riêng. Các tab còn mở ở chỗ cũ không hiện nữa; hãy mở lại các chat đó từ Lịch sử phiên, chọn xem mọi dự án. (DTD-2400, #781, 22315b93)
+
+### Security
+
+- Flowie Desktop encrypts new cookies on the computer's disk with the system's own key: the sign-in of Chat, and those of the browser tabs inside the app. A cookie a browser tab already had still works, and is encrypted once its site writes it again. After going back to an older version you sign in again. On a Mac, the system may ask once after an update to let Flowie use its key; if you refuse, you sign in again, and updates still arrive. (DTD-2335, #779, 86b4972e)
+  VI: Flowie Desktop mã hoá cookie mới trên đĩa bằng khoá của chính hệ điều hành: phiên đăng nhập Chat và phiên trong các tab trình duyệt của app. Cookie tab trình duyệt đã có vẫn dùng được, và được mã hoá khi trang web ghi lại nó. Quay về bản cũ hơn thì phải đăng nhập lại. Trên máy Mac, hệ thống có thể hỏi một lần sau khi cập nhật để cho Flowie dùng khoá; nếu từ chối thì bạn đăng nhập lại, còn bản cập nhật vẫn nhận được.
 
 ## [0.47.1] — 2026-12-31 12:51 +07
 
