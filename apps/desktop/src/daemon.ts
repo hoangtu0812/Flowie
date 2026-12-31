@@ -1230,7 +1230,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const tabs = placed[worktreeId] ?? [];
          const desk = worktreeId === DESK;
          const repo = desk ? undefined : (saved.repos ?? []).find(({ id }) => id === worktreeId.split('::')[0]);
-         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && tab.contentType !== 'workers' && tab.contentType !== 'flow' && tab.contentType !== 'tasks' && (!desk || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session'));
+         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && tab.contentType !== 'workers' && tab.contentType !== 'flow' && tab.contentType !== 'tasks' && tab.contentType !== 'people' && (!desk || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session'));
          const lost = !desk && gone.has(pathOf(worktreeId));
          if (desk ? !open.length : !repo || (!open.length && lost && !(projects && worktreeId === `${repo.id}::${repo.path}`))) return [];
          return [
@@ -1259,7 +1259,7 @@ function serve(home: string, appKey: string, pipe: string) {
                      ];
                   }
                   if (tab.contentType !== 'terminal') {
-                     if (!desks || tab.contentType === 'agent-session' || tab.contentType === 'workers' || tab.contentType === 'flow' || tab.contentType === 'tasks') return [];
+                     if (!desks || tab.contentType === 'agent-session' || tab.contentType === 'workers' || tab.contentType === 'flow' || tab.contentType === 'tasks' || tab.contentType === 'people') return [];
                      // A phone gets no path of this computer, only one inside the worktree. VI: Điện thoại không nhận đường dẫn của máy này, chỉ nhận đường dẫn bên trong worktree.
                      const path = tab.path && isAbsolute(tab.path) ? basename(tab.path) : tab.path?.slice(0, 2000);
                      return [{ id: tab.id, kind: tab.contentType, label, path, staged: tab.staged, commit: tab.commit, status: '' }];

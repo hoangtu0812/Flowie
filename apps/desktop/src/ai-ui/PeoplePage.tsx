@@ -1,48 +1,61 @@
-// Chat between people (DTD-2335): the chat page of Flowie web. Once signed in the page stays for as long as the app is open, out of sight
-// on every other view, so its number and its notices go on; signed out there is no page at all.
-// VI: Chat giữa người với người (DTD-2335): trang chat của Flowie web. Đã đăng nhập thì trang ở lại suốt lúc app mở, khuất đi ở mọi màn khác,
-// VI: để số chưa đọc và thông báo vẫn chạy; đã đăng xuất thì không có trang nào.
-import { ShieldAlert, WifiOff } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+// Chat between people (DTD-2419): the page of the conversation chosen in the list, or what stands in its place until the person is signed in.
+// VI: Chat giữa người với người (DTD-2419): trang của cuộc trò chuyện đang chọn trong danh sách, hoặc phần thay chỗ cho tới khi người dùng đăng nhập.
+import { LoaderCircle, ShieldAlert, WifiOff } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import type { Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
-import { Guest } from './Guest';
-import { usePeople } from './people';
+import { choose, usePeople } from './people';
+import { newChat, PeopleList, toProjects } from './PeopleList';
+import { PeopleThread } from './PeopleThread';
 import { showProblem, useApp, useSay } from './store';
-import { cn } from './ui';
+import { PaneBar } from './Tile';
+import { Button, cn } from './ui';
 
-export function PeoplePage() {
-   const seen = useApp((state) => state.view === 'people');
-   const stage = usePeople((state) => state.stage);
-   const page = useRef<HTMLElement>(undefined);
-   const shown = stage === 'open' || stage === 'page';
-   // The page tells no message while the person is in it, which it knows by the focus. VI: Trang không báo tin khi người dùng đang ở trong nó, và nó biết điều này qua focus.
-   useEffect(() => {
-      if (seen && shown) page.current?.focus();
-   }, [seen, shown]);
-   if (stage === 'off') return seen ? <SignedOut /> : null;
+// `beside`: the list on the left stands there with the conversations in it. VI: `beside`: danh sách bên trái đang đứng đó và có các cuộc trò chuyện.
+export function PeoplePage({ beside }: { beside: boolean }) {
+   const say = useSay();
+   const stage = usePeople(({ state }) => state.stage);
+   const chosen = usePeople((state) => state.chosen);
    return (
-      <section aria-label="Chat" data-people={stage} className={cn('relative min-w-0 flex-1', !seen && 'hidden')}>
-         <div className={cn('absolute inset-0', !shown && 'invisible')}>
-            <Guest
-               partition="persist:flowie-people"
-               onReady={(key, guest) => {
-                  page.current = guest;
-                  void api.people.keep(key).catch(showProblem);
-               }}
-            />
-         </div>
-         {!shown && <Waiting />}
+      <section aria-label="Chat" data-people={stage} className="flex min-w-0 flex-1">
+         {stage !== 'open' ? <NotOpen /> : chosen ? <PeopleThread key={chosen} id={chosen} seen onBack={beside ? undefined : () => choose(undefined)} /> : !beside ? <PeopleList onBack={toProjects} /> : (
+            <div className="flex flex-1 overflow-auto">
+               <div className={EMPTY}>
+                  <Faces />
+                  <b className="text-sm font-medium text-foreground">{say({ vi: 'Bắt đầu trò chuyện', en: 'Start a conversation' })}</b>
+                  <span>{say({ vi: 'Nhắn cho đồng nghiệp hoặc tạo nhóm.', en: 'Message a colleague or create a group.' })}</span>
+                  <Button primary className="mt-1.5" onClick={newChat}>{say({ vi: 'Chat mới', en: 'New chat' })}</Button>
+               </div>
+            </div>
+         )}
       </section>
    );
 }
 
+// A conversation in a tile, beside an agent's chat or a terminal. VI: Một cuộc trò chuyện trong ô, cạnh chat của agent hoặc terminal.
+export function PeopleTile({ tab, visible }: { tab: Tab; visible: boolean }) {
+   const open = usePeople(({ state }) => state.stage === 'open');
+   if (open) return <PeopleThread id={tab.path!} tab={tab} seen={visible} />;
+   return (
+      <div className="@container/tile flex h-full min-h-0 flex-1 flex-col">
+         <PaneBar />
+         <NotOpen />
+      </div>
+   );
+}
+
+function NotOpen() {
+   const stage = usePeople(({ state }) => state.stage);
+   return stage === 'off' ? <SignedOut /> : <Waiting />;
+}
+
 function SignedOut() {
    const say = useSay();
-   const { address, ended } = usePeople();
+   const { address, ended, wrong: why } = usePeople(({ state }) => state);
    // The server the tasks come from is the likely one. VI: Máy chủ đang lấy task nhiều khả năng cũng là máy chủ này.
    const [typed, setTyped] = useState(() => address || useApp.getState().settings?.flowie?.address || '');
    const [busy, setBusy] = useState(false);
-   const [wrong, setWrong] = useState<{ vi: string; en: string }>();
+   const [wrong, setWrong] = useState(why);
    const connect = (event: FormEvent) => {
       event.preventDefault();
       setBusy(true);
@@ -50,15 +63,15 @@ function SignedOut() {
       void api.people.connect(typed).catch((cause) => (cause instanceof RequestFailed && cause.failure.vi && cause.failure.en ? setWrong({ vi: cause.failure.vi, en: cause.failure.en }) : showProblem(cause))).finally(() => setBusy(false));
    };
    return (
-      <section aria-label="Chat" data-people="off" className="flex min-w-0 flex-1 overflow-auto">
+      <div className="flex min-w-0 flex-1 overflow-auto">
          <form onSubmit={connect} className={EMPTY}>
             <Faces />
             <b className="text-sm font-medium text-foreground">{say({ vi: 'Đăng nhập Flowie để chat', en: 'Sign in to Flowie to chat' })}</b>
             {ended && <p role="status" className="m-0 max-w-[364px]">{say({ vi: 'Phiên đăng nhập đã hết. Đăng nhập lại để chat tiếp.', en: 'Your session has ended. Sign in again to go on.' })}</p>}
             <p className="m-0 max-w-[364px]">
                {say({
-                  vi: 'Chat chạy trên máy chủ Flowie của bạn. Agent, terminal và tệp của bạn vẫn ở trên máy này.',
-                  en: 'Chat runs on your Flowie server. Your agents, terminals and files stay on this computer.',
+                  vi: 'Chat chạy trên máy chủ Flowie của bạn. Agent, terminal và tệp của bạn vẫn ở trên máy này, trừ thứ bạn tự gửi.',
+                  en: 'Chat runs on your Flowie server. Your agents, terminals and files stay on this computer, except what you send yourself.',
                })}
             </p>
             <input
@@ -75,31 +88,51 @@ function SignedOut() {
                {say({ vi: 'Đăng nhập', en: 'Sign in' })}
             </button>
          </form>
-      </section>
+      </div>
    );
 }
 
 function Waiting() {
    const say = useSay();
-   const { stage, host } = usePeople();
+   const { stage, host } = usePeople(({ state }) => state);
    if (stage === 'opening') return null;
+   const { icon, title, more, button, run } = {
+      signing: {
+         icon: <LoaderCircle aria-hidden className="size-5 animate-spin text-hot" />,
+         title: { vi: 'Đăng nhập trong cửa sổ vừa mở', en: 'Sign in in the window that opened' },
+         more: { vi: 'Đó là trang đăng nhập của công ty bạn. Flowie Desktop không thấy mật khẩu.', en: "It is your company's sign-in page. Flowie Desktop never sees your password." },
+         button: { vi: 'Huỷ', en: 'Cancel' },
+         run: api.people.cancel,
+      },
+      failed: {
+         icon: <WifiOff aria-hidden className="size-4" />,
+         title: { vi: 'Không kết nối được máy chủ Flowie.', en: 'Could not reach the Flowie server.' },
+         more: { vi: 'Kiểm tra mạng hoặc VPN. App tự thử lại, cách nhau nhiều nhất khoảng 45 giây.', en: 'Check your network or VPN. The app tries again by itself, at most about 45 seconds apart.' },
+         button: { vi: 'Thử lại', en: 'Try again' },
+         run: api.people.reopen,
+      },
+      stopped: {
+         icon: <ShieldAlert aria-hidden className="size-4" />,
+         title: { vi: `Đăng nhập dẫn tới ${host}, nơi Flowie không mở.`, en: `Signing in led to ${host}, which Flowie does not open.` },
+         more: { vi: 'Hỏi quản trị viên Flowie của bạn về cách đăng nhập này.', en: 'Ask your Flowie administrator about this way of signing in.' },
+         button: { vi: 'Quay lại', en: 'Back' },
+         run: api.people.reopen,
+      },
+      empty: {
+         icon: <ShieldAlert aria-hidden className="size-4" />,
+         title: { vi: 'Tài khoản của bạn chưa thuộc workspace nào.', en: 'Your account is in no workspace.' },
+         more: { vi: 'Hỏi quản trị viên Flowie của bạn.', en: 'Ask your Flowie administrator.' },
+         button: { vi: 'Đăng xuất', en: 'Sign out' },
+         run: api.people.signOut,
+      },
+   }[stage as 'signing' | 'failed' | 'stopped' | 'empty'];
    return (
-      <div role="alert" className="absolute inset-0 flex overflow-auto">
+      <div role={stage === 'signing' ? 'status' : 'alert'} className="flex min-w-0 flex-1 overflow-auto">
          <div className={EMPTY}>
-            {stage === 'failed' ? <WifiOff aria-hidden className="size-3.5 shrink-0" /> : <ShieldAlert aria-hidden className="size-3.5 shrink-0" />}
-            <b className="font-medium text-foreground">
-               {stage === 'failed'
-                  ? say({ vi: 'Không kết nối được máy chủ Flowie.', en: 'Could not reach the Flowie server.' })
-                  : say({ vi: `Đăng nhập dẫn tới ${host}, nơi Flowie không mở.`, en: `Signing in led to ${host}, which Flowie does not open.` })}
-            </b>
-            <span>
-               {stage === 'failed'
-                  ? say({ vi: 'Kiểm tra mạng hoặc VPN.', en: 'Check your network or VPN.' })
-                  : say({ vi: 'Hỏi quản trị viên Flowie của bạn về cách đăng nhập này.', en: 'Ask your Flowie administrator about this way of signing in.' })}
-            </span>
-            <button type="button" onClick={() => void api.people.reopen().catch(showProblem)} className={cn(BUTTON, 'h-7 border border-border bg-background px-2.5 text-foreground hover:bg-accent')}>
-               {say({ vi: 'Thử lại', en: 'Try again' })}
-            </button>
+            {icon}
+            <b className="font-medium text-foreground">{say(title)}</b>
+            <span>{say(more)}</span>
+            <button type="button" onClick={() => void run().catch(showProblem)} className={cn(BUTTON, 'h-7 border border-border bg-background px-2.5 text-foreground hover:bg-accent')}>{say(button)}</button>
          </div>
       </div>
    );

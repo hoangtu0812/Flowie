@@ -14,6 +14,7 @@ import { DiffView } from './DiffView';
 import { FileView } from './FileView';
 import { GitView } from './GitView';
 import { KeepRest } from './KeepRest';
+import { PeopleTile } from './PeoplePage';
 import { ProcessesView } from './ProcessesView';
 import { useFlows } from './flows';
 import { FlowView } from './FlowView';
@@ -130,6 +131,8 @@ const Pane = memo(function Pane({ tab, visible, front }: { tab: Tab; visible: bo
                   <FlowView tab={tab} visible={visible} />
                ) : tab.contentType === 'tasks' ? (
                   <TasksView tab={tab} visible={visible} />
+               ) : tab.contentType === 'people' ? (
+                  <PeopleTile tab={tab} visible={visible} />
                ) : tab.contentType === 'browser' ? (
                   <BrowserView tab={tab} visible={visible} />
                ) : tab.contentType === 'diff' ? (

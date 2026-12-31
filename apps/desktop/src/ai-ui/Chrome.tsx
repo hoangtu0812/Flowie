@@ -40,7 +40,7 @@ export function GearMenu() {
    const say = useSay();
    const view = useApp((state) => state.view);
    const update = useApp((state) => state.update);
-   const chatting = usePeople((state) => state.stage !== 'off');
+   const chatting = usePeople(({ state }) => state.stage !== 'off');
    const [open, setOpen] = useState(false);
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
    useEffect(() => void api.app.about().then(setAbout), []);

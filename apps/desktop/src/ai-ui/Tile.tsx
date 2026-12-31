@@ -8,24 +8,28 @@ import { deskOf, isAway, tabsByDesk } from './desk-of';
 import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, openOwnDesk, shelveTile, toggleTogether, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
+import { peopleTitle, usePeople } from './people';
+import { PeopleIcon } from './PeopleThread';
 import { renameTab, useApp, useSay, whereOf } from './store';
 import { leftOut, runsAgent, useLines, usePrompts, useShells } from './commands';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 
-const ICONS: Record<Exclude<TabContent, 'agent-session'>, typeof X> = {
+const ICONS: Record<Exclude<TabContent, 'agent-session' | 'people'>, typeof X> = {
    terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, flow: Users, tasks: SquareKanban, browser: Globe,
 };
 export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; className?: string }) {
+   if (tab.contentType === 'people') return <PeopleIcon id={tab.path} />;
    const Icon = tab.contentType === 'agent-session' ? undefined : ICONS[tab.contentType];
    return !Icon || tab.launchAgent ? <AgentLogo agent={tab.launchAgent} className={className} /> : <Icon className={cn(className, 'shrink-0')} />;
 }
 
 // What a tab is called: as the person named it, else by its program. VI: Tên của tab: theo người dùng đặt, không thì theo chương trình trong đó.
 export const tabTitle = (tab: Tab, status = useApp.getState().agentStatus[`${tab.id}:main`], named = agentsOf(useApp.getState().settings).nameTabs) =>
-   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? { vi: 'Đội', en: 'Team' }[useApp.getState().lang] : tab.label);
+   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? { vi: 'Đội', en: 'Team' }[useApp.getState().lang] : tab.contentType === 'people' ? peopleTitle(tab.path) : tab.label);
 export function useTabTitle(tab: Tab) {
    useApp((state) => state.lang);
+   usePeople(() => tab.contentType === 'people' && peopleTitle(tab.path));
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const named = useApp((state) => agentsOf(state.settings).nameTabs);
    return tabTitle(tab, status, named);

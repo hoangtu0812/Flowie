@@ -34,6 +34,7 @@ import { Checks, Explorer, HoldColumn, SourceControl } from './RightPanels';
 import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
+import { NewPeopleChat } from './PeopleList';
 import { PeoplePage } from './PeoplePage';
 import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
@@ -261,7 +262,7 @@ export function App() {
                   {view === 'activity' && <ActivityPage />}
                   {view === 'mobile' && <MobilePage />}
                   {view === 'automations' && <AutomationsPage />}
-                  <PeoplePage />
+                  {view === 'people' && <PeoplePage beside={listBeside} />}
                </div>
             </main>
             <ReplyCard under={!showWork} docked={docked} />
@@ -284,6 +285,7 @@ export function App() {
          <CleanUpMerged />
          <Upgraded />
          <MobileDialog />
+         <NewPeopleChat />
          <ChatFeeds />
          <MoveDialog />
          <MovedNotice />

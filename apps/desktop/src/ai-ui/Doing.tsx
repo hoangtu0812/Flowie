@@ -15,6 +15,7 @@ import { STALE, useHead, worktreeOf } from './git-status';
 import { runsAt, useFlows, useRoom } from './flows';
 import { needsYou } from './inbox';
 import { plain } from './palette-match';
+import { usePeople } from './people';
 import { checksSummary } from './RightPanels';
 import { landing } from './desk-of';
 import { detailIn, linkOf, placeOf, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
@@ -149,8 +150,14 @@ function Browser({ tab }: { tab: Tab }) {
    return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
 
+function People({ tab }: { tab: Tab }) {
+   const say = useSay();
+   const unread = usePeople(({ conversations }) => conversations?.find(({ id }) => id === tab.path)?.unread);
+   return unread ? say({ vi: `${unread} tin chưa đọc`, en: `${unread} unread` }) : say({ vi: 'Chat với đồng nghiệp', en: 'Chat with people' });
+}
+
 const KINDS: Record<TabContent, ComponentType<{ tab: Tab }>> = {
-   'agent-session': Agent, terminal: Shell, git: Git, tasks: Tasks, file: Paper, diff: Paper, checks: Checks, processes: Processes, workers: Workers, flow: Flow, browser: Browser,
+   'agent-session': Agent, terminal: Shell, git: Git, tasks: Tasks, file: Paper, diff: Paper, checks: Checks, processes: Processes, workers: Workers, flow: Flow, browser: Browser, people: People,
 };
 // A terminal an agent was started in, or has reported from, is that agent's. VI: Terminal mà agent được mở trong đó, hoặc đã báo từ đó, là của agent.
 export function Doing({ tab }: { tab: Tab }) {

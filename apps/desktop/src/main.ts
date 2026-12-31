@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { app, BaseWindow, dialog, Menu, nativeTheme, screen, session, shell, Tray } from 'electron';
 import { linkedPage, linkRule, opensOutside } from './addresses';
 import { recordCrash } from './crash-log';
+import { peopleAtRest } from './people';
 import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
 import { letGoOfPrograms } from './ai/process-tree';
@@ -294,6 +295,7 @@ if (app.requestSingleInstanceLock()) {
          setTimeout(() => app.exit(0), 15_000).unref();
          await stopPreparing();
          if (answer === 'stop') await stopDaemon();
+         await peopleAtRest();
          quitting = true;
          // What the page kept, such as the layout, is on disk before the process may be ended from outside. VI: Những gì trang đã lưu, như bố cục, nằm trên đĩa trước khi tiến trình có thể bị kết thúc từ bên ngoài.
          session.defaultSession.flushStorageData();
