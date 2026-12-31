@@ -26,7 +26,7 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop: the button above a chat's message box says what it counts: "3 workers running" instead of "3 running". It still counts only the workers that chat started. (DTD-2412)
+- Flowie Desktop: the button above a chat's message box says what it counts: "3 workers running" instead of "3 running". It still counts only the workers that chat started. (DTD-2412, #790)
   VI: Flowie Desktop: nút phía trên ô nhắn của chat nói rõ đang đếm gì: "3 worker đang chạy" thay cho "3 running". Nút vẫn chỉ đếm worker do chính chat đó mở.
 
 ## [0.48.1] — 2026-12-31 17:58 +07
