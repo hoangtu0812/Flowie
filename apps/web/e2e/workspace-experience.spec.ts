@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { pinWebAppearance } from './web-appearance';
+import { pageErrors } from './page-errors';
 
 async function fixture(page: Page, locale: 'en' | 'vi' = 'en') {
    await pinWebAppearance(page);
@@ -247,8 +248,7 @@ test('reports keep filters, daily drilldown and recovery usable at desktop and m
    page,
 }, testInfo) => {
    const state = await fixture(page);
-   const errors: string[] = [];
-   page.on('pageerror', (error) => errors.push(error.message));
+   const errors = pageErrors(page);
    await page.setViewportSize({ width: 1600, height: 1100 });
    await page.goto('/beta/reports');
    await expect(page.getByRole('group', { name: 'Accessible tasks', exact: true })).toContainText(

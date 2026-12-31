@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pageErrors } from './page-errors';
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
    workspace_id: string;
@@ -17,8 +18,7 @@ test('business SLA revision, pause, override, reopen, history and mobile recover
    browserName,
 }) => {
    page.setDefaultTimeout(10000);
-   const exceptions: string[] = [];
-   page.on('pageerror', (error) => exceptions.push(error.message));
+   const exceptions = pageErrors(page);
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);
