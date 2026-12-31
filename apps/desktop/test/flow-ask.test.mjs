@@ -43,6 +43,7 @@ before(async () => {
    [hold, log, wish] = ['hold', 'claude.log', 'wish'].map((name) => join(bin, name));
    await writeFile(hold, '');
    work = await openWorkspaceApp({
+      teamRoom: true,
       tabs: [first, second].map((chatId, at) => ({ contentType: 'agent-session', chatId, launchAgent: 'claude', label: `Chat ${at + 1}` })),
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FAKE_FLOW_LOG: join(bin, 'lead.log'), FAKE_FLOW_ASK: wish, FAKE_CLAUDE_LOG: log, FLOWIE_FLOW_TICK_MS: '1000' },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },

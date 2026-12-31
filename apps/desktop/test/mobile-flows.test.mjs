@@ -38,6 +38,7 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-phone-flows-'));
    const port = await freePort();
    work = await openWorkspaceApp({
+      teamRoom: true,
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_ANSWER: join(bin, 'answer.json'), FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_MOBILE_PORT: String(port) },
       settings: { defaultAgent: 'claude', agents: { permission: 'acceptEdits', each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false } },
       make: async (repository, git) => {

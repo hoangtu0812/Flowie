@@ -35,8 +35,11 @@ const LINES = 200;
 const NO_LINES: RoomLine[] = [];
 
 const LOOKS = { usual: 'bg-foreground/8 hover:bg-foreground/14', main: 'bg-primary text-primary-foreground hover:opacity-90', ask: 'bg-agent-question text-background hover:opacity-90' };
-export const Press = ({ look = 'usual', small, className, ...more }: ComponentProps<'button'> & { look?: keyof typeof LOOKS; small?: boolean }) => (
-   <button type="button" {...more} className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-[9px] font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50 [&_svg]:size-[15px] [&_svg]:shrink-0', small ? 'min-h-7 px-[11px] py-0.5 text-[13px]' : 'min-h-8 px-[13px] py-1 text-[13.5px]', LOOKS[look], className)} />
+// While what it asked for is under way it takes no press but keeps the keyboard: the browser takes the focus from a `disabled` button and never gives it back,
+// so Escape would not reach the thread. VI: Trong lúc việc nó yêu cầu đang chạy, nút không nhận bấm nhưng vẫn giữ bàn phím: trình duyệt lấy tiêu điểm khỏi nút
+// VI: `disabled` và không trả lại, nên Escape sẽ không tới được luồng việc.
+export const Press = ({ look = 'usual', small, disabled, onClick, className, ...more }: ComponentProps<'button'> & { look?: keyof typeof LOOKS; small?: boolean }) => (
+   <button type="button" {...more} aria-disabled={disabled} onClick={disabled ? undefined : onClick} className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-[9px] font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring aria-disabled:opacity-50 [&_svg]:size-[15px] [&_svg]:shrink-0', small ? 'min-h-7 px-[11px] py-0.5 text-[13px]' : 'min-h-8 px-[13px] py-1 text-[13.5px]', LOOKS[look], className)} />
 );
 export const Hint = ({ icon, children }: { icon?: ReactNode; children: ReactNode }) => <div className="flex items-start gap-1.5 text-[12.5px] leading-[18px] text-muted-foreground [&>svg]:mt-[2.5px] [&>svg]:size-[13px] [&>svg]:shrink-0">{icon}<span className="min-w-0 [overflow-wrap:anywhere]">{children}</span></div>;
 export const ToThread = ({ icon, ok, onOpen, children }: { icon?: ReactNode; ok?: boolean; onOpen?: () => void; children: ReactNode }) => (
@@ -481,7 +484,7 @@ function Hello({ room, steps }: { room: PmRoom; steps: Member[] }) {
             {rules.map(([icon, title, what]) => <div key={title.en} className="bg-background px-3.5 py-3 text-[13px] leading-normal"><b className="mb-[3px] flex items-center gap-[7px] font-semibold [&_svg]:size-3.5">{icon}{say(title)}</b><span className="text-muted-foreground">{say(what)}</span></div>)}
          </div>
          <div className="mt-4 flex flex-wrap justify-center gap-[7px]">
-            {[{ vi: 'Hôm nay có gì cần làm?', en: 'What is there to do today?' }, { vi: 'Đội có những ai?', en: 'Who is on the team?' }].map((words) => <button key={words.en} type="button" disabled={busy} onClick={() => run(opened(room.desk).then(() => api.pm.send(room.desk, say(words), [])))} className="h-8 rounded-full border border-border px-[13px] text-[13.5px] hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">{say(words)}</button>)}
+            {[{ vi: 'Hôm nay có gì cần làm?', en: 'What is there to do today?' }, { vi: 'Đội có những ai?', en: 'Who is on the team?' }].map((words) => <button key={words.en} type="button" aria-disabled={busy} onClick={() => !busy && run(opened(room.desk).then(() => api.pm.send(room.desk, say(words), [])))} className="h-8 rounded-full border border-border px-[13px] text-[13.5px] hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-50">{say(words)}</button>)}
          </div>
       </div>
    );
@@ -557,7 +560,7 @@ function Box({ room, input, inSight }: { room: PmRoom; input: React.RefObject<HT
                onKeyDown={(event) => event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && (event.preventDefault(), void send())}
                className="block max-h-[150px] min-h-8 min-w-0 flex-1 resize-none border-0 bg-transparent py-[5px] text-[14.5px] leading-[22px] [field-sizing:content] outline-none placeholder:text-muted-foreground"
             />
-            <button type="submit" disabled={!ready} aria-label={say({ vi: 'Gửi', en: 'Send' })} className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-45"><ArrowUp className="size-4" /></button>
+            <button type="submit" aria-disabled={!ready} aria-label={say({ vi: 'Gửi', en: 'Send' })} className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-disabled:opacity-45"><ArrowUp className="size-4" /></button>
          </div>
       </form>
    );

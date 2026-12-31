@@ -236,6 +236,9 @@ test('the thread has what the bots said and the chart, and Escape gives the keyb
    await side().getByRole('tab', { name: 'Messages' }).click();
    await button('Stop', side()).click();
    assert.deepEqual(await told('pm.pause'), [work.worktreeId, 'job-131']);
+   // Drawn twice, so a button that lost the keyboard while it was under way would have lost it by now. VI: Đã vẽ hai lần, nên nút nào mất bàn phím trong lúc đang gửi thì tới đây đã mất.
+   await work.pane.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+   assert.equal(await button('Stop', side()).evaluate((node) => node === document.activeElement), true, 'the button keeps the keyboard');
    await work.pane.keyboard.press('Escape');
    await until('the thread is closed', async () => (await side().count()) === 0);
    await until('the keyboard is back on its line', () => line.evaluate((node) => node === document.activeElement));

@@ -137,6 +137,9 @@ test('a project added there is chosen, Escape in the question about its Flowie p
 });
 
 test('a desk of a plain folder offers the projects there are and takes none by itself; one made a repository since is taken', async () => {
+   // One task at once here, so the next one waits. VI: Ở đây mỗi lúc một task, nên task kế phải chờ.
+   const { desk } = (await callDaemon(work.profile, work.app, 'flow.runs')).find(({ task }) => task.title === 'Cancel an order');
+   await callDaemon(work.profile, work.app, 'flow.most', desk, 1);
    await open();
    await where().getByText('this desk has none').waitFor();
    // The task before is still at work at this desk, so the next one waits in line. VI: Task trước vẫn đang làm ở bàn này, nên task kế phải xếp hàng.
