@@ -341,8 +341,9 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
                   {icon}
                </IconButton>
             ))}
-            {worktree && label && <IconButton label={say({ vi: `Terminal mới ở ${label.text}`, en: `New terminal on ${label.text}` })} onClick={() => void newTab(worktreeId).catch(showProblem)}><SquareTerminal /></IconButton>}
-            {/* In the Dock look the window's own buttons lie here, and the button that hides the column is in the Dock. VI: Ở kiểu Dock, nút cửa sổ nằm ở đây, còn nút ẩn cột nằm trong thanh Dock. */}
+            {/* In the Dock look the window's own buttons lie here, so a new terminal is asked for one line lower, and the button that hides the column is in the Dock.
+                VI: Ở kiểu Dock, nút cửa sổ nằm ở đây, nên nút mở terminal mới nằm ở dòng dưới, còn nút ẩn cột nằm trong thanh Dock. */}
+            {!docked && <NewTerminal worktreeId={worktreeId} />}
             {!docked && <span className="flex-1" />}
             <PinButton side="right" pinned={pinned} floating={floating} />
             {docked ? <span data-drag className="h-full flex-1" /> : (
@@ -369,10 +370,18 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
    );
 }
 
+function NewTerminal({ worktreeId, className }: { worktreeId: string; className?: string }) {
+   const say = useSay();
+   const label = useApp((state) => labelOf(state.listings, worktreeId));
+   if (!label || !worktreeById(worktreeId)) return null;
+   return <IconButton label={say({ vi: `Terminal mới ở ${label.text}`, en: `New terminal on ${label.text}` })} className={className} onClick={() => void newTab(worktreeId).catch(showProblem)}><SquareTerminal /></IconButton>;
+}
+
 // Which branch the column is about and why: it follows the tile in front, or is kept here by the person. It lights up as that changes.
 // VI: Cột đang nói về nhánh nào và vì sao: nó theo ô đang ở trước, hoặc được người dùng ghim ở đây. Dòng này sáng lên khi điều đó thay đổi.
 function ColumnWhere({ worktreeId }: { worktreeId: string }) {
    const say = useSay();
+   const docked = useApp((state) => state.layout === 'dock');
    const desk = useApp(placeOf);
    const kept = useApp((state) => state.held[desk]);
    const label = useApp((state) => labelOf(state.listings, worktreeId));
@@ -383,6 +392,7 @@ function ColumnWhere({ worktreeId }: { worktreeId: string }) {
          <div className="flex items-center gap-1.5">
             {label?.gone ? <TriangleAlert aria-hidden className="size-[14px] shrink-0 text-destructive" /> : <GitBranch aria-hidden className="size-[14px] shrink-0 text-muted-foreground" />}
             <b data-where={worktreeId} title={label?.text} className="min-w-0 flex-1 truncate text-[13px] font-semibold">{label?.text ?? worktreeById(worktreeId)?.name}</b>
+            {docked && <NewTerminal worktreeId={worktreeId} className="size-6" />}
             <IconButton label={keep} active={!!kept} className="size-6" onClick={() => useApp.setState(({ held }) => ({ held: { ...held, [desk]: kept ? undefined : worktreeId } }))}><Pin /></IconButton>
          </div>
          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">

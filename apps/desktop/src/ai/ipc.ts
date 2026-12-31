@@ -701,9 +701,15 @@ export function answerPane(
       if (worktreeId === DESK) return chats.open(text(chatId, 64), DESK, isChatAgent(agent) ? agent : 'claude', homedir());
       // One whose worktree is gone can still be read, and be moved to go on; nothing starts in the missing folder.
       // VI: Chat có worktree không còn thì vẫn đọc được, và chuyển đi để làm tiếp được; không gì chạy trong thư mục đã mất.
-      const gone = await goneFolder(worktreeId);
-      if (gone) return chats.open(text(chatId, 64), text(worktreeId), isChatAgent(agent) ? agent : 'claude', gone);
-      const { worktree } = await worktreeOf(worktreeId);
+      // Asked only when it is not found: each look runs git for every project, and the app opens many chats as it starts.
+      // VI: Chỉ hỏi khi không tìm thấy: mỗi lần xem là chạy git cho mọi dự án, mà app mở nhiều chat lúc khởi động.
+      const found = await worktreeOf(worktreeId).catch(async (cause) => {
+         const gone = await goneFolder(worktreeId);
+         if (!gone) throw cause;
+         return gone;
+      });
+      if (typeof found === 'string') return chats.open(text(chatId, 64), text(worktreeId), isChatAgent(agent) ? agent : 'claude', found);
+      const { worktree } = found;
       workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
       return chats.open(
          text(chatId, 64),
