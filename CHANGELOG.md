@@ -24,17 +24,19 @@ pull request and commit references, which are for us.
 - Chat with your colleagues inside Flowie Desktop. A Chat button beside Activity, Automations and Mobile opens the chat of Flowie web and shows how many messages are unread. The first time you enter your server's address and sign in, with Microsoft too; after that the app connects by itself when it opens. Nothing connects before you sign in, and Sign out of Chat in the gear menu ends it and clears the session from the computer. The computer tells you of a direct message or a mention, never with the message's words; a switch in Settings › Notifications turns that off. With a server older than v0.47.0, browser notifications must also be on in your Flowie account. If they are on there, Flowie's Inbox notices show too while Chat is out of sight. Needs a new Desktop version; no server change. (DTD-2335, #779)
   VI: Nhắn tin với đồng nghiệp ngay trong Flowie Desktop. Nút Chat cạnh Activity, Automations và Mobile mở trang chat của Flowie web và hiện số tin chưa đọc. Lần đầu bạn nhập địa chỉ máy chủ rồi đăng nhập, kể cả bằng Microsoft; các lần sau app tự kết nối khi mở. Chưa đăng nhập thì không có kết nối nào; mục Đăng xuất Chat trong menu bánh răng sẽ ngắt kết nối và xoá phiên khỏi máy. Máy tính báo khi có tin riêng hoặc tin nhắc tên bạn, không kèm nội dung tin; tắt được ở Settings › Thông báo. Với máy chủ cũ hơn v0.47.0, tài khoản Flowie còn phải bật thông báo trình duyệt. Nếu tài khoản đang bật mục đó thì thông báo Inbox của Flowie cũng hiện khi Chat đang khuất. Cần bản Desktop mới; máy chủ không đổi.
 
-### Fixed
-
-- Flowie AI with the app lock on: a question that was still open, such as "Turn on Full access?" or "Paste 3 lines?", is now closed as cancelled when the app locks, and none of its buttons do anything while the app is locked. Applies to Android, iPhone and iPad. Needs a new build of the phone app; no server change. (DTD-2394, #777)
-  VI: Flowie AI khi bật khoá app: hộp thoại còn mở, như "Turn on Full access?" hay "Paste 3 lines?", nay được đóng và tính là Huỷ lúc app khoá, và không nút nào của nó có tác dụng khi app đang khoá. Áp dụng cho Android, iPhone và iPad. Cần bản dựng mới của app điện thoại; máy chủ không đổi.
-- Flowie AI on iPad and iPhone, with the app lock on: once the app locks, the photo library, the camera, the share sheet or a question that was still open is closed, so the lock screen shows at once. Needs a new build of the phone app; no server change. (DTD-2392, #776)
-  VI: Flowie AI trên iPad và iPhone, khi bật khoá app: lúc app khoá, thư viện ảnh, camera, bảng chia sẻ hay hộp thoại hỏi còn mở được đóng lại, nên màn khoá hiện ra ngay. Cần bản dựng mới của app điện thoại; máy chủ không đổi.
-
 ### Security
 
 - Flowie Desktop encrypts new cookies on the computer's disk with the system's own key: the sign-in of Chat, and those of the browser tabs inside the app. A cookie a browser tab already had still works, and is encrypted once its site writes it again. After going back to an older version you sign in again. On a Mac, the system may ask once after an update to let Flowie use its key; if you refuse, you sign in again, and updates still arrive. (DTD-2335, #779)
   VI: Flowie Desktop mã hoá cookie mới trên đĩa bằng khoá của chính hệ điều hành: phiên đăng nhập Chat và phiên trong các tab trình duyệt của app. Cookie tab trình duyệt đã có vẫn dùng được, và được mã hoá khi trang web ghi lại nó. Quay về bản cũ hơn thì phải đăng nhập lại. Trên máy Mac, hệ thống có thể hỏi một lần sau khi cập nhật để cho Flowie dùng khoá; nếu từ chối thì bạn đăng nhập lại, còn bản cập nhật vẫn nhận được.
+
+## [0.47.1] — 2026-12-31 12:51 +07
+
+### Fixed
+
+- Flowie AI with the app lock on: a question that was still open, such as "Turn on Full access?" or "Paste 3 lines?", is now closed as cancelled when the app locks, and none of its buttons do anything while the app is locked. Applies to Android, iPhone and iPad. Flowie AI 0.26.3; no server change. (DTD-2394, #777, b5753ab1)
+  VI: Flowie AI khi bật khoá app: hộp thoại còn mở, như "Turn on Full access?" hay "Paste 3 lines?", nay được đóng và tính là Huỷ lúc app khoá, và không nút nào của nó có tác dụng khi app đang khoá. Áp dụng cho Android, iPhone và iPad. Flowie AI 0.26.3; máy chủ không đổi.
+- Flowie AI on iPad and iPhone, with the app lock on: once the app locks, the photo library, the camera, the share sheet or a question that was still open is closed, so the lock screen shows at once. Flowie AI 0.26.3; no server change. (DTD-2392, #776, 5942dccc)
+  VI: Flowie AI trên iPad và iPhone, khi bật khoá app: lúc app khoá, thư viện ảnh, camera, bảng chia sẻ hay hộp thoại hỏi còn mở được đóng lại, nên màn khoá hiện ra ngay. Flowie AI 0.26.3; máy chủ không đổi.
 
 ## [0.47.0] — 2026-12-31 12:05 +07
 
