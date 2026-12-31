@@ -4,7 +4,7 @@
 // VI: terminal của nó mở ra, và mã của nó được tạo từ đường dẫn này.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -78,4 +78,44 @@ test('a worktree of a bare repository is a project of its own folder', async () 
    const { repo, worktrees, main } = await added('out of bare');
    assert.equal(resolve(repo.path), join(home, 'out of bare'));
    assert.deepEqual(worktrees, [main]);
+});
+
+// The strip of a chat whose folder is gone offers its branch again. VI: Dải báo của chat bị mất thư mục cho tạo lại nhánh.
+test('a branch whose folder was removed, or deleted by hand, gets it back at the same place with what was committed', async () => {
+   mkdirSync(join(home, 'made'));
+   const saved = { repos: [], worktreeMeta: {}, worktreeLineageById: {}, retiredWorktreeNamesByRepo: {}, settings: { workspaceDir: join(home, 'made'), nestWorkspaces: true, branchPrefix: 'none' } };
+   const workspaces = new Workspaces({ get: () => saved, update: (change) => void change(saved) });
+   const repo = await workspaces.addRepo(join(home, 'app'));
+   const again = (branch) => workspaces.create({ repoId: repo.id, name: branch, branch, branchMode: 'existing' });
+   await workspaces.create({ repoId: repo.id, name: 'other' });
+   for (const how of ['removed', 'deleted']) {
+      const made = await workspaces.create({ repoId: repo.id, name: how });
+      execFileSync('git', ['-C', made.path, '-c', 'user.name=M', '-c', 'user.email=m@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', how]);
+      // One that is still there is not taken from who works in it. VI: Thư mục còn đó thì không bị lấy khỏi bên đang làm trong nó.
+      await assert.rejects(again(how));
+      assert.ok(existsSync(made.path));
+      if (how === 'removed') git('app', 'worktree', 'remove', made.path);
+      else rmSync(made.path, { recursive: true, maxRetries: 5 });
+      const back = await again(how);
+      assert.deepEqual([back.id, back.branch], [made.id, how]);
+      assert.equal(execFileSync('git', ['-C', back.path, 'log', '-1', '--format=%s']).toString().trim(), how);
+   }
+   const recorded = async (branch) => (await listWorktrees(join(home, 'app'))).filter((one) => one.branch === branch).length;
+   const lose = (name) => rmSync(join(home, 'made', 'app', name), { recursive: true, maxRetries: 5 });
+   // Another whose folder is not there keeps its record: it may be on a drive that is away. VI: Worktree khác không thấy thư mục thì vẫn giữ bản ghi: có
+   // VI: thể nó nằm trên ổ đĩa chưa cắm.
+   lose('other');
+   lose('removed');
+   await again('removed');
+   assert.equal(await recorded('other'), 1);
+   // A locked one is not replaced, and is told of. VI: Bản ghi bị khoá thì không bị thay, và được nói rõ.
+   git('app', 'worktree', 'lock', join(home, 'made', 'app', 'removed'));
+   lose('removed');
+   await assert.rejects(again('removed'), /locked in git/);
+   assert.equal(await recorded('removed'), 1);
+   // Nor one that was left on another branch. VI: Bản ghi đang ở nhánh khác cũng vậy.
+   execFileSync('git', ['-C', join(home, 'made', 'app', 'deleted'), 'switch', '-q', '-c', 'elsewhere']);
+   lose('deleted');
+   await assert.rejects(again('deleted'));
+   assert.equal(await recorded('elsewhere'), 1);
 });

@@ -441,7 +441,8 @@ export class Workspaces {
       const { settings } = this.store.get();
       // Asked first: a Linux that cannot be used is said here, before a check that would call the branch name wrong.
       // VI: Hỏi trước tiên: bản Linux không dùng được thì báo ngay ở đây, trước phép kiểm sẽ nói nhầm là tên nhánh sai.
-      const taken = (await listWorktrees(repo.path)).map(({ path }) => path);
+      const trees = await listWorktrees(repo.path);
+      let taken = trees.map(({ path }) => path);
       const name = sanitizeWorktreeName(request.name ?? '') || (await this.suggestName(repo.id));
       const existing = request.branchMode === 'existing';
       let branch = request.branch ? sanitizeBranchName(request.branch) : '';
@@ -494,6 +495,20 @@ export class Workspaces {
       let folder = name;
       for (let tier = 2; (await modesOf(root, [folder])).size; tier += 1) folder = `${name}-${tier}`;
       const path = inWsl ? `${root}/${folder}` : join(root, folder);
+      // Of a folder deleted by hand git keeps the record, and makes no other there. The record of this very branch at this very path goes; no other does,
+      // as the folder of another may only be on a drive that is away. VI: Thư mục bị xoá tay thì git vẫn giữ bản ghi và không tạo lại ở đó. Chỉ bỏ bản ghi
+      // VI: của đúng nhánh này ở đúng đường dẫn này, không bỏ bản ghi nào khác, vì thư mục khác có thể chỉ đang nằm trên ổ đĩa chưa cắm.
+      const lost = existing && trees.find((one) => one.branch === branch && !one.isMainWorktree && samePath(one.path, path) && !existsSync(path));
+      if (lost) {
+         if (lost.locked) {
+            throw new Problem(
+               `Worktree cũ của nhánh ${branch} đang bị khoá trong git. Mở khoá bằng \`git worktree unlock\` rồi thử lại.`,
+               `The old worktree of ${branch} is locked in git. Unlock it with \`git worktree unlock\`, then try again.`
+            );
+         }
+         await removeWorktree(repo.path, lost.path, false);
+         taken = taken.filter((one) => one !== lost.path);
+      }
       if (!inWsl && isTaken(path, taken)) {
          throw new Problem(
             'Worktree mới sẽ nằm trong một checkout có sẵn; Flowie không tạo nó ở đó.',
