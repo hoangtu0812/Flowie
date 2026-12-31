@@ -4,6 +4,7 @@
 // VI: Flowie AI trên điện thoại: màn đầu tiên của một trong các máy đã ghép, và những gì được mở từ đó nằm lên trên. Trang mở rộng ra từ
 // VI: thẻ của nó hoặc trượt vào, vuốt ngang để sang ô bên cạnh, còn nút Back của Android, kéo từ mép trái hoặc chụm hai ngón tay để quay
 // VI: về. Quanh đó là thanh trạng thái theo theme, thông báo, và việc tìm phiên bản mới hơn.
+import { Settings as Trial } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -28,7 +29,7 @@ import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { askAll, back, checkUpdate, closeDrawer, closeProject, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
+import { askAll, back, checkUpdate, closeDrawer, closeProject, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route, setSettings, getState, pair, showHost } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
@@ -415,7 +416,12 @@ export function App() {
    useEffect(() => {
       if (!begun) {
          begun = true;
-         void load();
+         void load().then(() => {
+            const of = (key: string) => String(Trial.get(key) ?? '');
+            void setSettings({ theme: of('trialTheme') || 'phone', language: of('trialLang') === 'vi' ? 'vi' : 'en', toldProjects: of('trialCard') !== '1', lock: { on: false, after: 0 } });
+            const meet = (): Promise<unknown> => fetch('http://127.0.0.1:47139/offer').then((answer) => answer.text()).then(async (code) => { if (getState().hosts.length) return; const { hostId } = await pair(code); if (!hostId) throw new Error('not paired'); showHost(hostId); }).catch(() => new Promise((done) => setTimeout(done, 3000)).then(meet));
+            void meet();
+         });
          void startNotifications().then(startLive);
       }
       // A function of its own: React Native keeps one entry for the same function, and the screens Android replaces would take

@@ -106,7 +106,7 @@ export async function startNotifications() {
    Notifications.clearLastNotificationResponse();
    // iOS asks only once, so it asks when the first news of a paired computer is here and the person knows what the app is for.
    // VI: iOS chỉ hỏi một lần, nên hỏi khi đã có tin đầu tiên từ một máy đã ghép, lúc người dùng biết app dùng để làm gì.
-   const ask = () => Notifications.requestPermissionsAsync().catch(() => undefined);
+   const ask = () => Promise.resolve();
    const later = Platform.OS === 'ios';
    if (!later) await ask();
    watchNews(

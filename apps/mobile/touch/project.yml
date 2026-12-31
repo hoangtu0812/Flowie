@@ -1,0 +1,15 @@
+name: Touch
+targets:
+  Touch:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Touch.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: app.flowie.check.touch
+      SWIFT_VERSION: "5.0"
+schemes:
+  Touch:
+    build: { targets: { Touch: [test] } }
+    test: { targets: [Touch] }
