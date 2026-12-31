@@ -596,7 +596,7 @@ test('a web page of the computer is allowed on the phone and taken back on the M
    const page = pane.locator('[data-mobile-page]');
    await page.locator('[data-page-port="3000"]').getByRole('button', { name: /from seeing localhost:3000/ }).click();
    await until('the port to be taken back', async () => (await paired.call('mobile.pages')).ports.join() === '8000');
-   assert.equal(await page.locator('[data-page-port="3000"]').count(), 0);
+   await until('its row to go', async () => !(await page.locator('[data-page-port="3000"]').count()));
    const allow = page.getByRole('switch', { name: 'Let phones see web pages of this computer' });
    assert.equal(await allow.getAttribute('aria-checked'), 'true');
    await allow.click();
