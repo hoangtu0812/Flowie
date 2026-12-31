@@ -97,7 +97,7 @@ test('a job that waits in the queue begins after Flowie and its daemon were clos
    await writeFile(hold, '');
    await call('flow.most', work.worktreeId, 1);
    const first = await agreed('Task A');
-   assert.notEqual(first.state, 'queue');
+   await until('the first job runs', async () => (await jobOf('Task A')).state === 'run', 60_000);
    assert.equal((await agreed('Task B', [`flowie job show ${first.id}`])).state, 'queue');
    const shown = (await ran()).findLast(({ command }) => command.startsWith('flowie job show'));
    assert.ok(!shown.failed, shown.content);
