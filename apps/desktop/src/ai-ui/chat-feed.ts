@@ -21,7 +21,7 @@
 // VI: thay đổi này, được đặt lên theo thứ tự tới như trước. Trong lúc chờ mở, mỗi bản ghi chỉ giữ bản mới
 // VI: nhất, nên việc chờ không giữ nhiều hơn chính chat đó. Đóng chat thì bỏ các lời mở của nó: snapshot về sau đó, hoặc
 // VI: cũ hơn cái đang hiện, không thay đổi gì. Sự kiện cũng có thể tới sau chính snapshot đã có nó: `stale` cho biết điều đó.
-import type { ChatOrder, ChatRecord, ChatState, OpenedChat } from '../ai/types';
+import { MOST_RECORDS, type ChatOrder, type ChatRecord, type ChatState, type OpenedChat } from '../ai/types';
 
 export type ChatView = { state: ChatState; records: ChatRecord[]; partial?: boolean };
 type Opening = { state?: { order?: ChatOrder; state: ChatState }; records: Map<string, { order?: ChatOrder; record: ChatRecord }> };
@@ -93,11 +93,15 @@ export function chatFeed() {
 // request of Claude Code, which has the id of its tool call, would write over that call.
 // VI: Bản ghi thay bản cùng loại, cùng id, hoặc thêm vào cuối; trả danh sách mới, danh sách đưa vào giữ nguyên. Nếu chỉ theo id thì
 // VI: yêu cầu của Claude Code, vốn mang id của lần gọi tool, sẽ ghi đè lên chính lần gọi đó.
+// The oldest go as they do in the daemon, or a chat at work for days would grow without end. They go some hundreds at a time: a turn is
+// drawn under the id of its first record, so each time that one goes the whole turn is drawn anew.
+// VI: Bản ghi cũ nhất bị bỏ như ở daemon, nếu không chat làm việc nhiều ngày sẽ phình mãi. Mỗi lần bỏ vài trăm: một lượt được vẽ theo id của
+// VI: bản ghi đầu tiên, nên mỗi lần bản ghi đó mất thì cả lượt phải vẽ lại.
 export function upsert(list: ChatRecord[], record: ChatRecord) {
    const records = list.slice();
    let index = records.length - 1;
    while (index >= 0 && (records[index].id !== record.id || records[index].kind !== record.kind)) index -= 1;
    if (index >= 0) records[index] = record;
    else records.push(record);
-   return records;
+   return records.length > MOST_RECORDS + 300 ? records.slice(-MOST_RECORDS) : records;
 }
