@@ -129,12 +129,14 @@ else test(`tasks that run and wait while ${APPS.old.version} is updated ${PART =
 
 async function tabsGoOn() {
    const counts = join(folder, 'counts.mjs');
+   // Windows refuses the rename while this test reads the file; the next second tells the count then.
+   // VI: Windows từ chối đổi tên đúng lúc bài thử đang đọc file; khi đó giây sau sẽ báo số đếm.
    await writeFile(counts, `import { renameSync, writeFileSync } from 'node:fs';
       let n = 0;
       const file = process.argv[2];
       setInterval(() => {
          writeFileSync(file + '.new', JSON.stringify({ pid: process.pid, n: ++n }));
-         renameSync(file + '.new', file);
+         try { renameSync(file + '.new', file); } catch (error) { if (error.code !== 'EPERM') throw error; }
          process.stdout.write('\\x1b]0;work ' + n + '\\x07');
       }, 1000);`);
    const count = (id) => readJson(join(folder, `${id}.json`));

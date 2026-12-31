@@ -17,7 +17,7 @@ const APP = fileURLToPath(new URL('..', import.meta.url));
 const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'flowie-chat-move-')));
 const bundled = join(APP, 'node_modules', '.flowie-test', `chat-move-${process.pid}.cjs`);
 const [claudeLog, codexLog, lost] = ['claude.log', 'codex.log', 'lost'].map((name) => join(folder, name));
-let Chats, ChatMoves, writtenBy, restsOf;
+let Chats, ChatMoves, newPlace, writtenBy, restsOf;
 const open = [];
 
 before(async () => {
@@ -31,7 +31,7 @@ before(async () => {
    const electron = join(folder, 'electron.cjs');
    writeFileSync(electron, "exports.app = { getVersion: () => '0.0.0-test' };");
    await build({
-      stdin: { contents: "export { Chats } from './chat'; export { ChatMoves, writtenBy } from './chat-move'; export { restsOf } from './chat-rest';", resolveDir: join(APP, 'src', 'ai'), loader: 'ts' },
+      stdin: { contents: "export { Chats } from './chat'; export { ChatMoves, newPlace, writtenBy } from './chat-move'; export { restsOf } from './chat-rest';", resolveDir: join(APP, 'src', 'ai'), loader: 'ts' },
       bundle: true,
       format: 'cjs',
       platform: 'node',
@@ -42,7 +42,7 @@ before(async () => {
    });
    process.env.FLOWIE_MOVE_AGAIN_MS = '1500';
    process.env.FLOWIE_WORKER_WAKE_MS = '1500';
-   ({ Chats, ChatMoves, writtenBy, restsOf } = createRequire(import.meta.url)(bundled));
+   ({ Chats, ChatMoves, newPlace, writtenBy, restsOf } = createRequire(import.meta.url)(bundled));
 });
 after(async () => {
    for (const chats of open) for (const id of chats.openIds()) chats.close(id);
@@ -120,6 +120,13 @@ for (const agent of ['claude', 'codex']) {
       assert.deepEqual(both(), ['first\n|', 'changed\n|new\n']);
    });
 }
+
+// Every agent is a program of Windows, opened in the folder by this very name. VI: Agent nào cũng là chương trình của Windows, được mở ở thư mục theo đúng tên này.
+test('inside WSL both folders are named as the agent knows them', () => {
+   const [one, two] = ['one', 'two'].map((name) => `//wsl.localhost/Ubuntu/home/me/${name}`);
+   const words = newPlace(two, 'side', [one], true);
+   assert.ok(words.includes(`Working folder: ${two} (branch side)`) && words.includes(`The earlier folder ${one} belongs to other work`), words);
+});
 
 test('the words are kept until the agent takes a message, also when the app closes before', async () => {
    const { chats, moves, main, side, start } = app();

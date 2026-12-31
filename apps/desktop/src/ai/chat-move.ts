@@ -15,7 +15,7 @@ import { runsBehind } from './turn';
 import type { ChatMove, ChatRecord, MadeBranch, MoveDone, MoveLook, Undoable } from './types';
 import { undoLast } from './undo';
 import { dropTemporaries, setAside, writeWhole } from './whole-file';
-import { linuxOf, linuxPath, windowsPath } from './wsl';
+import { windowsPath } from './wsl';
 
 type Journal = { step: 'moving' | 'done' | 'undoing'; chatId: string; from: string; to: string; carry?: Carry; commit?: Undoable; root?: string };
 // How long until a move that could not be put back is tried again by itself. VI: Bao lâu thì tự thử lại một lần chuyển chưa trả lại được.
@@ -59,10 +59,13 @@ export function writtenBy(records: ChatRecord[], root: string, worktreeId: strin
 
 // Tried with Claude Code, Codex and Antigravity: with these words before the first message none wrote in the old folder again.
 // VI: Đã thử với Claude Code, Codex và Antigravity: có câu này trước tin đầu tiên thì không agent nào ghi vào thư mục cũ nữa.
-const shown = (folder: string) => (linuxOf(folder) ? linuxPath(folder) : folder);
+// Folders are named as the agent was given them: one of a project inside WSL runs on Windows too, in `//wsl.localhost/…`, and would not know
+// `/home/…` for the folder it worked in.
+// VI: Thư mục được gọi đúng như lúc đưa cho agent: agent của dự án trong WSL cũng chạy trên Windows, ở `//wsl.localhost/…`, và sẽ không nhận ra
+// VI: `/home/…` là thư mục nó từng làm.
 export const newPlace = (root: string, branch: string, left: string[], same: boolean) => {
-   const old = left.map(shown).join(', ');
-   return `[Flowie: this chat now works in ${same ? 'another worktree of the same repository' : 'another folder'}. Working folder: ${shown(root)}${branch && ` (branch ${branch})`}.${
+   const old = left.join(', ');
+   return `[Flowie: this chat now works in ${same ? 'another worktree of the same repository' : 'another folder'}. Working folder: ${root}${branch && ` (branch ${branch})`}.${
       old && ` The earlier folder${left.length > 1 ? 's' : ''} ${old} belong${left.length > 1 ? '' : 's'} to other work: do not read or change files there.${same ? ' File paths from before now mean the same path under the new folder, and the files may differ, so read them again.' : ''}`
    }]`;
 };
