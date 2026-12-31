@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, ScrollView, View } from 'react-native';
 import { expo } from '../app.json';
 import { Chat } from './chat';
+import { useMove } from './chat-move';
 import { useSpot } from './desks';
 import { asText, clearErrors, errors, shareErrors } from './errors';
 import { statusColor, statusLine } from './hosts';
@@ -206,12 +207,15 @@ export function Session({ hostId, worktreeId, tabId }: { hostId: string; worktre
    const chatId = tabId ?? spot?.row.chatId;
    const view = useStore((state) => state.homes[hostId]);
    const [adding, setAdding] = useState(false);
+   const lead = spot?.lead && spot.row.of;
+   const move = useMove({ hostId, chatId, worktreeId: spot?.row.tree ?? worktreeId, title: spot?.row.title ?? t('Chat'), before: lead ? t('Worker of {0}', lead) : undefined });
    return (
-      <Screen page menu={view?.crew && chatId ? [{ icon: 'Network', label: t('Add a worker'), onPress: () => setAdding(true) }] : []}>
+      <Screen page subtitle={move.tag} menu={view?.crew && chatId ? [{ icon: 'Network', label: t('Add a worker'), onPress: () => setAdding(true) }] : []}>
          <Connection hostId={hostId} />
          {!!spot?.row.crew.length && <Crew hostId={hostId} lead={spot.row} add={() => setAdding(true)} />}
          {!!chatId && <AddWorker hostId={hostId} chatId={chatId} title={spot?.row.title ?? t('Chat')} worktreeId={worktreeId} open={adding} close={() => setAdding(false)} />}
-         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={spot?.row.agent} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
+         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={move.at} agent={spot?.row.agent} told={move.told} strip={move.strip} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
+         {move.sheet}
       </Screen>
    );
 }

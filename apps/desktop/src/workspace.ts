@@ -232,6 +232,8 @@ async function answerDaemon(method: string, args: unknown[]) {
       branch: worktree.branch,
       parentWorktreeId: worktree.parentWorktreeId,
       setup: setupState(worktree.prepared),
+      ...(worktree.isMainWorktree && { main: true as const }),
+      ...(worktree.discovered && { discovered: true as const }),
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
    // The task for a chat's brief (DTD-1823): none, and nothing asked, while the app has no connection to Flowie. One that is only

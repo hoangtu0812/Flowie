@@ -4,7 +4,7 @@
 // VI: ra các nhánh có thể tách từ đó.
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { DESK, problemText, taskBranch, taskDraft } from './places';
+import { DESK, onePerProject, problemText, repoOf, taskBranch, taskDraft } from './places';
 import type { PhoneBranches, PhoneNewWorktree, PhoneOpenOptions } from './protocol';
 import { call, changeDraft, openPlace, refresh, show, useStore } from './store';
 import { Text, TextInput } from './text';
@@ -18,9 +18,9 @@ type Step = 'project' | 'base' | 'agent';
 // VI: Có `task` thì nhánh được đặt tên theo nó, và ô nhập của agent có sẵn task khi mở ra.
 export function NewWorktree({ hostId, from, task, agents, close }: { hostId: string; from?: string; task?: { id: string; title: string }; agents: PhoneOpenOptions['agents']; close: () => void }) {
    const { colors } = useColors();
-   const trees = (useStore((state) => state.homes[hostId])?.worktrees ?? []).filter(({ id }) => id !== DESK);
-   // One worktree of each project stands for it. VI: Mỗi dự án lấy một worktree làm đại diện.
-   const projects = trees.filter(({ repo }, index) => trees.findIndex((one) => one.repo === repo) === index);
+   const view = useStore((state) => state.homes[hostId]);
+   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK);
+   const projects = onePerProject(view);
    const [project, setProject] = useState<string>();
    const [step, setStep] = useState<Step>();
    const [branch, setBranch] = useState('');
@@ -73,7 +73,7 @@ export function NewWorktree({ hostId, from, task, agents, close }: { hostId: str
       }
    };
    const choices: Record<Step, { title: string; rows: { id: string; label: string }[]; chosen?: string; pick: (id: string) => void }> = {
-      project: { title: t('Project'), rows: projects.map(({ id, repo }) => ({ id, label: repo })), chosen: projects.find(({ repo }) => repo === trees.find(({ id }) => id === at)?.repo)?.id, pick: setProject },
+      project: { title: t('Project'), rows: projects.map(({ id, repo }) => ({ id, label: repo })), chosen: projects.find(({ id }) => !!at && repoOf(id) === repoOf(at))?.id, pick: setProject },
       base: { title: t('Starts from'), rows: bases.map((id) => ({ id, label: id })), chosen: base, pick: setBase },
       agent: { title: t('Opens with'), rows: [...agents.map(({ id }) => id), ...(task ? [] : ['terminal'])].map((id) => ({ id, label: nameOf(id) })), chosen: kind, pick: setKind },
    };

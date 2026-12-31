@@ -130,6 +130,7 @@ const ALLOWED = new Set([
    'mobile.writeCommit',
    'mobile.branches',
    'mobile.newWorktree',
+   'mobile.moveLook',
    'mobile.pr',
    'mobile.prLog',
    'mobile.prNotes',
@@ -159,6 +160,10 @@ const ALLOWED = new Set([
    'chat.answer',
    'chat.stop',
    'chat.configure',
+   'chat.move',
+   'chat.moveCancel',
+   'chat.moveUndo',
+   'chat.moveRetry',
    'pty.attach',
    'pty.history',
    'pty.write',
@@ -179,7 +184,7 @@ const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
 // VI: gửi lại thì có thể mang id ảnh mới.
 const BOUND = new Set(['mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
 // How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
-const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.stopProcess', 'mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
+const SETTLED = new Set(['chat.move', 'chat.moveUndo', 'mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.stopProcess', 'mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
 
 // Why these were refused may name a step or a flow in the person's own words, so the log says only that they were. VI: Lý do từ chối các lời gọi này có thể nêu tên bước
 // VI: hay quy trình do người dùng gõ, nên nhật ký chỉ ghi là không thành công.

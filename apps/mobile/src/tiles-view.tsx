@@ -10,7 +10,7 @@ import { useDesks } from './desks';
 import { moveCaret, wasGiven } from './keyboard';
 import { groupOf, rowsOf, spotOf, type Desk } from './places';
 import { Pressable } from './press';
-import { chooseTile, getState, openDesk, setSplit, setTiles, show, toggleList, useStore, useTablet } from './store';
+import { chooseTile, getState, openDesk, openProject, setSplit, setTiles, show, toggleList, useStore, useTablet } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { Dot, IconButton, InTile, KindIcon, NeedsButton, stateColor } from './ui';
@@ -234,7 +234,7 @@ export function DeskBar({ hostId, listed }: { hostId: string; listed: boolean })
             <IconButton name="PanelLeft" size={20} label={listed ? t('Hide the list') : t('Show the list')} onPress={toggleList} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center', gap: 4 }}>
                {desks.map((one) => (
-                  <Bit key={one.id} name={desks.some((other) => other !== one && other.name === one.name) && one.note ? one.note : one.name} selected={one.id === board.desk} state={worst(one)} onPress={() => one.id !== board.desk && openDesk(hostId, one.id)} />
+                  <Bit key={one.id} name={desks.some((other) => other !== one && other.name === one.name) && one.note ? one.note : one.name} selected={one.id === board.desk} state={worst(one)} onPress={() => (view?.projects && one.repos ? openProject(hostId, one.id) : one.id !== board.desk && openDesk(hostId, one.id))} />
                ))}
             </ScrollView>
             {!listed && <NeedsButton />}

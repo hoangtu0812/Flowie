@@ -919,6 +919,11 @@ export class Orchestration {
       );
    }
 
+   // How far the preparation of a worktree is, as the app told last. VI: Việc chuẩn bị một worktree đã tới đâu, theo tin gần nhất từ app.
+   setupOf(worktreeId: string) {
+      return this.setups.get(worktreeId);
+   }
+
    // Gives a chat what `worktree create --agent` asked of it, with a word about a preparation that failed. It is kept while the
    // chat is not open. VI: Đưa cho chat điều `worktree create --agent` đã yêu cầu, kèm lời báo nếu việc chuẩn bị lỗi. Yêu cầu được giữ khi
    // VI: chat chưa mở.

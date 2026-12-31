@@ -78,7 +78,7 @@ import { phoneFlows, phoneStart, sized } from './mobile/flows';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
-import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phoneProcesses, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneRunLog, phoneRuns, phoneRunSteps, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, reposBeside, type TabHost, taskSessions } from './mobile/phone';
+import { isSecret, needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePlaces, phoneProcesses, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneRunLog, phoneRuns, phoneRunSteps, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, reposBeside, type TabHost, taskSessions } from './mobile/phone';
 import { readsGuide, runsFlow, unwrapped } from './ai/flowie-command';
 import { isChatAgent, isCustom } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
@@ -1190,14 +1190,28 @@ function serve(home: string, appKey: string, pipe: string) {
    // for a phone that groups by project: it is told of such a folder that is gone too, which another phone would offer as a place to work.
    // VI: Worktree chính của mọi dự án luôn có mặt, cả khi không mở gì ở đó, vì việc mới mặc định làm ở đó (DTD-2400). `projects` dành cho điện thoại
    // VI: gom theo dự án: nó được biết cả khi thư mục đó đã mất, còn điện thoại khác thì sẽ mời làm việc ở đó.
-   const placesOf = ({ repos = [], session }: Saved) => [...new Set([...Object.keys(session?.tabsByWorktree ?? {}), ...repos.map(({ id, path }) => `${id}::${path}`)])];
+   // A chat that moved stands where it works now, though the window has not said so yet or is closed (DTD-2403). VI: Chat đã chuyển thì đứng ở nơi nó
+   // VI: đang làm, dù cửa sổ chưa kịp báo hoặc đang đóng (DTD-2403).
+   const tabsOf = ({ repos = [], session }: Saved) => {
+      const placed: WorkspaceSession['tabsByWorktree'] = {};
+      for (const [saved, tabs] of Object.entries(session?.tabsByWorktree ?? {})) {
+         placed[saved] ??= [];
+         for (const tab of tabs) {
+            const now = tab.chatId && saved !== DESK ? chats.stateOf(tab.chatId)?.worktreeId : undefined;
+            (placed[now && repos.some(({ id }) => id === now.split('::')[0]) ? now : saved] ??= []).push(tab);
+         }
+      }
+      return placed;
+   };
+   const placesOf = (saved: Saved) => [...new Set([...Object.keys(tabsOf(saved)), ...(saved.repos ?? []).map(({ id, path }) => `${id}::${path}`)])];
    const lookForGone = () => gone.look(placesOf(savedWorkspace()).filter((id) => id !== DESK).map(pathOf));
    const overview = (desks = false, projects = false): OverviewWorktree[] => {
       const saved = savedWorkspace();
       const live = new Map(ptys.list().map((pty) => [pty.id, pty]));
       const ptyIds = saved.session?.ptyIdByTabId ?? {};
+      const placed = tabsOf(saved);
       return placesOf(saved).flatMap((worktreeId) => {
-         const tabs = saved.session?.tabsByWorktree?.[worktreeId] ?? [];
+         const tabs = placed[worktreeId] ?? [];
          const desk = worktreeId === DESK;
          const repo = desk ? undefined : (saved.repos ?? []).find(({ id }) => id === worktreeId.split('::')[0]);
          const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && tab.contentType !== 'workers' && tab.contentType !== 'flow' && tab.contentType !== 'tasks' && (!desk || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session'));
@@ -1921,8 +1935,18 @@ function serve(home: string, appKey: string, pipe: string) {
                const repo = savedWorkspace().repos!.find(({ id }) => id === worktreeId.split('::')[0])!;
                const bases = async () => phoneBranches(root, repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path)));
                if (method === 'mobile.branches') return bases();
-               const create = (request: object) => ask('worktree.create', [{ from: worktreeId, ...request }]) as Promise<{ id: string; path: string; branch: string }>;
-               return phoneNewWorktree({ ...tabHost, bases, create }, args[1]);
+               const create = (request: object) => ask('worktree.create', [{ from: worktreeId, ...request }]) as Promise<{ id: string; path: string; branch: string; setup?: string }>;
+               // Until the app says its files are copied and its command ended, or is closed and so says nothing more. VI: Tới khi app báo đã chép xong
+               // VI: file và lệnh đã kết thúc, hoặc app đã đóng nên không còn báo gì.
+               const ready = async ({ id, setup }: { id: string; setup?: string }) => {
+                  while ((orchestration.setupOf(id)?.state ?? setup) === 'running' && watchers().length) await new Promise((resolve) => setTimeout(resolve, 300));
+               };
+               const message = (chatId: string, text: string) => {
+                  flowAsk.sent(chatId, text, false, taskIdIn(text));
+                  const failed = orchestration.setupOf(chats.stateOf(chatId)?.worktreeId ?? '');
+                  return chats.message(chatId, failed?.state === 'failed' ? `${text}\n\n(This worktree may not be ready to work in. ${failed.why ?? ''})` : text, [], false, taskIdIn(text));
+               };
+               return phoneNewWorktree({ ...tabHost, bases, create, head: () => git(root, 'rev-parse', 'HEAD'), ready, message }, args[1]);
             }
             if (method === 'mobile.commits') return phoneCommits(root, args[1]);
             if (method === 'mobile.commitDetails') return phoneCommitDetails(root, String(args[1] ?? ''));
@@ -1946,6 +1970,27 @@ function serve(home: string, appKey: string, pipe: string) {
             const root = repo.id === own ? worktreePath(worktreeId) : repo.path;
             if (method === 'mobile.runs') return { ...(await phoneRuns(root, args[2])), repos: repos.map(({ id, displayName }) => ({ id, name: displayName })) };
             return method === 'mobile.runSteps' ? phoneRunSteps(root, args[2], args[3]) : phoneRunLog(root, args[2], args[3], args[4], args[5]);
+         }
+         if (method === 'mobile.moveLook') {
+            const chatId = String(args[0]);
+            const look = await moves.look(chatId);
+            const now = chats.stateOf(chatId)!.worktreeId;
+            const open = watchers().length > 0;
+            // The app knows every worktree; without its window the ones with something open are known. VI: App biết mọi worktree; khi cửa sổ đóng thì chỉ
+            // VI: biết những worktree đang mở gì đó.
+            const [listed, merged] = await Promise.all([
+               open ? (ask('worktree.list', []) as Promise<Parameters<typeof phonePlaces>[0]>) : overview().filter(({ id, gone }) => id !== DESK && !gone),
+               open ? (ask('worktree.merged', []) as Promise<{ id: string }[]>) : [],
+            ]);
+            const places = phonePlaces(listed, merged, { now, repos: savedWorkspace().repos ?? [], pr: (id) => pulls.get(id)?.pr?.state });
+            const files = look.files.filter(({ path }) => !isSecret(path));
+            return { ...look, files, hidden: look.files.length - files.length, places };
+         }
+         if (method === 'chat.move' && Array.isArray((args[1] as { seen?: unknown } | undefined)?.seen)) {
+            // The person was only told how many there are, so they stay, and count as seen. VI: Người dùng chỉ được báo số lượng, nên chúng ở lại, và được tính là đã xem.
+            const asked = args[1] as { files?: unknown; seen: unknown[] };
+            const secret = (await moves.look(String(args[0]))).files.map(({ path }) => path).filter(isSecret);
+            args[1] = { ...asked, seen: [...asked.seen, ...secret], files: Array.isArray(asked.files) ? asked.files.filter((path) => !isSecret(String(path))) : [] };
          }
          if (method === 'mobile.processes') return phoneProcesses(await programs(), mobile!.mayStop);
          if (method === 'mobile.stopProcess') return endProcess(sessionRoots(), Number(args[0]), String(args[1] ?? ''), args[2] === true ? 'force' : 'quit');
