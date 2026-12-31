@@ -156,18 +156,19 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
    );
 }
 
+// Its close button lies over its end, so nothing moves under the pointer and the keyboard gets to it. VI: Nút đóng nằm đè lên đuôi thẻ, nên không gì dời dưới con trỏ và bàn phím vẫn tới được.
 function Chip({ tab, state }: { tab: Tab; state?: State }) {
    const say = useSay();
    const name = useTabName(tab);
    const label = useTabPlace(tab);
    return (
-      <span data-flip={tab.id} data-shelved={tab.id} data-state={state} className={cn('group/chip flex h-7 max-w-[190px] min-w-10 shrink-0 items-center rounded-lg text-[12.5px] hover:bg-foreground/7', state === 'waiting' && 'bg-agent-question/9')}>
+      <span data-flip={tab.id} data-shelved={tab.id} data-state={state} className={cn('group/chip relative flex h-7 max-w-[190px] min-w-10 shrink-0 items-center rounded-lg text-[12.5px] hover:bg-foreground/7', state === 'waiting' && 'bg-agent-question/9')}>
          <button type="button" onClick={() => showTab(tab)} title={[[name, label?.text].filter(Boolean).join(' · '), say({ vi: 'Đưa lại vào ô', en: 'Bring back into a tile' })].join('\n')} className="flex h-full min-w-0 items-center gap-1.5 rounded-lg px-[9px] text-muted-foreground group-hover/chip:pr-0.5 hover:text-foreground">
             <TabIcon tab={tab} />
             <span className="min-w-0 truncate">{name}</span>
             {state && <StatusGlyph state={state} />}
          </button>
-         <button type="button" aria-label={say({ vi: `Đóng ${tab.customLabel ?? tab.label}`, en: `Close ${tab.customLabel ?? tab.label}` })} onClick={() => closeTab(tab)} className="mr-1 hidden size-5 shrink-0 items-center justify-center rounded text-muted-foreground group-hover/chip:inline-flex hover:bg-foreground/8 hover:text-foreground [&_svg]:size-3.5">
+         <button type="button" aria-label={say({ vi: `Đóng ${tab.customLabel ?? tab.label}`, en: `Close ${tab.customLabel ?? tab.label}` })} onClick={() => closeTab(tab)} className="absolute right-1 inline-flex size-5 items-center justify-center rounded bg-popover text-muted-foreground opacity-0 group-hover/chip:opacity-100 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5">
             <X />
          </button>
       </span>

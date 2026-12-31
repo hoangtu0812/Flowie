@@ -29,7 +29,10 @@ import type {
    FlowieConnection,
    FlowieProject,
    FlowieRepository,
+   ChatMove,
    ChatTask,
+   MoveDone,
+   MoveLook,
    FlowieTask,
    FlowieTeam,
    FlowieComment,
@@ -386,6 +389,12 @@ export const api = {
       tasks: (chatIds: string[]) => call<Record<string, ChatTask[]>>('chat:tasks', chatIds),
       // When chats not opened yet last came to rest (chat-rest.ts). VI: Các chat chưa mở đã nghỉ từ lúc nào (chat-rest.ts).
       rests: (chatIds: string[]) => call<Record<string, number>>('chat:rests', chatIds),
+      moveLook: (chatId: string) => call<MoveLook>('chat:move-look', chatId),
+      // `now` stops the turn that runs; else the chat goes when it ends. VI: `now` dừng lượt đang chạy; không thì chat chuyển khi hết lượt.
+      move: (chatId: string, move: ChatMove, now = false) => call<MoveDone>('chat:move', chatId, move, now),
+      moveCancel: (chatId: string) => call<void>('chat:move-cancel', chatId),
+      moveUndo: (chatId: string) => call<void>('chat:move-undo', chatId),
+      moveRetry: (chatId: string) => call<void>('chat:move-retry', chatId),
       dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => call<void>('chat:drop-task', chatId, worktreeId, agent, task),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),

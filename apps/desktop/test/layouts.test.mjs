@@ -138,7 +138,7 @@ test('with the tabs at the side each session says what it is doing, and says the
    assert.equal((await box(pane.locator('[data-desk-list]'))).width, 304);
    assert.match(await doing('agent-session').innerText(), /^main\s+·\s+Wants to run git push -u origin feat\/giao-nhieu-dia-chi$/);
    assert.equal(await doing('git').innerText(), '1 file changed');
-   assert.equal(await doing('terminal').innerText(), 'checkout · ±1');
+   assert.match(await doing('terminal').innerText(), /^main\s+·\s+checkout · ±1$/);
    assert.equal(await doing('file').innerText(), 'src/orders');
    assert.match(await doing('processes').innerText(), /^\d+ sessions? running$/);
    // Two lines, and the state at the end of the row. VI: Hai dòng, và trạng thái ở cuối dòng.

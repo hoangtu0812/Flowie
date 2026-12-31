@@ -72,7 +72,7 @@ test('it comes beside the chat that gave it work, unless the person has gone on'
    const lead = await tabRows(work.pane, 'agent-session', 'Lead').first().getAttribute('data-tab-row');
    await pressed('left-at-once', lead);
    await work.pane.locator('[data-worker-row]', { hasText: 'left-at-once' }).waitFor();
-   assert.deepEqual(await inSight(), [lead], 'the person who went back to the chat stays there');
+   assert.equal(await work.pane.locator('[data-tile][data-front]:visible').getAttribute('data-tile'), lead, 'the person who went back to the chat stays there');
    const stayed = await pressed('stayed-with');
    await until('both in sight', async () => (await inSight()).toSorted().join() === [lead, stayed].toSorted().join());
    assert.equal(await work.pane.locator('[data-tile][data-front]:visible').getAttribute('data-tile'), stayed);

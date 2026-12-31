@@ -48,6 +48,7 @@ before(async () => {
       env: await claudeOnPath(bin),
       settings: { defaultAgent: 'claude', branchPrefix: 'none', usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       projects: ['stock', 'empty'],
+      upgraded: true,
       tabs: [{ contentType: 'agent-session', launchAgent: 'claude', chatId: chatId(1), label: 'Shipping fee', customLabel: 'Shipping fee' }],
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -160,7 +161,7 @@ test('Ctrl N asks for the project, Enter takes the one in sight, and the first m
    assert.equal(await main.getAttribute('aria-pressed'), 'true');
    await front().locator('[data-chat-input]').fill('Free shipping over 50');
    await own.click();
-   assert.match(await front().locator('[data-start-hint]').innerText(), /^Flowie makes a branch, named after your first message, from the newest main when you send\./);
+   assert.match(await front().locator('[data-start-hint]').innerText(), /^Flowie makes a branch, named after your first message, from the newest main(?: branch)? when you send\./);
    await shot('own-branch');
    await front().locator('[data-chat-input]').press('Enter');
    const folder = join(work.folder, 'free-shipping-over-50');

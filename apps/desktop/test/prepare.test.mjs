@@ -156,6 +156,8 @@ test('a worker waits, its coordinator hears of a failure, and it starts by itsel
 });
 
 test('quitting stops the command; opened again, the worktree says so and the waiting agent still has its request', async () => {
+   // The project's desk may still tell of other branches. VI: Bàn của dự án có thể vẫn đang báo về các nhánh khác.
+   const bar = () => pane().locator('[data-prepare]:visible', { hasText: 'Count-the-stock' });
    tell('');
    await create('Count the stock');
    await bar().getByText('Setting up the worktree').waitFor();

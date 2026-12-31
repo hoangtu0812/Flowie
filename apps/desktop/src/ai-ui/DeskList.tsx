@@ -474,7 +474,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
             >
                <span className={cn('max-w-full shrink-0 truncate', side && 'font-medium')}>{name}</span>
                {side && <span data-doing className="flex max-w-full min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">{place}{place && '·'}{whose && !label ? `${whose} · ` : ''}<span className="min-w-0 flex-1 truncate">{waiting || <Doing tab={tab} />}</span></span>}
-               {two && <span className="flex max-w-full min-w-0 items-center gap-1.5">{place}{waiting && <span className="min-w-0 truncate text-[11.5px] leading-4 text-muted-foreground">· {waiting}</span>}{cutOff}</span>}
+               {two && <span className="flex max-w-full min-w-0 items-center gap-1.5">{place}{(waiting || (working && status.detail)) && <span className="min-w-0 truncate text-[11.5px] leading-4 text-muted-foreground">· {waiting || status!.detail}</span>}{cutOff}</span>}
                {!side && !two && place}
                {!side && !label && whose && <span data-row-of className="min-w-0 truncate text-2xs text-muted-foreground">{whose}</span>}
                {!side && !two && waiting && <span className="min-w-0 truncate text-2xs text-muted-foreground">{waiting}</span>}

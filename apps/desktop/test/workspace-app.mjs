@@ -2,9 +2,9 @@
 // repository; `tabs` are the tabs open at the start, the first one in front.
 // VI: Mở app thật trên một repository git nhỏ, cho test của tab và panel. `make(repository, git)` tạo nội dung repository;
 // VI: `tabs` là các tab mở sẵn, tab đầu ở phía trước.
-// `seed(profile, worktreeId)` writes more of the profile first. `projects` are the names of more projects, each a repository beside the first
+// `upgraded`: the test itself answers the note shown after the upgrade. `seed(profile, worktreeId)` writes more of the profile first. `projects` are the names of more projects, each a repository beside the first
 // with a desk of its own, whose id `deskOf` gives.
-// VI: `seed(profile, worktreeId)` ghi thêm vào profile trước khi mở. `projects` là tên các dự án khác, mỗi cái là một repository nằm cạnh cái đầu và
+// VI: `upgraded`: bài test tự trả lời thông tin hiện sau khi nâng cấp. `seed(profile, worktreeId)` ghi thêm vào profile trước khi mở. `projects` là tên các dự án khác, mỗi cái là một repository nằm cạnh cái đầu và
 // VI: có bàn riêng, mã bàn lấy từ `deskOf`.
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
@@ -43,7 +43,7 @@ function stuckAt(pid) {
 
 export const deskOf = (worktreeId, name) => worktreeId.replace(/^repo(::.*)checkout$/, `${name}$1${name}`);
 
-export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {}, projects = [], seed }) {
+export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {}, projects = [], upgraded = false, seed }) {
    const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
    const repository = join(folder, 'checkout');
    const profile = join(folder, 'profile');
@@ -98,6 +98,10 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
       await until('the workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
       const pane = app.windows().find((window) => window.url().endsWith('ai.html'));
       await pane.locator('[data-title-bar], [data-dock]').waitFor();
+      // Tabs seeded in several worktrees are an old layout to the app, and its note about them would lie over what a test presses.
+      // VI: Tab được dựng sẵn ở nhiều worktree là bố cục cũ đối với app, và thông tin về việc đó sẽ che thứ mà bài test bấm.
+      const told = pane.locator('[data-upgraded]');
+      if (!upgraded) await pane.addLocatorHandler(told, () => told.getByRole('button', { name: 'Got it' }).click(), { noWaitAfter: true });
       return pane;
    };
    const app = await launch();

@@ -57,6 +57,7 @@ import type {
    AgentId,
    BuiltInAgent,
    ChatAnswer,
+   ChatMove,
    CreateWorktreeRequest,
    OpenedFile,
    WorkspaceSession,
@@ -702,6 +703,13 @@ export function answerPane(
    // VI: Đọc ở đây chứ không qua daemon, nên không mở chat nào và daemon của bản cũ còn chạy cũng không cần biết tới.
    handle('chat:rests', (chatIds) => restsOf((Array.isArray(chatIds) ? chatIds : []).map((one) => text(one, 64)).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).map((id) => ({ id, file: nodeJoin(chatFolder, `${id}.json`) }))));
    handle('chat:tasks', (chatIds) => chats.tasks(Array.isArray(chatIds) ? chatIds.map((id) => text(id, 64)) : []));
+   handle('chat:move-look', (chatId) => chats.moveLook(text(chatId, 64)));
+   handle('chat:move', (chatId, move: ChatMove, now) =>
+      chats.move(text(chatId, 64), { to: text(move?.to, 4000), keep: move?.keep, files: Array.isArray(move?.files) ? move.files.map((file) => text(file, 4096)) : [], ...(Array.isArray(move?.seen) && { seen: move.seen.map((file) => text(file, 4096)) }), message: text(move?.message, 5000) }, now === true)
+   );
+   handle('chat:move-cancel', (chatId) => chats.moveCancel(text(chatId, 64)));
+   handle('chat:move-undo', (chatId) => chats.moveUndo(text(chatId, 64)));
+   handle('chat:move-retry', (chatId) => chats.moveRetry(text(chatId, 64)));
    handle('chat:drop-task', (chatId, worktreeId, agent, task) => chats.dropTask(text(chatId, 64), text(worktreeId, 4000), text(agent, 64) as AgentId, text(task, 40)));
    // A picked, dropped or pasted file, kept for the chat. VI: File đã chọn, kéo thả hay dán, được giữ cho chat.
    handle('chat:attach', (chatId, name, mime, base64) =>

@@ -527,7 +527,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
             placeholder={guess ? `${guess}  (Tab)` : say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })}
             className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
          />
-         {git && <Start tab={tab} own={own} busy={starting} locked={!!(attached.length || notes.length)} onOwn={(on) => useOwn.setState({ [chatId]: on })} onMove={moveTo} />}
+         {git && !folded && <Start tab={tab} own={own} busy={starting} locked={!!(attached.length || notes.length)} onOwn={(on) => useOwn.setState({ [chatId]: on })} onMove={moveTo} />}
          <div data-composer-tools className="flex items-center gap-1 pt-1">
             <button
                type="button"

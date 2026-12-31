@@ -18,7 +18,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, newWorktree, openRight, until } from './wait.mjs';
+import { callDaemon, newWorktree, openBranches, openRight, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -204,7 +204,10 @@ test('the Checks panel lists each check and the card shows the pull request', as
    assert.match(await checks.locator('[data-check="build"]').innerText(), /success/);
    assert.match(await checks.locator('[data-check="test"]').innerText(), /failure/);
    assert.match(await checks.locator('[data-check="lint"]').innerText(), /pending/);
+   await openBranches(pane, 'acme-web');
    await pane.locator('[data-card-pr="7"]').waitFor();
+   await pane.keyboard.press('Escape');
+   await pane.locator('[data-branches-of]').waitFor({ state: 'detached' });
 });
 
 test('the panel lists the workflow runs; a run opens to its jobs, a job to its steps, and a step to its log', async () => {

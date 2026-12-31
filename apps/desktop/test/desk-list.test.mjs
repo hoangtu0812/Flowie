@@ -151,7 +151,7 @@ test('the list, the columns and the top bar', async (t) => {
       });
 
       await t.test('each menu of the list opens whole, and a press on its item reaches that item', async () => {
-         const menu = pane().locator('.pop-in');
+         const menu = pane().locator('.pop-in[popover]');
          // Pressed where the item is seen, by the mouse and not by the locator, which would scroll to it first.
          // VI: Bấm vào đúng chỗ nhìn thấy mục đó, bằng chuột chứ không bằng locator, vì locator sẽ cuộn tới nó trước.
          const pressItem = async (name) => {

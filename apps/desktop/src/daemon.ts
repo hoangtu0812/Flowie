@@ -35,7 +35,8 @@ import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices'
 import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
 import { Chats, type ChatChange, type ChatRules } from './ai/chat';
-import { defaultBaseRef, git, listWorktrees, needFolder, Problem } from './ai/git';
+import { ChatMoves } from './ai/chat-move';
+import { defaultBaseRef, git, listWorktrees, needFolder, Problem, samePath } from './ai/git';
 import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, type AutomationStart } from './ai/automations';
@@ -400,6 +401,8 @@ function serve(home: string, appKey: string, pipe: string) {
          }
       },
       async (worktreeId) => {
+         // Files a move left halfway are back in their place first. VI: File của lần chuyển còn dở được trả về chỗ trước đã.
+         await movesReady;
          const folder = folders.get(worktreeId);
          if (!folder) throw new Problem('Worktree này đã mất.', 'This worktree is gone.');
          needFolder(folder);
@@ -508,7 +511,7 @@ function serve(home: string, appKey: string, pipe: string) {
    }
    const lastReply = (records: ChatRecord[]) => {
       let start = records.length;
-      const opens = (record: ChatRecord) => ['user', 'note', 'orchestration'].includes(record.kind) && !(record.kind === 'user' && record.joined);
+      const opens = (record: ChatRecord) => ['user', 'note', 'orchestration'].includes(record.kind) && !(record.kind === 'user' && record.joined) && !(record.kind === 'note' && record.moved);
       while (start > 0 && !opens(records[start - 1])) start -= 1;
       const after = records.slice(start);
       const turn = after.filter((record) => record.kind === 'turn').at(-1);
@@ -924,6 +927,7 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          const id = worktreeId;
          notRemoving(id);
+         if (moves.movingIn(id)) throw new Problem('Một chat đang chuyển tới hoặc rời worktree này. Hãy thử lại sau giây lát.', 'A chat is moving to or from this worktree. Try again in a moment.');
          orchestration.beforeKill(id, typeof ticket === 'string' ? ticket : undefined);
          if (idleOnly === true && busyIn(id)) {
             throw new Problem('Worktree này vừa có worker chạy.', 'A worker runs in this worktree.');
@@ -973,6 +977,16 @@ function serve(home: string, appKey: string, pipe: string) {
          flowAsk.sent(String(chatId), String(text ?? ''), Array.isArray(attachments) && attachments.length > 0, task ? String(task) : undefined);
          return chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], now === true, task ? String(task) : undefined);
       },
+      // A chat goes on in another worktree (chat-move.ts). VI: Chat làm tiếp ở worktree khác (chat-move.ts).
+      'chat.moveLook': (chatId) => moves.look(String(chatId)),
+      'chat.move': (chatId, given, now) => {
+         const { to, keep, files, seen, message } = (given ?? {}) as Record<string, unknown>;
+         if (typeof to !== 'string' || (keep !== 'take' && keep !== 'commit' && keep !== 'leave')) throw new Problem('Yêu cầu chuyển chat không hợp lệ.', 'This request to move the chat is not valid.');
+         return moves.move(String(chatId), { to, keep, files: Array.isArray(files) ? files.map(String) : [], ...(Array.isArray(seen) && { seen: seen.map(String) }), ...(typeof message === 'string' && { message: message.slice(0, 5000) }) }, now === true);
+      },
+      'chat.moveCancel': (chatId) => moves.cancel(String(chatId)),
+      'chat.moveUndo': (chatId) => moves.undo(String(chatId)),
+      'chat.moveRetry': (chatId) => moves.retry(String(chatId)),
       'chat.tasks': (chatIds) => chats.tasksOf(chatIds),
       'chat.dropTask': (chatId, worktreeId, agent, task) => {
          openTab(chatId, worktreeId, agent);
@@ -1140,6 +1154,31 @@ function serve(home: string, appKey: string, pipe: string) {
    };
    // Tabs a phone closed, left out until the window has saved its session without them. VI: Tab điện thoại đã đóng, được
    // VI: bỏ ra cho tới khi cửa sổ lưu phiên không còn chúng.
+   const moves = new ChatMoves(join(home, 'ai-moves'), {
+      chats,
+      folderOf: (worktreeId) => (worktreeId.includes('::') ? worktreePath(worktreeId) : undefined),
+      placeFor: async (worktreeId) => {
+         notRemoving(worktreeId);
+         const path = worktreePath(worktreeId);
+         needFolder(path);
+         if (!(await listWorktrees(path)).some((one) => samePath(one.path, path))) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+         folders.set(worktreeId, path);
+         return path;
+      },
+      holds: (chatId) => {
+         if (removing.has(chats.stateOf(chatId)?.worktreeId ?? '')) return new Problem('Worktree của chat này đang được xoá.', 'This chat’s worktree is being deleted.');
+         const worker = orchestration.workers().find((one) => one.chatId === chatId);
+         if (worker && (worker.status === 'running' || flows.has(worker.id))) return new Problem('Chat này là worker đang làm việc cho chat khác, nên chưa chuyển được.', 'This chat is a worker at work for another chat, so it cannot move now.');
+         if (flows.leadBy(chatId)) return new Problem('Chat này đang dẫn một quy trình, nên chưa chuyển được. Hãy chờ quy trình xong hoặc dừng nó.', 'This chat leads a flow, so it cannot move now. Wait for the flow to end, or stop it.');
+         if (orchestration.awaits(chatId)) return new Problem('Chat này có worker đang chạy, nên chưa chuyển được. Hãy chờ worker xong hoặc dừng worker.', 'This chat has workers running, so it cannot move now. Wait for them to finish, or stop them.');
+         return undefined;
+      },
+      moved: (worktreeIds) => {
+         for (const worktreeId of worktreeIds) void pulls.again(worktreeId);
+         changed();
+      },
+   });
+   const movesReady = moves.recover();
    const closedByPhone = new Set<string>();
    // Folders deleted since their worktree was last open. A phone asks for its home again when one is found gone.
    // VI: Các thư mục đã bị xoá kể từ lần cuối worktree của chúng được mở. Điện thoại hỏi lại trang chính khi phát hiện thư mục đã mất.
