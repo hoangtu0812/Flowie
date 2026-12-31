@@ -24,6 +24,7 @@ import { CHAT_AGENTS, defaultEffort, isChatAgent, isCustom, type CustomAgent } f
 import { masked } from './caller-token';
 import { Problem } from './git';
 import { carryOver } from './handoff';
+import { refused, type Reader } from './read-only';
 import { sessionHolds } from './session-search';
 import type {
    AgentId,
@@ -90,8 +91,11 @@ export type ChatRules = {
    // VI: Các yêu cầu được cho phép mà không hỏi, ngoài những gì chế độ của chat cho phép; mọi thứ khác đi như thường.
    // `never` refuses at once, as an edit from a chat that may only read. VI: `never` từ chối ngay, như yêu cầu sửa file từ chat chỉ được đọc.
    allow?: (toolName: string, input: Record<string, unknown>) => boolean | 'never';
-   // Its agent goes without the tools that write files. VI: Agent của nó không có công cụ ghi file.
+   // Its agent is held to reading: `allow` then answers for every tool, and nothing else runs (read-only.ts).
+   // VI: Agent của nó bị giữ ở mức chỉ đọc: khi đó `allow` trả lời cho mọi công cụ, và không gì khác được chạy (read-only.ts).
    readOnly?: boolean;
+   // Whose `flowie` commands it then has, a worker's when not said. VI: Khi đó nó có các lệnh `flowie` của ai, không nói thì là của worker.
+   reader?: Reader;
    // The person's MCP servers stay out, which spares their share of every request (DTD-1827). VI: Bỏ MCP server của người dùng, đỡ phần token của chúng trong mọi yêu cầu (DTD-1827).
    noMcp?: boolean;
    // A worker's chat: its coordinator writes the next message, so guessing one for the person is wasted.
@@ -1460,14 +1464,15 @@ export class Chats {
       // VI: Yêu cầu mà luật của chat quyết định thì được trả lời ngay, bất kể engine nào.
       // Flowie's own always wait for the person. VI: Yêu cầu của chính Flowie luôn chờ người dùng.
       if (record.kind === 'approval' && record.state === 'pending' && !this.own.has(record.id)) {
-         const ruled = this.rulesOf(chat.state).allow?.(record.toolName, record.input) ?? false;
+         const { allow, reader } = this.rulesOf(chat.state);
+         const ruled = allow?.(record.toolName, record.input) ?? false;
          decided = ruled !== false;
          if (decided) {
             this.deciding.add(chat.state.chatId);
             setImmediate(() => {
                this.deciding.delete(chat.state.chatId);
                try {
-                  this.answer(chat.state.chatId, record.id, ruled === 'never' ? { decision: 'deny', message: 'This step may only read: change no file.' } : { decision: 'allow' });
+                  this.answer(chat.state.chatId, record.id, ruled === 'never' ? { decision: 'deny', message: refused(reader) } : { decision: 'allow' });
                } catch {
                   // The request ended meanwhile. VI: Yêu cầu đã kết thúc trong lúc đó.
                }

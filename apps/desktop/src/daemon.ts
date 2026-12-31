@@ -81,6 +81,7 @@ import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
 import { isSecret, needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePlaces, phoneProcesses, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneRunLog, phoneRuns, phoneRunSteps, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, reposBeside, type TabHost, taskSessions } from './mobile/phone';
 import { readsGuide, runsFlow, unwrapped } from './ai/flowie-command';
+import { onlyReads } from './ai/read-only';
 import { isChatAgent, isCustom } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
 import { checkFailure, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
@@ -422,17 +423,18 @@ function serve(home: string, appKey: string, pipe: string) {
          const worker = orchestration.workers().find(({ chatId }) => chatId === state.chatId);
          // Its steps in the browser tab, and the screenshots they made. VI: Các bước của nó trong tab trình duyệt, và ảnh chụp từ các bước đó.
          // The lead of a flow and its steps' workers go on without a question for each `flowie` command; a step that may only read is
-         // refused every edit. VI: Trưởng nhóm của quy trình và worker của các bước đi tiếp mà không phải hỏi từng lệnh `flowie`; bước chỉ được
-         // VI: đọc thì bị từ chối mọi lần sửa file.
+         // held to reading (read-only.ts). VI: Trưởng nhóm của quy trình và worker của các bước đi tiếp mà không phải hỏi từng lệnh `flowie`; bước chỉ được
+         // VI: đọc thì bị giữ ở mức chỉ đọc (read-only.ts).
          const role = flows.leadBy(state.chatId) ? 'lead' : worker && flows.has(worker.id) ? 'worker' : undefined;
          const readOnly = !!worker && flows.readsOnly(worker.id);
          const allow = (toolName: string, input: Record<string, unknown>) =>
-            (readOnly && ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'].includes(toolName) && 'never') ||
             ((!!role || !worker) && runsFlow(toolName, input, role ?? 'chat')) ||
             readsGuide(toolName, input) ||
             !!browserStep(toolName, unwrapped(String(input.command ?? '').trim())) ||
             (toolName === 'Read' && shots.has(`${state.chatId} ${input.file_path}`));
-         return { allow, noMcp: worker?.noMcp === true, worker: !!worker, readOnly };
+         const folder = folders.get(state.worktreeId);
+         const reads = (toolName: string, input: Record<string, unknown>) => (!!folder && onlyReads(toolName, input, folder)) || 'never';
+         return { allow: readOnly ? reads : allow, noMcp: worker?.noMcp === true, worker: !!worker, readOnly };
       },
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
       // read of it, nothing while it has no connection to Flowie, and the shared desk's get none (DTD-1823).
