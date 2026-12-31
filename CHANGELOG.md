@@ -36,6 +36,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: chat rất dài để mở lâu giữ ít bộ nhớ hơn. Cửa sổ giữ khoảng 3.000 mục mới nhất, như tiến trình nền vẫn làm, cùng câu mở đầu của lượt đang chạy; trước đây mục cũ hơn chỉ mất khi mở lại chat. Đo với khoảng 11.000 mục, dữ liệu giữ lại giảm từ 60,5 xuống 36,2 MB. Chat dưới khoảng 3.000 mục thì như cũ, và khi dùng lâu cửa sổ vẫn tăng khoảng 1 đến 1,6 MB mỗi phút; việc đó chưa được xử lý ở đây.
 - Tests of Flowie Desktop only: the test that scrolls through a very long turn no longer runs into its time limit on slow machines; it scrolls further each time and still sees every step. The app does not change. (DTD-2390, #775)
   VI: Chỉ test của Flowie Desktop: bài thử cuộn hết một lượt rất dài không còn chạm giới hạn thời gian trên máy chậm; mỗi lần nó cuộn xa hơn mà vẫn thấy đủ mọi bước. App không đổi.
+- Tests of Flowie Desktop only: the test that moves a Claude chat to Codex waits until the message is on the page before it counts the chats that show it. The app does not change. (DTD-2390, #775)
+  VI: Chỉ test của Flowie Desktop: bài thử chuyển chat Claude sang Codex chờ tin hiện trên trang rồi mới đếm các chat có tin đó. App không đổi.
 
 ## [0.49.0] — 2026-12-31 21:23 +07
 
