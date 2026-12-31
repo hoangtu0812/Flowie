@@ -229,19 +229,17 @@ const merging = (state, more) => {
    const [job, other] = ROOMS.working.jobs;
    const steps = [...job.steps.slice(0, 2).map((step) => ({ ...step, state: 'done' })), { id: 'flowie:merge', role: 'gate', kind: 'gate', name: w('Gộp', 'Merge'), state }, { ...job.steps[3], state: 'idle' }];
    const one = { ...job, state: state === 'ask' ? 'ask' : 'run', now: undefined, steps, asks: state === 'ask' ? [{ ...merge, step: 'flowie:merge' }] : [], ...more };
-   return [{ ...ROOMS.working, jobs: [one, other] }, [...JOURNAL.slice(0, 2), { n: 3, at: JOURNAL[1].at, kind: 'ask', job: job.id, ask: { ...merge, step: 'flowie:merge' } }], { runs: [runOf(one)], logs: { [job.id]: logOf(job) } }];
+   return [{ ...ROOMS.working, jobs: [one, other] }, [...JOURNAL.slice(0, 2), { n: 3, at: JOURNAL[1].at, kind: 'ask', job: one.id, ask: { ...merge, step: 'flowie:merge' } }], { runs: [runOf(one)], logs: { [one.id]: logOf(one) } }];
 };
 const overlapping = () => ({ overlaps: [{ job: 'job-131', task: ROOMS.working.jobs[1].task, files: ['src/orders/total.ts'] }] });
 const note = w('Pull request #12: chờ “build”', 'Pull request #12: waits for “build”');
-const onItsWay = () => {
-   const [at, lines, more] = merging('run', { pull: PULL, now: { step: 'flowie:merge', role: 'gate', words: note, since: 1 } });
-   return [at, [...lines, { n: 4, at: JOURNAL[1].at, kind: 'answer', job: 'job-140', ask: merge.id, label: w('Gộp', 'Merge'), by: 'desktop' }], more];
-};
+const onItsWay = (more) => merging('run', { pull: PULL, now: { step: 'flowie:merge', role: 'gate', words: note, since: 1 }, ...more });
 
 test('a merge is let go by its own button only; why it was refused stays on the card, to press again', async () => {
    const [answers, sent] = [(await asked('flow.answer')).length, (await asked('pm.send')).length];
    await put(...merging('ask', overlapping()));
    const go = button('Merge', card(merge.id));
+   const notices = await work.pane.getByText('It could not be sent.', { exact: true }).count();
    await go.waitFor();
    assert.match(await jobs().first().innerText(), /waits for your merge/);
    assert.equal(await room().locator('[data-ask-job="job-140"]').innerText(), 'KV-140 waits for your merge.');
@@ -255,7 +253,7 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    await work.app.evaluate(() => void (globalThis.pm.fail = 'pm.merge'));
    await go.click();
    await card(merge.id).getByRole('alert').getByText('It could not be sent.', { exact: true }).waitFor();
-   assert.equal(await work.pane.getByText('It could not be sent.', { exact: true }).count(), 1, 'said on the card only');
+   assert.equal(await work.pane.getByText('It could not be sent.', { exact: true }).count(), notices + 1, 'said on the card only');
    await until('it can be pressed again', async () => (await go.getAttribute('aria-disabled')) !== 'true');
    await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
    await go.focus();
@@ -287,7 +285,11 @@ test('a press that finds the card closed says why in a notice', async () => {
 });
 
 test('while it merges the room says what is waited for, and the thread has the pull request', async () => {
-   await put(...onItsWay());
+   // A job of its own with lines the window has not read. VI: Một việc riêng với những dòng cửa sổ chưa đọc.
+   const own = { id: 'job-160', task: { identifier: 'KV-160', title: 'In phiếu giao hàng' } };
+   const [now, , of] = onItsWay(own);
+   const journal = [{ kind: 'ask', ask: merge }, { kind: 'answer', ask: merge.id, label: w('Gộp', 'Merge'), by: 'desktop' }, { kind: 'job', task: own.task, what: 'merged' }].map((line, index) => ({ n: 101 + index, at: Date.now(), job: own.id, ...line }));
+   await put(now, journal.slice(0, 2), of);
    await jobs().first().getByText('merging · pull request #12: waits for “build”').waitFor();
    await room().getByText('You pressed “Merge” · see the thread').click();
    const link = side().locator('[data-pull="open"]');
@@ -298,10 +300,10 @@ test('while it merges the room says what is waited for, and the thread has the p
    await side().locator('[data-pm-now]').getByText('merging · pull request #12: waits for “build”').waitFor();
    await side().getByRole('tab', { name: 'Chart' }).click();
    await side().locator('[data-step="flowie:merge"][data-state="run"]').getByText('pull request #12: waits for “build”').waitFor();
-   const [at, lines, more] = merging('done', { pull: { ...PULL, state: 'merged' } });
-   await put(at, [...lines, { n: 5, at: Date.now(), kind: 'job', job: 'job-140', task: at.jobs[0].task, what: 'merged' }], more);
+   const [at, , more] = merging('done', { ...own, pull: { ...PULL, state: 'merged' } });
+   await put(at, journal, more);
    await side().locator('[data-pull="merged"]').getByText('Pull request #12 · merged').waitFor();
-   await room().getByText('KV-140 was merged · see the thread').waitFor();
+   await room().getByText('KV-160 was merged · see the thread').waitFor();
    await side().getByRole('button', { name: 'Close' }).click();
 });
 
