@@ -1,6 +1,6 @@
 // Only for `swiftc -typecheck` on Linux: the parts of Apple's UI testing that Touch.swift uses, with the same shapes.
 import Foundation
-struct CGVector { init(dx: Double, dy: Double) {} }
+struct CGVector { static let zero = CGVector(dx: 0, dy: 0); init(dx: Double, dy: Double) {} }
 class NSPredicate { init(format: String, _ values: Any...) {} }
 class UIImage { func jpegData(compressionQuality: CGFloat) -> Data? { nil } }
 enum UIDeviceOrientation { case portrait, landscapeLeft }
