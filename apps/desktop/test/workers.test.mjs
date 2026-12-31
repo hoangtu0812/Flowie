@@ -81,7 +81,7 @@ test('a chat gives work to two workers, and both stand under it', async () => {
    assert.equal(first.ownWorktree, true);
 
    // The line above the message box leads to the tile. VI: Dòng phía trên ô nhắn dẫn tới ô Workers.
-   await chat().getByRole('button', { name: '1 running' }).click();
+   await chat().getByRole('button', { name: '1 worker running' }).click();
    await chat().getByRole('button', { name: 'See all in the Workers tile' }).click();
    // What it asks is under its line at once, and only there. VI: Điều nó hỏi hiện ngay dưới dòng, và chỉ ở đó.
    await line(first.name).locator('[data-approval]').waitFor();

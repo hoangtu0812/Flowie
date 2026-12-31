@@ -1,10 +1,10 @@
 // Every chat tab's state, worked out in one place whether or not its pane is on screen, so a worker's
-// chat in another worktree still shows on its card, in "N running" and in Activity. Each report says
+// chat in another worktree still shows on its card, in "N workers running" and in Activity. Each report says
 // what the agent is doing now (the step running and since when), and names the chat by its request or,
 // for a worker, by the coordinator's task. A chat never opened here is followed from the daemon's events
 // (store.ts listenToChats) without being opened, so nothing starts in its folder.
 // VI: Trạng thái của mọi tab chat, tính ở một chỗ dù pane của nó có đang hiện hay không, để chat của worker ở worktree khác
-// VI: vẫn hiện trên thẻ của nó, trong "N running" và trong Activity. Mỗi báo cáo cho biết agent đang làm gì (bước đang
+// VI: vẫn hiện trên thẻ của nó, trong "N workers running" và trong Activity. Mỗi báo cáo cho biết agent đang làm gì (bước đang
 // VI: chạy và từ lúc nào), và đặt tên chat theo yêu cầu, hoặc với worker thì theo task của coordinator. Chat chưa từng mở ở
 // VI: đây được theo dõi qua sự kiện của daemon (listenToChats trong store.ts) mà không mở nó, nên không gì chạy trong thư mục của nó.
 import { useEffect, useRef } from 'react';

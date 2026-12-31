@@ -24,6 +24,11 @@ pull request and commit references, which are for us.
 - Flowie Desktop: Codex in a terminal that Flowie opens asks you before it goes beyond its folder, as in a Codex chat. With some versions of Codex, among them 0.180.0, it approved such requests by itself. This holds for a new terminal, a session resumed after a restart or from Session history, and a chat continued in a terminal. If you set `auto_review` in Codex's own settings, Codex now asks you in these terminals all the same: change it there with Codex's permissions command, or type `codex` yourself, which keeps your settings. A session that Flowie resumes asks again. If you set Codex never to ask, it still never asks. Needs the new Flowie Desktop; nothing changes on the server. (#785, DTD-2407)
   VI: Flowie Desktop: Codex trong terminal do Flowie mở hỏi bạn trước khi làm gì ngoài thư mục của nó, giống như chat Codex. Với vài bản Codex, trong đó có 0.180.0, nó đã tự duyệt những yêu cầu đó. Áp dụng cho terminal mới, phiên được nối lại sau khi khởi động lại hoặc mở từ Lịch sử phiên, và chat tiếp tục trong terminal. Nếu bạn đã đặt `auto_review` trong cấu hình của Codex thì trong các terminal này Codex vẫn hỏi: hãy đổi bằng lệnh quyền của Codex ngay tại đó, hoặc tự gõ `codex` để giữ cấu hình của bạn. Phiên do Flowie mở lại sẽ hỏi trở lại. Nếu bạn đã đặt Codex không hỏi gì thì vẫn không hỏi. Cần bản Flowie Desktop mới; máy chủ không đổi gì. (#785, DTD-2407)
 
+### Changed
+
+- Flowie Desktop: the button above a chat's message box says what it counts: "3 workers running" instead of "3 running". It still counts only the workers that chat started. (DTD-2412, #790)
+  VI: Flowie Desktop: nút phía trên ô nhắn của chat nói rõ đang đếm gì: "3 worker đang chạy" thay cho "3 running". Nút vẫn chỉ đếm worker do chính chat đó mở.
+
 ## [0.48.1] — 2026-12-31 17:58 +07
 
 ### Security
