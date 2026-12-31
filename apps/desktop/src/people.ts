@@ -28,6 +28,8 @@ let state: PeopleState = { stage: 'off', address: '', unread: 0 };
 let microsoft = false;
 // On the way from the server's front page to the person's workspace. VI: Đang đi từ trang đầu của máy chủ tới workspace của người dùng.
 let landing = false;
+// The saved workspace the server last refused. VI: Workspace đã lưu mà máy chủ vừa từ chối.
+let refused: string | undefined;
 let retry: NodeJS.Timeout | undefined;
 let leaving: Promise<void> = Promise.resolve();
 
@@ -65,7 +67,16 @@ function peopleSession() {
    made.webRequest.onBeforeRequest(({ url, resourceType }, answer) => answer({ cancel: !mayLoad(url, resourceType) }));
    // The web keeps a chat open with a session that has ended, so its end is seen here. VI: Web vẫn để chat mở khi phiên đã hết, nên việc hết phiên được nhận ra ở đây.
    made.webRequest.onCompleted(({ url, statusCode }) => {
-      if (statusCode === 401 && state.stage === 'open' && url === `${server}/api/v1/auth/refresh`) void leave(true);
+      if (state.stage !== 'open') return;
+      if (statusCode === 401 && url === `${server}/api/v1/auth/refresh`) void leave(true);
+      // The web asks this of a workspace the person is not in: taken out of the saved one, they go where the server leads.
+      // VI: Web hỏi câu này về workspace mà người dùng không ở trong: bị bớt khỏi workspace đã lưu thì họ tới nơi máy chủ dẫn tới.
+      const workspace = saved()?.workspace;
+      if (statusCode === 404 && workspace && url === `${server}/api/v1/workspaces/resolve?${new URLSearchParams({ key: workspace })}`) {
+         refused = workspace;
+         save({ workspace: undefined });
+         home();
+      }
    });
    // A session cookie works once: the old one must not be what a quick quit leaves on the disk. VI: Cookie phiên chỉ dùng một lần: thoát nhanh không được để lại cookie cũ trên đĩa.
    made.cookies.on('changed', (_event, { name }) => name === 'flowie_refresh' && void made.cookies.flushStore().catch(() => {}));
@@ -116,7 +127,8 @@ function arrived(url: string, code = 200) {
    if (where === 'chat' || where === 'page') {
       const workspace = workspaceIn(server, url);
       if (workspace) save({ workspace, signedIn: true });
-      if (landing && workspace) return home();
+      // Led back to the one just refused, it stays on the server's page instead of going round. VI: Bị dẫn về chính nơi vừa từ chối thì ở lại trang của máy chủ, không chạy vòng.
+      if (landing && workspace && workspace !== refused) return home();
    } else if (where === 'sign-in') save({ signedIn: false });
    set({ stage: where === 'chat' ? 'open' : 'page', host: where === 'microsoft' ? new URL(url).host : undefined, ...(where !== 'chat' && { unread: 0 }) });
 }
@@ -186,6 +198,7 @@ function leave(ended?: boolean) {
    const old = guest;
    server = undefined;
    guest = undefined;
+   refused = undefined;
    microsoft = false;
    save({ signedIn: false, workspace: undefined });
    set({ stage: 'off', unread: 0, host: undefined, ended });

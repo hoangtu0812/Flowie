@@ -14,7 +14,7 @@ import { until } from './wait.mjs';
 
 // The stand-in, under `/flowie` as on a shared host. `asked` is every request it got. VI: Bản giả, nằm dưới `/flowie` như trên host dùng chung. `asked` là mọi yêu cầu nó nhận.
 const asked = [];
-const site = { away: false, ended: false, account: true, unread: 3, start: 'page' };
+const site = { away: false, ended: false, account: true, unread: 3, start: 'page', team: 'team-a', revoked: 0 };
 const MICROSOFT = 'https://login.microsoftonline.com/tenant/authorize';
 const signedIn = (answer, to) => answer.writeHead(302, { location: to, 'set-cookie': ['flowie_access=a; Path=/; HttpOnly; SameSite=Lax; Max-Age=900', 'flowie_refresh=r; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000'] }).end();
 const page = (answer, title, body = '') => answer.setHeader('content-type', 'text/html').end(`<!doctype html><meta charset="utf-8"><title>${title}</title><body style="background:#fff;color:#111">${body}`);
@@ -25,7 +25,9 @@ const web = createServer((request, answer) => {
    const path = url.pathname.replace(/^\/flowie/, '');
    const cookie = /flowie_refresh=r/.test(request.headers.cookie ?? '');
    if (path === '/api/v1/auth/providers') return answer.setHeader('content-type', 'application/json').end('{"data":{"microsoft":{"enabled":true},"password":{"enabled":false}}}');
-   if (path === '/api/v1/auth/logout') return answer.writeHead(204, { 'x-had-session': String(cookie) }).end();
+   // The server ends the session it is given; without one it answers the same and ends nothing. VI: Máy chủ kết thúc phiên được đưa tới; không có phiên thì vẫn trả lời như vậy mà không kết thúc gì.
+   if (path === '/api/v1/auth/logout') return (site.revoked += cookie), answer.writeHead(204).end();
+   if (path === '/api/v1/workspaces/resolve') return answer.writeHead(404).end('{}');
    if (path === '/api/v1/auth/refresh') return answer.writeHead(site.ended ? 401 : 200).end();
    if (path === '/api/v1/auth/microsoft/start') {
       if (site.start === 'page') return page(answer, 'Going', `<script>location.replace("${MICROSOFT}")</script>`);
@@ -34,9 +36,11 @@ const web = createServer((request, answer) => {
    if (path === '/api/v1/auth/microsoft/callback') return signedIn(answer, `/flowie${url.searchParams.get('next')}`);
    if (path === '/auth/login') return page(answer, 'Log in', `<a id="microsoft" href="/flowie/api/v1/auth/microsoft/start?next=${encodeURIComponent(url.searchParams.get('next') ?? '/')}">Continue with Microsoft</a>`);
    if (!cookie) return answer.writeHead(307, { location: `/flowie/auth/login?next=${encodeURIComponent(path + url.search)}` }).end();
-   if (path === '/') return page(answer, 'Flowie', '<script>history.replaceState(0, "", "/flowie/team-a/inbox")</script>');
+   if (path === '/') return page(answer, 'Flowie', `<script>history.replaceState(0, "", "/flowie/${site.root ?? `${site.team}/inbox`}")</script>`);
+   // The web asks about a workspace the person is not in, and shows nothing more. VI: Web hỏi về workspace mà người dùng không ở trong, rồi không hiện gì thêm.
+   if (path.endsWith('/chat') && !path.startsWith(`/${site.team}/`)) return page(answer, 'Chat · Flowie', `<script>void fetch("/flowie/api/v1/workspaces/resolve?key=${site.key ?? path.split('/')[1]}")</script>`);
    // As the web decides it: the account's own switch first, then the right to notify. VI: Như web quyết định: công tắc của tài khoản trước, rồi tới quyền thông báo.
-   if (/^\/team-a\/chat/.test(path)) return page(answer, `(${site.unread}) Chat · Flowie`, `<h1>Chat</h1>
+   if (/^\/team-[ab]\/chat/.test(path)) return page(answer, `(${site.unread}) Chat · Flowie`, `<h1>Chat</h1>
       <a id="task" href="/flowie/team-a/issue/A-1">A-1</a> <a id="blank" target="_blank" href="/flowie/team-a/issue/A-2">A-2</a>
       <a id="site" href="https://example.com/x">site</a> <a id="beside" href="/other/page">beside</a>
       <script>window.shown = []; window.message = () => ${site.account} && Notification.permission === 'granted' && shown.push('Lan')</script>`);
@@ -215,6 +219,40 @@ test('after the app opens again the number is there before Chat is, with no new 
    assert.equal(asked.some((line) => /auth\/(login|microsoft)/.test(line)), false, asked.join('\n'));
 });
 
+test('someone taken out of the workspace Chat was in is brought to the one they still have', async () => {
+   const at = (path) => until(path, () => guest(`location.pathname + location.search === "/flowie${path}"`));
+   const fronts = () => asked.filter((line) => line === 'GET /flowie/').length;
+   const taken = async () => {
+      asked.length = 0;
+      await guest('location.reload()');
+   };
+   site.team = 'team-b';
+   // The same answer about another workspace changes nothing. VI: Cùng câu trả lời đó về workspace khác thì không đổi gì.
+   site.key = 'team-c';
+   await taken();
+   await until('the question', () => asked.some((line) => line.endsWith('resolve?key=team-c')));
+   await settled();
+   assert.equal(fronts(), 0);
+   site.key = undefined;
+   // Led back to the refused one, or left with none, it stops where the server leads. VI: Bị dẫn về chính nơi bị từ chối, hoặc không còn workspace nào, thì dừng ở nơi máy chủ dẫn tới.
+   for (const root of ['team-a/inbox', 'invitations']) {
+      site.root = root;
+      await taken();
+      await at(`/${root}`);
+      await stage('page');
+      await settled();
+      assert.equal(fronts(), 1, `${root}: asked once, not over and over`);
+      site.team = 'team-a';
+      await guest('location.href = "/flowie/team-a/chat?embed=1"');
+      await stage('open');
+      site.team = 'team-b';
+   }
+   site.root = undefined;
+   await taken();
+   await at('/team-b/chat?embed=1');
+   await badge(5);
+});
+
 test('a sign-out ends the session, forgets it on this computer and asks the server nothing more', async () => {
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    asked.length = 0;
@@ -222,6 +260,7 @@ test('a sign-out ends the session, forgets it on this computer and asks the serv
    await until('no page', async () => (await guests()) === 0);
    await until('no cookies', async () => (await cookies()).length === 0);
    assert.deepEqual(asked, ['POST /flowie/api/v1/auth/logout']);
+   assert.equal(site.revoked, 1, 'the server was given the session to end');
    await pane.getByRole('button', { name: /^Chat$/ }).waitFor();
    await settled();
    asked.length = 0;
