@@ -72,12 +72,18 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: cuộc trò chuyện đang mở trong một ô tìm được trong ô tìm lệnh bằng tên người, và nút đóng của nó trên khay ghi tên đó thay vì “Chat”.
 - Tests of Flowie Desktop only: the Chat tests wait until a sent message is confirmed on the screen before they read it. (DTD-2420, #809)
   VI: Chỉ ở bài thử của Flowie Desktop: các bài thử Chat đợi tin đã gửi được xác nhận trên màn hình rồi mới đọc.
+- Flowie Desktop on Windows finds Codex installed with npm, and other agents npm installs as a script. When Node.js was installed after Flowie was opened, chats and terminals use it from its usual folder; without Node.js the message says that Node.js is missing. (DTD-2432, #817)
+  VI: Flowie Desktop trên Windows tìm thấy Codex cài bằng npm, và các agent khác mà npm cài dưới dạng script. Nếu Node.js được cài sau khi mở Flowie, chat và terminal dùng nó từ thư mục cài thường gặp; không có Node.js thì thông báo nói rõ là thiếu Node.js. (DTD-2432, #817)
 - Flowie Desktop: a very long chat that stays open keeps less memory. The window keeps the newest 3,000 entries or so, as the session service always did, and the words that began the turn at work; before, older ones went only when the chat was opened again. Measured with about 11,000 entries, the data held went from 60.5 to 36.2 MB. A chat of fewer than about 3,000 entries is as before, and the window still grows by about 1 to 1.6 MB a minute in long use; that is not solved here. (DTD-2390, #775)
   VI: Flowie Desktop: chat rất dài để mở lâu giữ ít bộ nhớ hơn. Cửa sổ giữ khoảng 3.000 mục mới nhất, như tiến trình nền vẫn làm, cùng câu mở đầu của lượt đang chạy; trước đây mục cũ hơn chỉ mất khi mở lại chat. Đo với khoảng 11.000 mục, dữ liệu giữ lại giảm từ 60,5 xuống 36,2 MB. Chat dưới khoảng 3.000 mục thì như cũ, và khi dùng lâu cửa sổ vẫn tăng khoảng 1 đến 1,6 MB mỗi phút; việc đó chưa được xử lý ở đây.
 - Tests of Flowie Desktop only: the test that scrolls through a very long turn no longer runs into its time limit on slow machines; it scrolls further each time and still sees every step. The app does not change. (DTD-2390, #775)
   VI: Chỉ test của Flowie Desktop: bài thử cuộn hết một lượt rất dài không còn chạm giới hạn thời gian trên máy chậm; mỗi lần nó cuộn xa hơn mà vẫn thấy đủ mọi bước. App không đổi.
 - Tests of Flowie Desktop only: the test that moves a Claude chat to Codex waits until the message is on the page before it counts the chats that show it. The app does not change. (DTD-2390, #775)
   VI: Chỉ test của Flowie Desktop: bài thử chuyển chat Claude sang Codex chờ tin hiện trên trang rồi mới đếm các chat có tin đó. App không đổi.
+- Phone app on Android: with the screen split top and bottom and Flowie in the lower half, the keyboard no longer covers what you type in. This goes for chats, terminals, search and every panel with a box. (DTD-2425, #820)
+  VI: App điện thoại trên Android: khi chia đôi màn hình trên dưới và Flowie ở nửa dưới, bàn phím không còn che chỗ đang gõ. Áp dụng cho chat, terminal, ô tìm và mọi bảng có ô nhập.
+- Phone app: in a project with several repositories, the button under a chat's name shows the branch. Before, the repository's name took its place. (DTD-2425, #820)
+  VI: App điện thoại: với dự án có nhiều repo, nút dưới tên chat hiện tên nhánh. Trước đây tên repo chiếm chỗ của tên nhánh.
 
 ## [0.50.0] — 2026-12-31 23:49 +07
 

@@ -72,7 +72,8 @@ async function tool(name: 'gh' | 'az'): Promise<{ program: string; prefix: strin
          // az.cmd starts "%~dp0\..\python.exe -IBm azure.cli". Without UTF-8 it drops the letters the system's code page lacks,
          // such as most Vietnamese ones. VI: az.cmd mở "%~dp0\..\python.exe -IBm azure.cli". Không có UTF-8 thì nó bỏ mất những chữ mà
          // VI: bảng mã của hệ thống không có, như phần lớn chữ tiếng Việt có dấu.
-         if (target && existsSync(target)) {
+         // Both are programs; a script under one of these names is another package from npm. VI: Cả hai là file chương trình; script mang một trong hai tên này là gói khác của npm.
+         if (target && /\.exe$/i.test(target) && existsSync(target)) {
             return { program: target, prefix: /-IBm azure\.cli/.test(text) ? ['-X', 'utf8', '-IBm', 'azure.cli'] : [] };
          }
       }

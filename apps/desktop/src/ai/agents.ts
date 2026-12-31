@@ -10,7 +10,7 @@ import { homedir, userInfo } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { Problem } from './git';
-import { cliRuntime, cmdShim } from './node-path';
+import { cliRuntime, cmdShim, programOn } from './node-path';
 import type { AgentAccount, AgentInfo, BuiltInAgent } from './types';
 
 export type AgentSpec = {
@@ -90,13 +90,20 @@ const run = promisify(execFile);
 // An app opened from the Dock does not have the person's PATH; their login shell does.
 // VI: App mở từ Dock không có PATH của người dùng; shell đăng nhập của họ thì có.
 let personPath: Promise<string | undefined> | undefined;
-export function pathOfPerson() {
-   personPath ??= windows
-      ? Promise.resolve(process.env.PATH)
-      : run(userInfo().shell ?? '/bin/zsh', ['-ilc', '/usr/bin/env'], { timeout: 10_000 }).then(
-           ({ stdout }) => /^PATH=(.*)$/m.exec(stdout)?.[1] ?? process.env.PATH,
-           () => process.env.PATH
-        );
+// Flowie keeps the PATH it was started with, so on Windows a Node installed later is not in it: the folder its installer uses then
+// comes last, for chats and terminals alike. Looked at each time, as the session service runs for days.
+// VI: Flowie giữ PATH có từ lúc được mở, nên trên Windows Node cài sau đó không nằm trong PATH: khi ấy thư mục mà bộ cài Node dùng được
+// VI: thêm vào cuối, cho cả chat lẫn terminal. Xem lại mỗi lần, vì dịch vụ phiên chạy nhiều ngày.
+function pathWithNode(PATH = '') {
+   const folder = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'nodejs');
+   return programOn('node', PATH) || !programOn('node', folder) ? PATH : [PATH, folder].filter(Boolean).join(delimiter);
+}
+export function pathOfPerson(): Promise<string | undefined> {
+   if (windows) return Promise.resolve(pathWithNode(process.env.PATH));
+   personPath ??= run(userInfo().shell ?? '/bin/zsh', ['-ilc', '/usr/bin/env'], { timeout: 10_000 }).then(
+      ({ stdout }) => /^PATH=(.*)$/m.exec(stdout)?.[1] ?? process.env.PATH,
+      () => process.env.PATH
+   );
    return personPath;
 }
 
