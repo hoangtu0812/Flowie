@@ -60,16 +60,17 @@ export const roomCalls = ({ pm, roomAt, jobsAt, onJob }: RoomHost): Record<strin
    'mobile.resumeJob': ([desk, job]) => onJob(roomAt(desk), String(job), 'resume'),
 });
 
-// What the other calls of a phone may not do to a job of the PM: merge it, or give one of its bots another access, agent or model. An answer
+// What the other calls of a phone may not do to a job of the PM: merge it, or give one of its bots, or the PM itself, another access, agent or model. An answer
 // that allows more than the one command is such an access too. A run led by a chat of its own stays as it was before the PM.
-// VI: Điều mà các lệnh khác của điện thoại không được làm với một việc của PM: gộp nó, hay cho bot của nó quyền, agent hoặc model khác. Câu trả lời cho phép
+// VI: Điều mà các lệnh khác của điện thoại không được làm với một việc của PM: gộp nó, hay cho bot của nó, hoặc chính PM, quyền, agent hoặc model khác. Câu trả lời cho phép
 // VI: nhiều hơn đúng một lệnh cũng là một quyền như vậy. Lần chạy do một chat riêng dẫn thì vẫn như trước khi có PM.
-export function keptToComputer(method: string, args: unknown[], runs: RunView[]) {
+export function keptToComputer(method: string, args: unknown[], runs: RunView[], isPm: (chatId: string) => boolean) {
    const led = runs.filter((run) => run.led && !run.endedAt);
    const bot = led.some(({ steps }) => steps.some(({ chatId }) => chatId && chatId === args[0]));
    if (method === 'mobile.mergePr' && led.some(({ worktreeId, steps }) => worktreeId === args[0] || steps.some((step) => step.worktreeId === args[0]))) {
       throw new Problem('Việc này do PM dẫn, nên chỉ gộp được bằng nút trên máy tính.', 'The PM leads this job, so it is merged only with the button on the computer.');
    }
+   if (method === 'chat.configure' && isPm(String(args[0]))) throw new Problem('Chỉ đổi được agent và model của PM trên máy tính.', 'The agent and model of the PM are changed only on the computer.');
    if (method === 'chat.configure' && bot) throw new Problem('Bot này đang làm việc cho PM. Chỉ đổi được quyền, agent và model của nó trên máy tính.', 'This bot works for the PM. Its access, agent and model are changed only on the computer.');
    if (method === 'chat.answer' && bot && (args[2] as { decision?: unknown } | undefined)?.decision === 'allow-session') throw new Problem('Từ điện thoại chỉ cho bot của PM chạy từng lệnh một.', 'From a phone a bot of the PM is allowed one command at a time.');
 }

@@ -72,6 +72,8 @@ test('a phone writes to the PM, agrees to its plan once the computer chose, and 
    const run = (await home()).flows.runs.find(({ id }) => id === job.id);
    const { chatId } = await until('the bot has its chat', async () => (await home()).flows.runs.find(({ id }) => id === run.id).steps.find(({ state, chatId }) => state === 'run' && chatId), 30_000);
    await assert.rejects(phone.call('chat.configure', chatId, { permissionMode: 'bypassPermissions' }), /only on the computer/);
+   await assert.rejects(phone.call('chat.configure', (await daemon('pm.open', desk)).chatId, { agent: 'codex' }), /of the PM are changed only on the computer/);
+   assert.equal((await room()).pm.agent, 'claude');
    await assert.rejects(phone.call('chat.answer', chatId, 'x', { decision: 'allow-session' }), /one command at a time/);
    await assert.rejects(phone.call('mobile.mergePr', run.worktreeId), /button on the computer/);
    assert.ok(!(await home()).running.some(({ chatId: id }) => id !== chatId), 'the PM is no chat beside its room');

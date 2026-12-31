@@ -139,7 +139,7 @@ test('what a job of the PM keeps for the computer is refused through the other c
    const run = (more) => ({ led: true, worktreeId: 'w1', steps: [{ chatId: 'bot', worktreeId: 'w2' }, {}], ...more });
    const tried = (method, args, runs = [run()]) => {
       try {
-         rooms.keptToComputer(method, args, runs);
+         rooms.keptToComputer(method, args, runs, (chatId) => chatId === 'pm');
          return '';
       } catch (cause) {
          return cause.en;
@@ -147,10 +147,11 @@ test('what a job of the PM keeps for the computer is refused through the other c
    };
    for (const place of ['w1', 'w2']) assert.match(tried('mobile.mergePr', [place]), /only with the button on the computer/);
    assert.match(tried('chat.configure', ['bot', { permissionMode: 'bypassPermissions' }]), /only on the computer/);
+   for (const change of [{ agent: 'codex' }, { model: 'opus' }, {}]) assert.match(tried('chat.configure', ['pm', change], []), /of the PM are changed only on the computer/);
    assert.match(tried('chat.answer', ['bot', 'x', { decision: 'allow-session' }]), /one command at a time/);
    for (const [method, args, runs] of [
       ['chat.answer', ['bot', 'x', { decision: 'allow' }]], ['chat.answer', ['bot', 'x', { decision: 'deny' }]], ['chat.answer', ['bot', 'x']],
-      ['chat.answer', ['mine', 'x', { decision: 'allow-session' }]], ['chat.configure', ['mine', {}]], ['chat.configure', [undefined, {}]], ['mobile.mergePr', ['w3']], ['mobile.pr', ['w1']],
+      ['chat.answer', ['mine', 'x', { decision: 'allow-session' }]], ['chat.configure', ['mine', {}]], ['chat.configure', [undefined, {}]], ['mobile.mergePr', ['w3']], ['mobile.pr', ['w1']], ['chat.answer', ['pm', 'x', { decision: 'allow' }]],
       ...[{ led: undefined }, { endedAt: 1 }].flatMap((more) => [['mobile.mergePr', ['w1'], [run(more)]], ['chat.configure', ['bot', {}], [run(more)]]]),
    ]) assert.equal(tried(method, args, runs), '', `${method} ${JSON.stringify(args)}`);
 });

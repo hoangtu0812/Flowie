@@ -2020,7 +2020,7 @@ function serve(home: string, appKey: string, pipe: string) {
    const startMobile = () => new MobileServer(home, {
       paired: (name) => notices.paired(name),
       call: async (method, args, by) => {
-         keptToComputer(method, args, flows.views());
+         keptToComputer(method, args, flows.views(), (chatId) => !!pm.deskOf(chatId));
          const inRoom = Object.hasOwn(phoneRoom, method) && phoneRoom[method];
          if (inRoom) return inRoom(args, by);
          if (method === 'mobile.overview') return overview();
