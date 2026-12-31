@@ -34,6 +34,8 @@ export function toolAsked(records: ChatRecord[], { id, toolName, input }: Approv
 const topLevel = (record: ChatRecord) => !('parent' in record && record.parent);
 // What the agent does in the browser tab stays in view, step by step. VI: Việc agent làm trong tab trình duyệt luôn hiện, từng bước một.
 export const pageStep = ({ name, input }: Pick<Tool, 'name' | 'input'>) => {
+   // Asked of every step of the turn at every event, so what is no command is told first. VI: Được hỏi cho mọi bước của lượt ở mỗi sự kiện, nên thứ không phải lệnh được loại trước.
+   if (name !== 'Bash' && name !== 'PowerShell') return undefined;
    const command = String(input?.command ?? '').trim();
    // Codex shows a command inside its shell's. VI: Codex hiện lệnh nằm trong lệnh của shell.
    return browserStep(name, /^\S*\/(?:zsh|bash|sh) -l?c '([^']*)'$/.exec(command)?.[1] ?? command);

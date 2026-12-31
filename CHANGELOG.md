@@ -95,6 +95,8 @@ pull request and commit references, which are for us.
 
 - Releases of Flowie Desktop wait less for GitHub's macOS machines: one full run per release, on the commit that is released, and pull requests that touch nothing particular to macOS are tested on Windows with `windows_only`. A version is still published only after the full tests and the installers passed on both systems. Nothing in the app or on the server changes. (#797, 2d656b06)
   VI: Phát hành Flowie Desktop bớt phải chờ máy macOS của GitHub: mỗi bản chạy đầy đủ một lượt, trên đúng commit được phát hành, và pull request không đụng phần riêng của macOS thì thử trên Windows với `windows_only`. Mỗi bản vẫn chỉ được phát hành sau khi trọn bộ test và bộ cài đạt trên cả hai hệ. App và máy chủ không đổi gì.
+- Several long agent chats working at once in Flowie Desktop take about half the processor they took, and what the agents write shows with less delay in that case. With one chat, text shows at most about 0.1 seconds later than before; questions, errors, the end of a turn and your own messages still show at once, and opening a chat again while an agent writes loses no words. (DTD-2397, #818)
+  VI: Nhiều chat dài có agent cùng làm trong Flowie Desktop dùng khoảng một nửa CPU so với trước, và chữ agent viết hiện đỡ trễ hơn trong trường hợp đó. Với một chat, chữ hiện chậm hơn trước nhiều nhất khoảng 0,1 giây; câu hỏi, lỗi, lúc kết thúc lượt và tin của bạn vẫn hiện ngay, và mở lại chat lúc agent đang viết không mất chữ.
 
 ### Fixed
 
