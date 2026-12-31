@@ -167,7 +167,7 @@ test('a branch switched by an agent is read again at once, and its pull request 
    await pulls.again('r::/never seen');
    assert.deepEqual([told, asked], [before, ['main']], 'the same branch asks for nothing');
    branch = 'fix';
-   await pulls.again('r::/a');
+   await pulls.refresh();
    assert.deepEqual([pulls.get('r::/a'), told], [{ branch: 'fix', pr: undefined }, before + 1]);
    pulls.update(all);
    await rest();

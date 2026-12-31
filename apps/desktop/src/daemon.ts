@@ -402,7 +402,7 @@ function serve(home: string, appKey: string, pipe: string) {
       async (worktreeId) => {
          const folder = folders.get(worktreeId);
          if (!folder) throw new Problem('Worktree này đã mất.', 'This worktree is gone.');
-         needFolder(folder);
+         await needFolder(folder);
          return folder;
       },
       ({ chatId, worktreeId }) =>
@@ -1350,10 +1350,10 @@ function serve(home: string, appKey: string, pipe: string) {
    };
    const tabHost: TabHost = {
       attached: () => watchers().length > 0,
-      folder: (place) => {
+      folder: async (place) => {
          if (place === DESK) return homedir();
          const folder = overview().some(({ id }) => id === place) ? worktreePath(place) : undefined;
-         if (folder) needFolder(folder);
+         if (folder) await needFolder(folder);
          return folder;
       },
       startTerminal: async (worktreeId, cwd, paneKey) =>
@@ -1755,7 +1755,8 @@ function serve(home: string, appKey: string, pipe: string) {
       call: async (method, args, by) => {
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') {
-            const asked = (args[1] ?? {}) as { desks?: unknown; flows?: unknown; projects?: unknown };
+            const asked = (args[1] ?? {}) as { desks?: unknown; flows?: unknown; projects?: unknown; fresh?: unknown };
+            if (asked.fresh === true) void pulls.refresh();
             await lookForGone();
             return homeView(asked.desks === true, asked.flows === true, asked.projects === true);
          }
@@ -1837,7 +1838,7 @@ function serve(home: string, appKey: string, pipe: string) {
             // From the page of a run it names the worktree that run works in, and the task belongs to the desk the run was given to, whose limit holds.
             // VI: Giao từ trang của một lần chạy thì điện thoại nêu worktree mà lần chạy đó đang làm, còn task thuộc về bàn đã giao lần chạy đó, với giới hạn của bàn ấy.
             const from = flows.views().findLast((one) => one.worktreeId === worktreeId)?.desk;
-            needFolder(worktreePath(worktreeId));
+            await needFolder(worktreePath(worktreeId));
             const { run, waiting } = await giveTask(from === DESK || known(from) ? from! : worktreeId, { ...phoneStart(worktreeId, args[1], saved), agent: savedWorkspace().settings?.defaultAgent });
             return { runId: run?.id ?? waiting, worktreeId: run?.worktreeId ?? worktreeId, ...(waiting && { waiting: true }) };
          }

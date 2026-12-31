@@ -498,7 +498,7 @@ export async function phoneCommitDiff(root: string, hash: string, path: string) 
 // VI: báo để thêm tab cho phiên vừa mở ở đây, và để đóng tab. `folder` chỉ biết Bàn chung và các worktree được liệt kê.
 export type TabHost = {
    attached(): boolean;
-   folder(place: string): string | undefined;
+   folder(place: string): string | undefined | Promise<string | undefined>;
    startTerminal(place: string, folder: string, paneKey: string): Promise<string>;
    startChat(place: string, folder: string, chatId: string, agent: string): void;
    agents(): Promise<PhoneOpenOptions['agents']>;
@@ -512,7 +512,7 @@ export const needApp = (host: Pick<TabHost, 'attached'>) => {
 export async function phoneOpenTab(host: TabHost, place: unknown, kind: unknown) {
    needApp(host);
    const at = String(place);
-   const folder = host.folder(at);
+   const folder = await host.folder(at);
    if (!folder) throw new Problem('Không có worktree này.', 'There is no such worktree.');
    if (kind === 'terminal') {
       const tabId = randomUUID();

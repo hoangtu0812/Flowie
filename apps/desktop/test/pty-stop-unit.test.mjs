@@ -7,7 +7,7 @@
 // VI: không bao giờ thoát làm việc dừng thất bại trong giới hạn của nó và vẫn được liệt kê thay vì treo.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -116,4 +116,20 @@ test('a terminal that never exits makes the stop fail within its bound and stays
    await other.killWorktree('r::/l');
    assert.deepEqual(late.asked, ['end', 'kill']);
    assert.deepEqual(other.running(), []);
+});
+
+test('a saved terminal can be read when its folder is gone, each time, and no shell starts there', async () => {
+   const [ptyId, history] = ['60000000-0000-4000-8000-000000002400', join(folder, 'state', 'terminals')];
+   await mkdir(history, { recursive: true });
+   await writeFile(join(history, `${ptyId}.json`), JSON.stringify({ ptyId, worktreeId: 'r::/gone', paneKey: 'p', replay: 'what it said', savedAt: Date.now() }));
+   const ptys = new Ptys(() => {}, () => {}, () => true, () => ({}), {}, history);
+   const open = (more) => ptys.spawn({ ptyId, worktreeId: 'r::/gone', paneKey: 'p', cwd: join(folder, 'gone'), cols: 80, rows: 24, ...more });
+   for (let turn = 0; turn < 2; turn++) {
+      const { id, replay, reattached } = await open();
+      assert.deepEqual([id, replay.startsWith('what it said'), /cannot be found/.test(replay), reattached], [ptyId, true, true, false]);
+   }
+   assert.deepEqual(ptys.running(), []);
+   await assert.rejects(open({ worktreeId: 'r::/other' }), /cannot be found/);
+   await assert.rejects(open({ ptyId: undefined }), /cannot be found/);
+   await assert.rejects(open({ cwd: folder }), /not in this test/, 'with its folder there it starts');
 });

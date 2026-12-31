@@ -4,7 +4,7 @@
 // VI: kiểm tra trước khi xoá.
 import { execFile, type ExecFileException } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, resolve, toNamespacedPath } from 'node:path';
 import { ownEnv } from './node-path';
 import { linuxOf, linuxPath, windowsPath } from './wsl';
@@ -23,11 +23,19 @@ export class Problem extends Error {
    }
 }
 
-// Nothing new starts in a folder that is gone: a chat or a terminal would come up somewhere else, or not at all.
-// VI: Không mở gì mới ở thư mục đã mất: chat hay terminal sẽ mở ở chỗ khác, hoặc không mở được.
-export const needFolder = (folder: string) => {
-   if (!existsSync(folder)) throw new Problem('Thư mục của worktree này không còn trên máy tính. Hãy chọn nơi khác để làm việc.', 'The folder of this worktree is no longer on the computer. Choose another place to work.');
-};
+// Nothing new starts in a folder that is not there: a chat or a terminal would come up somewhere else, or not at all. Its drive may only be
+// away, which the words must hold for too, and may take long to answer, so nothing else waits for it.
+// VI: Không mở gì mới ở thư mục không có: chat hay terminal sẽ mở ở chỗ khác, hoặc không mở được. Có thể ổ đĩa chỉ đang vắng, nên câu chữ
+// VI: phải đúng cho cả trường hợp đó; ổ đó cũng có thể trả lời rất lâu, nên không việc nào khác phải chờ.
+export const isThere = (folder: string) => stat(folder).then(() => true, ({ code }: NodeJS.ErrnoException) => code === 'EACCES' || code === 'EPERM');
+export const notThere = () =>
+   new Problem(
+      'Không tìm thấy thư mục của worktree này. Có thể nó đã bị xoá, hoặc ổ đĩa chứa nó chưa được kết nối.',
+      'The folder of this worktree cannot be found. It may have been deleted, or its drive is not connected.'
+   );
+export async function needFolder(folder: string) {
+   if (!(await isThere(folder))) throw notThere();
+}
 
 // For a program that failed without a word of its own, as one stopped for taking too long. Node's message holds the whole
 // command line, which means nothing to the person: it goes to the log.

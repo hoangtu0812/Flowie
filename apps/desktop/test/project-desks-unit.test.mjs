@@ -12,7 +12,7 @@ function load(file) {
    new Function('module', 'exports', 'require', built)(module, module.exports, createRequire(import.meta.url));
    return module.exports;
 }
-const { desksOfRepos, forOlder, leftProject, projectsOf, toProjectDesks } = load('project-desks.ts');
+const { desksOfRepos, forOlder, leftProject, projectsOf, roomOfDesk, toProjectDesks } = load('project-desks.ts');
 const { deskOf, tabsByDesk, workedIn } = load('desk-of.ts');
 const { grid, leaves } = load('tiles.ts');
 
@@ -183,4 +183,19 @@ test('who a repository goes by is kept with it, also when the one it went by is 
    ];
    for (const [step, wanted] of steps) assert.equal((step(), now()), wanted);
    assert.throws(() => workspaces.setProject('b', 'nobody'));
+});
+
+test('what waits in the rooms an older daemon has for each worktree shows at the desk of the project', () => {
+   const deskOf = (id) => ({ r: 'r::/main', other: 'other::/o' })[id.split('::')[0]] ?? id;
+   const waits = (id, at) => ({ id, at, task: { title: id }, flow: 'f', worktreeId: 'x' });
+   const rooms = [
+      { desk: 'r::/main', most: 2, queue: [waits('a', 1), waits('c', 3)], done: [{ id: 'd1', endedAt: 5 }] },
+      { desk: 'r::/side', most: 3, held: 'stopped', queue: [waits('b', 2)], done: [{ id: 'd2', endedAt: 9 }] },
+      { desk: 'r::/empty', most: 1, held: 'broken', queue: [], done: [] },
+      { desk: 'other::/o', most: 1, queue: [waits('z', 0)], done: [] },
+   ];
+   const all = roomOfDesk(rooms, 'r::/main', deskOf);
+   assert.deepEqual([all.most, all.held, all.heldAt, all.queue.map(({ id, desk }) => [id, desk]), all.done.map(({ id }) => id)],
+      [2, 'stopped', ['r::/side'], [['a', 'r::/main'], ['b', 'r::/side'], ['c', 'r::/main']], ['d2', 'd1']]);
+   assert.deepEqual(roomOfDesk([], 'r::/main', deskOf), { most: 1, held: undefined, queue: [], done: [], rooms: [], heldAt: [] });
 });

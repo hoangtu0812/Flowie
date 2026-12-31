@@ -1,6 +1,6 @@
 // The runs of flows (DTD-2281) as the daemon tells them, and the ways to the Flow tile and to a step's session.
 // VI: Các lần chạy quy trình (DTD-2281) theo lời daemon, và các lối tới ô Quy trình và tới phiên của một bước.
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import type { FlowEntry } from '../ai/flow-log';
 import type { RoomView } from '../ai/flow-rooms';
@@ -8,6 +8,7 @@ import type { RunView } from '../ai/flow-runs';
 import { DESK, type AgentId, type Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { deskFor, deskOf } from './desk-of';
+import { roomOfDesk } from './project-desks';
 
 import { addRepo, draftFiles, drafts, frontTab, allWorktrees, isGit, newChatTab, newTab, openContentTab, refresh, selectWorktree, showFailure, showProblem, useApp, useChats, withFiles, workOf, worktreeById } from './store';
 import type { HandedTask } from './task-hands';
@@ -32,10 +33,13 @@ type Follow = { on: boolean; opened?: string };
 type Flows = { runs: RunView[]; rooms: RoomView[]; news: number; giving?: Giving; show?: string; setUp?: string; follow: Record<string, Follow | undefined>; guests: Record<string, string | undefined>; saved: number };
 export const useFlows = create<Flows>(() => ({ runs: [], rooms: [], news: 0, follow: {}, guests: {}, saved: 0 }));
 export const setGuest = (tile: string, tab?: string) => useFlows.setState(({ guests }) => (guests[tile] === tab ? {} : { guests: { ...guests, [tile]: tab } }));
-const NO_ROOM = { most: 1, queue: [], done: [] };
 // The desk whose room takes what is given at a place. VI: Bàn có phòng nhận những gì được giao ở một nơi.
 export const useDeskFor = (place: string) => useApp((state) => deskFor(state, place));
-export const useRoom = (desk: string): Omit<RoomView, 'desk'> => useFlows(({ rooms }) => rooms.find((one) => one.desk === desk)) ?? NO_ROOM;
+export function useRoom(desk: string) {
+   const rooms = useFlows((state) => state.rooms);
+   const deskOfRepo = useApp((state) => state.deskOfRepo);
+   return useMemo(() => roomOfDesk(rooms, desk, (id) => deskFor({ deskOfRepo }, id)), [rooms, deskOfRepo, desk]);
+}
 
 // What was said in each run, read on from the last entry known. VI: Những gì đã nói trong từng lần chạy, đọc tiếp từ mục cuối đã biết.
 export const useLogs = create<Record<string, FlowEntry[] | undefined>>(() => ({}));
@@ -212,7 +216,9 @@ export function useFlowAsks(): Waiting[] {
 
 // Gives the task to the desk's room and opens it, also when the task waits there for its turn. VI: Giao task cho phòng của bàn rồi mở phòng, kể cả khi task phải chờ tới lượt ở đó.
 export async function startRun(given: Record<string, unknown>, place: string) {
-   const { run } = await api.flows.give(deskFor(useApp.getState(), place), given);
+   // The chat that was to lead it may be gone when its turn comes: it starts from this branch then, not from the project's main one.
+   // VI: Chat định dẫn task có thể không còn khi tới lượt: khi đó task bắt đầu từ nhánh này, không phải từ nhánh chính của dự án.
+   const { run } = await api.flows.give(deskFor(useApp.getState(), place), { worktreeId: place, ...given });
    await refreshFlows();
    openFlow(place, run?.id);
 }

@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { dirname, join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { pathOfPerson, withFlowie } from './agents';
-import { needFolder, Problem } from './git';
+import { isThere, notThere, Problem } from './git';
 import { ownEnv } from './node-path';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
@@ -233,13 +233,18 @@ export class Ptys {
             reattached: true,
          };
       }
-      needFolder(options.cwd);
       // A terminal from before the daemon ended comes back with its screen and its agent's session.
       // VI: Terminal từ trước khi daemon dừng quay lại cùng màn hình và phiên agent của nó.
       const kept = options.ptyId && !known ? this.kept(options.ptyId) : undefined;
       let command = options.command;
       let restored = '';
       let sessionId: string | undefined;
+      // Its folder is gone: what it showed can still be read, and no shell starts. The file stays for the next time.
+      // VI: Thư mục đã mất: những gì nó từng hiện vẫn đọc được, và không shell nào được mở. File vẫn giữ cho lần sau.
+      if (!(await isThere(options.cwd))) {
+         if (kept?.worktreeId !== options.worktreeId) throw notThere();
+         return { id: kept.ptyId, replay: `${withoutLineMarks(kept.replay)}\x1b7\x1b[?1049l${PLAIN_MODES}\x1b[0m\r\n\x1b[2m── ${notThere().message} ──\x1b[0m\x1b[?25l`, sent: 0, reattached: false };
+      }
       if (kept && kept.worktreeId === options.worktreeId) {
          command = this.watch.resume?.(kept.agent ?? options.agent, kept.sessionId);
          // Known from the start: the app may close again before the agent is up to say it.
