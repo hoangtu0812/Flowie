@@ -236,9 +236,10 @@ test('a worker in another project comes beside the chat, says where it works, an
    await work.reopen();
    pane().setDefaultTimeout(20_000);
    await until('there after a restart too', async () => (await tiles().count()) === 1 && (await shows('far-part')));
-   await pressTile(front(), /^Close/);
-   await until('its desk is gone', async () => (await pane().locator('[data-worktree-tab]').count()) === 1);
+   await pressTile(pane().locator(`[data-tile="${await idOf('far-part')}"]:visible`), 'Close tile');
+   // An emptied desk stays while it is in sight. VI: Bàn đã trống vẫn ở lại khi còn đang xem.
    await goToDesk(pane(), 'Checkout');
+   await until('its desk is gone', async () => (await pane().locator('[data-worktree-tab]').count()) === 1);
 });
 
 test('in each layout a file, Git and a terminal opened from a worker are its own, and the desk outlives a restart', async () => {

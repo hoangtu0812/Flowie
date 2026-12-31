@@ -6,7 +6,7 @@ import { FolderGit2, LayoutGrid, Plus } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { DESK } from '../ai/types';
 import { projectsOf } from './project-desks';
-import { openAgent, placeOf, preferredAgent, selectWorktree, showProblem, useApp, useSay } from './store';
+import { detectAgents, openAgent, placeOf, preferredAgent, selectWorktree, showProblem, useApp, useSay } from './store';
 import { hotkey } from './keys';
 import { IconButton, menuKeys, MenuItem, MenuLabel, Popover } from './ui';
 
@@ -14,9 +14,11 @@ export const askNewChat = () => useApp.setState(({ newChat }) => ({ newChat: !ne
 
 // A chat with the usual agent in that folder; with no agent on this computer, what can be opened there instead.
 // VI: Một chat với agent quen dùng ở thư mục đó; máy chưa có agent nào thì hiện những gì mở được ở đấy.
-export function chatIn(worktreeId: string) {
-   const agent = preferredAgent();
+export async function chatIn(worktreeId: string) {
    selectWorktree(worktreeId);
+   // Right after the app opens it is not known yet which agents there are. VI: Ngay sau khi mở app thì chưa biết máy có những agent nào.
+   if (!useApp.getState().agents.length) await detectAgents();
+   const agent = preferredAgent();
    if (agent) void openAgent(worktreeId, { agent }).catch(showProblem);
    else useApp.setState({ palette: 'block' });
 }

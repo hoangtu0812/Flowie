@@ -237,8 +237,10 @@ test('a move that cannot be put back yet is said in the chat, which sends nothin
       assert.deepEqual([state().status, state().queued.map(({ text }) => text), said(chats, id)], ['idle', ['where are you', 'second'], []]);
       if (!itself) await assert.rejects(moves.retry(id), /index\.lock/);
       rmSync(lock);
-      if (itself) await until('it was tried again', async () => !state().stuck && !moves.movingIn(main));
+      if (itself) await until('it was tried again', async () => !state().stuck);
       else await moves.retry(id);
+      // It may have been trying by itself at that moment. VI: Có thể đúng lúc đó nó đang tự thử lại.
+      await until('nothing on its way', async () => !moves.movingIn(main));
       assert.deepEqual([state().stuck, state().worktreeId, both(), moves.movingIn(main)], [undefined, main, ['changed\n|new\n', 'first\n|'], false]);
       assert.equal(git('status', '--porcelain'), ' M a.txt\n?? new.txt\n');
       // What was typed meanwhile is still there to send, and does not go by itself: the chat is not where the person meant it to be.
