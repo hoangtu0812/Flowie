@@ -460,6 +460,16 @@ export function withHooks(command: string, files: { claudeSettings: string; noti
    return command;
 }
 
+// Codex, opened or resumed by Flowie, asks the person before it goes beyond its folder. Left to itself, some versions let an
+// agent of their own approve. This wins over the person's Codex settings, as it does in a chat; it never adds a question where
+// they chose none (`approval_policy = "never"`). A Codex before 0.115.0 does not know the setting and passes over it. There is
+// nothing to quote, so every shell reads it alike.
+// VI: Codex do Flowie mở hoặc mở lại thì hỏi người dùng trước khi làm gì ngoài thư mục của nó. Nếu không nói gì, có bản để agent
+// VI: của chính nó duyệt thay. Thiết lập này thắng cấu hình Codex của người dùng, giống như trong chat; nó không thêm câu hỏi khi
+// VI: họ đã chọn không hỏi gì (`approval_policy = "never"`). Codex trước 0.115.0 không biết thiết lập này và bỏ qua. Không có gì
+// VI: phải đặt trong nháy, nên shell nào cũng đọc như nhau.
+export const asksPerson = (command: string) => command.replace(/^codex(?=\s|$)/, 'codex -c approvals_reviewer=user');
+
 // What resumes an agent's session in a new terminal. VI: Lệnh resume phiên của agent trong terminal mới.
 export function resumeCommand(agent: AgentId | undefined, sessionId: string | undefined) {
    if (!sessionId || !SESSION.test(sessionId)) return undefined;

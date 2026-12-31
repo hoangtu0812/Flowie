@@ -22,7 +22,7 @@ const [command, ...rest] = given;
 if (command === 'fork') {
    // A marker that the command typed into the terminal ran, whatever the screen shows. VI: Dấu hiệu lệnh gõ vào terminal đã chạy, dù màn hình hiện gì.
    if (process.env.FAKE_CODEX_LOG) appendFileSync(`${process.env.FAKE_CODEX_LOG}.terminal`, `${Date.now()}\n`);
-   console.log(`forked ${rest[0]}${overrides.some((one) => one.startsWith('notify=')) ? ' with notify' : ''}`);
+   console.log(`forked ${rest[0]}${overrides.some((one) => one.startsWith('notify=')) ? ' with notify' : ''}${overrides.includes('approvals_reviewer=user') ? ', asks you' : ''}`);
    process.exit(0);
 }
 // The account and MCP checks the Settings page runs. VI: Các lệnh kiểm tra tài khoản và MCP mà trang Settings chạy.
