@@ -28,6 +28,7 @@ const choose = async (label, option) => {
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-team-'));
    work = await openWorkspaceApp({
+      teamRoom: true,
       env: await claudeOnPath(bin),
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {

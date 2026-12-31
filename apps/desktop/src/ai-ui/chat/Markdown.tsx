@@ -23,6 +23,9 @@ import { cn } from '../ui';
 export const RunCommand = createContext<((command: string) => void) | undefined>(undefined);
 // The worktree whose files a link opens, resolved by main. VI: Worktree mà link mở file ở đó, do tiến trình chính tra cứu.
 export const OpenFile = createContext<string | undefined>(undefined);
+// Opens the job a link `#job:<task>` names (pm-room.ts); outside a PM's room such a link is only its words.
+// VI: Mở việc mà liên kết `#job:<task>` nêu (pm-room.ts); ngoài phòng PM thì liên kết như vậy chỉ là chữ.
+export const OpenJob = createContext<((task: string) => void) | undefined>(undefined);
 // The folder of a Markdown file in its tab, which its own relative links start from. VI: Thư mục của file Markdown trong tab, nơi các link tương đối của nó bắt đầu.
 export const FileFolder = createContext('');
 // A page in a file tile (DTD-2157): where its links open, and what ticks the task written at a place in the text. Without the
@@ -261,7 +264,7 @@ function chatLinks() {
             if (node.tagName === 'pre') return [node];
             if (node.tagName === 'a') {
                const href = node.properties?.href;
-               let target = typeof href === 'string' && chatWebUrl(href) ? href : '';
+               let target = typeof href === 'string' && (chatWebUrl(href) || href.startsWith('#job:')) ? href : '';
                if (!target && typeof href === 'string') {
                   try {
                      const decoded = chatHrefFile(decodeURIComponent(href));
@@ -331,6 +334,10 @@ function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
    const page = useContext(InPage);
    const lang = useApp((state) => state.lang);
    const target = node?.properties.dataChatTarget;
+   const openJob = useContext(OpenJob);
+   if (typeof target === 'string' && target.startsWith('#job:')) {
+      return openJob ? <button type="button" data-job-link onClick={() => openJob(target.slice(5))} className="rounded font-medium text-hot underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring">{children}</button> : <span data-inert-link>{children}</span>;
+   }
    const web = typeof target === 'string' && chatWebUrl(target);
    if (typeof target !== 'string' || !target || (!web && !scope)) return <span data-inert-link>{children}</span>;
    return (

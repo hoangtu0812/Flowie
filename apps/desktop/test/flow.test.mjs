@@ -50,6 +50,7 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-flow-'));
    [hold, log] = [join(bin, 'hold'), join(bin, 'lead.log')];
    work = await openWorkspaceApp({
+      teamRoom: true,
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FAKE_FLOW_LOG: log, FLOWIE_FLOW_TICK_MS: '1000' },
       // Only the stand-in works here, whatever is installed. VI: Ở đây chỉ bản giả làm việc, dù máy có cài gì.
       settings: { defaultAgent: 'claude', agents: { soundNeeds: true, each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },

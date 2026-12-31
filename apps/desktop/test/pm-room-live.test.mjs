@@ -1,0 +1,193 @@
+// The PM's room on the real daemon (DTD-2429), nothing answered by the test: the person writes, presses the plan's button, and the job runs to the
+// merge that waits for them. Only the agent and GitHub are played.
+// VI: Phòng PM trên daemon thật (DTD-2429), bài test không tự trả lời gì: người dùng viết, bấm nút trên kế hoạch, và việc chạy tới chỗ chờ họ
+// VI: gộp. Chỉ có agent và GitHub là đóng giả.
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
+import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
+
+let work, bin, wish, full;
+const room = () => work.pane.locator('[data-pm-room]:visible');
+const jobs = () => room().locator('[data-pm-jobs] [data-job]');
+
+before(async () => {
+   bin = await mkdtemp(join(tmpdir(), 'flowie-pm-live-'));
+   wish = join(bin, 'wish');
+   await writeFile(wish, '');
+   const pulls = join(bin, 'gh.json');
+   await writeFile(pulls, JSON.stringify({ created: [], real: true, checks: [{ name: 'build', conclusion: 'SUCCESS' }] }));
+   work = await openWorkspaceApp({
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_GIT_HOSTING: 'github', FLOWIE_GH_PATH: fileURLToPath(new URL('fixtures/fake-gh.mjs', import.meta.url)), FAKE_GH_STATE: pulls },
+      settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first');
+         git('init', '-q', '--bare', '-b', 'main', join(bin, 'origin.git'));
+         git('remote', 'add', 'origin', join(bin, 'origin.git'));
+         git('push', '-q', 'origin', 'HEAD:main');
+         git('fetch', '-q', 'origin');
+         git('remote', 'set-head', 'origin', 'main');
+      },
+   });
+   work.pane.setDefaultTimeout(30_000);
+   await contentSize(work.app, work.pane, 1440, 900);
+});
+after(async () => {
+   await work?.end();
+   await rm(bin, { recursive: true, force: true });
+});
+
+// From words to the PM to the press that begins the job. VI: Từ lời nhắn PM tới lần bấm cho việc bắt đầu.
+const give = async (app) => {
+   const { pane } = app;
+   const here = pane.locator('[data-pm-room]:visible');
+   await openMenu(pane, 'Team');
+   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   // This brief makes the played agent leave a file, so there is a commit to merge. VI: Đề bài này làm agent đóng giả để lại một file, nên có commit để gộp.
+   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: It is port 8080" --brief "rc: Read them" --brief "dep: Open the pull request"');
+   await here.locator('[data-pm-input]').click();
+   await pane.keyboard.type('Please write the notes');
+   await pane.keyboard.press('Enter');
+   const yes = here.getByRole('button', { name: 'Go, run commands alone in its own branch' });
+   await yes.waitFor();
+   // The PM is woken when a job ends and would propose it again. VI: PM được đánh thức khi việc kết thúc và sẽ đề nghị lại.
+   await writeFile(wish, '');
+   await here.getByText('Please write the notes', { exact: true }).first().waitFor();
+   assert.deepEqual(await callDaemon(app.profile, app.app, 'flow.runs'), [], 'nothing runs before the press');
+   await yes.click();
+   return yes;
+};
+
+test('a message, a plan, one press, and a job that runs until the merge waits for the person', async () => {
+   const yes = await give(work);
+   await jobs().first().waitFor();
+   await until('it waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 for you', 90_000);
+   assert.equal(await yes.count(), 0, 'the plan is not asked twice');
+   await room().getByText('Given out · Write the notes').waitFor();
+   assert.equal(await room().getByText('no longer holds').count(), 0, 'the choice of how commands run came with the yes');
+   const [run] = await callDaemon(work.profile, work.app, 'flow.runs');
+   assert.deepEqual(run.asks.map(({ merge }) => merge?.into), ['main']);
+});
+
+test('in a project on neither GitHub nor Azure DevOps the job ends with its branch, and the room says so', async () => {
+   const alone = await openWorkspaceApp({
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000' },
+      settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first');
+      },
+   });
+   try {
+      alone.pane.setDefaultTimeout(30_000);
+      await contentSize(alone.app, alone.pane, 1440, 900);
+      await give(alone);
+      const here = alone.pane.locator('[data-pm-room]:visible');
+      const run = await until('it is over', async () => (await callDaemon(alone.profile, alone.app, 'flow.runs')).find(({ endedAt }) => endedAt), 90_000);
+      assert.deepEqual([run.state, run.asks], ['done', []]);
+      await here.getByText(`Write the notes is done on the branch ${run.branch}`).click();
+      assert.equal(await here.locator('[data-pm-counts]').innerText(), 'free');
+      const side = alone.pane.locator('[data-pm-side]:visible');
+      await side.getByRole('tab', { name: 'Chart' }).click();
+      await side.locator('[data-step][data-state="skip"]').getByText('The project is on neither GitHub nor Azure DevOps, so the job ends with its branch').waitFor();
+   } finally {
+      await alone.end();
+   }
+});
+
+test('an access the person chose for a bot stays when the project lets commands run alone', async () => {
+   const side = work.pane.locator('[data-pm-side]:visible');
+   const code = side.locator('[data-pm-role="code"]');
+   const commands = (name) => side.locator('[data-pm-commands]').getByRole('button', { name });
+   const chosen = async () => (await callDaemon(work.profile, work.app, 'pm.rooms')).find(({ desk }) => desk === work.worktreeId).team.find(({ id }) => id === 'code');
+   const now = (access, own) => until(`${access}${own ? ' of its own' : ''}`, async () => {
+      const role = await chosen();
+      return role.access === access && !!role.set?.access === own && (await code.getByLabel('Access').inputValue()) === (own ? access : '');
+   });
+   await room().getByRole('button', { name: 'See the team' }).click();
+   await commands('Ask me before each command').click();
+   await code.getByRole('button').first().click();
+   await now('edit', false);
+   await code.getByText('As the project: Edit files').waitFor({ state: 'attached' });
+   // The same as what the project gives now, and still the person's own. VI: Trùng với mức dự án đang cho, mà vẫn là mức của riêng người dùng.
+   await code.getByLabel('Access').selectOption('edit');
+   await now('edit', true);
+   await commands(/^Run them alone/).click();
+   await until('the project chose', async () => (await commands(/^Run them alone/).getAttribute('aria-pressed')) === 'true');
+   await now('edit', true);
+   await code.getByLabel('Access').selectOption('');
+   await now('auto', false);
+   // A model set for it stays when the access changes. VI: Model đã đặt cho nó vẫn còn khi đổi quyền.
+   await callDaemon(work.profile, work.app, 'pm.team', work.worktreeId, 'code', { model: 'opus', access: 'edit' });
+   await now('edit', true);
+   await code.getByLabel('Access').selectOption('ask');
+   await now('ask', true);
+   assert.equal((await chosen()).model, 'opus');
+});
+
+// As a job looks that was begun before there was a PM: a chat of its own leads it. VI: Đúng như một việc bắt đầu từ trước khi có PM: chat riêng dẫn nó.
+const ledByChat = async (app, title) => {
+   const run = await callDaemon(app.profile, app.app, 'flow.start', { flow: full, task: { title }, worktreeId: app.worktreeId, desk: app.worktreeId, fresh: true, agent: 'claude', permissionMode: 'acceptEdits' });
+   return run.id;
+};
+const runOf = async (app, id) => (await callDaemon(app.profile, app.app, 'flow.runs')).find((run) => run.id === id);
+
+test('a job a chat led before there was a PM is answered in the room, and stays among the past ones', async () => {
+   const { pane } = work;
+   full = (await callDaemon(work.profile, work.app, 'flow.list', 'en', work.worktreeId)).find(({ steps }) => steps.some(({ kind }) => kind === 'gate'));
+   const id = await ledByChat(work, 'Cancel an order');
+   const line = room().locator(`[data-pm-jobs] [data-job="${id}"]`);
+   await line.getByText('own chat leads').waitFor();
+   const asked = await until('it asks', async () => (await runOf(work, id)).asks[0], 60_000);
+   await room().locator('[data-pm-feed]').locator(`[data-card="${asked.id}"]`).getByRole('button', { name: 'Approve and go on' }).click();
+   await until('the answer reached it', async () => !(await runOf(work, id)).asks.some((ask) => ask.id === asked.id));
+   await line.getByRole('button').first().click();
+   const side = pane.locator('[data-pm-side]:visible');
+   await side.getByText('Do the part ba').first().waitFor();
+   await side.locator('[data-team-composer]').waitFor();
+   await side.getByRole('button', { name: 'Stop', exact: true }).click();
+   await pane.getByRole('alertdialog').getByRole('button', { name: 'Give up' }).click();
+   await until('it is over', async () => (await runOf(work, id)).endedAt);
+   await room().getByRole('button', { name: 'Past jobs' }).click();
+   await side.locator(`[data-past="${id}"]`).click();
+   await side.getByText('Do the part ba').first().waitFor();
+});
+
+test('without Claude Code and Codex the room says so, sends nothing, and a job already here can be stopped', async () => {
+   const other = await openWorkspaceApp({
+      env: { ...(await claudeOnPath(bin)), FLOWIE_FLOW_TICK_MS: '1000' },
+      settings: { agents: { each: { claude: { off: true }, codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first');
+      },
+   });
+   try {
+      other.pane.setDefaultTimeout(30_000);
+      await contentSize(other.app, other.pane, 1440, 900);
+      const here = other.pane.locator('[data-pm-room]:visible');
+      await openMenu(other.pane, 'Team');
+      await other.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+      await here.locator('[data-pm-bar="missing"]').getByText(/The PM needs Claude Code or Codex/).waitFor();
+      await here.locator('[data-pm-input]').fill('Anyone there?');
+      await here.locator('[data-pm-input]').press('Enter');
+      assert.equal(await here.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled'), 'true');
+      assert.equal(await here.locator('[data-pm-input]').inputValue(), 'Anyone there?');
+      assert.deepEqual(await callDaemon(other.profile, other.app, 'pm.log', other.worktreeId, 0), []);
+      const id = await ledByChat(other, 'Round the tax');
+      await here.locator(`[data-pm-jobs] [data-job="${id}"]`).getByRole('button').first().click();
+      await here.locator('[data-pm-side]').getByRole('button', { name: 'Stop', exact: true }).click();
+      await other.pane.getByRole('alertdialog').getByRole('button', { name: 'Give up' }).click();
+      await until('it is over', async () => (await runOf(other, id)).endedAt);
+   } finally {
+      await other.end();
+   }
+});

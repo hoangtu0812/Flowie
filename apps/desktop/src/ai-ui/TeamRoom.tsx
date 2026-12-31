@@ -27,7 +27,7 @@ import { statusColor } from './task-view';
 import { Bot, Dots } from './TeamBot';
 import { FirstWords, TeamComposer } from './TeamComposer';
 import { Held, QueueList } from './TeamQueue';
-import { ASLEEP, busyIn, filesOf, membersIn, namesOf, ledRun, nowOf, pullLink, roundsOf, shortOf, standing, talksOf, teamName, teamOf, type Member, type Now, type Step, type Talk, type Tone, withLead } from './team-room';
+import { ASLEEP, busyIn, filesOf, membersIn, namesOf, ledRun, nowOf, pullLink, roundsOf, shortOf, standing, talksOf, teamName, teamOf, type Member, type Naming, type Now, type Step, type Talk, type Tone, withLead } from './team-room';
 import { Views, WorksIn, TileButtons } from './Tile';
 import { focusTile, inTiles } from './tile-actions';
 import { AgentLogo, Button, cn, Dialog, IconButton, menuKeys, Popover, useTicking } from './ui';
@@ -321,15 +321,15 @@ function Gist({ run, steps }: { run?: RunView; steps: Member[] }) {
    return <p role="status" title={line} className={cn('m-0 truncate text-xs leading-[1.35]', hot ? 'font-medium text-agent-question' : 'text-muted-foreground')}>{line}</p>;
 }
 
-const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
-function dayWords(at: number, lang: 'vi' | 'en') {
+export const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+export function dayWords(at: number, lang: 'vi' | 'en') {
    const ago = Math.round((dayOf(Date.now()) - dayOf(at)) / 86_400_000);
    if (ago === 0) return { vi: 'Hôm nay', en: 'Today' }[lang];
    if (ago === 1) return { vi: 'Hôm qua', en: 'Yesterday' }[lang];
    const words = new Date(at).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-GB', ago < 7 ? { weekday: 'long' } : { day: '2-digit', month: '2-digit', year: 'numeric' });
    return words.charAt(0).toUpperCase() + words.slice(1);
 }
-const timeOf = (at: number) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+export const timeOf = (at: number) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
 // The task at the head of the room, and the list of the desk's tasks behind it. VI: Task ở đầu phòng, và danh sách các task của bàn nằm sau nó.
@@ -570,10 +570,12 @@ const BUBBLE = 'max-w-full px-3.5 py-2 [overflow-wrap:anywhere] whitespace-pre-l
 const MINE = 'rounded-[16px_4px_16px_16px] bg-primary text-primary-foreground';
 const You = () => <span aria-hidden className="grid size-9 shrink-0 place-items-center bg-foreground/8 text-muted-foreground"><UserRound className="size-4" /></span>;
 
-const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, onBot }: { talk: Talk; steps: Member[]; live: boolean; fresh: boolean; worktreeId: string; onBot?: (id: string) => void }) {
+// `bare`: in the thread of the PM's room, smaller and with no bubble round what a bot says. VI: `bare`: trong luồng việc của phòng PM, nhỏ hơn và không có bong bóng quanh lời của bot.
+export const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, onBot, bare, name = teamName }: { talk: Talk; steps: Member[]; live: boolean; fresh: boolean; worktreeId: string; onBot?: (id: string) => void; bare?: boolean; name?: Naming }) {
    const say = useSay();
    const [whole, setWhole] = useState(false);
-   const nameOf = (id: string) => say(namesOf(steps.filter((one) => one.id === id)));
+   const namesIn = (ids: string[]) => namesOf(steps.filter(({ id }) => ids.includes(id)), name);
+   const nameOf = (id: string) => say(namesIn([id]));
    const moves = fresh && 'team-new';
    if (talk.kind === 'line') {
       const Icon = LINES[talk.icon];
@@ -607,7 +609,7 @@ const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, on
    const count = files.length + (talk.changed?.more ?? 0);
    const sum = (side: 'plus' | 'minus') => files.reduce((all, one) => all + one[side], 0);
    const got = live && talk.took ? talk.to : [];
-   const picture = <Bot steps={steps} id={talk.from} />;
+   const picture = <Bot steps={steps} id={talk.from} pose={bare && bad ? 'back' : 'wait'} className={bare ? 'size-[30px]' : undefined} />;
    return (
       <article data-talk="bot" data-from={talk.from} className={cn('flex items-start gap-3', moves)}>
          {onBot ? <button type="button" tabIndex={-1} aria-hidden onClick={() => onBot(talk.from)} className="shrink-0">{picture}</button> : picture}
@@ -615,10 +617,10 @@ const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, on
             <div className="flex max-w-full items-baseline gap-1.5 text-xs leading-[18px] whitespace-nowrap text-muted-foreground">
                <b className="font-semibold text-foreground">{nameOf(talk.from)}</b>
                {agent && <AgentLogo agent={agent} className="size-3! self-center" />}
-               <span className="truncate"><ArrowRight aria-hidden className="mr-1 inline size-3 align-[-2px]" />{talk.to.length ? say(namesOf(steps.filter(({ id }) => talk.to.includes(id)))) : say({ vi: 'bạn', en: 'you' })}</span>
+               <span className="truncate"><ArrowRight aria-hidden className="mr-1 inline size-3 align-[-2px]" />{talk.to.length ? say(namesIn(talk.to)) : say({ vi: 'bạn', en: 'you' })}</span>
                {time}
             </div>
-            <div className={cn(BUBBLE, 'rounded-[4px_16px_16px]', bad ? 'bg-destructive/7' : 'bg-foreground/6', whole && 'whitespace-normal')}>
+            <div className={cn(bare ? 'max-w-full [overflow-wrap:anywhere] whitespace-pre-line select-text' : [BUBBLE, 'rounded-[4px_16px_16px]', bad ? 'bg-destructive/7' : 'bg-foreground/6'], whole && 'whitespace-normal')}>
                {talk.tag && <span className="mr-[7px] inline-block rounded-md bg-destructive/10 px-1.5 text-xs leading-5 font-medium whitespace-nowrap text-destructive">{say(talk.tag)}</span>}
                {whole ? <Markdown text={text} /> : (short ?? text)}
             </div>
@@ -630,7 +632,7 @@ const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, on
             )}
             {(!!got.length || short !== undefined) && (
                <div className="flex gap-3 pl-0.5 text-xs text-muted-foreground">
-                  {!!got.length && <span className="inline-flex items-center gap-1"><Check aria-hidden className="size-3 text-agent-done" />{say({ vi: `${namesOf(steps.filter(({ id }) => got.includes(id))).vi} đã nhận`, en: `${namesOf(steps.filter(({ id }) => got.includes(id))).en} took it` })}</span>}
+                  {!!got.length && <span className="inline-flex items-center gap-1"><Check aria-hidden className="size-3 text-agent-done" />{say({ vi: `${namesIn(got).vi} đã nhận`, en: `${namesIn(got).en} took it` })}</span>}
                   {short !== undefined && <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className="font-medium text-hot hover:underline">{whole ? say({ vi: 'Thu gọn', en: 'Show less' }) : say({ vi: 'Xem đủ', en: 'Show all' })}</button>}
                </div>
             )}
@@ -732,7 +734,7 @@ function Pinned({ run }: { run: RunView }) {
    );
 }
 // A step that failed goes on only when the PM starts it again, so the button asks the PM to. VI: Bước bị lỗi chỉ đi tiếp khi PM mở lại nó, nên nút này nhờ PM làm việc đó.
-function Broken({ run }: { run: RunView }) {
+export function Broken({ run }: { run: RunView }) {
    const say = useSay();
    const step = run.steps.findLast(({ state }) => state === 'fail') ?? run.steps[0]!;
    const lead = run.steps.find(({ kind }) => kind === 'in')!;

@@ -1,12 +1,16 @@
-// The Team tile (DTD-2281, DTD-2329): the room of the desk's team (TeamRoom.tsx), and the board where the flows of its project are set up.
-// VI: Ô Đội (DTD-2281, DTD-2329): phòng của đội ở bàn này (TeamRoom.tsx), và bảng thiết lập các quy trình của dự án.
+// The Team tile (DTD-2281, DTD-2329, DTD-2429): the room of the project's PM (PmRoom.tsx), or of the desk's team where there is no PM, as on the
+// shared desk (TeamRoom.tsx), and the board where the flows of its project are set up.
+// VI: Ô Đội (DTD-2281, DTD-2329, DTD-2429): phòng PM của dự án (PmRoom.tsx), hoặc phòng của đội ở nơi không có PM, như Bàn chung (TeamRoom.tsx),
+// VI: và bảng thiết lập các quy trình của dự án.
 import { Check, ChevronLeft, TriangleAlert, Workflow, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Words } from '../ai/flow';
 import { DESK, type Tab } from '../ai/types';
 import { change, isDirty, load, save, speak, useSetups, wordsOf } from './flow-setup';
 import { FlowSetup, TryOut } from './FlowSetup';
-import { roomOf, useFlows } from './flows';
+import { pmRoomsAt, roomOf, useFlows } from './flows';
+import { usePm } from './pm-room';
+import { PmRoomView } from './PmRoom';
 import { allWorktrees, isGit, showProblem, useApp, useSay, worktreeById } from './store';
 import { TeamRoom } from './TeamRoom';
 import { PaneBar } from './Tile';
@@ -44,13 +48,18 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
       useFlows.setState({ setUp: undefined });
    });
    // A task given while the board is open brings the room back. VI: Giao task khi bảng vẽ đang mở thì phòng trở lại.
+   const rooms = usePm((state) => state.rooms);
+   useApp((state) => state.deskOfRepo);
+   const pms = pmRoomsAt(tab.worktreeId);
+   const called = usePm(({ call }) => !!call && pmRoomsAt(tab.worktreeId).some(({ desk }) => desk === call));
    const asks = useFlows(({ show, runs }) => !!show && runs.some((run) => run.id === show && roomOf(run) === tab.worktreeId));
    useEffect(() => {
-      if (visible && asks) go('room');
+      if (visible && (asks || called)) go('room');
    });
    return (
       <div data-pane={tab.id} data-flow={mode} data-still={!visible || undefined} className="flow absolute inset-0 flex flex-col bg-background text-[13px]" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         {mode === 'room' ? <TeamRoom tab={tab} visible={visible} onSetup={(who) => (setTeam(who === 'team'), go('setup'))} /> : <Board desk={tab.worktreeId} team={team} onTeam={setTeam} places={mains} place={place} onPlace={setChosen} visible={visible} views={<Back onBack={() => go('room')} />} />}
+         {/* Nothing for the moment it takes to know which room it is. VI: Để trống trong khoảnh khắc chưa biết là phòng nào. */}
+         {mode === 'room' ? (!rooms ? null : pms.length ? <PmRoomView tab={tab} rooms={pms} visible={visible} onSetup={() => (setTeam(false), go('setup'))} /> : <TeamRoom tab={tab} visible={visible} onSetup={(who) => (setTeam(who === 'team'), go('setup'))} />) : <Board desk={tab.worktreeId} team={team} onTeam={setTeam} places={mains} place={place} onPlace={setChosen} visible={visible} views={<Back onBack={() => go('room')} />} />}
       </div>
    );
 }
