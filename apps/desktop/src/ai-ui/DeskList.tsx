@@ -466,7 +466,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
       <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-glow={glows || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, 'pr-2', side && 'h-[50px]! rounded-[9px]!', two && 'h-[46px]!', glows && 'row-glow', on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
          {/* It slides over the rows, so it lets presses through: the second of a double click must reach its row. VI: Nó trượt trên các dòng nên cho cú bấm đi qua: cú thứ hai của bấm đúp phải tới được dòng của nó. */}
          {on && <span aria-hidden data-flip="row" className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
-         {jobs ? <PmPicture pose={jobs.wait ? 'ask' : 'wait'} className="-mr-[3px] -ml-1 size-[22px]" /> : <TabIcon tab={tab} />}
+         {jobs ? <PmPicture pose={jobs.wait ? 'ask' : 'wait'} className="mr-1 -ml-1 size-[22px]" /> : <TabIcon tab={tab} />}
          {naming ? (
             <RenameBox
                tab={tab}
