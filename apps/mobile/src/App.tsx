@@ -21,7 +21,7 @@ import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
 import { Pressable } from './press';
 import { Covered, LEAVE, OPEN_MS, run, SETTLE, SPRING } from './motion';
-import { choosesWords, glide, panelOpen, Toast, uncovered } from './overlay';
+import { choosesWords, glide, panelOpen, Toast, uncovered, WindowInsets } from './overlay';
 import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
@@ -366,7 +366,9 @@ function Shell() {
          <View key="window" style={{ flex: 1, overflow: 'hidden', borderLeftWidth: wide ? 1 : 0, borderColor: colors.border, ...(tablet ? { paddingTop: insets.top, paddingRight: insets.right, paddingBottom: insets.bottom, paddingLeft: wide ? 0 : insets.left, backgroundColor: colors.bg } : undefined) }}>
             {tablet && isHome && <DeskBar key="bar" hostId={root.hostId} listed={wide} />}
             <SafeAreaInsetsContext.Provider key="tiles" value={tablet ? NO_INSETS : insets}>
-               <Tiles page={({ stack }, at) => <Screens stack={stack} {...at} {...(tablet ? undefined : { left: 0, width: window.width })} />} />
+               <WindowInsets.Provider value={insets}>
+                  <Tiles page={({ stack }, at) => <Screens stack={stack} {...at} {...(tablet ? undefined : { left: 0, width: window.width })} />} />
+               </WindowInsets.Provider>
             </SafeAreaInsetsContext.Provider>
          </View>
          {tablet && !wide && isHome && <Drawer>{list}</Drawer>}
