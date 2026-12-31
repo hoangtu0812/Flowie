@@ -4,33 +4,44 @@
 // VI: mã, trích dẫn, cùng chữ đậm, nghiêng, mã và liên kết trong dòng. Phần còn lại hiện như chữ thường.
 // `selectable` lets words be selected in place; in a chat a long press opens the message's sheet instead.
 // VI: `selectable` cho chọn chữ ngay tại chỗ; trong chat thì nhấn giữ mở bảng của tin nhắn.
+import { createContext, useContext } from 'react';
 import { ScrollView, View } from 'react-native';
 import { blocksOf, spansOf } from './blocks';
 import { Diagram } from './diagram';
-import { openLink } from './links';
+import { openWritten } from './links';
 import { Text, useReading } from './text';
 import { MONO, useColors } from './theme';
 
-function Spans({ text }: { text: string }) {
+// Whose files the words speak of, so a path in them opens, and what holding a link does: a link takes the touch from the message around it.
+// VI: Chữ đang nói về file của đâu, để đường dẫn trong đó mở được, và việc xảy ra khi giữ một liên kết: liên kết nhận cú chạm thay cho tin nhắn chứa nó.
+export const FilesOf = createContext<{ hostId: string; worktreeId: string } | undefined>(undefined);
+const Hold = createContext<(() => void) | undefined>(undefined);
+
+// `inside` a link the words are only drawn: a press goes where the link itself goes. VI: Khi nằm `inside` một liên kết thì chữ chỉ được vẽ: chạm vào là mở đích của chính liên kết đó.
+function Spans({ text, inside }: { text: string; inside?: boolean }) {
    const { colors } = useColors();
    const read = useReading();
-   return spansOf(text).map(({ kind, text: words, to }, index) =>
-      kind === 'text' ? (
-         words
-      ) : kind === 'code' ? (
-         <Text key={index} style={{ fontFamily: MONO, fontSize: read(14), backgroundColor: colors.subtle }}>
+   const files = useContext(FilesOf);
+   const hold = useContext(Hold);
+   return spansOf(text, files?.worktreeId).map(({ kind, text: words, to }, index) => {
+      if (kind === 'text') return words;
+      const link = !!to && !inside && ({ accessibilityRole: 'link', accessibilityLabel: words.replace(/[`*]/g, ''), onPress: () => openWritten(to, words, files), onLongPress: hold } as const);
+      const ink = !!to && ({ color: colors.link, textDecorationLine: 'underline' } as const);
+      return kind === 'code' ? (
+         <Text key={index} {...link} style={[{ fontFamily: MONO, fontSize: read(14), backgroundColor: colors.subtle }, ink]}>
             {words}
          </Text>
       ) : kind === 'link' ? (
-         <Text key={index} accessibilityRole="link" style={{ color: colors.link, textDecorationLine: 'underline' }} onPress={() => openLink(to!)}>
-            <Spans text={words} />
+         <Text key={index} {...link} style={ink}>
+            {/* A bare address or path is its own words. VI: Địa chỉ hay đường dẫn viết trần thì chữ chính là nó. */}
+            {words === to ? words : <Spans text={words} inside />}
          </Text>
       ) : (
          <Text key={index} style={kind === 'bold' ? { fontWeight: '600' } : { fontStyle: 'italic' }}>
-            <Spans text={words} />
+            <Spans text={words} inside={inside} />
          </Text>
-      )
-   );
+      );
+   });
 }
 
 function Inline({ text, color, selectable }: { text: string; color: string; selectable?: boolean }) {
@@ -42,10 +53,11 @@ function Inline({ text, color, selectable }: { text: string; color: string; sele
    );
 }
 
-export function Markdown({ text, selectable }: { text: string; selectable?: boolean }) {
+export function Markdown({ text, selectable, onLongPress }: { text: string; selectable?: boolean; onLongPress?: () => void }) {
    const { colors } = useColors();
    const read = useReading();
    return (
+      <Hold.Provider value={onLongPress}>
       <View style={{ gap: 10 }}>
          {blocksOf(text).map((block, index) => {
             switch (block.kind) {
@@ -111,5 +123,6 @@ export function Markdown({ text, selectable }: { text: string; selectable?: bool
             }
          })}
       </View>
+      </Hold.Provider>
    );
 }

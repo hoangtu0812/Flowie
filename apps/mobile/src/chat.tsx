@@ -19,8 +19,9 @@ import { FLOW_TOOL } from './flow.generated';
 import { AskCard, VERDICT_MS, type Verdict } from './needs';
 import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
-import { Markdown } from './markdown';
-import { noteWords, askParts, askTitle, canResend, flowChoice, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
+import { openWritten } from './links';
+import { FilesOf, Markdown } from './markdown';
+import { DESK, noteWords, askParts, askTitle, canResend, flowChoice, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch, type Draft } from './store';
 import { Text, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -80,6 +81,8 @@ function ToolLine({ record }: { record: Tool }) {
    const { colors } = useColors();
    const [open, setOpen] = useState(false);
    const [doing, did, target] = toolLine(record.name, record.input);
+   const files = useContext(FilesOf);
+   const file = files && str(record.input.file_path ?? record.input.notebook_path);
    return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
          <Dot color={!record.done ? STATE.working : record.isError ? STATE.failed : colors.muted} size={6} />
@@ -89,7 +92,7 @@ function ToolLine({ record }: { record: Tool }) {
             style={{ flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20, paddingVertical: 4 }}
          >
             {record.done ? did : doing}{' '}
-            <Text style={{ color: colors.text, fontFamily: isCommand(record.name) ? MONO : undefined, fontSize: isCommand(record.name) ? 13 : 14 }}>{target}</Text>
+            <Text {...(!!file && { accessibilityRole: 'link', onPress: () => openWritten(file, file, files) } as const)} style={{ color: file ? colors.link : colors.text, fontFamily: isCommand(record.name) ? MONO : undefined, fontSize: isCommand(record.name) ? 13 : 14 }}>{target}</Text>
          </Text>
       </View>
    );
@@ -176,7 +179,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
       case 'text':
          return (
             <Pressable accessible={false} delayLongPress={HOLD_MS} onLongPress={() => openMenu({ text: record.text })}>
-               <Markdown text={record.text} />
+               <Markdown text={record.text} onLongPress={() => openMenu({ text: record.text })} />
             </Pressable>
          );
       case 'tool':
@@ -858,6 +861,8 @@ export function Chat({
    const isPlaced = useRef(placed);
    isPlaced.current = placed;
    const imagePlace = useMemo(() => ({ hostId, chatId, seen: placed ? seen : NONE }), [hostId, chatId, seen, placed]);
+   // The shared desk has no files. VI: Bàn chung không có file.
+   const filesOf = useMemo(() => (worktreeId === DESK ? undefined : { hostId, worktreeId }), [hostId, worktreeId]);
    // The list takes one handler for its whole life. Rows passed while the chat is still hidden do not count.
    // VI: Danh sách chỉ nhận một hàm xử lý trong suốt vòng đời. Các dòng lướt qua khi chat còn ẩn thì không tính.
    const onSeen = useRef<NonNullable<FlatListProps<Row>['onViewableItemsChanged']>>(({ viewableItems }) =>
@@ -978,6 +983,7 @@ export function Chat({
    return (
       <ImagePlace.Provider value={imagePlace}>
          <MessageMenu.Provider value={openMenu}>
+         <FilesOf.Provider value={filesOf}>
          {!!state?.spent?.tokens && (
             <Text style={{ paddingHorizontal: 16, paddingBottom: 4, fontSize: 13, lineHeight: 18, color: colors.muted }}>{spentWords(state.spent)}</Text>
          )}
@@ -1334,6 +1340,7 @@ export function Chat({
                   </View>
                )}
             </Sheet>
+         </FilesOf.Provider>
          </MessageMenu.Provider>
       </ImagePlace.Provider>
    );
