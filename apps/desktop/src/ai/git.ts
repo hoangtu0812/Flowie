@@ -237,12 +237,24 @@ export function parseWorktrees(text: string): GitWorktree[] {
       });
 }
 
-export const listWorktrees = async (repoPath: string) =>
-   parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain')).map((one) => {
+// Letter case tells two folders in Linux apart. VI: Trong Linux, chữ hoa chữ thường phân biệt hai thư mục.
+const pathKey = (path: string) => (linuxOf(path) ? `${linuxOf(path)!.toLowerCase()}:${linuxPath(path).replace(/(?!^)\/+$/, '')}` : resolve(path).toLowerCase());
+export const samePath = (one: string, other: string) => pathKey(one) === pathKey(other);
+
+// Of a submodule, and of a repository made with `--separate-git-dir`, git names the folder of its own files as the main worktree. The one
+// asked about is where the work is, so that takes its place.
+// VI: Với submodule, và với repository tạo bằng `--separate-git-dir`, git nêu thư mục chứa file riêng của nó làm worktree chính. Thư mục đang
+// VI: được hỏi mới là nơi làm việc, nên nó thế vào chỗ đó.
+export async function listWorktrees(repoPath: string) {
+   const all = parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain')).map((one) => {
       const path = windowsPath(repoPath, one.path);
       // Git in Linux takes every worktree that Windows' git made for gone. VI: Git trong Linux coi mọi worktree do git của Windows tạo là đã mất.
       return { ...one, path, prunable: one.prunable && !(linuxOf(repoPath) && existsSync(path)) };
    });
+   const [main] = all;
+   if (main && !main.isBare && !all.some(({ path }) => samePath(path, repoPath))) main.path = repoPath;
+   return all;
+}
 
 // The paths `git rev-parse` answers with, one to a line, as this computer opens them. VI: Các đường dẫn `git rev-parse` trả lời, mỗi dòng một, theo cách máy này mở được.
 export const gitPaths = async (folder: string, ...names: string[]) =>

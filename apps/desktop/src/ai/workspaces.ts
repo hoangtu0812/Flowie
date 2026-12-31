@@ -26,6 +26,7 @@ import {
    removeWorktree,
    recordOf,
    repoRoot,
+   samePath,
    unsavedWork,
    userName,
 } from './git';
@@ -35,7 +36,7 @@ import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from
 import { defaultSettings, type Store } from './store';
 import { checkedPrepare, Preparations, unchangedCopies } from './prepare';
 import { isTaken, worktreeParent, worktreesBeside } from './settings-check';
-import { linuxOf, linuxPath } from './wsl';
+import { linuxOf } from './wsl';
 import { isAsleep, isRunning } from './wsl-program';
 import type {
    CreateWorktreeRequest,
@@ -57,9 +58,6 @@ const HOLDER_RETRY_MS = Number(process.env.FLOWIE_HOLDER_RETRY_MS) || 1000;
 const BADGES = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444'];
 
 export const worktreeId = (repoId: string, path: string) => `${repoId}::${path}`;
-// Letter case tells two folders in Linux apart. VI: Trong Linux, chữ hoa chữ thường phân biệt hai thư mục.
-const pathKey = (path: string) => (linuxOf(path) ? `${linuxOf(path)!.toLowerCase()}:${linuxPath(path).replace(/(?!^)\/+$/, '')}` : resolve(path).toLowerCase());
-const samePath = (one: string, other: string) => pathKey(one) === pathKey(other);
 
 // Flags every worktree that is neither the main checkout nor made by this app as discovered, and drops
 // the ones the person chose to keep hidden. Paths once imported by the old "Show" button are ignored, so
