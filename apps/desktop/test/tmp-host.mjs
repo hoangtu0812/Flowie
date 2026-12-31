@@ -11,7 +11,7 @@ import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { P, phone as connect } from './phone.mjs';
-import { endApp } from './stop-daemon.mjs';
+import { endApp, stopDaemon } from './stop-daemon.mjs';
 import { callDaemon, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -97,7 +97,7 @@ async function chat(key, tree, title, words, kind = 'claude') {
    }).catch(async (error) => { console.log(key, error.message, JSON.stringify((await home2()).worktrees.flatMap(({ tabs }) => tabs).find((tab) => tab.chatId === chatId))); });
    if (tab) await d('mobile.renameTab', at[tree], tab.id, title).catch((error) => console.log('name', key, error.message));
 }
-async function end() { await endApp({ profile, running, server, folder: home }).catch((error) => console.log(String(error))); process.exit(0); }
+async function end(code = 0) { await endApp({ profile, running, server, folder: home }).catch((error) => console.log(String(error))); process.exit(code); }
 
 const LINKS = `Chỗ mất trang nằm ở src/server/routes/sign-in.ts:12, xem thêm \`src/server/routes/sign-in.ts:40:3\`.
 
@@ -120,6 +120,7 @@ try {
    const ended = once(running, 'exit');
    await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
    await ended;
+   stopDaemon(profile);
    await until('the daemon to end', () => { try { process.kill(pid, 0); return false; } catch { return true; } });
    for (const id of old) {
       const file = join(profile, 'ai-chats', `${id}.json`);
@@ -153,7 +154,7 @@ try {
    console.log('look', JSON.stringify({ ...look, places: look.places.map(({ branch, repo }) => `${repo}:${branch}`) }));
 } catch (error) {
    console.log('failed', error.stack);
-   await end();
+   await end(1);
 }
 if (process.argv[2] === 'check') await end();
 console.log('ready');
