@@ -58,11 +58,12 @@ test('the filter finds a chat by its name, branch, old desk name, task or the ti
 test('a chat is finished a day after its last turn, and only when nothing needs it in sight', () => {
    const now = 10 * DAY;
    const old = { state: 'done', stateStartedAt: now - DAY - 1 };
-   const of = (more, tab = { chatId: 'c' }) => isFinished(tab, { status: old, shown: false, queued: false, leads: false, now, ...more });
+   const of = (more, tab = { chatId: 'c' }) => isFinished(tab, { status: old, shown: false, leads: false, now, ...more });
    assert.ok(of({}));
    assert.ok(!of({ status: { ...old, stateStartedAt: now - DAY } }), 'not before the day is over');
    for (const state of ['working', 'waiting', 'blocked', 'failed']) assert.ok(!of({ status: { ...old, state } }), state);
-   for (const more of [{ shown: true }, { queued: true }, { leads: true }]) assert.ok(!of(more), JSON.stringify(more));
+   for (const more of [{ shown: true }, { leads: true }, ...[{ queued: [{}] }, { next: { to: 'x' } }, { stuck: { to: 'x', held: true } }, { stuck: { to: 'x', files: [{}] } }, { moving: true }].map((chat) => ({ chat: { queued: [], ...chat } }))]) assert.ok(!of(more), JSON.stringify(more));
+   assert.ok(of({ chat: { queued: [] } }), 'one that is open and waits for nothing');
    assert.ok(!of({}, { chatId: undefined }), 'a terminal is never put away');
    assert.ok(of({ status: undefined, rest: now - 2 * DAY }), 'one not opened since the start goes by its journal');
    assert.ok(!of({ status: undefined }), 'one nothing is known of stays');
@@ -100,6 +101,12 @@ test('a chat is at rest only with a turn behind it, none under way and nothing q
          await utimes(join(folder, `${name}.json`), 2000, 2000);
       }
       assert.deepEqual(await restsOf(['one', 'long', 'broken', 'none'].map((id) => ({ id, file: join(folder, `${id}.json`) }))), { one: 1_000_000, long: 2_000_000 });
+      // A move of it is still to be put back, or is over. VI: Một lần chuyển của nó còn phải trả lại, hoặc đã xong.
+      for (const [words, found] of [['{"step":"moving"}', []], ['{"step":"undoing"}', []], ['{"st', []], ['{"step":"done"}', ['one']]]) {
+         await writeFile(join(folder, 'move.json'), words);
+         assert.deepEqual(Object.keys(await restsOf([{ id: 'one', file: join(folder, 'one.json'), move: join(folder, 'move.json') }])), found, words);
+      }
+      assert.deepEqual(Object.keys(await restsOf([{ id: 'one', file: join(folder, 'one.json'), move: join(folder, 'none.json') }])), ['one'], 'never moved');
    } finally {
       await rm(folder, { recursive: true, force: true });
    }

@@ -706,7 +706,7 @@ export function answerPane(
    );
    // Read here and not by the daemon, so it opens no chat and one still running from an older version need not know it.
    // VI: Đọc ở đây chứ không qua daemon, nên không mở chat nào và daemon của bản cũ còn chạy cũng không cần biết tới.
-   handle('chat:rests', (chatIds) => restsOf((Array.isArray(chatIds) ? chatIds : []).map((one) => text(one, 64)).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).map((id) => ({ id, file: nodeJoin(chatFolder, `${id}.json`) }))));
+   handle('chat:rests', (chatIds) => restsOf((Array.isArray(chatIds) ? chatIds : []).map((one) => text(one, 64)).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).map((id) => ({ id, file: nodeJoin(chatFolder, `${id}.json`), move: nodeJoin(electronApp.getPath('userData'), 'ai-moves', `${id}.json`) }))));
    handle('chat:tasks', (chatIds) => chats.tasks(Array.isArray(chatIds) ? chatIds.map((id) => text(id, 64)) : []));
    handle('chat:move-look', (chatId) => chats.moveLook(text(chatId, 64)));
    handle('chat:move', (chatId, move: ChatMove, now) =>
