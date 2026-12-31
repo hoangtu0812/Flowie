@@ -13,6 +13,7 @@ import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.*;
+import android.webkit.CookieManager;
 import android.widget.*;
 import java.io.*;
 import java.net.*;
