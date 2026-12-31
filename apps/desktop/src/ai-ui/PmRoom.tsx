@@ -324,7 +324,7 @@ const JOB_WORDS: Record<Extract<RoomLine, { kind: 'job' }>['what'], Words> = {
    began: { vi: 'đã bắt đầu', en: 'began' }, waits: { vi: 'đã vào hàng chờ', en: 'is in the queue' }, paused: { vi: 'đang dừng', en: 'is paused' }, on: { vi: 'chạy tiếp', en: 'goes on' },
    done: { vi: 'đã xong', en: 'is done' }, stopped: { vi: 'đã bỏ', en: 'was given up' }, merged: { vi: 'đã gộp', en: 'was merged' },
 };
-// Which job a question is about and why it stands still, over its card. VI: Câu hỏi thuộc việc nào và vì sao việc đứng lại, nằm ngay trên thẻ.
+// Which job a question is about and why it stands still, over its card; once it is closed only which job. VI: Câu hỏi thuộc việc nào và vì sao việc đứng lại, nằm ngay trên thẻ; câu đã đóng thì chỉ ghi việc nào.
 const WAITS: Record<Extract<Item, { kind: 'ask' }>['ask']['why'], Words> = {
    limit: { vi: 'tạm đứng vì hết hạn mức.', en: 'stands still: no usage left.' },
    gate: { vi: 'chờ bạn duyệt.', en: 'waits for your approval.' }, start: { vi: 'chờ bạn duyệt.', en: 'waits for your approval.' },
@@ -359,7 +359,7 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
                : item.kind === 'plan' ? <PlanCard item={item} room={room} steps={steps} onOpen={onOpen} />
                : item.kind === 'ask' ? (
                   <>
-                     {task && <p data-ask-job={item.job} className="m-0 max-w-full [overflow-wrap:anywhere]"><button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(item.job)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(task)}</button> {say(WAITS[item.ask.why])}</p>}
+                     {task && <p data-ask-job={item.job} className="m-0 max-w-full [overflow-wrap:anywhere]">{!asks && say({ vi: 'Về ', en: 'About ' })}<button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(item.job)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(task)}</button>{asks ? ` ${say(WAITS[item.ask.why])}` : '.'}</p>}
                      <AskCard item={item} name={task && nameOfTask(task)} onOpen={() => onOpen(item.job)} />
                   </>
                )

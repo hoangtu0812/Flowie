@@ -99,7 +99,7 @@ before(async () => {
       }
    });
    await work.app.evaluate((_, [worktreeId, request]) => {
-      globalThis.pm.chat = { chatId: 'code-chat', worktreeId, agent: 'claude', status: 'waiting', model: '', permissionMode: 'default', effort: 'default', models: [], others: [], canFork: false, commands: [], queue: [] };
+      globalThis.pm.chat = { chatId: 'code-chat', worktreeId, agent: 'claude', status: 'waiting', model: '', permissionMode: 'default', effort: 'default', models: [], others: [], canFork: false, commands: [], queued: [] };
       globalThis.pm.request = request;
    }, [work.worktreeId, REQUEST]);
 });
@@ -188,7 +188,7 @@ test('the first yes of a project also says how commands run, by one of two butto
    await alone.waitFor();
    assert.equal(await button('Go ahead', card('plan-152')).count(), 0);
    assert.equal(await alone.getAttribute('class'), await each.getAttribute('class'), 'neither is chosen for the person');
-   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Claude Code · changes files in its own branch; runs commands the way you choose below/);
+   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Claude · changes files in its own branch; runs commands the way you choose below/);
    assert.match(await card('plan-152').locator('[data-plan-step="rc"]').innerText(), /Codex · Read only/, 'a bot that runs no code has one access');
    await card('plan-152').getByText(/protect the main branch on GitHub or Azure DevOps/).waitFor();
    await alone.click();
@@ -374,6 +374,9 @@ test('questions are answered by their buttons, and a PM out of usage changes age
    const [, other] = ROOMS.trouble.jobs;
    await put({ ...ROOMS.trouble, jobs: [ROOMS.trouble.jobs[0], { ...other, task: { title: other.task.title } }] });
    await until('it is called by its title', async () => (await about('job-147').innerText()) === 'Trang đơn hàng mở chậm needs a decision from you.');
+   // One that is closed does not say any more that the job waits. VI: Câu đã đóng thì không còn nói là việc đang chờ.
+   await put(ROOMS.working, JOURNAL);
+   await until('it is only named', async () => (await about('job-131').innerText()) === 'About KV-131.');
    await put(ROOMS.trouble);
    await button('Answer KV-147').click();
    await button('One more round for Code', card('ask-3')).click();

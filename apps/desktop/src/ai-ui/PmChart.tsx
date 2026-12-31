@@ -21,7 +21,8 @@ type Step = RunView['steps'][number];
 type State = Step['state'] | 'back';
 const POSE: Partial<Record<State, Pose>> = { run: 'work', done: 'done', ask: 'ask', limit: 'ask', back: 'back', fail: 'bad' };
 const TONE: Partial<Record<State, string>> = { run: 'text-agent-working', done: 'text-agent-done', ask: 'text-agent-question', limit: 'text-agent-question', back: 'text-agent-question', fail: 'text-agent-question' };
-const LINE = 'pointer-events-none absolute left-4 rounded-sm bg-foreground/14';
+const LINE = 'pointer-events-none absolute left-4 rounded-sm';
+const colour = (done: boolean) => (done ? 'bg-agent-done' : 'bg-foreground/14');
 
 export function PmChart({ tab, run, job, steps }: { tab: Tab; run: RunView; job?: JobNow; steps: Member[] }) {
    const say = useSay();
@@ -68,10 +69,10 @@ export function PmChart({ tab, run, job, steps }: { tab: Tab; run: RunView; job?
                   <li key={id} data-step={id} data-state={state} data-beside={beside || undefined} className={cn('relative pb-5', beside && 'pl-7')}>
                      {beside ? (
                         <>
-                           <i aria-hidden className={cn(LINE, 'w-0.5', !at && !index ? 'top-[15px]' : 'top-0', last && index === ids.length - 1 ? 'h-4' : 'bottom-0.5')} />
-                           <i aria-hidden className={cn(LINE, 'top-[15px] h-0.5 w-2.5', state === 'done' && 'bg-agent-done')} />
+                           <i aria-hidden className={cn(LINE, colour(false), 'w-0.5', !at && !index ? 'top-[15px]' : 'top-0', last && index === ids.length - 1 ? 'h-4' : 'bottom-0.5')} />
+                           <i aria-hidden className={cn(LINE, colour(state === 'done'), 'top-[15px] h-0.5 w-2.5')} />
                         </>
-                     ) : !last && <i aria-hidden className={cn(LINE, 'top-8 bottom-0.5 w-0.5', state === 'done' && 'bg-agent-done')} />}
+                     ) : !last && <i aria-hidden className={cn(LINE, colour(state === 'done'), 'top-8 bottom-0.5 w-0.5')} />}
                      {step.chatId && step.worktreeId
                         ? <button type="button" title={say({ vi: 'Mở phiên của bot', en: 'Open the bot’s session' })} onClick={() => void showStep(tab, { chatId: step.chatId!, worktreeId: step.worktreeId!, agent: step.agent }, say(step.name)).catch(showProblem)} className={cn(row, 'relative rounded-lg hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring')}>{inner}</button>
                         : <div className={cn(row, 'relative')}>{inner}</div>}
