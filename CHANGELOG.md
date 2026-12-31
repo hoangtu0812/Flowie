@@ -24,6 +24,11 @@ pull request and commit references, which are for us.
 - Releases of Flowie Desktop wait less for GitHub's macOS machines: one full run per release, on the commit that is released, and pull requests that touch nothing particular to macOS are tested on Windows with `windows_only`. A version is still published only after the full tests and the installers passed on both systems. Nothing in the app or on the server changes. (#797)
   VI: Phát hành Flowie Desktop bớt phải chờ máy macOS của GitHub: mỗi bản chạy đầy đủ một lượt, trên đúng commit được phát hành, và pull request không đụng phần riêng của macOS thì thử trên Windows với `windows_only`. Mỗi bản vẫn chỉ được phát hành sau khi trọn bộ test và bộ cài đạt trên cả hai hệ. App và máy chủ không đổi gì.
 
+### Fixed
+
+- Tests of Flowie Desktop only: a test of General settings no longer fails on a slow computer by opening the gear's menu while the list it stands in is closing. The app does not change. (#797)
+  VI: Chỉ test của Flowie Desktop: một bài thử trang Cài đặt chung không còn hỏng trên máy chậm vì mở menu bánh răng lúc danh sách chứa nó đang đóng. App không đổi.
+
 ## [0.49.0] — 2026-12-31 21:23 +07
 
 ### Added
