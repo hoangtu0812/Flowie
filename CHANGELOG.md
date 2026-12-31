@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- The upgrade of Flowie Desktop from a released version to any branch can be tried on macOS and Windows by hand: start the `desktop-installers` workflow with `upgrade_from`, for example `v0.48.1`. It checks that tabs, running terminals, a chat that waits for approval and the queue of tasks survive the update and going back, on made-up data only. Nothing in the app changes. (DTD-2411)
-  VI: Có thể thử bằng tay việc nâng cấp Flowie Desktop từ một bản đã phát hành lên nhánh bất kỳ, trên macOS và Windows: chạy workflow `desktop-installers` với `upgrade_from`, ví dụ `v0.48.1`. Lượt thử kiểm tra tab, terminal đang chạy, chat chờ duyệt và hàng chờ task còn nguyên sau khi cập nhật và khi quay về bản cũ, chỉ dùng dữ liệu giả. App không đổi gì. (DTD-2411)
+- The upgrade of Flowie Desktop from a released version to any branch can be tried on macOS and Windows by hand: start the `desktop-installers` workflow with `upgrade_from`, for example `v0.48.1`. It checks that tabs, running terminals, a chat that waits for approval and the queue of tasks survive the update and going back, on made-up data only. Nothing in the app changes. (DTD-2411, #788)
+  VI: Có thể thử bằng tay việc nâng cấp Flowie Desktop từ một bản đã phát hành lên nhánh bất kỳ, trên macOS và Windows: chạy workflow `desktop-installers` với `upgrade_from`, ví dụ `v0.48.1`. Lượt thử kiểm tra tab, terminal đang chạy, chat chờ duyệt và hàng chờ task còn nguyên sau khi cập nhật và khi quay về bản cũ, chỉ dùng dữ liệu giả. App không đổi gì. (DTD-2411, #788)
 
 ### Changed
 
