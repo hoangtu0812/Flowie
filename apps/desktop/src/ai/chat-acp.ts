@@ -7,9 +7,9 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { findNamed } from './agent-path';
-import { acpCommand, type AcpDialect } from './chat-antigravity';
+import { acpCommand, type AcpDialect, type AcpMode } from './chat-antigravity';
 import { commandWords, type CustomAgent } from './custom-agent';
-import type { AgentInfo, ChatPermissionMode } from './types';
+import type { AgentInfo } from './types';
 
 type Json = Record<string, unknown>;
 
@@ -35,7 +35,7 @@ export function inFolder(folder: string, file: string) {
 
 // Accept edits allows a request to edit files when it names them and all are in the worktree; Full access allows all.
 // VI: Accept edits cho phép yêu cầu sửa file khi nó nêu tên file và tất cả nằm trong worktree; Full access cho phép hết.
-export function acpAllows(mode: ChatPermissionMode, call: Json, cwd: string) {
+export function acpAllows(mode: AcpMode, call: Json, cwd: string) {
    if (mode === 'bypassPermissions') return true;
    if (mode !== 'acceptEdits') return false;
    const parts = Array.isArray(call.content) ? (call.content as Json[]) : [];
@@ -52,7 +52,7 @@ export function customDialect({ name, command }: CustomAgent): AcpDialect {
       signIn: program,
       launch: (_cwd, _mode, extra) => acpCommand(() => findNamed(program, name), args, extra),
       launchKey: () => '',
-      modes: { default: '', acceptEdits: '', auto: '', plan: '', bypassPermissions: '' },
+      modes: { read: '', default: '', acceptEdits: '', auto: '', plan: '', bypassPermissions: '' },
       allows: acpAllows,
       forgets: true,
    };

@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- In Flowie Desktop, the app itself now holds a flow's step that may only read, such as a review. With Claude Code, Codex and OpenCode the agent can read and search the project's files, look at its commits and report back, and everything else is refused without asking you, also when your own settings for that agent allow it. Antigravity and agents you added are only refused what they ask for, and Antigravity's own program has not been tried with this yet. With Codex such a step needs Codex 0.179 or later; an older one stops with a message to update. Nothing on the server changes. (#801)
+  VI: Trong Flowie Desktop, bước chỉ được đọc của một quy trình, như bước review, nay do chính app giữ. Với Claude Code, Codex và OpenCode, agent đọc và tìm được file của dự án, xem các commit và báo kết quả, mọi việc khác bị từ chối mà không hỏi bạn, kể cả khi cài đặt của bạn cho agent đó đã cho phép. Với Antigravity và agent bạn tự thêm, app chỉ từ chối được những gì agent hỏi, và cách này chưa được thử với chương trình thật của Antigravity. Với Codex, bước này cần Codex 0.179 trở lên; bản cũ hơn sẽ dừng và báo cần cập nhật. Máy chủ không đổi.
+
 ## [0.50.0] — 2026-12-31 23:49 +07
 
 ### Changed
