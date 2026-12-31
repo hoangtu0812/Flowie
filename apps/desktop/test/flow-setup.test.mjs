@@ -329,6 +329,8 @@ test('what was drawn while on a branch that is gone since is still there and is 
    work.git('worktree', 'remove', '--force', join(work.repository, '..', 'stock'));
    // The room goes to the shelf and comes back. VI: Phòng vào khay rồi trở lại.
    await tabRows(pane, 'agent-session', 'fix/stock').first().locator('[data-row-open]').click();
+   // On its way there only a still picture of it is drawn, with the same words, for a third of a second. VI: Trên đường vào khay chỉ có hình tĩnh của nó, cùng những chữ đó, trong một phần ba giây.
+   await until('it is on the shelf', async () => (await pane.locator('[data-ghost]').count()) === 0);
    await showTab(pane, 'flow');
    await tile().locator('[data-flow-tab]', { hasText: 'Drawn in stock' }).waitFor();
    await button('Save').click();
