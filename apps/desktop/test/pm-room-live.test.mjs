@@ -86,6 +86,8 @@ test('a message, a plan, one press, and a job that runs until the merge, which t
    assert.equal(again.commit, ask.commit);
    await refuse();
    await press(again.id);
+   // Both presses are in the talk, as the daemon wrote them down. VI: Cả hai lần bấm đều có trong cuộc trò chuyện, đúng như daemon đã ghi.
+   await until('both presses are told', async () => (await room().getByText('You pressed “Merge” · see the thread').count()) === 2);
    await room().getByText('Write the notes was merged · see the thread').click({ timeout: 90_000 });
    await work.pane.locator('[data-pm-side]:visible').getByText('Pull request #7 · merged').waitFor();
    const { merged } = JSON.parse(await readFile(pulls, 'utf8'));

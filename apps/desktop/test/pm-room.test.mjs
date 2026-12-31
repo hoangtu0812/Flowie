@@ -239,7 +239,6 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    const [answers, sent] = [(await asked('flow.answer')).length, (await asked('pm.send')).length];
    await put(...merging('ask', overlapping()));
    const go = button('Merge', card(merge.id));
-   const notices = await work.pane.getByText('It could not be sent.', { exact: true }).count();
    await go.waitFor();
    assert.match(await jobs().first().innerText(), /waits for your merge/);
    assert.equal(await room().locator('[data-ask-job="job-140"]').innerText(), 'KV-140 waits for your merge.');
@@ -250,11 +249,13 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    await work.pane.keyboard.press('Enter');
    await told('pm.send', sent + 1);
    assert.equal((await asked('pm.merge')).length, 0);
+   // A notice of an earlier test goes by itself after some seconds; none may come from this press. VI: Thông báo của bài trước tự mất sau vài giây; lần bấm này không được sinh ra thông báo nào.
+   await until('no notice is left', async () => (await work.pane.locator('[data-problem]').count()) === 0);
    await work.app.evaluate(() => void (globalThis.pm.fail = 'pm.merge'));
    await go.click();
    await card(merge.id).getByRole('alert').getByText('It could not be sent.', { exact: true }).waitFor();
-   assert.equal(await work.pane.getByText('It could not be sent.', { exact: true }).count(), notices + 1, 'said on the card only');
    await until('it can be pressed again', async () => (await go.getAttribute('aria-disabled')) !== 'true');
+   assert.equal(await work.pane.locator('[data-problem]').count(), 0, 'said on the card only');
    await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
    await go.focus();
    await work.pane.keyboard.press('Enter');
@@ -636,13 +637,13 @@ test('with less motion nothing moves, and where each job stands can still be see
       assert.match(await jobs().first().innerText(), /waits for your merge/);
       assert.equal(await jobs().first().locator('[data-bot-picture="ask"]').count(), 1);
    } finally {
-      await pane.emulateMedia({ reducedMotion: null });
+      await pane.emulateMedia({ reducedMotion: 'no-preference' });
    }
 });
 
 // The same room with and without its motion, by the processor time of all processes of the app, so an idle app and a slow machine count for
-// nothing. The quietest of three rounds each way, as other work can only add to them. VI: Cùng một phòng khi có và không có chuyển động, đo bằng thời gian xử lý của
-// VI: mọi tiến trình của app, nên phần app chạy không và máy chậm không bị tính. Mỗi bên lấy lượt thấp nhất trong ba lượt, vì việc khác chỉ có thể cộng thêm.
+// nothing. Motion is asked for by name, as the computers of CI have it turned off in Windows. The quietest of three rounds each way, as other work can only add to them. VI: Cùng một phòng khi có và không có chuyển động, đo bằng thời gian xử lý của
+// VI: mọi tiến trình của app, nên phần app chạy không và máy chậm không bị tính. Chuyển động được bật rõ ràng, vì máy CI tắt nó trong Windows. Mỗi bên lấy lượt thấp nhất trong ba lượt, vì việc khác chỉ có thể cộng thêm.
 test('what moves in the room takes less than 3% of one core', async () => {
    const { pane } = work;
    const used = () => work.app.evaluate(({ app }) => app.getAppMetrics().reduce((all, { cpu }) => all + cpu.cumulativeCPUUsage, 0));
@@ -655,7 +656,7 @@ test('what moves in the room takes less than 3% of one core', async () => {
    await busy();
    const [moving, still] = [[], []];
    for (let round = 0; round < 3; round += 1) {
-      await pane.emulateMedia({ reducedMotion: null });
+      await pane.emulateMedia({ reducedMotion: 'no-preference' });
       const lit = () => room().locator('.team-dots i').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity).join());
       const was = await lit();
       await until('the dots step', async () => (await lit()) !== was);
@@ -663,7 +664,7 @@ test('what moves in the room takes less than 3% of one core', async () => {
       await pane.emulateMedia({ reducedMotion: 'reduce' });
       still.push(await share());
    }
-   await pane.emulateMedia({ reducedMotion: null });
+   await pane.emulateMedia({ reducedMotion: 'no-preference' });
    await button('Close', side()).click();
    const words = `motion ${(Math.min(...moving) - Math.min(...still)).toFixed(2)}% of one core (moving ${moving.map((one) => one.toFixed(2)).join(', ')}; still ${still.map((one) => one.toFixed(2)).join(', ')})`;
    console.log(`[pm room cpu] ${words}`);
@@ -730,16 +731,19 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await take('7-gop-hep');
       await contentSize(work.app, pane, 1440, 900);
       await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
-      await put(...onItsWay());
-      await jobs().first().getByRole('button').first().click();
-      await take('7-dang-gop');
-      await pane.keyboard.press('Escape');
       await work.app.evaluate((_, request) => void (globalThis.pm.request = request), REQUEST);
       await put(bot.at, JOURNAL, bot.more);
       await jobs().filter({ hasText: 'npm test' }).getByRole('button').last().click();
       await side().locator('[data-card="run-1"]').waitFor();
       await pane.waitForTimeout(1800);
       await take('8-bot-xin-lenh');
+      await pane.keyboard.press('Escape');
+      // Last, as its lines stay in the talk: the window reads only numbers it has not seen. VI: Đứng cuối vì các dòng của nó ở lại trong cuộc trò chuyện: cửa sổ chỉ đọc số chưa thấy.
+      const [at, , more] = onItsWay();
+      await put(at, [{ n: 101, at: Date.now(), kind: 'ask', job: 'job-140', ask: merge }, { n: 102, at: Date.now(), kind: 'answer', job: 'job-140', ask: merge.id, label: w('Gộp', 'Merge'), by: 'desktop' }], more);
+      await jobs().first().getByRole('button').first().click();
+      await room().getByText(lang === 'vi' ? 'Bạn đã bấm “Gộp” · xem luồng việc' : 'You pressed “Merge” · see the thread').waitFor();
+      await take('7-dang-gop');
       await pane.keyboard.press('Escape');
    }
 });
@@ -749,7 +753,7 @@ test('a job that is over names its branch only when a commit was made there', as
    const [job] = ROOMS.working.jobs;
    const over = { ...job, state: 'done', now: undefined, endedAt: job.startedAt + 1, steps: job.steps.map((step) => ({ ...step, state: 'done' })) };
    const at = { ...ROOMS.working, jobs: [over] };
-   const lines = [...JOURNAL, { n: JOURNAL.at(-1).n + 1, at: Date.now(), kind: 'job', job: job.id, task: job.task, what: 'done' }];
+   const lines = [...JOURNAL, { n: 201, at: Date.now(), kind: 'job', job: job.id, task: job.task, what: 'done' }];
    const line = room().locator('[data-pm-feed] [data-line="job"]').last();
    const run = { ...runOf(over), state: 'done', endedAt: over.endedAt };
    await put(at, lines, { runs: [run] });
