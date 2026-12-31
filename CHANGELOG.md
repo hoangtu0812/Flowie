@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- A trial of showing a page of the computer on the phone, on its own branch: two small test apps and the workflows that run them. It is never merged and changes nothing in the app. (DTD-2415)
+  VI: Bản thử việc xem trang của máy tính trên điện thoại, ở nhánh riêng: hai app thử nhỏ và workflow chạy chúng. Không bao giờ gộp và không đổi gì trong app. (DTD-2415)
+
 - The desktop test of a long chat scrolls as fast as the machine allows, and its time limit is for each turn of the wheel instead of the whole way. On a slow Windows machine it ran out of time halfway and took two later tests with it. Nothing changes in the app. (DTD-2410, #789)
   VI: Bài thử desktop cho chat dài cuộn nhanh theo sức của máy, và giới hạn thời gian tính cho từng lần lăn chuột thay vì cả đoạn đường. Trên máy Windows chậm, bài thử từng hết giờ giữa chừng và kéo hai bài sau hỏng theo. App không đổi gì.
 
