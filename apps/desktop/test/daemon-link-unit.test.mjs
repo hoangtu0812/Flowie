@@ -234,7 +234,7 @@ test('chats open in this app are opened again before anything else after another
    await daemon.quit();
 });
 
-test('a daemon that ends by itself is told of once, without a call; the same one, or one that had nothing to lose, is not', async () => {
+test('a daemon that ends by itself is told of once, without a call; the same one, or one that had nothing to lose, is not', async (t) => {
    const busy = { state: { ptys: [{ id: 'p', worktreeId: 'w', paneKey: 'k', alive: true }], working: 1 } };
    fresh(busy);
    const { daemon, events, resyncs } = link();
@@ -260,6 +260,9 @@ test('a daemon that ends by itself is told of once, without a call; the same one
    await until('told of the second', () => toldNow().length === 2);
    assert.match(toldNow()[1][0].en, /twice within a minute/);
    assert.equal(starts().length, 2);
+   // By the clock the time is not quite over when the timer fires, as happens by a millisecond. VI: Theo đồng hồ thì vẫn chưa hết giờ khi bộ hẹn giờ nổ, như vẫn xảy ra với một mili giây.
+   const clock = Date.now;
+   t.mock.method(Date, 'now', () => clock() - 50);
    await until('started by itself', () => second.resyncs().length === 2, 15_000);
    assert.deepEqual(toldNow()[2], []);
    // And once more: only the next call starts one. VI: Thêm lần nữa: chỉ lời gọi kế tiếp mới mở.
