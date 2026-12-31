@@ -56,8 +56,10 @@ export type PtyWatch = {
    ended?: (id: string) => void;
    // The agent session a terminal runs, kept with its history. VI: Phiên agent terminal đang chạy, giữ cùng lịch sử.
    sessionOf?: (id: string) => { agent?: AgentId; sessionId?: string } | undefined;
-   // A command Flowie types, with the agent's hooks put in. VI: Lệnh Flowie gõ, có chèn hook của agent.
-   prepare?: (command: string) => string;
+   // A command Flowie types, with the agent's hooks put in. `agent` is set when Flowie composed it to open that agent, and not
+   // for a command the person runs. VI: Lệnh Flowie gõ, có chèn hook của agent. `agent` có khi Flowie soạn lệnh để mở agent đó,
+   // VI: và không có khi đó là lệnh người dùng chạy.
+   prepare?: (command: string, agent?: AgentId) => string;
    // The command that resumes a kept session. VI: Lệnh resume một phiên đã giữ.
    resume?: (agent?: AgentId, sessionId?: string) => string | undefined;
 };
@@ -237,6 +239,7 @@ export class Ptys {
       // VI: Terminal từ trước khi daemon dừng quay lại cùng màn hình và phiên agent của nó.
       const kept = options.ptyId && !known ? this.kept(options.ptyId) : undefined;
       let command = options.command;
+      let agent = options.agent;
       let restored = '';
       let sessionId: string | undefined;
       // Its folder is gone: what it showed can still be read, and no shell starts. The file stays for the next time.
@@ -246,7 +249,8 @@ export class Ptys {
          return { id: kept.ptyId, replay: `${withoutLineMarks(kept.replay)}\x1b7\x1b[?1049l${PLAIN_MODES}\x1b[0m\r\n\x1b[2m── ${notThere().message} ──\x1b[0m\x1b[?25l`, sent: 0, reattached: false };
       }
       if (kept && kept.worktreeId === options.worktreeId) {
-         command = this.watch.resume?.(kept.agent ?? options.agent, kept.sessionId);
+         agent = kept.agent ?? agent;
+         command = this.watch.resume?.(agent, kept.sessionId);
          // Known from the start: the app may close again before the agent is up to say it.
          // VI: Biết ngay từ đầu: app có thể đóng lại trước khi agent chạy lên để báo.
          if (command) sessionId = kept.sessionId;
@@ -261,7 +265,7 @@ export class Ptys {
          if (process.platform === 'win32') restored += '\r\n'.repeat(options.rows);
          rmSync(this.keptFile(kept.ptyId)!, { force: true });
       }
-      if (command) command = this.watch.prepare?.(command) ?? command;
+      if (command) command = this.watch.prepare?.(command, agent) ?? command;
 
       const PATH = await pathOfPerson();
       const id = randomUUID();

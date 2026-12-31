@@ -1,10 +1,10 @@
 // Stopping a worktree's terminals before it is removed (DTD-1792), with stand-ins for the terminal processes:
 // an empty worktree id touches no terminal, only the named worktree's terminals are stopped, a shell that exits
 // by itself is waited for, and a terminal process that never exits makes the stop fail within its bound and
-// stays listed instead of hanging.
+// stays listed instead of hanging. Also which agent a command Flowie types is for.
 // VI: Dừng terminal của worktree trước khi xoá (DTD-1792), với bản giả của tiến trình terminal: id worktree rỗng không đụng
 // VI: tới terminal nào, chỉ terminal của worktree được nêu bị dừng, shell tự thoát thì được chờ, và tiến trình terminal
-// VI: không bao giờ thoát làm việc dừng thất bại trong giới hạn của nó và vẫn được liệt kê thay vì treo.
+// VI: không bao giờ thoát làm việc dừng thất bại trong giới hạn của nó và vẫn được liệt kê thay vì treo. Và lệnh Flowie gõ là cho agent nào.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -20,7 +20,7 @@ let Ptys;
 before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-pty-stop-')));
    const electron = join(folder, 'electron.mjs');
-   await writeFile(electron, "export const utilityProcess = { fork() { throw new Error('not in this test'); } };\n");
+   await writeFile(electron, "export const utilityProcess = { fork: () => globalThis.forked() };\n");
    const file = join(folder, 'pty.mjs');
    await build({
       entryPoints: ['src/ai/pty.ts'],
@@ -30,7 +30,7 @@ before(async () => {
       outfile: file,
       logLevel: 'silent',
       alias: { electron },
-      banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+      banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); const __dirname = import.meta.dirname;" },
    });
    // Short bounds, so the never-exiting terminal fails quickly. VI: Giới hạn ngắn, để terminal không chịu thoát thất bại nhanh.
    process.env.FLOWIE_TERMINAL_STOP_MS = '150';
@@ -77,6 +77,26 @@ test('an empty worktree id stops no terminal; a worktree id stops only its own, 
    assert.deepEqual(a.asked, ['end']);
    assert.deepEqual(b.asked, []);
    assert.deepEqual(ptys.running().map(({ id }) => id), ['pb']);
+});
+
+// Codex is told to ask the person only where Flowie opens it (daemon.ts), so each command must come with the right agent.
+// VI: Codex chỉ được yêu cầu hỏi người dùng khi chính Flowie mở nó (daemon.ts), nên mỗi lệnh phải đi cùng đúng agent.
+test('a command Flowie types is known by the agent it opens, and one the person runs by none', async (t) => {
+   const history = join(folder, 'history');
+   await mkdir(history);
+   const id = '01a2cbaf-6eb2-7bb0-9bc2-f0f7aa61ee84';
+   await writeFile(join(history, `${id}.json`), JSON.stringify({ ptyId: id, worktreeId: 'w', paneKey: 'p', agent: 'codex', sessionId: 'the-session', replay: 'before', savedAt: 1 }));
+   const typed = [];
+   globalThis.forked = () => new Terminal({});
+   t.after(() => delete globalThis.forked);
+   const watch = { resume: (agent, session) => `${agent} resume ${session}`, prepare: (command, agent) => (typed.push([command, agent]), command) };
+   const ptys = new Ptys(() => {}, () => {}, () => true, () => ({}), watch, history);
+   const open = (more) => ptys.spawn({ worktreeId: 'w', paneKey: 'p', cwd: folder, cols: 80, rows: 24, ...more });
+   await open({ command: 'codex', agent: 'codex' });
+   await open({ command: 'codex' });
+   // The tab was opened for Claude Code; Codex ran in it last. VI: Tab được mở cho Claude Code; Codex là agent chạy sau cùng trong đó.
+   await open({ ptyId: id, agent: 'claude' });
+   assert.deepEqual(typed, [['codex', 'codex'], ['codex', undefined], ['codex resume the-session', 'codex']]);
 });
 
 test('a screen that comes back lets a terminal go on that waited for the screen before, and reading twice adds nothing', async () => {
