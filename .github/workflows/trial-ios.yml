@@ -1,0 +1,32 @@
+name: trial-ios
+
+# The DTD-2415 trial on iOS simulators, without signing or secrets; lives on its own branch and is never merged.
+# VI: Bản thử DTD-2415 trên máy ảo iOS, không ký và không dùng khoá; nằm ở nhánh riêng và không bao giờ gộp.
+on:
+  push:
+    branches: [claude/dtd-2415-trial]
+    paths: ['trial/ios/**', '.github/workflows/trial-ios.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+        working-directory: trial
+      - run: bash trial/ios/run.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: trial-ios
+          path: trial/results*.jsonl
+          retention-days: 14

@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 36]
+        api: [30, 33, 34, 36]
     env:
       ANDROID_AVD_HOME: ${{ github.workspace }}/avd
     steps:

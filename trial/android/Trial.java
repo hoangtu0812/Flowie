@@ -50,11 +50,20 @@ public class Trial extends Activity {
    }
 
    void run() throws Exception {
-      main = http.newWebSocket(new Request.Builder().url(COMPUTER + "/main").build(), new WebSocketListener() {
-         @Override public void onMessage(WebSocket socket, String text) {
-            try { heard.add(new JSONObject(text)); } catch (JSONException ignored) {}
-         }
-      });
+      // The emulator's network may come after the app. VI: Mạng của máy ảo có thể tới sau app.
+      for (int tries = 0; tries < 60; tries++) {
+         BlockingQueue<Boolean> met = new LinkedBlockingQueue<>();
+         main = http.newWebSocket(new Request.Builder().url(COMPUTER + "/main").build(), new WebSocketListener() {
+            @Override public void onOpen(WebSocket socket, Response response) { met.add(true); }
+            @Override public void onFailure(WebSocket socket, Throwable cause, Response response) { met.add(false); }
+            @Override public void onMessage(WebSocket socket, String text) {
+               try { heard.add(new JSONObject(text)); } catch (JSONException ignored) {}
+            }
+         });
+         if (Boolean.TRUE.equals(met.poll(5, TimeUnit.SECONDS))) break;
+         main.cancel();
+         Thread.sleep(1000);
+      }
       log("system", "Android " + android.os.Build.VERSION.RELEASE + ", " + WebView.getCurrentWebViewPackage().versionName);
       test("observe", "localhost", false, "127.0.0.1", "::1");
       test("strict", "localhost", true, "127.0.0.1", "::1");
