@@ -118,6 +118,17 @@ async function turn(thread, turnId, params) {
    const model = params.model ?? params.collaborationMode?.settings?.model ?? 'gpt-fake';
    const collab = params.collaborationMode?.mode ?? 'none';
 
+   // A step of a job that works until its turn is stopped, and is done in the next one (DTD-2430). VI: Bước của một việc làm tới khi lượt bị dừng, và xong ở lượt kế (DTD-2430).
+   if (/Work until you are stopped/.test(text)) {
+      if (!/so your turn was stopped/.test(text)) {
+         while (!thread.interrupted) await sleep(50);
+         return end();
+      }
+      execFileSync('node', [process.env.FLOWIE_CLI, 'worker', 'done', '--summary', 'Went on with less.'], { encoding: 'utf8', env: process.env });
+      await say('Done.');
+      return end();
+   }
+
    // A dispatched worker reports done with the real `flowie` CLI. VI: Worker được giao việc báo xong bằng CLI `flowie` thật.
    if (/You are a dispatched worker/.test(text) && !/hold for approval/.test(text)) {
       // It works for a moment, as a real one does: the window lists the worktrees before it opens the worker's tab. VI: Nó làm việc một lúc như worker thật: cửa sổ đọc danh sách worktree rồi mới mở tab của worker.

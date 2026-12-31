@@ -14,6 +14,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { open as openToRead, readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { NO_MERGE } from './flowie-command';
 import { CLAUDE_MODELS, claudeCommands, ClaudeEngine, listClaudeModels } from './chat-claude';
 import { AntigravityEngine, listAntigravityModels } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
@@ -90,7 +91,10 @@ export type ChatRules = {
    // Requests allowed without asking, beside what the chat's own mode allows; anything else goes its usual way.
    // VI: Các yêu cầu được cho phép mà không hỏi, ngoài những gì chế độ của chat cho phép; mọi thứ khác đi như thường.
    // `never` refuses at once, as an edit from a chat that may only read. VI: `never` từ chối ngay, như yêu cầu sửa file từ chat chỉ được đọc.
-   allow?: (toolName: string, input: Record<string, unknown>) => boolean | 'never';
+   // `merge` refuses a merge, which is the person's button (DTD-2430). VI: `merge` từ chối lần gộp, vốn là nút của người dùng (DTD-2430).
+   allow?: (toolName: string, input: Record<string, unknown>) => boolean | 'never' | 'merge';
+   // Asked before every command, those the chat's mode or the person's own rules let run too. VI: Được hỏi trước mọi lệnh, cả những lệnh mà chế độ của chat hay luật riêng của người dùng cho chạy.
+   barred?: (toolName: string, input: Record<string, unknown>) => boolean;
    // Its agent is held to reading: `allow` then answers for every tool, and nothing else runs (read-only.ts).
    // VI: Agent của nó bị giữ ở mức chỉ đọc: khi đó `allow` trả lời cho mọi công cụ, và không gì khác được chạy (read-only.ts).
    readOnly?: boolean;
@@ -1474,7 +1478,7 @@ export class Chats {
             setImmediate(() => {
                this.deciding.delete(chat.state.chatId);
                try {
-                  this.answer(chat.state.chatId, record.id, ruled === 'never' ? { decision: 'deny', message: refused(reader) } : { decision: 'allow' });
+                  this.answer(chat.state.chatId, record.id, ruled === 'merge' ? { decision: 'deny', message: NO_MERGE } : ruled === 'never' ? { decision: 'deny', message: refused(reader) } : { decision: 'allow' });
                } catch {
                   // The request ended meanwhile. VI: Yêu cầu đã kết thúc trong lúc đó.
                }

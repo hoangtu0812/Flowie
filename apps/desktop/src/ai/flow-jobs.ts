@@ -21,6 +21,7 @@ function ofRun(run: RunView): Job {
       ...(at && !run.endedAt && { now: { step: at.id, role: roleOf(run, at), words: own?.title ?? at.note ?? { vi: `${at.name.vi} đang làm`, en: `${at.name.en} is at work` }, since: at.startedAt ?? run.startedAt } }),
       asks: run.asks, branch: run.branch, worktreeId: run.worktreeId,
       ...(!run.led && { lead: run.lead }),
+      ...(run.pull && { pull: run.pull }), ...(run.overlaps && { overlaps: run.overlaps }),
       startedAt: run.startedAt, ...(run.endedAt && { endedAt: run.endedAt }),
    };
 }

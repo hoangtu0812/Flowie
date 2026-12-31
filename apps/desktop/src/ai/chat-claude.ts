@@ -18,6 +18,7 @@ import type {
 import { findClaude } from './agent-path';
 import { pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, ChatRules, Engine, Room } from './chat';
+import { NO_MERGE } from './flowie-command';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT, TODO_HINT } from './orchestration-guide';
 import { patchText } from './diff';
 import { Problem } from './git';
@@ -138,6 +139,17 @@ export const holdTo = ({ allow, reader }: ChatRules): HookCallback => async (ask
    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: may ? 'allow' : 'deny', ...(!may && { permissionDecisionReason: refused(reader) }) } };
 };
 
+// Both rules of a step that may only read and belongs to a job; a refusal of either one counts. VI: Cả hai luật của một bước vừa chỉ được đọc vừa thuộc một việc; luật nào từ chối cũng có hiệu lực.
+export const beforeTools = (rules: ChatRules): HookCallback[] => [
+   ...(rules.readOnly ? [holdTo(rules)] : []),
+   ...(rules.barred
+      ? [(async (asked) => {
+           const { tool_name, tool_input } = asked as PreToolUseHookInput;
+           return rules.barred!(tool_name, (tool_input ?? {}) as Record<string, unknown>) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: NO_MERGE } } : {};
+        }) satisfies HookCallback]
+      : []),
+];
+
 export class ClaudeEngine implements Engine {
    private query?: Query;
    private inbox?: Inbox;
@@ -237,7 +249,8 @@ export class ClaudeEngine implements Engine {
             // VI: Cài đặt của chính dự án là một phần của thứ mà bước này đọc, nên chúng không quyết định gì ở đây.
             settingSources: rules.readOnly ? ['user'] : ['user', 'project', 'local'],
             ...(rules.noMcp || rules.readOnly ? { strictMcpConfig: true } : {}),
-            ...(rules.readOnly ? { tools: ['Read', 'Grep', 'Glob', 'Bash'], hooks: { PreToolUse: [{ hooks: [holdTo(rules)] }] } } : {}),
+            ...(rules.readOnly ? { tools: ['Read', 'Grep', 'Glob', 'Bash'] } : {}),
+            ...(rules.readOnly || rules.barred ? { hooks: { PreToolUse: [{ hooks: beforeTools(rules) }] } } : {}),
             permissionMode: rules.readOnly ? 'default' : state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.
             // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.

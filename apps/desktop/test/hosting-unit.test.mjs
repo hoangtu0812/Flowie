@@ -238,3 +238,71 @@ test('a phone merges only what it showed, once every check passed, on GitHub and
    await assert.rejects(merge('fix/vat', newer), /new commit/);
    assert.equal((await merge()).pr.state, 'merged');
 });
+
+test('a job’s merge: that very commit is pushed and never into the main branch, its checks are waited for, and once is enough', async () => {
+   const work = join(home, 'land');
+   const origin = join(home, 'land.git');
+   git(home, 'init', '-q', '--bare', '-b', 'main', origin);
+   git(home, 'clone', '-q', origin, work);
+   for (const [name, value] of [['user.name', 'T'], ['user.email', 't@e.com'], ['push.default', 'upstream']]) git(work, 'config', name, value);
+   git(work, 'commit', '-q', '--allow-empty', '-m', 'first');
+   git(work, 'push', '-q', 'origin', 'HEAD:main');
+   git(work, 'fetch', '-q');
+   // It follows the main branch, as a worktree may: a plain push would go there. VI: Nhánh theo dõi nhánh chính, như worktree có thể có: push thường sẽ vào thẳng đó.
+   git(work, 'checkout', '-q', '-b', 'kv-7', '--track', 'origin/main');
+   git(work, 'commit', '-q', '--allow-empty', '-m', 'the job');
+   const commit = git(work, 'rev-parse', 'HEAD');
+   git(work, 'commit', '-q', '--allow-empty', '-m', 'later, not asked about');
+   const first = git(origin, 'rev-parse', 'main');
+   const { landBranch } = require('../dist/ai/hosting.js');
+   const since = Date.now();
+   const land = (now = since) => landBranch(work, { branch: 'kv-7', commit, into: 'main', title: 'KV-7: x', body: 'why', since }, now);
+   const check = (more) => ({ name: 'Build', conclusion: 'SUCCESS', ...more });
+
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
+   process.env.FAKE_GH_STATE = join(home, 'gh-land.json');
+   const read = async () => JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8'));
+   const github = async (more) => writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ ...(await read()), ...more }));
+   await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ created: [], real: true, checks: [] }));
+   assert.match((await land()).why.en, /waits for its checks to appear/);
+   assert.deepEqual([git(origin, 'rev-parse', 'kv-7'), git(origin, 'rev-parse', 'main')], [commit, first]);
+   assert.deepEqual((await read()).created.map(({ head, base, title, draft }) => [head, base, title, draft]), [['kv-7', 'main', 'KV-7: x', false]]);
+   await github({ checks: [check({ conclusion: undefined, status: 'IN_PROGRESS' })] });
+   assert.match((await land(since + 90_000)).why.en, /waits for “Build”/);
+   await github({ checks: [check({ conclusion: 'FAILURE' })] });
+   await assert.rejects(land(), (cause) => /“Build” of pull request #7 fails/.test(cause.en));
+   assert.equal((await read()).merged, undefined);
+   const { created } = await read();
+   await github({ checks: [check()], created: [{ ...created[0], mergeable: 'CONFLICTING' }] });
+   assert.equal((await land()).state, 'conflict');
+   // A service that wants an approval first: nothing is merged, and pressing again opens no second pull request.
+   // VI: Dịch vụ đòi có người duyệt trước: không gì được gộp, và bấm lại không mở pull request thứ hai.
+   await github({ created, refuses: 'At least 1 approving review is required.' });
+   for (let press = 0; press < 2; press += 1) await assert.rejects(land(), /At least 1 approving review is required/);
+   assert.deepEqual([(await read()).created.length, (await read()).merged], [1, undefined]);
+   await github({ refuses: undefined });
+   assert.equal((await land()).state, 'merged');
+   assert.deepEqual((await read()).merged, ['pr', 'merge', '7', '--squash', '--match-head-commit', commit]);
+   await github({ merged: undefined });
+   assert.deepEqual(await land(), { state: 'merged', pull: { number: 7, url: 'https://github.com/acme/web/pull/7' } });
+   assert.equal((await read()).merged, undefined, 'one that is in is not merged again');
+   assert.equal((await read()).created.length, 1);
+
+   // Without any check, after the time they take to appear. VI: Không có check nào, sau khoảng thời gian chúng cần để xuất hiện.
+   await github({ checks: [], created });
+   assert.equal((await land(since + 61_000)).state, 'merged');
+   // Another branch than the one on the card. VI: Nhánh đích khác với nhánh trên thẻ.
+   await github({ created: [{ ...created[0], base: 'release' }] });
+   await assert.rejects(land(), (cause) => /goes into release, not into main/.test(cause.en));
+
+   process.env.FLOWIE_GIT_HOSTING = 'azure';
+   const policies = (status) => [{ status, evaluationId: 'b', configuration: { type: { displayName: 'Build' } } }];
+   const azure = (more) => writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created: [], more: { targetRefName: 'refs/heads/main', lastMergeSourceCommit: { commitId: commit } }, ...more }));
+   await azure({ policies: policies('running') });
+   assert.match((await land()).why.en, /waits for “Build”/);
+   const made = JSON.parse(await readFile(process.env.FAKE_AZ_STATE, 'utf8')).created;
+   assert.deepEqual(made.map(({ source, target, draft }) => [source, target, draft]), [['kv-7', 'main', false]]);
+   await azure({ policies: policies('approved'), created: made });
+   assert.equal((await land()).state, 'merged');
+});

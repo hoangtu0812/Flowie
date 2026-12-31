@@ -56,7 +56,7 @@ test('the PM answers from the state Flowie gives it, runs only its own commands,
    assert.deepEqual(await lines('plan-end'), []);
 });
 
-test('a plan the person agrees to runs step by step to the deploy, without its PM', async () => {
+test('a plan the person agrees to runs step by step to its end, without its PM', async () => {
    const room = async () => (await call('pm.rooms')).find(({ pm }) => pm.chatId);
    await write('làm giúp mình phần ghi chú', ['flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"']);
    const [proposed] = (await ran()).slice(-1);
@@ -69,7 +69,9 @@ test('a plan the person agrees to runs step by step to the deploy, without its P
    assert.deepEqual((await room()).jobs, []);
    await call('pm.agree', work.worktreeId, shown, 'alone');
    await call('chat.close', (await room()).pm.chatId);
-   const job = await until('the job waits for the deploy', async () => (await room()).jobs.find(({ asks }) => asks.some(({ deploy }) => deploy)), 90_000);
+   // This project is on no service, so its job ends with the branch (DTD-2430). VI: Dự án này không có dịch vụ nào, nên việc dừng ở nhánh đã xong (DTD-2430).
+   const job = await until('the job ends with its branch', async () => (await room()).jobs.find(({ state }) => state === 'done'), 90_000);
+   assert.equal(job.steps.find(({ kind }) => kind === 'dep').state, 'skip');
    assert.deepEqual(job.steps.filter(({ kind }) => kind === 'code' || kind === 'rc').map(({ state }) => state), ['done', 'done']);
    assert.deepEqual([(await room()).commands, (await room()).plans, (await call('flow.runs')).length], ['alone', [], 1]);
    assert.equal((await lines('plan-end')).at(-1).how, 'agreed');

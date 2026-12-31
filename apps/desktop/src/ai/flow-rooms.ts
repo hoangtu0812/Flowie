@@ -128,8 +128,8 @@ export class FlowRooms {
    // One that Flowie leads holds nobody up: the person stopped just that one. VI: Việc do Flowie dẫn không giữ ai lại: người dùng chỉ dừng đúng việc đó.
    private bad = (desk: string) => this.at(desk).filter(({ state, broken, led }) => !led && (state === 'stopped' || broken));
    // A run that failed takes no place: the person may let the next one begin beside it. VI: Lần chạy bị lỗi không chiếm chỗ: người dùng được cho task kế bắt đầu cạnh nó.
-   // Nor does one that is paused, or that only waits for the person to let a deploy go or a stuck step go on: once they do it goes on, even beside as many as are allowed.
-   // VI: Việc đang tạm dừng, hay chỉ chờ người dùng cho deploy hoặc cho bước đang kẹt chạy tiếp, cũng không chiếm chỗ: được cho phép thì nó đi tiếp, kể cả khi đã đủ số cho phép.
+   // Nor does one that is paused, or that only waits for the person or for the deploy of another job: once that is over it goes on, even beside as many as are allowed.
+   // VI: Việc đang tạm dừng, hay chỉ chờ người dùng hoặc chờ việc khác deploy xong, cũng không chiếm chỗ: hết chờ thì nó đi tiếp, kể cả khi đã đủ số cho phép.
    private free = (desk: string) => this.room(desk).most - this.at(desk).filter(({ id, endedAt, broken, paused, rests }) => !endedAt && !broken && (this.waking.has(id) || (!paused && !rests))).length - [...this.starting].filter(([id, one]) => one === desk && !this.host.cameFrom(id)).length;
    private heldBy(desk: string): RoomView['held'] {
       const { queue: all, seen } = this.room(desk);

@@ -328,6 +328,27 @@ test('a job that only waits for the yes to a deploy, or that is paused, takes no
    assert.deepEqual([all.running(), all.queue()], [['b', 'c'], ['d']]);
 });
 
+test('one at a time: while one job is asked about its deploy and one waits for that deploy, a third begins; none more begins until there is a place again', async () => {
+   const all = await jobs();
+   await all.it.setMost(DESK, 1);
+   for (const id of ['b', 'a', 'c', 'd']) {
+      await all.job(id);
+      await all.look();
+   }
+   assert.deepEqual([all.running(), all.queue()], [['b'], ['a', 'c', 'd']]);
+   await all.set('b', { rests: true });
+   await all.set('a', { rests: true });
+   assert.deepEqual([all.running(), all.queue()], [['c'], ['d']]);
+   // The person let it go, so it goes on beside the third. VI: Người dùng đã cho đi, nên nó chạy tiếp cạnh việc thứ ba.
+   await all.set('b', { state: 'done', endedAt: 5 });
+   await all.set('a', { rests: undefined });
+   assert.deepEqual([all.running(), all.queue()], [['a', 'c'], ['d']]);
+   await all.set('a', { state: 'done', endedAt: 6 });
+   assert.deepEqual([all.running(), all.queue()], [['c'], ['d']]);
+   await all.set('c', { state: 'done', endedAt: 7 });
+   assert.deepEqual([all.running(), all.queue()], [['d'], []]);
+});
+
 test('a job put first takes the place of the newest one, which goes on by itself later; one being deployed is left alone', async () => {
    const all = await jobs();
    for (const id of ['a', 'b', 'c', 'd']) {

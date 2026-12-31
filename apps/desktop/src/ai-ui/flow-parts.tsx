@@ -1,6 +1,6 @@
 // The marks the Flow tile and its drawing board share: the icon of a step and the state it is in.
 // VI: Các dấu mà ô Quy trình và bảng vẽ dùng chung: icon của bước và trạng thái của nó.
-import { BookText, Brain, Bug, CircleCheck, CircleDashed, CircleMinus, CircleX, CodeXml, Crown, Database, FileText, FlaskConical, GitBranch, Globe, Languages, Paintbrush, Puzzle, Rocket, ScanEye, Send, ShieldCheck, ShieldQuestion, Smartphone, SquareTerminal, Tag, Timer, UserCheck, UserRound, UserRoundSearch, Wrench, type LucideIcon } from 'lucide-react';
+import { BookText, Brain, Bug, CircleCheck, CircleDashed, CircleMinus, CircleX, CodeXml, Crown, Database, FileText, FlaskConical, GitBranch, GitMerge, Globe, Languages, Paintbrush, Puzzle, Rocket, ScanEye, Send, ShieldCheck, ShieldQuestion, Smartphone, SquareTerminal, Tag, Timer, UserCheck, UserRound, UserRoundSearch, Wrench, type LucideIcon } from 'lucide-react';
 import { KINDS, type FlowStep } from '../ai/flow';
 import type { StepState } from '../ai/flow-runs';
 import { cn, Running } from './ui';
@@ -8,7 +8,7 @@ import { cn, Running } from './ui';
 export const ICONS: Record<string, LucideIcon> = {
    crown: Crown, 'user-round-search': UserRoundSearch, 'user-round': UserRound, 'code-xml': CodeXml, 'scan-eye': ScanEye, 'shield-check': ShieldCheck, 'flask-conical': FlaskConical, 'file-text': FileText,
    'square-terminal': SquareTerminal, 'user-check': UserCheck, rocket: Rocket, puzzle: Puzzle, database: Database, languages: Languages, paintbrush: Paintbrush, bug: Bug, wrench: Wrench, send: Send,
-   'book-text': BookText, 'git-branch': GitBranch, globe: Globe, smartphone: Smartphone, tag: Tag, brain: Brain,
+   'book-text': BookText, 'git-branch': GitBranch, 'git-merge': GitMerge, globe: Globe, smartphone: Smartphone, tag: Tag, brain: Brain,
 };
 export const iconOf = ({ kind, icon }: Pick<FlowStep, 'kind' | 'icon'>) => ICONS[icon ?? ''] ?? ICONS[KINDS[kind].icon]!;
 
