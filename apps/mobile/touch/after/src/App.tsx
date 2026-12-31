@@ -4,7 +4,8 @@
 // VI: Flowie AI trên điện thoại: màn đầu tiên của một trong các máy đã ghép, và những gì được mở từ đó nằm lên trên. Trang mở rộng ra từ
 // VI: thẻ của nó hoặc trượt vào, vuốt ngang để sang ô bên cạnh, còn nút Back của Android, kéo từ mép trái hoặc chụm hai ngón tay để quay
 // VI: về. Quanh đó là thanh trạng thái theo theme, thông báo, và việc tìm phiên bản mới hơn.
-import { Settings as Settings2 } from 'react-native';
+import { Settings as Settings2, Pressable as Plain, Share, Text as Words } from 'react-native';
+import { question } from './question';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -38,7 +39,7 @@ import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
 import { LogPage, RunPage } from './checks';
 import { Carried, DeskBar, Tiles } from './tiles-view';
-import { Button, Empty, Here, Screen, TooOld, useTyping } from './ui';
+import { Sheet, Button, Empty, Here, Screen, TooOld, useTyping } from './ui';
 import { Usage } from './usage';
 import { Automations } from './automations';
 import { FlowPage } from './flow';
@@ -453,6 +454,7 @@ export function App() {
                      <TabSheet />
                      <CloseSheet />
                      <ShareSheet />
+                     <Trial />
                   </>
                )}
                <Toast />
@@ -464,5 +466,28 @@ export function App() {
             </View>
          )}
       </SafeAreaProvider>
+   );
+}
+
+var gone = 0;
+function Trial() {
+   const [open, setOpen] = useState(false);
+   const [n, setN] = useState(gone);
+   const ask = () => question('Trial question?', 'Only in this trial build.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Go', onPress: () => setN(++gone) }]);
+   const act = (label: string, onPress: () => void) => (
+      <Plain accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ padding: 14, margin: 4, backgroundColor: '#ffd54a' }}>
+         <Words>{label}</Words>
+      </Plain>
+   );
+   return (
+      <>
+         <View style={{ position: 'absolute', top: 130, alignSelf: 'center', flexDirection: 'row' }}>
+            {act('Trial ask', ask)}
+            {act('Trial panel', () => setOpen(true))}
+            {act('Trial share', () => void Share.share({ message: 'Trial words' }).catch(() => {}))}
+            <Words accessibilityLabel={'Trial count ' + n}>{n}</Words>
+         </View>
+         <Sheet open={open} close={() => setOpen(false)} title="Trial panel open">{act('Trial ask in panel', ask)}</Sheet>
+      </>
    );
 }
