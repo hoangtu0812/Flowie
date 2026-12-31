@@ -398,10 +398,12 @@ function RemoveWorktree() {
    const say = useSay();
    const removing = useApp((state) => state.removing);
    const [check, setCheck] = useState<RemoveCheck>();
+   const [more, setMore] = useState(false);
    const [busy, setBusy] = useState(false);
    const worktree = worktreeById(removing);
    useEffect(() => {
       setCheck(undefined);
+      setMore(false);
       if (removing) void api.worktrees.checkRemoval(removing).then(setCheck, showProblem);
    }, [removing]);
    const close = () => useApp.setState({ removing: undefined });
@@ -410,6 +412,12 @@ function RemoveWorktree() {
       if (!(await settleEdits(editsIn([removing, ...(withChildren ? check.children : [])])))) return;
       setBusy(true);
       try {
+         // An agent may have written there since the question was asked: what was not shown is not deleted. VI: Agent có thể đã ghi thêm từ lúc hỏi: thứ
+         // VI: chưa được cho xem thì không xoá.
+         const seen = await api.worktrees.checkRemoval(removing);
+         const grown = seen.dirtyFiles > check.dirtyFiles || seen.runningTerminals > check.runningTerminals || seen.children.some((child) => !check.children.includes(child));
+         setMore(grown);
+         if (grown) return setCheck(seen);
          // Children go first, each keeping its own unmerged branch. VI: Worktree con xoá trước, mỗi con giữ nhánh chưa merge.
          if (withChildren) {
             for (const child of check.children) {
@@ -470,6 +478,11 @@ function RemoveWorktree() {
          {!check && (
             <p className="m-0 text-muted-foreground">
                {say({ vi: 'Đang kiểm tra…', en: 'Checking…' })}
+            </p>
+         )}
+         {more && (
+            <p role="alert" className="m-0 font-medium text-destructive">
+               {say({ vi: 'Chưa xoá: vừa có thêm thứ sẽ mất. Hãy xem lại.', en: 'Not deleted: there is more to lose than a moment ago. Look again.' })}
             </p>
          )}
          {lines.map((line) => (

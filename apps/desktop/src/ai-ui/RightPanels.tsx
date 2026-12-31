@@ -213,10 +213,12 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                   disabled={busy || (status.hasUpstream && !status.ahead)}
                   onClick={() => void act(() => api.git.push(worktreeId))}
                >
-                  <Upload className="size-4" />
-                  {status.hasUpstream
-                     ? `Push${status.ahead ? ` ${status.ahead}` : ''}`
-                     : say({ vi: 'Đẩy nhánh lên', en: 'Publish branch' })}
+                  <Upload className="size-4 shrink-0" />
+                  <span className="min-w-0 truncate" title={status.branch || undefined}>
+                     {status.hasUpstream
+                        ? `Push${status.ahead ? ` ${status.ahead}` : ''} · ${status.branch || 'HEAD'}`
+                        : say({ vi: `Đẩy nhánh ${status.branch} lên`, en: `Publish branch ${status.branch}` })}
+                  </span>
                </Button>
             )}
          </div>

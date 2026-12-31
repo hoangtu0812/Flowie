@@ -3,7 +3,7 @@
 // VI: Chat làm tiếp ở worktree khác (DTD-2402). Daemon chuyển chat và file của nó (chat-move.ts) và là nơi biết chat đang làm ở đâu; tab ở
 // VI: đây chỉ đi theo, dù ai đã chuyển và lúc đó có cửa sổ nào mở hay không.
 import { create } from 'zustand';
-import type { ChatMove, MoveDone, MoveLook, MoveMisfit, Tab } from '../ai/types';
+import type { ChatMove, MadeBranch, MoveDone, MoveLook, MoveMisfit, Tab } from '../ai/types';
 import { api } from './api';
 import { labelOf } from './branch-label';
 import { prepared } from './chat/Start';
@@ -14,7 +14,8 @@ import { tabTitle } from './Tile';
 
 // A worktree there is, or a branch to make first from where the chat is now. VI: Một worktree đang có, hoặc một nhánh sẽ tạo trước từ chỗ chat đang làm.
 export type Target = string | { branch: string };
-export type Asking = { tab: Tab; to: Target; look: MoveLook; misfits: MoveMisfit[] };
+// `made`: `to` was made for this move before, and the first try did not get there. VI: `made`: `to` đã được tạo cho chính lần chuyển này, và lần thử đầu chưa sang được.
+export type Asking = { tab: Tab; to: Target; look: MoveLook; misfits: MoveMisfit[]; made?: MadeBranch };
 type Moves = {
    asking?: Asking;
    // The move just made, while it can be taken back (App.tsx). VI: Lần chuyển vừa xong, khi còn hoàn tác được (App.tsx).
@@ -66,16 +67,18 @@ export const otherRepo = (tab: Tab, to: Target) => typeof to === 'string' && to.
 
 // Asks what to do with the files that are not committed, or how to deal with a turn that runs; with neither, the chat goes at once.
 // VI: Hỏi cách xử lý các file chưa commit, hoặc lượt đang chạy; không có cả hai thì chat sang luôn.
-export async function askMove(tab: Tab, to: Target, misfits: MoveMisfit[] = []) {
+export async function askMove(tab: Tab, to: Target, misfits: MoveMisfit[] = [], made?: MadeBranch): Promise<void> {
    const chatId = tab.chatId!;
    try {
       // The daemon closed it with its worktree. VI: Daemon đã đóng nó cùng worktree của nó.
       if (!worktreeById(tab.worktreeId)) await openChat(chatId, tab.worktreeId, tab.launchAgent);
       const look = await api.chat.moveLook(chatId);
       if (look.no) return showFailure(look.no);
-      if (look.busy || look.files.length) return useMoves.setState({ asking: { tab, to, look, misfits } });
-      const { cause } = await moveTo(tab, to, { keep: 'leave', files: [], seen: [] });
-      if (cause) throw cause;
+      if (look.busy || look.files.length) return useMoves.setState({ asking: { tab, to, look, misfits, made } });
+      const done = await moveTo(tab, to, { keep: 'leave', files: [], seen: [], made });
+      if (done.cause) throw done.cause;
+      // A file the chat wrote just now does not fit there. VI: File chat vừa ghi không khớp ở đó.
+      if (done.misfits) await askMove(tab, done.place, done.misfits, done.made);
    } catch (cause) {
       showProblem(cause);
    }
@@ -83,19 +86,22 @@ export async function askMove(tab: Tab, to: Target, misfits: MoveMisfit[] = []) 
 
 // The branch is made before anything of the chat changes, and is `place` from then on, so asking again makes no second one.
 // VI: Nhánh được tạo trước khi chat có gì thay đổi, và từ đó chính là `place`, nên hỏi lại không tạo thêm nhánh nữa.
-export async function moveTo(tab: Tab, to: Target, move: Omit<ChatMove, 'to'>, now = false): Promise<{ place: Target; cause?: unknown } & MoveDone> {
+export async function moveTo(tab: Tab, to: Target, move: Omit<ChatMove, 'to'>, now = false): Promise<{ place: Target; made?: MadeBranch; cause?: unknown } & MoveDone> {
    let place = to;
+   let { made } = move;
    try {
       if (typeof place !== 'string') {
          const from = worktreeById(tab.worktreeId);
-         const made = await api.worktrees.create({ repoId: tab.worktreeId.split('::')[0]!, name: place.branch, branch: place.branch, start: from?.branch || from?.head });
-         place = made.id;
+         const created = await api.worktrees.create({ repoId: tab.worktreeId.split('::')[0]!, name: place.branch, branch: place.branch, start: from?.branch || from?.head });
+         place = created.id;
+         // What the chat commits before it goes is brought there too (chat-move.ts `bring`). VI: Những gì chat commit trước khi đi cũng được mang sang (chat-move.ts `bring`).
+         made = { branch: created.branch, at: created.head, from: from?.branch ?? '' };
          await refresh();
-         await prepared(made.id);
+         await prepared(created.id);
       }
-      return { place, ...(await api.chat.move(tab.chatId!, { to: place, ...move }, now)) };
+      return { place, made, ...(await api.chat.move(tab.chatId!, { to: place, ...move, made }, now)) };
    } catch (cause) {
-      return { place, cause };
+      return { place, made, cause };
    }
 }
 

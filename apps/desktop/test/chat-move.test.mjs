@@ -225,7 +225,7 @@ test('commit, discard, push and delete act on the worktree they were pressed for
    assert.equal(await readFile(join(side, 'b.txt'), 'utf8'), 'kept\n');
    // Push from `side`. VI: Đẩy từ `side`.
    await settled(sideId(), 'b.txt');
-   await button('Publish branch').click();
+   await button('Publish branch side').click();
    await go('Two');
    const pushed = () => execFileSync('git', ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], { cwd: remote, encoding: 'utf8' }).trim();
    await until('the push', async () => !!pushed());
@@ -367,4 +367,20 @@ test('a terminal stays in its folder: a branch pressed in its menu opens a new t
    await until('the chat in front', async () => (await pane().locator('[data-tile][data-front]:visible').locator(`[data-chat="${ONE}"]`).count()) === 1);
    await right().getByRole('button', { name: 'New terminal on three' }).click();
    await until('one more on three', async () => (await tabRows(pane(), 'terminal').count()) === 3 && /[\\/]three$/.test((await pane().locator('[data-tile][data-front]:visible [data-head-folder]').getAttribute('title').catch(() => '')) ?? ''));
+});
+
+test('a new branch asked for during a turn has what the turn still committed', async () => {
+   await go('Two');
+   await onBranch(TWO, 'main');
+   await say(TWO, 'write the notes');
+   await chat(TWO).getByRole('button', { name: /^Allow/ }).first().waitFor();
+   await tag(TWO).click();
+   await menu().getByRole('textbox', { name: 'Name of the new branch' }).fill('grown');
+   await menu().getByRole('button', { name: 'Move', exact: true }).click();
+   await dialog().getByRole('button', { name: 'Move when done' }).click();
+   await until('it says where to', async () => /→ grown/.test(await tag(TWO).innerText()));
+   git('commit', '-q', '--allow-empty', '-m', 'During the turn');
+   await chat(TWO).getByRole('button', { name: /^Allow$/ }).click();
+   await onBranch(TWO, 'grown');
+   assert.equal(git('log', '-1', '--format=%s', 'grown'), 'During the turn');
 });

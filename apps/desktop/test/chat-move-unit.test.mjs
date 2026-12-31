@@ -41,6 +41,7 @@ before(async () => {
       logLevel: 'silent',
    });
    process.env.FLOWIE_MOVE_AGAIN_MS = '1500';
+   process.env.FLOWIE_WORKER_WAKE_MS = '1500';
    ({ Chats, ChatMoves, writtenBy, restsOf } = createRequire(import.meta.url)(bundled));
 });
 after(async () => {
@@ -67,7 +68,7 @@ function app(holds = () => undefined) {
    const start = () => {
       const chats = new Chats(join(home, 'chats'), () => {}, async (id) => root(id));
       open.push(chats);
-      const moves = new ChatMoves(join(home, 'moves'), { chats, folderOf: root, placeFor: async (id) => root(id), holds, moved: () => {} });
+      const moves = new ChatMoves(join(home, 'moves'), { chats, folderOf: root, placeFor: async (id) => root(id), holds, moved: () => {}, placed: () => {} });
       return { chats, moves };
    };
    const change = () => (writeFileSync(join(one, 'a.txt'), 'changed\n'), writeFileSync(join(one, 'new.txt'), 'new\n'));
@@ -216,6 +217,132 @@ test('what the chat writes while its move waits goes along; what someone else wr
    }
 });
 
+const noticesOf = (chats, id) => chats.recordsOf(id).filter(({ kind }) => kind === 'notice').map(({ text }) => text).join('\n');
+const went = (chats, id, to) => until('it went', async () => chats.stateOf(id).worktreeId === to && !chats.stateOf(id).moving);
+
+test('where no file was shown, what the chat writes before it goes is taken along, but not when it was told to leave all, nor to another repository', async () => {
+   for (const way of ['nothing shown', 'leave all', 'another repository']) {
+      const { chats, moves, main, two, git, change } = app();
+      const id = crypto.randomUUID();
+      const to = `${way === 'another repository' ? 'other' : 'r'}::${two}`;
+      chats.open(id, main, 'claude');
+      if (way === 'leave all') change();
+      const seen = (await moves.look(id)).files.map(({ path }) => path);
+      const first = chats.message(id, 'work through a list');
+      assert.deepEqual(await moves.move(id, { to, keep: 'leave', files: [], seen }), { waits: true });
+      await allow(chats, id);
+      await first;
+      await went(chats, id, to);
+      const taken = way === 'nothing shown';
+      assert.equal(existsSync(join(two, 'note.md')), taken, way);
+      assert.equal(git('status', '--porcelain', 'note.md'), taken ? '' : '?? note.md\n', way);
+      assert.equal(/stay in the old worktree: note\.md$/.test(noticesOf(chats, id)), !taken, way);
+   }
+});
+
+test('a move waits for work the agent left running, which is not ended without a word', async () => {
+   const { chats, moves, main, side } = app();
+   const id = crypto.randomUUID();
+   chats.open(id, main, 'claude');
+   let running;
+   const place = chats.place.bind(chats);
+   chats.place = (...args) => ((running = chats.stateOf(id).background?.length), place(...args));
+   const first = chats.message(id, 'frames of a subagent later');
+   assert.deepEqual(await moves.move(id, { to: side, keep: 'leave', files: [] }), { waits: true });
+   await first;
+   await went(chats, id, side);
+   assert.equal(running, 0, 'the work had ended by itself');
+   // With no turn, only that work. VI: Không có lượt nào, chỉ còn việc đó.
+   const state = chats.stateOf(id);
+   const begin = () => (state.background = [{ id: 'server', description: 'a server' }]);
+   begin();
+   const { busy, behind } = await moves.look(id);
+   assert.deepEqual([busy, behind], [true, true]);
+   await assert.rejects(moves.undo(id), /The agent is working/);
+   assert.deepEqual(await moves.move(id, { to: main, keep: 'leave', files: [] }), { waits: true });
+   await chats.message(id, 'where are you');
+   assert.deepEqual([state.worktreeId, state.queued.length, state.background.length], [side, 1, 1]);
+   // Called off, what waited goes on here. VI: Thôi chuyển thì tin đang chờ được làm tiếp ở đây.
+   moves.cancel(id);
+   await until('the answer', async () => said(chats, id).length === 2);
+   await rests(chats, id);
+   assert.equal(state.worktreeId, side);
+   begin();
+   assert.deepEqual(await moves.move(id, { to: main, keep: 'leave', files: [] }, true), {});
+   assert.deepEqual([state.worktreeId, state.background], [main, undefined]);
+});
+
+test('a branch made for a move gets what the turn still commits, and is left alone when it or the old folder went elsewhere', async () => {
+   const ways = {
+      commit: { turn: ({ git }) => git('commit', '-q', '--allow-empty', '-m', 'second') },
+      amend: { turn: ({ git }) => git('commit', '-q', '--amend', '--allow-empty', '-m', 'first, again') },
+      switch: { turn: ({ git }) => (git('switch', '-q', '-c', 'elsewhere'), git('commit', '-q', '--allow-empty', '-m', 'second')), why: /the old folder went from main to elsewhere meanwhile/ },
+      'own commit': { turn: ({ git, two }) => (git('commit', '-q', '--allow-empty', '-m', 'second'), git('-C', two, 'commit', '-q', '--allow-empty', '-m', 'mine')), why: /there is other work on it/ },
+      'another chat': { turn: ({ git, chats, side }) => (git('commit', '-q', '--allow-empty', '-m', 'second'), chats.open(crypto.randomUUID(), side, 'claude')), why: /another chat is open there/ },
+      'a file in the way': { turn: ({ git, one, two }) => (writeFileSync(join(one, 'b.txt'), 'b\n'), git('add', 'b.txt'), git('commit', '-q', '-m', 'second'), writeFileSync(join(two, 'b.txt'), 'mine\n')), why: /git could not bring it there/ },
+   };
+   for (const [way, { turn, why }] of Object.entries(ways)) {
+      const at = app();
+      const { chats, moves, main, side, two, git } = at;
+      const id = crypto.randomUUID();
+      const made = { branch: 'side', at: git('rev-parse', 'main').trim(), from: 'main' };
+      chats.open(id, main, 'claude');
+      const first = chats.message(id, 'work through a list');
+      assert.deepEqual(await moves.move(id, { to: side, keep: 'leave', files: [], seen: [], made }), { waits: true });
+      turn(at);
+      const before = git('rev-parse', 'side');
+      await allow(chats, id);
+      await first;
+      await went(chats, id, side);
+      assert.equal(git('rev-parse', 'side'), why ? before : git('rev-parse', 'HEAD'), way);
+      if (why) assert.match(noticesOf(chats, id), why, way);
+      else assert.equal(noticesOf(chats, id), '', way);
+      assert.equal(readFileSync(join(two, 'note.md'), 'utf8'), 'noted', way);
+      if (way === 'a file in the way') assert.equal(readFileSync(join(two, 'b.txt'), 'utf8'), 'mine\n');
+   }
+});
+
+test('a second try after a file did not fit still brings what was committed, before it and after', async () => {
+   const { chats, moves, main, side, two, git, change, both } = app();
+   const id = crypto.randomUUID();
+   const made = { branch: 'side', at: git('rev-parse', 'main').trim(), from: 'main' };
+   chats.open(id, main, 'claude');
+   change();
+   writeFileSync(join(two, 'new.txt'), 'mine\n');
+   const first = chats.message(id, 'work through a list');
+   await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'], made });
+   git('commit', '-q', '--allow-empty', '-m', 'second');
+   await allow(chats, id);
+   await first;
+   await until('it was tried', async () => chats.stateOf(id).stuck);
+   const { stuck } = chats.stateOf(id);
+   assert.deepEqual([stuck.files, stuck.made], [[{ path: 'new.txt', why: 'taken' }], made]);
+   git('commit', '-q', '--allow-empty', '-m', 'third');
+   rmSync(join(two, 'new.txt'));
+   assert.deepEqual(await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'], made: stuck.made }), {});
+   assert.equal(git('log', '--format=%s', 'side').trim(), 'third\nsecond\nfirst');
+   assert.deepEqual([both(), noticesOf(chats, id)], [['first\n|', 'changed\n|new\n'], '']);
+});
+
+test('an undo that puts the files back but cannot save the chat is finished before the chat goes on', async () => {
+   const { chats, moves, main, side, change, both } = app();
+   const id = crypto.randomUUID();
+   chats.open(id, main, 'claude');
+   change();
+   await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'] });
+   const place = chats.place.bind(chats);
+   chats.place = () => {
+      chats.place = place;
+      throw new Error('the disk is full');
+   };
+   await assert.rejects(moves.undo(id), /the disk is full/);
+   assert.ok(chats.stateOf(id).stuck.held, 'its files are at one side and the chat at the other');
+   await chats.message(id, 'where are you');
+   assert.deepEqual([chats.stateOf(id).queued.length, said(chats, id)], [1, []]);
+   await moves.retry(id);
+   assert.deepEqual([chats.stateOf(id).worktreeId, chats.stateOf(id).stuck, both()], [main, undefined, ['changed\n|new\n', 'first\n|']]);
+});
+
 test('a move that cannot be put back yet is said in the chat, which sends nothing until it is done', async () => {
    for (const itself of [false, true]) {
       const { home, one, main, side, git, change, both, start } = app();
@@ -301,13 +428,17 @@ test('undo brings the chat and its files back; so does undoing a commit', async 
 test('an app killed halfway leaves the chat and its files together, on one side', async () => {
    const bundle = bundled;
    for (const [way, when, where] of [['move', 'before', 'main'], ['move', 'after', 'side'], ['undo', 'before', 'main'], ['undo', 'after', 'main']]) {
-      const { home, main, side, change, both, start } = app();
+      const { home, two, main, side, change, both, start } = app();
       const id = crypto.randomUUID();
       change();
       const code = await new Promise((done) => execFile(process.execPath, [join(APP, 'test', 'fixtures', 'move-dies.cjs'), bundle, home, id, main, side, way, when], (error, _, words) => done(error?.code === 9 ? 9 : words)));
       assert.equal(code, 9);
+      // Killed inside one write, its temporary file is there; the other name is the person's. VI: Bị tắt giữa một lần ghi thì còn file tạm; tên kia là của người dùng.
+      const [half, own] = [`a.txt.${crypto.randomUUID()}.tmp`, 'a.txt.tmp'].map((file) => join(two, file));
+      for (const file of [half, own]) writeFileSync(file, 'half');
       const { chats, moves } = start();
       await moves.recover();
+      if (way !== 'move' || when !== 'after') assert.deepEqual([half, own].map(existsSync), [false, true], `${way} ${when}`);
       const at = chats.open(id, main, 'claude');
       const name = `${way} ${when}`;
       assert.equal(at.worktreeId, where === 'main' ? main : side, name);

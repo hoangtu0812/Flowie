@@ -1977,6 +1977,16 @@ export class Orchestration {
       }
    }
 
+   // A chat went on in another worktree (chat-move.ts): the worker it is goes with it, and so does what is known of where it leads from.
+   // VI: Một chat đã sang worktree khác (chat-move.ts): worker của chat đó đi theo, và nơi nó đang dẫn các worker khác cũng được ghi lại.
+   placed(chatId: string, worktreeId: string) {
+      const [own, led] = [this.saved.workers.filter((one) => one.chatId === chatId), this.saved.workers.filter((one) => one.lead && one.coordinator === `chat:${chatId}`)];
+      if (!own.length && !led.length) return;
+      for (const worker of own) worker.worktreeId = worktreeId;
+      for (const worker of led) worker.lead = { ...worker.lead!, worktreeId };
+      this.save();
+   }
+
    // A worktree about to be removed has its chats closed first, so its working workers end there,
    // whether or not the removal then succeeds.
    // VI: Worktree sắp bị xoá thì chat của nó đóng trước, nên worker đang làm trong đó kết thúc tại đây, dù việc xoá

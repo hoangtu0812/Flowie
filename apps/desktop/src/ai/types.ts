@@ -700,15 +700,20 @@ export type ChatState = {
    next?: ChatMove;
    // `held`: a move is still being put back, and no message goes to the agent until it is. VI: `held`: lần chuyển còn đang được trả lại, và chưa
    // VI: tin nào tới agent cho tới khi xong.
-   stuck?: { to: string; files?: MoveMisfit[]; said?: string; held?: true };
+   stuck?: { to: string; files?: MoveMisfit[]; made?: MadeBranch; said?: string; held?: true };
    moving?: true;
 };
 
+export type MadeBranch = { branch: string; at: string; from: string };
 // What happens to the files that are not committed: they go along, are committed first, or all stay. `message` is the commit's.
 // `seen` is every file the person was shown: what the chat writes after that, while its turn goes on, was left out by nobody.
 // VI: Số phận các file chưa commit: đi theo, được commit trước, hoặc ở lại hết. `message` là tin của commit. `seen` là mọi file người dùng đã
 // VI: được xem: thứ chat ghi sau đó, khi lượt còn chạy, chưa được ai bỏ chọn.
-export type ChatMove = { to: string; keep: 'take' | 'commit' | 'leave'; files: string[]; seen?: string[]; message?: string };
+// `made`: the branch `to` was made for this move from the branch `from` ('' for none), at the commit `at`; what the turn still commits is
+// brought to it. `now`: background work that still runs is not waited for.
+// VI: `made`: nhánh ở `to` được tạo cho lần chuyển này từ nhánh `from` ('' nếu không có), tại commit `at`; những gì lượt còn commit thêm được
+// VI: mang sang đó. `now`: không chờ việc nền còn chạy.
+export type ChatMove = { to: string; keep: 'take' | 'commit' | 'leave'; files: string[]; seen?: string[]; message?: string; made?: MadeBranch; now?: true };
 // Why a file cannot go: both sides changed the same place, it has changes there that are not committed, something else has its name there,
 // it is no plain file, or it is over 64 MB.
 // VI: Vì sao file không đi được: hai bên sửa cùng chỗ, ở đó file đang có thay đổi chưa commit, ở đó thứ khác giữ tên này, nó không phải file
@@ -717,7 +722,8 @@ export type MoveMisfit = { path: string; why: 'conflict' | 'dirty' | 'taken' | '
 // `mine`: a tool of this chat wrote it, as far as its records say; `others` are the open chats of the same worktree that did.
 // VI: `mine`: một công cụ của chat này đã ghi nó, theo những gì chat còn lưu; `others` là các chat đang mở ở cùng worktree đã ghi nó.
 export type MoveFile = { path: string; status: string; was?: string; mine: boolean; others: string[] };
-export type MoveLook = { files: MoveFile[]; busy: boolean; no?: { vi: string; en: string } };
+// `behind`: its turn is over, and only work it started still runs. VI: `behind`: lượt đã hết, chỉ còn việc nó mở đang chạy.
+export type MoveLook = { files: MoveFile[]; busy: boolean; behind?: true; no?: { vi: string; en: string } };
 // `waits`: it goes when the turn ends. `misfits`: nothing changed, on either side. VI: `waits`: sẽ sang khi hết lượt. `misfits`: chưa đổi gì ở cả hai bên.
 export type MoveDone = { waits?: true; misfits?: MoveMisfit[] };
 

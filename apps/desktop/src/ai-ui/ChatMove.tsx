@@ -73,7 +73,7 @@ export function BranchTag({ tab, worktreeId = tab.worktreeId, branch }: { tab: T
    const text = [label.repo, branch || label.branch].filter(Boolean).join(' · ');
    const words = `${label.gone ? say({ vi: 'Không còn: ', en: 'Gone: ' }) : ''}${text}${next ? ` → ${branchOfTarget(next)}` : ''}`;
    const why = next
-      ? say({ vi: 'Chuyển khi lượt này xong', en: 'Moves when this turn ends' })
+      ? say({ vi: 'Chuyển khi agent xong việc', en: 'Moves when the agent is done' })
       : label.gone
         ? say({ vi: 'Worktree không còn', en: 'The worktree is gone' })
         : near
@@ -227,13 +227,14 @@ export function MoveDialog() {
    const asking = useMoves((state) => state.asking);
    return asking ? <Ask key={`${asking.tab.id} ${JSON.stringify(asking.to)}`} asking={asking} /> : null;
 }
-function Ask({ asking: { tab, to: asked, look, misfits } }: { asking: Asking }) {
+function Ask({ asking: { tab, to: asked, look, misfits, made: before } }: { asking: Asking }) {
    const say = useSay();
    const [to, setTo] = useState<Target>(asked);
+   const [made, setMade] = useState(before);
    const mine = look.files.filter((file) => file.mine).map(({ path }) => path);
    const other = otherRepo(tab, asked);
    const [now, setNow] = useState(false);
-   const [keep, setKeep] = useState<ChatMove['keep']>(mine.length && !other ? 'take' : 'leave');
+   const [keep, setKeep] = useState<ChatMove['keep']>((mine.length || look.busy) && !other ? 'take' : 'leave');
    const [files, setFiles] = useState(mine);
    const [bad, setBad] = useState(misfits);
    const [busy, setBusy] = useState(false);
@@ -245,9 +246,10 @@ function Ask({ asking: { tab, to: asked, look, misfits } }: { asking: Asking }) 
    const { files: all } = look;
    const go = async () => {
       setBusy(true);
-      const { place, cause, misfits, waits } = await moveTo(tab, to, { keep: all.length ? keep : 'leave', files: keep === 'leave' ? [] : files, seen: all.map(({ path }) => path), message: name }, now);
+      const { place, made: branch, cause, misfits, waits } = await moveTo(tab, to, { made, keep: all.length ? keep : 'leave', files: keep === 'leave' ? [] : files, seen: all.map(({ path }) => path), message: name }, now);
       setBusy(false);
       setTo(place);
+      setMade(branch);
       if (cause) return showProblem(cause);
       if (misfits) return setBad(misfits);
       useMoves.setState({ asking: undefined });
@@ -264,9 +266,9 @@ function Ask({ asking: { tab, to: asked, look, misfits } }: { asking: Asking }) 
             </Strip>
          )}
          {look.busy && (
-            <Ways label={say({ vi: 'Agent đang làm dở', en: 'The agent is in the middle of a turn' })}>
-               <Choice on={!now} onClick={() => setNow(false)} title={say({ vi: 'Chuyển khi lượt này xong', en: 'Move when this turn ends' })} about={say({ vi: `Agent làm nốt ở ${from}. Nhãn nhánh hiện nơi sắp chuyển tới.`, en: `It finishes on ${from}. The label shows where it goes next.` })} />
-               <Choice on={now} onClick={() => setNow(true)} title={say({ vi: 'Dừng lượt này và chuyển ngay', en: 'Stop this turn and move now' })} about={say({ vi: 'Việc đang làm dở ngừng lại; file đã sửa vẫn còn.', en: 'What it is doing stops; files already changed are kept.' })} />
+            <Ways label={look.behind ? say({ vi: 'Agent còn việc đang chạy nền', en: 'The agent still has work running in the background' }) : say({ vi: 'Agent đang làm dở', en: 'The agent is in the middle of a turn' })}>
+               <Choice on={!now} onClick={() => setNow(false)} title={look.behind ? say({ vi: 'Chuyển khi việc đó xong', en: 'Move when that work ends' }) : say({ vi: 'Chuyển khi lượt này xong', en: 'Move when this turn ends' })} about={say({ vi: `Agent làm nốt ở ${from}. Nhãn nhánh hiện nơi sắp chuyển tới.`, en: `It finishes on ${from}. The label shows where it goes next.` })} />
+               <Choice on={now} onClick={() => setNow(true)} title={look.behind ? say({ vi: 'Dừng việc đó và chuyển ngay', en: 'Stop that work and move now' }) : say({ vi: 'Dừng lượt này và chuyển ngay', en: 'Stop this turn and move now' })} about={say({ vi: 'Việc đang làm dở ngừng lại; file đã sửa vẫn còn.', en: 'What it is doing stops; files already changed are kept.' })} />
             </Ways>
          )}
          {!!all.length && (
@@ -285,13 +287,14 @@ function Ask({ asking: { tab, to: asked, look, misfits } }: { asking: Asking }) 
                   {all.some(({ mine, others }) => mine && others.length)
                      ? say({ vi: 'File hai chat cùng sửa được mang nguyên cả file, gồm phần của chat kia.', en: 'A file two chats edited goes whole, with the other chat’s part.' })
                      : say({ vi: 'Chọn sẵn file agent sửa bằng công cụ của nó. File sửa qua lệnh shell thì Flowie không biết của ai; bạn tự chọn.', en: 'Files the agent edited with its own tools are chosen. Flowie cannot tell who changed a file through a shell command; choose those yourself.' })}
+                  {look.busy && say({ vi: ' File agent còn sửa từ giờ tới lúc chuyển cũng theo cách này.', en: ' Files it still edits before it moves go the same way.' })}
                </p>
             </div>
          )}
          <div className="flex items-center justify-end gap-2">
             {busy && <span role="status" className="mr-auto flex items-center gap-2 text-[13px] text-muted-foreground"><Running />{typeof to === 'string' ? say({ vi: 'Đang chuyển…', en: 'Moving…' }) : say({ vi: 'Đang tạo nhánh…', en: 'Making the branch…' })}</span>}
             <Button disabled={busy} onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
-            <Button primary disabled={busy || !!stops.length || (!!all.length && keep !== 'leave' && !files.length)} onClick={() => void go()}>
+            <Button primary disabled={busy || !!stops.length || (!!all.length && keep !== 'leave' && !files.length && !look.busy)} onClick={() => void go()}>
                {look.busy && !now ? say({ vi: 'Chuyển khi xong', en: 'Move when done' }) : say({ vi: 'Chuyển', en: 'Move' })}
             </Button>
          </div>
@@ -344,7 +347,7 @@ export function MoveStrip({ tab, state, records }: { tab: Tab; state: ChatState;
             role="alert"
             buttons={
                <>
-                  <Button primary className={SMALL} onClick={() => void askMove(tab, stuck.to, stuck.files)}>{say({ vi: 'Chọn lại', en: 'Choose again' })}</Button>
+                  <Button primary className={SMALL} onClick={() => void askMove(tab, stuck.to, stuck.files, stuck.made)}>{say({ vi: 'Chọn lại', en: 'Choose again' })}</Button>
                   <Button className={SMALL} onClick={() => act(api.chat.moveCancel(chatId))}>{say({ vi: 'Ở lại nhánh này', en: 'Stay on this branch' })}</Button>
                </>
             }
