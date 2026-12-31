@@ -25,6 +25,7 @@ const PATIENCE = 30_000;
 // For a file of up to 10 MB on a slow line. VI: Cho một tệp tới 10 MB trên đường truyền chậm.
 const FILE_PATIENCE = 300_000;
 const FILE_MOST = 10 * 1024 * 1024;
+const READ_MOST = 1024 * 1024;
 const BEAT = Number(process.env.FLOWIE_PEOPLE_BEAT_MS) || 25_000;
 // How long a sign-out or a quit waits for a refresh under way. VI: Đăng xuất hoặc thoát app chờ một lần làm mới đang chạy trong bao lâu.
 const FAREWELL = 3000;
@@ -429,6 +430,19 @@ const DOES: Record<string, (one: Life, ...given: any[]) => Promise<{ data: unkno
       const { data } = await ask<Fetched>(one, `/attachments/${place(id)}/preview`, { file: true });
       if (!PICTURE.test(data.type)) throw new Failed(415);
       return { data: { bytes: data.bytes, type: data.type } };
+   },
+   // A small file as words, for the card in the message; one that is no text is refused, and stands there as a file.
+   // VI: Tệp nhỏ dưới dạng chữ, cho thẻ trong tin; tệp không phải chữ thì bị từ chối, và hiện như một tệp.
+   words: async (one, id) => {
+      const { data } = await ask<Fetched>(one, `/attachments/${place(id)}/download`, { file: true });
+      if (data.bytes.length > READ_MOST) throw new Failed(413);
+      try {
+         const words = new TextDecoder('utf-8', { fatal: true }).decode(data.bytes);
+         if (!words.includes('\0')) return { data: words };
+      } catch {
+         // Not UTF-8. VI: Không phải UTF-8.
+      }
+      throw new Failed(415);
    },
    // The person says where it goes; it is never opened from here. VI: Người dùng chọn chỗ lưu; tệp không bao giờ được mở từ đây.
    save: async (one, id) => {

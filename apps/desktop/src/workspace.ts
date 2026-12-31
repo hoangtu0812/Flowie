@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join, parse } from 'node:path';
 import { app, dialog, Menu, nativeTheme, net, safeStorage, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane, gitWriting } from './ai/ipc';
@@ -549,7 +550,7 @@ function createPane() {
    // there), Check for Updates, which needs an installed copy, and Restart Flowie.
    // VI: Menu bánh răng (Chrome.tsx): phiên bản nó hiện, các trang nó mở theo tên (pane không bao giờ nêu địa chỉ ở
    // VI: đây), Check for Updates, cần bản đã cài, và Restart Flowie.
-   contents.ipc.handle('app:about', () => ({ version: app.getVersion(), packaged: app.isPackaged }));
+   contents.ipc.handle('app:about', () => ({ version: app.getVersion(), packaged: app.isPackaged, home: homedir() }));
    contents.ipc.on('app:open-page', (_event, name: unknown) => openPage(name));
    contents.ipc.on('app:update-check', () => {
       if (app.isPackaged) void checkNow();

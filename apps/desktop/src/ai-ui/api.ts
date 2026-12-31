@@ -456,7 +456,7 @@ export const api = {
       updateNow: () => ipcRenderer.send('app:update-now'),
       keepRunning: () => ipcRenderer.send('app:update-keep-running'),
       // The gear menu's channels (workspace.ts). VI: Các kênh của menu bánh răng (workspace.ts).
-      about: () => ipcRenderer.invoke('app:about') as Promise<{ version: string; packaged: boolean }>,
+      about: () => ipcRenderer.invoke('app:about') as Promise<{ version: string; packaged: boolean; home: string }>,
       openPage: (name: 'account' | 'feedback' | 'guide' | 'whats-new' | 'github') =>
          ipcRenderer.send('app:open-page', name),
       checkUpdates: () => ipcRenderer.send('app:update-check'),

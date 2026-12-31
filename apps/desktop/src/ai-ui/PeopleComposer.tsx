@@ -1,10 +1,11 @@
 // Writing in Chat between people (DTD-2420): the box with the names it offers after "@", and under it the files, emoji and tasks that go into a message.
 // VI: Viết trong Chat giữa người với người (DTD-2420): ô soạn cùng các tên nó gợi ý sau "@", và bên dưới là tệp, biểu tượng cảm xúc, task đưa vào tin.
-import { ArrowUp, AtSign, File as FileMark, FileText, Image as ImageMark, LoaderCircle, Paperclip, Reply, Smile, SquareKanban, X } from 'lucide-react';
+import { ArrowUp, AtSign, File as FileMark, FileText, Image as ImageMark, LoaderCircle, Paperclip, Reply, Share2, Smile, SquareKanban, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { fileSize, plain, PICTURE, quoteOf, type Member } from '../ai/people-text';
 import { attachFiles, BLANK, briefOf, detachFile, findTasks, sendMessage, setDraft, toMention, usePeople } from './people';
 import { Face } from './PeopleFace';
+import { ShareFrom } from './ShareDialog';
 import { useSay } from './store';
 import { cn, IconButton, MenuItem, menuKeys, MenuLabel, Popover } from './ui';
 
@@ -184,6 +185,9 @@ export function Composer({ id, to, over, onSend }: { id: string; to: string; ove
             <Opens label={say({ vi: 'Gắn task', en: 'Link a task' })} icon={<SquareKanban />} className="w-[320px]">
                {(close) => <TaskFinder onPick={(identifier) => (close(), typeWord(box.current!, `${identifier} `))} />}
             </Opens>
+            <Opens label={say({ vi: 'Gửi từ máy này', en: 'Send from this computer' })} icon={<Share2 />} className="w-[300px]">
+               {(close) => <ShareFrom to={id} close={close} />}
+            </Opens>
             <span className="flex-1" />
             <button type="button" disabled={!ready} title={say({ vi: 'Gửi (Enter)', en: 'Send (Enter)' })} aria-label={say({ vi: 'Gửi', en: 'Send' })} onClick={send} className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity active:scale-[0.97] disabled:opacity-40 [&_svg]:size-4">
                <ArrowUp aria-hidden />
@@ -209,10 +213,11 @@ export function Opens({ label, icon, className, up = true, onOpen, children }: {
       </span>
    );
 }
+// `data-stays` around an item: pressing it leads on instead of closing. VI: `data-stays` bọc một mục: bấm nó thì đi tiếp chứ không đóng.
 export function Menu({ close, children }: { close: () => void; children: ReactNode }) {
    const list = useRef<HTMLDivElement>(null);
    useEffect(() => list.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true }), []);
-   return <div ref={list} role="menu" onKeyDown={menuKeys(list)} onClick={(event) => (event.target as Element).closest('[role=menuitem]') && close()}>{children}</div>;
+   return <div ref={list} role="menu" onKeyDown={menuKeys(list)} onClick={(event) => (event.target as Element).closest('[role=menuitem]') && !(event.target as Element).closest('[data-stays]') && close()}>{children}</div>;
 }
 
 const EMOJI = '😀 😄 😂 🙂 😉 😍 😘 😎 🤔 😅 😢 😭 😡 😱 🥳 😴 👍 👎 👌 👏 🙌 🙏 💪 🤝 👋 ✌️ 👀 🫡 ❤️ 🧡 💚 💙 🎉 🔥 ⭐ ✅ ❌ ⚠️ ❓ ❗ 💡 📌 📎 📅 ⏰ ☕ 🍻 🎂 🚀'.split(' ');
