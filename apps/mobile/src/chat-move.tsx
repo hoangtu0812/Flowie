@@ -262,7 +262,7 @@ function BranchTag({ before, branch, own, gone, shared, next, press }: { before:
             style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 26, paddingHorizontal: 8, borderRadius: 8, backgroundColor: gone ? colors.error + '1f' : shared ? colors.attention + '1f' : own ? colors.link + '1f' : colors.subtle }}
          >
             <Icon name={gone ? 'CircleAlert' : next ? 'Timer' : 'GitBranch'} size={13} color={ink} />
-            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: ink }}>{next ? `→ ${next}` : branch}</Text>
+            {!(tile && !tile.page && tile.tight === 2) && <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: ink }}>{next ? `→ ${next}` : branch}</Text>}
             <Icon name="ChevronDown" size={12} color={colors.muted} />
          </Pressable>
       </View>

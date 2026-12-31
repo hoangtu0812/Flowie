@@ -16,7 +16,7 @@ import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type Phon
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
-import { EVEN, fills, hasBeside, holds, isTablet, keptFrom, keptOf, MOST_TILES, newestKept, sameTab, settled, unshown, type Board, type Kept, type Pane, type Split } from './board';
+import { EVEN, fills, hasBeside, holds, isSide, isTablet, keptFrom, keptOf, MOST_TILES, newestKept, sameTab, settled, unshown, type Board, type Kept, type Pane, type Split } from './board';
 import { setLanguage, t, type Language } from './words';
 
 // The first of the stack is a computer's first screen, `home`, or pairing before there is one. What is opened lies over it: a `Tab` is
@@ -283,6 +283,14 @@ export const showHost = (hostId: string) => {
    set({ stack, board: { panes: [{ id: ++paneIds, stack }], at: 0, split: EVEN, zoom: false }, turn: undefined, project: undefined });
    void SecureStore.setItemAsync(LAST_KEY, JSON.stringify({ hostId })).catch(() => {});
 };
+// Chooses the tile that has a tab, so no tab is in two. VI: Chọn ô đang có tab đó, để không tab nào nằm ở hai ô.
+const toItsTile = (tab: Tab) => {
+   const at = state.board.panes.findIndex(({ stack }) => holds(settled(stack), tab));
+   if (at < 0) return false;
+   chooseTile(at);
+   set(({ stack }) => ({ stack: stack.slice(0, stack.findIndex((one) => sameTab(one, tab)) + 1), turn: undefined }));
+   return true;
+};
 // Shows a tab over its computer's first screen, and a worker over the chat it works for. A page already there stays as it is.
 // VI: Hiện một tab trên màn đầu tiên của máy chứa nó, và một worker trên chat mà nó làm việc cho. Trang vốn đang ở đó thì giữ nguyên.
 export function show(tab: Tab) {
@@ -292,11 +300,7 @@ export function show(tab: Tab) {
       const desk = deskOf(tab);
       if (desk && desk !== state.board.desk) openDesk(tab.hostId, desk);
       set({ drawer: undefined });
-      const at = state.board.panes.findIndex(({ stack }) => holds(settled(stack), tab));
-      if (at >= 0) {
-         chooseTile(at);
-         return set(({ stack }) => ({ stack: stack.slice(0, stack.findIndex((one) => sameTab(one, tab)) + 1), turn: undefined }));
-      }
+      if (toItsTile(tab)) return;
    }
    set(({ stack }) => ({ stack: stackOf(tab, stack), turn: undefined }));
 }
@@ -316,8 +320,9 @@ export function openProject(hostId: string, desk: string) {
    set({ project: desk });
 }
 export const closeProject = () => set({ project: undefined });
-// The tile beside takes the place of the one on top. VI: Ô bên cạnh thay chỗ ô trên cùng.
-export const turnTo = (tab: Tab, turn: 1 | -1) => set(({ stack }) => ({ stack: [...stack.slice(0, -1), tab], turn }));
+// The tab beside takes the place of the one on top, unless a tile that waits while the window is small has it. VI: Tab bên cạnh thay chỗ tab trên cùng, trừ khi một ô
+// VI: đang chờ trong lúc cửa sổ nhỏ đã có nó.
+export const turnTo = (tab: Tab, turn: 1 | -1) => void (toItsTile(tab) || set(({ stack }) => ({ stack: [...stack.slice(0, -1), tab], turn })));
 // Puts a page over the one it was opened from: the page touched last, which on a tablet may be a list with something open beside it.
 // VI: Đặt một trang lên trên trang đã mở nó: trang được chạm gần nhất, mà trên máy tính bảng có thể là một danh sách có thứ đang mở bên cạnh.
 let touched: Route | undefined;
@@ -335,8 +340,10 @@ export const useTablet = () => isTablet(useWindowDimensions());
 // The list stands beside the tiles now. VI: Danh sách đang nằm cạnh các ô.
 export function useListed() {
    const away = useStore((now) => !!now.settings.noList);
-   return hasBeside(useWindowDimensions()) && !away;
+   const size = useWindowDimensions();
+   return useStore(({ stack, board }) => hasBeside(size, stack, board.panes.length)) && !away;
 }
+const besideNow = () => hasBeside(Dimensions.get('window'), state.stack, state.board.panes.length);
 const onTablet = () => isTablet(Dimensions.get('window'));
 
 // ---- The tiles of a tablet. VI: Các ô của máy tính bảng.
@@ -453,11 +460,11 @@ export function swapTiles(one: number, other: number) {
 }
 export const zoomTile = () => set(({ board }) => ({ board: { ...board, zoom: !board.zoom && board.panes.length > 1 } }));
 export const setSplit = (split: Split) => set(({ board }) => ({ board: { ...board, split } }));
-export const toggleList = () => (hasBeside(Dimensions.get('window')) ? void setSettings({ noList: !state.settings.noList }) : set({ drawer: !state.drawer }));
+export const toggleList = () => (besideNow() ? void setSettings({ noList: !state.settings.noList }) : set({ drawer: !state.drawer }));
 export const closeDrawer = () => set({ drawer: undefined });
 // Brings the list and its search. VI: Mở danh sách cùng ô tìm của nó.
 export function find() {
-   if (hasBeside(Dimensions.get('window'))) void setSettings({ noList: false });
+   if (besideNow()) void setSettings({ noList: false });
    else set({ drawer: true });
    set({ finding: true });
 }
@@ -484,8 +491,7 @@ export function drop() {
 // VI: Điện thoại nằm ngang: quá thấp để đầu trang, dải tab và ô nhập nằm chồng lên nhau, nên chúng nằm chung hàng. Máy tính bảng cao
 // VI: hơn, còn màn hình chia đôi có thể rộng hơn cao mà vẫn không đủ rộng.
 export function useSide() {
-   const { width, height } = useWindowDimensions();
-   return width >= 600 && width > height && height < 540;
+   return isSide(useWindowDimensions());
 }
 
 // The one rule of Back: up one page, and from the first screen out of the app, for which false lets Android act.
@@ -499,7 +505,7 @@ export const back = () => {
       if (!fills(stack) && stack.length < 3) {
          if (board.zoom) return set({ board: { ...board, zoom: false } }), true;
          // The page beside goes back to the list. VI: Trang nằm bên cạnh quay về danh sách.
-         if (!state.project || state.settings.noList || !hasBeside(Dimensions.get('window'))) return false;
+         if (!state.project || state.settings.noList || !besideNow()) return false;
          return closeProject(), true;
       }
    }
