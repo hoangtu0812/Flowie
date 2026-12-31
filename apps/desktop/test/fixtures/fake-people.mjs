@@ -94,6 +94,7 @@ export async function fakePeople() {
       if (line === 'GET /api/v1/users/me') return json({ ...person(me), email: 'someone@example.com' });
       if (line === 'GET /api/v1/workspaces/me') return json(site.workspaces.map((id) => ({ id: `m-${id}`, role: 'MEMBER', workspace: { id, name: 'Team', slug: id } })));
       if (line === 'POST /api/v1/auth/presence') return json({});
+      if (line === 'GET /api/v1/users' && site.lose?.test(path)) return wrong(500);
       if (line === 'GET /api/v1/users') return json([...Object.keys(PEOPLE).map((id) => ({ ...person(id), title: 'Engineer', isOnline: id === 'binh', email: 'x@example.com', teams: [{ role: 'MEMBER' }] })), { id: 'bot', name: 'A bot', teams: [{ role: 'BOT' }] }]);
       const mine = [...conversations.values()].filter(({ members }) => members.includes(me));
       const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();

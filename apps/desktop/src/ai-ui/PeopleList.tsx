@@ -77,9 +77,9 @@ function Found({ words }: { words: string }) {
    const say = useSay();
    const conversations = usePeople((state) => state.conversations) ?? [];
    const me = usePeople(({ state }) => state.me?.id);
-   const [known, setKnown] = useState<Known[]>([]);
+   const [known, setKnown] = useState<Known[]>();
    const [found, setFound] = useState<{ words: string; messages?: Message[]; more?: boolean }>();
-   useEffect(() => void knownPeople().then(setKnown, () => {}), []);
+   useEffect(() => void knownPeople().then(setKnown, () => setKnown([])), []);
    useEffect(() => {
       let current = true;
       const timer = setTimeout(() => void findChat(words).then((answer) => current && setFound({ words, ...answer }), () => current && setFound({ words })), 250);
@@ -89,21 +89,26 @@ function Found({ words }: { words: string }) {
       };
    }, [words]);
    const fits = (text: string) => plain(text).includes(plain(words));
-   const people = known.filter(({ name }) => fits(name));
-   // With somebody who is no longer in the workspace the conversation is still there to read. VI: Với người không còn trong workspace, cuộc trò chuyện vẫn còn để đọc.
-   const groups = conversations.filter((one) => (one.kind === 'group' || !known.some(({ id }) => id === othersIn(one, me)[0]?.id)) && fits([titleOf(one, me), ...one.members.map(({ name }) => name)].join('\n')));
+   const people = (known ?? []).filter(({ name }) => fits(name));
+   const holds = conversations.filter((one) => fits([titleOf(one, me), ...one.members.map(({ name }) => name)].join('\n')));
+   const groups = holds.filter(({ kind }) => kind === 'group');
+   // With somebody who is no longer in the workspace, or when the people could not be loaded, the conversation is still there to read.
+   // VI: Với người không còn trong workspace, hoặc khi không tải được danh sách người, cuộc trò chuyện vẫn còn để đọc.
+   const alone = known ? holds.filter((one) => one.kind === 'direct' && !known.some(({ id }) => id === othersIn(one, me)[0]?.id)) : [];
    const now = found?.words === words ? found : undefined;
+   const line = (one: Conversation) => <button key={one.id} type="button" data-conversation={one.id} onClick={() => choose(one.id)} className={HIT}><ConversationFace conversation={one} me={me} size={28} /><span className="truncate"><Marked text={titleOf(one, me)} words={words} /></span></button>;
    return (
       <>
-         {!!people.length && <Under>{say({ vi: 'Mọi người', en: 'People' })}</Under>}
+         {!!(people.length || alone.length) && <Under>{say({ vi: 'Mọi người', en: 'People' })}</Under>}
          {people.map(({ id, name, title, isOnline }) => (
             <button key={id} type="button" data-found-person={id} onClick={() => void writeTo(id)} className={HIT}>
                <Face name={name} size={28} online={isOnline} />
                <span className="min-w-0 flex-1"><span className="block truncate"><Marked text={name} words={words} /></span>{title && <small className="block truncate text-xs text-muted-foreground">{title}</small>}</span>
             </button>
          ))}
+         {alone.map(line)}
          {!!groups.length && <Under>{say({ vi: 'Nhóm', en: 'Groups' })}</Under>}
-         {groups.map((one) => <button key={one.id} type="button" data-conversation={one.id} onClick={() => choose(one.id)} className={HIT}><ConversationFace conversation={one} me={me} size={28} /><span className="truncate"><Marked text={titleOf(one, me)} words={words} /></span></button>)}
+         {groups.map(line)}
          {!!now?.messages?.length && <Under>{say({ vi: 'Tin nhắn', en: 'Messages' })} · {now.messages.length}{now.more && '+'}</Under>}
          {now?.messages?.map((message) => {
             const conversation = conversations.find(({ id }) => id === message.conversationId);
@@ -119,7 +124,7 @@ function Found({ words }: { words: string }) {
          })}
          {!now ? <p role="status" className="m-0 px-2 pt-3 text-xs text-muted-foreground">{say({ vi: 'Đang tìm trong tin nhắn…', en: 'Searching messages…' })}</p>
          : !now.messages ? <p role="alert" className="m-0 px-2 pt-3 text-xs text-removed">{say({ vi: 'Không tìm được trong tin nhắn. Thử lại sau.', en: 'Messages could not be searched. Try again later.' })}</p>
-         : !people.length && !groups.length && !now.messages.length && <Middle><b className="font-medium text-foreground">{say({ vi: 'Không tìm thấy.', en: 'Nothing found.' })}</b><span>{say({ vi: 'Chỉ tìm trong các cuộc trò chuyện của bạn.', en: 'Only your own chats are searched.' })}</span></Middle>}
+         : known && !people.length && !alone.length && !groups.length && !now.messages.length && <Middle><b className="font-medium text-foreground">{say({ vi: 'Không tìm thấy.', en: 'Nothing found.' })}</b><span>{say({ vi: 'Chỉ tìm trong các cuộc trò chuyện của bạn.', en: 'Only your own chats are searched.' })}</span></Middle>}
       </>
    );
 }

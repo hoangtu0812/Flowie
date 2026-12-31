@@ -52,6 +52,9 @@ function QuoteLine({ who, brief, onClick }: { who: string; brief: string; onClic
    );
 }
 
+// One message at a time shows its buttons: the one the mouse or the keys came to last. VI: Mỗi lúc chỉ một tin hiện các nút của nó: tin mà chuột hoặc bàn phím vừa tới sau cùng.
+let last: ((near: boolean) => void) | undefined;
+
 export const Bubble = memo(function Bubble({ message, mine, me, called, first, names, flash }: { message: Message; mine: boolean; me?: string; called: string; first: boolean; names: string; flash: boolean }) {
    const say = useSay();
    const { author, content, conversationId, replyTo, reactions, attachments, issues, createdAt, editedAt, deletedAt } = message;
@@ -63,12 +66,18 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
    const [editing, setEditing] = useState(false);
    const [asking, setAsking] = useState<'delete' | 'task'>();
    const shown = near || open;
+   const come = () => {
+      if (last !== setNear) last?.(false);
+      last = setNear;
+      setNear(true);
+   };
    return (
       <div
          title={at}
-         onPointerEnter={() => setNear(true)}
-         onPointerLeave={() => setNear(false)}
-         onFocus={() => setNear(true)}
+         onPointerEnter={come}
+         // The keys hold it, a press of the mouse does not. VI: Bàn phím giữ nó lại, còn cú bấm chuột thì không.
+         onPointerLeave={({ currentTarget }) => setNear(last === setNear && !!currentTarget.querySelector(':focus-visible'))}
+         onFocus={({ target }) => target.matches(':focus-visible') && come()}
          onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setNear(false)}
          className={cn(ROW, first ? 'mt-3.5' : 'mt-0.5', mine ? 'justify-end' : !first && 'pl-[38px]', flash && 'people-flash')}
       >

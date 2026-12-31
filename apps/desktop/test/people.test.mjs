@@ -158,7 +158,9 @@ test('signed in, the window is gone before a page of Flowie opens, and the conve
    await pane.locator('[data-people-list]').getByRole('button', { name: 'All' }).click();
    // Marks and case do not count. VI: Không phân biệt dấu và hoa thường.
    await pane.locator('[data-people-list]').getByRole('textbox').fill('tran');
-   await until('both have them', async () => (await pane.locator('[data-conversation]').count()) === 2);
+   const list = pane.locator('[data-people-list]');
+   await list.locator('[data-found-person="binh"]').waitFor();
+   assert.deepEqual(await pane.locator('[data-conversation]').evaluateAll((all) => all.map((one) => one.dataset.conversation)), ['group'], 'the person is under People only');
    await pane.locator('[data-people-list]').getByRole('button', { name: 'Clear' }).click();
 });
 
@@ -360,6 +362,24 @@ test('a download goes where the person says, under a name that is only a name, a
    rmSync(folder, { recursive: true, force: true });
 });
 
+test('only one message at a time shows its buttons, and the keys can hold them', async () => {
+   const [one, other] = ['Một', 'Hai'].map((words) => fake.say('group', 'chi', words).id);
+   const shown = () => page().getByRole('toolbar').getByRole('button', { name: 'Reply', exact: true }).evaluateAll((all) => all.map((each) => each.closest('[data-message]').dataset.message));
+   await act(one, 'React with 👍');
+   assert.deepEqual(await shown(), [one]);
+   await bubble(other).hover();
+   await until('the other alone', async () => String(await shown()) === other);
+   await box().hover();
+   await until('none', async () => !(await shown()).length);
+   await act(one, 'More');
+   await pane.keyboard.press('Escape');
+   await box().hover();
+   assert.deepEqual(await shown(), [one], 'the keys are on it');
+   await bubble(other).hover();
+   await until('the mouse goes first', async () => String(await shown()) === other);
+   await box().click();
+});
+
 test('a reaction whose answer is lost is read again, never sent twice', async () => {
    const { id } = fake.say('group', 'chi', 'Xong rồi');
    const toggles = () => fake.asked.filter((line) => line === `POST /api/v1/chat/messages/${id}/reactions/toggle`).length;
@@ -461,6 +481,20 @@ test('people, groups and messages are found, accents aside, and the message foun
    await page().locator('[data-message="direct-m5"] .people-flash').waitFor();
    await search.fill('không có gì như thế');
    await pane.getByText('Only your own chats are searched.').waitFor();
+   await search.press('Escape');
+   // While the people are on their way a direct chat waits too; when they cannot be loaded it is found all the same.
+   // VI: Khi danh sách người chưa về thì chat riêng cũng chờ; khi không tải được danh sách thì vẫn tìm thấy chat đó.
+   const list = pane.locator('[data-people-list]');
+   let go;
+   fake.site.gate = { test: (path) => path.endsWith('/users'), open: new Promise((done) => (go = done)) };
+   fake.site.lose = /\/users$/;
+   await search.fill('tran');
+   await list.locator('[data-found-message]').first().waitFor();
+   assert.deepEqual(await pane.locator('[data-conversation]').evaluateAll((all) => all.map((one) => one.dataset.conversation)), ['group'], 'no direct chat under Groups');
+   go();
+   await row('direct').waitFor();
+   assert.match(await list.innerText(), /People\n[^]*Trần Bình[^]*\nGroups\n[^]*Release room/);
+   fake.site.gate = fake.site.lose = undefined;
    await search.press('Escape');
    await row('group').waitFor();
 });
