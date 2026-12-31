@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Tests of Flowie Desktop only: five tests no longer fail on a busy or a macOS machine. They press ⌘F there to search in Chat, look for a question in the dialog that is open, read again what is just being drawn anew, and repeat a touch or a scroll that the machine held up; no limit is wider. (DTD-2397, #XXX)
+- Tests of Flowie Desktop only: five tests no longer fail on a busy or a macOS machine. They press ⌘F there to search in Chat, look for a question in the dialog that is open, read again what is just being drawn anew, and repeat a touch or a scroll that the machine held up; no limit is wider. (DTD-2397, #824)
   VI: Chỉ test của Flowie Desktop: năm bài thử không còn hỏng trên máy đang bận hoặc máy macOS. Ở đó chúng bấm ⌘F để tìm trong Chat, tìm câu hỏi trong đúng hộp thoại đang mở, đọc lại thứ vừa được vẽ lại, và làm lại lần chạm hay lần cuộn bị máy làm chậm; không giới hạn nào được nới.
 
 ## [0.51.0] — 2027-01-01 05:30 +07
