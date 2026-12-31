@@ -45,6 +45,8 @@ type Life = {
    // Times in a row the socket was refused for the session. VI: Số lần liên tiếp socket bị từ chối vì phiên.
    refused: number;
    notices: Set<Notification>;
+   // The groups seen so far: most of their messages give no notice, and need no question to the server. VI: Các nhóm đã biết: phần lớn tin của chúng không ra thông báo, nên không cần hỏi máy chủ.
+   groups: Set<string>;
 };
 let life: Life | undefined;
 // The address requests may go to; undefined means none may. VI: Địa chỉ mà yêu cầu được đi tới; undefined nghĩa là không nơi nào.
@@ -108,7 +110,7 @@ export function startPeople(given: Host) {
 
 function begin(address: string) {
    server = address;
-   const one: Life = { stop: new AbortController(), last: new AbortController(), renewed: 0, timers: [], tries: 0, refused: 0, notices: new Set() };
+   const one: Life = { stop: new AbortController(), last: new AbortController(), renewed: 0, timers: [], tries: 0, refused: 0, notices: new Set(), groups: new Set() };
    life = one;
    save({ signedIn: true });
    set({ stage: 'opening', address, online: false, ended: undefined, host: undefined, wrong: undefined, me: undefined });
@@ -273,8 +275,9 @@ function listen(one: Life) {
 async function notify(one: Life, { conversationId, messageId, authorId, muted, mentioned }: Exclude<PeopleEvent, { type: 'again' }>) {
    const settings = { ...NOTICES, ...host.store.get().settings.notifications };
    const may = () => life === one && !watched.includes(conversationId) && settings.people && !quiet(settings) && Notification.isSupported();
-   if (authorId === one.me?.id || (muted && !mentioned) || !may()) return;
+   if (authorId === one.me?.id || (!mentioned && (muted || one.groups.has(conversationId))) || !may()) return;
    const { data } = await ask<Conversation>(one, `/chat/conversations/${encodeURIComponent(conversationId)}`);
+   if (data.kind === 'group') one.groups.add(conversationId);
    if ((data.kind === 'group' && !mentioned) || !may()) return;
    const vi = host.lang() === 'vi';
    const author = data.members.find(({ id }) => id === authorId)?.name ?? '';
@@ -371,7 +374,11 @@ const at = (conversation: unknown, more = '') => `/chat/conversations/${place(co
 const text = (value: unknown, most: number) => (typeof value === 'string' ? value.slice(0, most) : '');
 // Everything the window may ask for. VI: Mọi thứ cửa sổ được phép xin.
 const DOES: Record<string, (one: Life, ...given: any[]) => Promise<{ data: unknown; meta?: unknown }>> = {
-   list: (one) => ask(one, `/chat/conversations?workspaceId=${one.workspace!.id}`),
+   list: async (one) => {
+      const answer = await ask<Conversation[]>(one, `/chat/conversations?workspaceId=${one.workspace!.id}`);
+      answer.data.forEach(({ id, kind }) => kind === 'group' && one.groups.add(id));
+      return answer;
+   },
    unread: (one) => ask(one, `/chat/unread?workspaceId=${one.workspace!.id}`),
    conversation: (one, id) => ask(one, at(id)),
    messages: (one, id, from: Record<string, unknown> = {}) =>

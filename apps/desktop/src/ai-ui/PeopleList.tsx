@@ -133,8 +133,19 @@ function Choose({ onClose }: { onClose: () => void }) {
             <h2 className="m-0 text-[17px] leading-6 font-semibold">{say({ vi: 'Chat mới', en: 'New chat' })}</h2>
             <p className="m-0 text-[13px] text-muted-foreground">{say({ vi: 'Chọn một người là chat riêng, từ hai người là nhóm.', en: 'One person makes a direct chat, two or more make a group.' })}</p>
          </div>
+         {!!picked.length && (
+            <div className="flex max-h-[70px] shrink-0 flex-wrap gap-1.5 overflow-y-auto [scrollbar-width:thin]">
+               {picked.map((one) => (
+                  <span key={one.id} className="flex h-7 max-w-full items-center gap-1.5 rounded-full bg-foreground/8 pr-1 pl-1 text-[12.5px]">
+                     <Face name={one.name} size={20} />
+                     <span className="truncate">{one.name}</span>
+                     <IconButton label={say({ vi: `Bỏ ${one.name}`, en: `Remove ${one.name}` })} className="size-5 [&_svg]:size-3" onClick={() => setPicked(picked.filter(({ id }) => id !== one.id))}><X /></IconButton>
+                  </span>
+               ))}
+            </div>
+         )}
          <input autoFocus value={words} onChange={({ target }) => setWords(target.value)} onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()} placeholder={say({ vi: 'Tìm người', en: 'Find people' })} aria-label={say({ vi: 'Tìm người', en: 'Find people' })} className="h-8 rounded-lg border border-border bg-transparent px-2.5 text-[13px] outline-none focus:border-ring" />
-         <div className="-mx-2 h-64 overflow-y-auto [scrollbar-width:thin]">
+         <div className="h-52 overflow-y-auto rounded-lg border border-border p-1 [scrollbar-width:thin]">
             {!shown ? !wrong && <div aria-busy className="space-y-3 p-2">{[60, 45, 70].map((width) => <Bone key={width} width={`${width}%`} className="h-6" />)}</div>
             : !shown.length ? <p className="p-2 text-center text-[13px] text-muted-foreground">{say({ vi: 'Không tìm thấy.', en: 'Nothing found.' })}</p>
             : shown.map((one) => {
@@ -143,12 +154,17 @@ function Choose({ onClose }: { onClose: () => void }) {
                   <button key={one.id} type="button" role="checkbox" aria-checked={on} onClick={() => setPicked(on ? picked.filter(({ id }) => id !== one.id) : [...picked, one])} className={cn('flex h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px]', on ? 'bg-foreground/8' : 'hover:bg-foreground/5')}>
                      <Face name={one.name} size={28} />
                      <span className="min-w-0 flex-1 leading-[17px]"><span className="block truncate">{one.name}</span>{one.title && <small className="block truncate text-xs text-muted-foreground">{one.title}</small>}</span>
-                     <span aria-hidden className={cn('grid size-4 place-items-center rounded border', on ? 'border-primary bg-primary text-primary-foreground' : 'border-border')}>{on && <Check className="size-3" />}</span>
+                     <span aria-hidden className={cn('grid size-4 place-items-center rounded-[5px] border-[1.5px]', on ? 'border-hot bg-hot text-background' : 'border-muted-foreground')}>{on && <Check className="size-3" />}</span>
                   </button>
                );
             })}
          </div>
-         {picked.length > 1 && <input value={name} maxLength={80} onChange={({ target }) => setName(target.value)} placeholder={say({ vi: 'Tên nhóm (không bắt buộc)', en: 'Group name (optional)' })} aria-label={say({ vi: 'Tên nhóm', en: 'Group name' })} className="h-8 rounded-lg border border-border bg-transparent px-2.5 text-[13px] outline-none focus:border-ring" />}
+         {picked.length > 1 && (
+            <label className="flex flex-col gap-1.5 text-[12.5px] font-medium">
+               {say({ vi: 'Tên nhóm (không bắt buộc)', en: 'Group name (optional)' })}
+               <input value={name} maxLength={80} onChange={({ target }) => setName(target.value)} className="h-8 rounded-lg border border-border bg-transparent px-2.5 text-[13px] font-normal outline-none focus:border-ring" />
+            </label>
+         )}
          {wrong && <p role="alert" className="m-0 text-[13px] text-removed">{wrong}{!people && <button type="button" onClick={load} className="ml-2 underline">{say({ vi: 'Thử lại', en: 'Try again' })}</button>}</p>}
          <div className="flex justify-end gap-2">
             <Button onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>

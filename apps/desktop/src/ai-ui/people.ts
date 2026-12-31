@@ -44,6 +44,9 @@ export const usePeople = create<Kept>(() => ({ state: { stage: 'off', address: '
 const get = usePeople.getState;
 const set = usePeople.setState;
 
+// Messages that would be lost with this window: those that wait or were refused, and those half written. VI: Tin sẽ mất cùng cửa sổ này: tin đang chờ hoặc bị từ chối, và tin viết dở.
+export const unsentIn = ({ outgoing, drafts }: Kept) => outgoing.length + Object.values(drafts).filter((text) => text?.trim()).length;
+
 const TYPING_MS = 5_000;
 // From here on opening at the last message read beats the newest page. VI: Từ mức này, mở ở tin đã đọc cuối tốt hơn mở trang mới nhất.
 const MANY_UNREAD = 40;

@@ -309,15 +309,34 @@ test('a network that lets no socket through still brings what was sent', async (
 test('a line that died without a word is noticed and made again', async () => {
    const [old] = fake.sockets;
    fake.site.mute = true;
-   await until('another socket', () => fake.sockets.size && !fake.sockets.has(old));
+   // The pauses have grown by the tests before. VI: Các bài thử trước đã làm khoảng chờ dài ra.
+   await until('another socket', () => fake.sockets.size && !fake.sockets.has(old), 60_000);
    fake.site.mute = false;
    await online();
+});
+
+test('what was not sent is asked about before the app quits or the person signs out', async () => {
+   const stay = async (leave) => {
+      await leave();
+      await pane.getByText('Chat has 1 message still being written or not sent.').waitFor();
+      await pane.getByRole('button', { name: 'Stay', exact: true }).click();
+      await settled();
+      assert.equal(await box().inputValue(), 'half written');
+      assert.equal(fake.sockets.size, 1, 'and still signed in');
+   };
+   await box().fill('half written');
+   await stay(() => work.app.evaluate(({ app }) => void setTimeout(() => app.quit())));
+   await stay(() => menu('Sign out of Chat'));
+   // Asked again the second time. VI: Lần thứ hai vẫn hỏi.
+   await stay(() => work.app.evaluate(({ app }) => void setTimeout(() => app.quit())));
+   await box().fill('');
 });
 
 test('a notice names the person and never the words, and only what is for the person gives one', async () => {
    const notices = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
    await menu('Settings');
    rmSync(log, { force: true });
+   fake.asked.length = 0;
    fake.say('group', 'chi', 'for everyone');
    fake.conversations.get('direct').muted = true;
    fake.say('direct', 'binh', 'while muted');
@@ -329,6 +348,7 @@ test('a notice names the person and never the words, and only what is for the pe
    await until('two notices', () => notices().length === 2);
    await settled();
    assert.deepEqual(notices().sort((one, other) => one.title.localeCompare(other.title)), [{ title: 'Release room', body: 'Phạm Chi mentioned you' }, { title: 'Trần Bình', body: 'Sent you a message' }]);
+   assert.equal(count('GET /api/v1/chat/conversations/group'), 1, 'asked for the mention, not for what gives no notice');
    await pane.getByRole('button', { name: 'Notifications' }).first().click();
    const own = pane.getByRole('switch', { name: 'A message in Chat' });
    await own.click();
@@ -349,6 +369,9 @@ test('a new group: nobody is offered twice, and one whose answer was lost is loo
    assert.deepEqual(await dialog.getByRole('checkbox').evaluateAll((all) => all.map((one) => one.querySelector('.truncate').textContent)), ['Phạm Chi', 'Trần Bình', 'Vũ Giang'], 'neither the person nor a bot');
    await dialog.getByRole('checkbox', { name: /Chi/ }).click();
    await dialog.getByRole('checkbox', { name: /Giang/ }).click();
+   await dialog.getByRole('checkbox', { name: /Bình/ }).click();
+   await dialog.getByRole('button', { name: 'Remove Trần Bình' }).click();
+   assert.equal(await dialog.getByRole('checkbox', { checked: true }).count(), 2);
    await dialog.getByLabel('Group name').fill('Lunch');
    fake.site.lose = /conversations$/;
    await dialog.getByRole('button', { name: 'Create group' }).click();
@@ -374,7 +397,8 @@ test('a conversation stands in a tile beside the desk’s own, and is there afte
    await tile.getByRole('textbox', { name: /^Message / }).press('Enter');
    await until('sent', () => fake.conversations.get('direct').messages.at(-1).content === 'from the tile');
    fake.asked.length = 0;
-   await work.reopen();
+   await tile.getByRole('textbox', { name: /^Message / }).fill('given up');
+   await Promise.all([work.reopen(), pane.getByRole('button', { name: 'Discard', exact: true }).click()]);
    await stand();
    await pane.locator('[data-tab-kind="people"]:visible').getByText('from the tile').waitFor();
    assert.deepEqual(await windows(), [], 'with no new sign-in');
@@ -387,6 +411,7 @@ test('a session the server ended goes back to the sign-in; what was not sent is 
    await row('direct').click();
    await box().fill('half a thought');
    await row('group').click();
+   await page().getByRole('textbox', { name: 'Message Release room' }).waitFor();
    fake.site.gone = true;
    await box().fill('not sent yet');
    await box().press('Enter');
