@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       upload: { description: 'unused', type: boolean, default: false }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
   touch:
     if: ${{ !inputs.upload }}
@@ -30,6 +30,10 @@ jobs:
           (cd ios && pod install)
       - run: brew install xcodegen
       - run: bash apps/mobile/touch/run.sh "${{ matrix.device }}"
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'app-${{ matrix.device }}', path: /tmp/app, if-no-files-found: ignore, retention-days: 3 }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'touch-${{ matrix.device }}', path: /tmp/out, if-no-files-found: ignore, retention-days: 5 }

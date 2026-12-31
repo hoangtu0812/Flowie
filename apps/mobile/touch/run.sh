@@ -14,11 +14,18 @@ idof() { xcrun simctl list devices available -j | jq -r --arg kind "$1" '[.devic
 touchid() { for kind in pearl fingerTouch; do xcrun simctl spawn "$(cat /tmp/id)" notifyutil -p com.apple.BiometricKit_Sim.$kind.$1; done; }
 (while sleep 1; do for what in match fail; do [ -f /tmp/shots/$what-now ] && { rm /tmp/shots/$what-now; touchid $([ $what = match ] && echo match || echo nomatch); }; done; done) &
 watch=$!
+bad=0
 for code in after; do
   echo "::group::build $code"
+  if [ -s apps/mobile/touch/app-run ]; then # Built by an earlier run: only the test changed.
+    gh run download "$(cat apps/mobile/touch/app-run)" -n "app-$1" -D /tmp/had; mkdir -p "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator"
+    ditto -x -k /tmp/had/$code.zip "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator"
+  else
   cp apps/mobile/touch/$code/src/* apps/mobile/src/; cp apps/mobile/touch/$code/FlowieKeysModule.swift apps/mobile/modules/flowie-keys/ios/
   (cd apps/mobile && xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64 2>&1 | grep -E "error|FAILED" | head -n 20)
+  fi
   echo "::endgroup::"
+  mkdir -p /tmp/app; ditto -c -k --keepParent "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app" /tmp/app/$code.zip
   for device in $1; do
     id=$(idof "$device"); echo "$id" > /tmp/id; xcrun simctl list devices | grep "$id"
     xcrun simctl bootstatus "$id" -b > /dev/null
@@ -32,7 +39,9 @@ for code in after; do
     grep -E "TOUCH|error:|Test Case|Unable|not received" /tmp/test.log | cut -c1-300 | tail -n 120
     xcrun simctl spawn "$id" log show --last 25m --predicate 'process == "FlowieAI" AND (eventMessage CONTAINS "Attempt to present" OR eventMessage CONTAINS "Picking operation")' --style compact 2>/dev/null | cut -c1-400 | tail -n 20
     xcrun simctl spawn "$id" launchctl list | grep "$bundle" || head -n 60 ~/Library/Logs/DiagnosticReports/FlowieAI* 2>/dev/null
+    if ! grep -q "TOUCH done" /tmp/test.log || grep -qE "STOP|HANGS|error:" /tmp/test.log; then bad=1; fi
     mkdir -p "/tmp/out/$code-$device"; mv /tmp/shots/* "/tmp/out/$code-$device/"; xcrun simctl shutdown "$id"
   done
 done
-kill $watch; curl -s -m 30 http://127.0.0.1:47139/end; exit 0
+kill $watch; curl -s -m 30 http://127.0.0.1:47139/end
+[ $bad = 0 ] || echo "::error::a test did not run to its end, or found something wrong"; exit $bad

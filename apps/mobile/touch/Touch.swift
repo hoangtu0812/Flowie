@@ -129,7 +129,8 @@ final class Touch: XCTestCase {
       let shut = one("Flowie AI is locked")
       shot(name + "-3-locked"); say("\(name): 3 locked: open \(isOpen(what)), lock screen \(shut.exists)")
       for _ in 1...4 where shut.exists {
-        if one("Unlock").exists { one("Unlock").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2) }
+        // Where the button is, read once: it can go between two questions about it.
+        if let at = (try? one("Unlock").snapshot())?.frame { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).tap(); sleep(2) }
         ask("match-now"); for _ in 1...6 where shut.exists { sleep(1) }
       }
       sleep(2); shot(name + "-4-unlocked"); say("\(name): 4 unlocked: open \(isOpen(what)), lock screen \(shut.exists), \(count2)")
