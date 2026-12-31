@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Inbox, Link2, Plus } from 'lucide-react';
+import { ArrowLeft, Inbox, Link2, Pencil, Plus } from 'lucide-react';
 import NextLink from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -22,6 +22,7 @@ import { Token } from '@astryxdesign/core/Token';
 import { AttachmentImage } from '@/components/common/attachment-image';
 import { LoadingState } from '@/components/common/loading-state';
 import { MarkdownPreview } from '@/components/common/markdown/markdown-preview';
+import { TableOfContents } from '@/components/common/markdown/table-of-contents';
 import { QueryState } from '@/components/common/query-state';
 import { searchIssueCollection } from '@/features/issues/search';
 import { useDateFormatter } from '@/features/shared/account-time';
@@ -34,8 +35,11 @@ import {
    itemFileUrl,
    joinPortal,
    listItems,
+   editMine,
    listMine,
+   listMyRevisions,
    listMyPortals,
+   loadIntro,
    loadItem,
    loadMine,
    loadPortal,
@@ -49,9 +53,21 @@ import {
    type PublicItemRow,
 } from './intake-api';
 import { messages } from './messages.vi';
-import { code, Conversation, itemCode, STATUS, StatusToken, useRemote } from './parts';
+import { ColleaguePicker, type ColleagueItem } from './colleague-picker';
+import {
+   code,
+   Conversation,
+   Files,
+   itemCode,
+   Post,
+   STATUS,
+   StatusToken,
+   useRemote,
+   useSenders,
+} from './parts';
 import { usePerson } from './portal-shell';
 import { PostForm } from './post-form';
+import { EditedButton, EditRequest } from './revisions';
 
 /** What a page shows while it has no data; a portal one may not open never says it exists. VI: Trang hiện gì khi chưa có dữ liệu; cổng không được mở thì không bao giờ lộ là có tồn tại. */
 function Waiting({ error, onRetry }: { error?: Error; onRetry?: () => void }) {
@@ -88,7 +104,7 @@ export function JoinPage() {
    useEffect(() => {
       // Replaces the address, so the link's secret does not stay in the history.
       // VI: Thay địa chỉ, để phần bí mật của link không nằm lại trong lịch sử.
-      if (data) router.replace(`/intake/${data.portalId}`);
+      if (data) router.replace(`/intake/${data.portalId}${data.showIntro ? '/overview' : ''}`);
    }, [data, router]);
    return error ? (
       <Waiting error={error} onRetry={reload} />
@@ -145,7 +161,7 @@ function PortalFrame({
    children,
 }: {
    portal: Portal;
-   tab: 'items' | 'mine';
+   tab: 'overview' | 'items' | 'mine';
    children: ReactNode;
 }) {
    const tx = useMessages(messages);
@@ -158,9 +174,6 @@ function PortalFrame({
                <Heading level={1} className="break-words">
                   {portal.name}
                </Heading>
-               {portal.intro && (
-                  <Text className="whitespace-pre-line break-words">{portal.intro}</Text>
-               )}
             </VStack>
             <HStack gap={2} wrap="wrap">
                <Button
@@ -196,9 +209,10 @@ function PortalFrame({
          )}
          <TabList
             value={tab}
-            onChange={(value) => router.push(value === 'mine' ? `${root}/mine` : root)}
+            onChange={(value) => router.push(value === 'items' ? root : `${root}/${value}`)}
             hasDivider
          >
+            {portal.hasIntro && <Tab value="overview" label={tx('Overview')} />}
             <Tab value="items" label={tx('Requests')} />
             <Tab value="mine" label={tx('My requests')} />
          </TabList>
@@ -219,6 +233,49 @@ function Back({ href, label }: { href: string; label: string }) {
             icon={<ArrowLeft />}
          />
       </HStack>
+   );
+}
+
+/** The portal's own description, the first thing someone new reads. VI: Mô tả của cổng, thứ người mới đọc đầu tiên. */
+export function OverviewPage() {
+   const tx = useMessages(messages);
+   const router = useRouter();
+   const { portalId, data: portal, error, reload } = usePortal();
+   const intro = useRemote(useCallback(() => loadIntro(portalId), [portalId]));
+   const isEmpty = portal?.hasIntro === false;
+   useEffect(() => {
+      if (isEmpty) router.replace(`/intake/${portalId}`);
+   }, [isEmpty, router, portalId]);
+   if (!portal || !intro.data || isEmpty)
+      return (
+         <Waiting
+            error={error ?? intro.error}
+            onRetry={() => {
+               reload();
+               intro.reload();
+            }}
+         />
+      );
+   const { content, format, files } = intro.data;
+   return (
+      <PortalFrame portal={portal} tab="overview">
+         {format === 'text' ? (
+            <>
+               <Text className="whitespace-pre-line break-words">{content}</Text>
+               <Files files={files} />
+            </>
+         ) : (
+            <>
+               <TableOfContents content={content} label={tx('Contents')} />
+               <VStack
+                  data-image-gallery
+                  className="min-w-0 [&_:is(h1,h2,h3,h4,h5,h6)]:scroll-mt-20"
+               >
+                  <Post content={content} files={files} />
+               </VStack>
+            </>
+         )}
+      </PortalFrame>
    );
 }
 
@@ -259,7 +316,9 @@ export function PortalPage() {
                      <ListItem
                         key={row.number}
                         label={code(row.number)}
-                        description={`${row.department} · ${formatDate(row.createdAt)}`}
+                        description={[row.department, formatDate(row.createdAt)]
+                           .filter(Boolean)
+                           .join(' · ')}
                         href={
                            row.mine
                               ? withBasePath(`/intake/${portalId}/mine/${row.number}`)
@@ -568,6 +627,8 @@ export function NewRequestPage() {
    const router = useRouter();
    const person = usePerson();
    const { portalId, data: portal, error, reload } = usePortal();
+   const [forOther, setForOther] = useState(false);
+   const [colleague, setColleague] = useState<ColleagueItem | null>(null);
    if (!portal) return <Waiting error={error} onRetry={reload} />;
    return (
       <>
@@ -581,7 +642,17 @@ export function NewRequestPage() {
                      email: person.email ?? '',
                   })}
                </Text>
+               <Switch
+                  label={tx('Send for someone else')}
+                  value={forOther}
+                  onChange={setForOther}
+               />
+               {forOther && (
+                  <ColleaguePicker portalId={portalId} value={colleague} onChange={setColleague} />
+               )}
                <PostForm
+                  isDisabled={forOther && !colleague}
+                  fields={forOther && colleague ? { onBehalfOf: colleague.id } : undefined}
                   draftKey={`flowie.intake-draft.${person.id}.${portalId}`}
                   department={portal.department ?? ''}
                   label={tx('Your request')}
@@ -610,6 +681,8 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
    const { data, error, reload, setData } = useRemote(
       useCallback(() => loadMine(portalId, number), [portalId, number])
    );
+   const senders = useSenders();
+   const [editing, setEditing] = useState(false);
    const [asking, setAsking] = useState(false);
    const [withdrawing, setWithdrawing] = useState(false);
    usePageEntity(data && code(data.number));
@@ -631,8 +704,24 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
             <Heading level={1}>{code(data.number)}</Heading>
             <StatusToken status={data.status} />
             <Text type="supporting" className="flex-1">
-               {data.department} · {formatDate(data.createdAt)}
+               {[
+                  data.people && senders(data.people.sender, data.people.onBehalfOf),
+                  data.department,
+                  formatDate(data.createdAt),
+               ]
+                  .filter(Boolean)
+                  .join(' · ')}
             </Text>
+            {data.revision > 1 && <EditedButton load={() => listMyRevisions(portalId, number)} />}
+            {data.canEdit && !editing && (
+               <Button
+                  size="sm"
+                  variant="ghost"
+                  label={tx('Edit')}
+                  icon={<Pencil />}
+                  onClick={() => setEditing(true)}
+               />
+            )}
             {data.canWithdraw && (
                <Button
                   size="sm"
@@ -643,7 +732,20 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
             )}
          </HStack>
          {data.parts.length > 0 && <OwnParts portalId={portalId} parts={data.parts} />}
-         <Conversation content={data.content} files={data.files} thread={data.messages} />
+         <Conversation
+            content={data.content}
+            files={data.files}
+            thread={data.messages}
+            editor={
+               editing && (
+                  <EditRequest
+                     request={data}
+                     onSave={async (form) => setData(await editMine(portalId, number, form))}
+                     onClose={() => setEditing(false)}
+                  />
+               )
+            }
+         />
          {!OPEN.has(data.status) && (
             <Text type="supporting">{tx('Write on this request again to reopen it.')}</Text>
          )}

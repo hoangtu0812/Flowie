@@ -37,6 +37,9 @@ class FixtureStorage:
             raise RuntimeError('Fixture export exceeds its bound')
         return body
 
+    async def delete(self, key):
+        self.objects.pop(key, None)
+
 
 # This adapter exists only in the test harness; production keeps its S3 adapter.
 native_attachments.MinioStorage = FixtureStorage

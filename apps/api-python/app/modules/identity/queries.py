@@ -141,6 +141,12 @@ REQUEST_REGISTRATION_VERIFICATION_SELECT_REGISTRATION_VERIFICATION_TOKENS_2 = te
 )
 
 
+# An account made for somebody before they ever signed in: a colleague sent a request for them.
+# VI: Tài khoản tạo cho một người trước khi họ đăng nhập lần nào: đồng nghiệp đã gửi hộ họ một yêu cầu.
+UPSERT_MICROSOFT_USER_SELECT_FIRST_SIGN_IN = text("""SELECT last_login_at IS NULL AND password_hash IS NULL
+    AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE user_id = users.id) FROM users WHERE id = :id""")
+
+
 UPSERT_MICROSOFT_USER_SELECT_USERS = text('SELECT id FROM users WHERE lower(email) = :email AND id <> :id')
 
 

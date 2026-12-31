@@ -15,6 +15,7 @@ from ...core.errors import ApiError
 from ..access.team_roles import TEAM_WRITE_ROLES
 from .queries import (
     FILE_ACCESS_SELECT_INTAKE_SUBMISSIONS,
+    INTRO_FILE_ACCESS_SELECT_INTAKE_PORTALS,
     MANAGED_PORTAL_SELECT_INTAKE_PORTALS,
     OPEN_PORTAL_SELECT_INTAKE_PORTALS,
 )
@@ -80,6 +81,10 @@ async def managed_portal(db: AsyncSession, workspace_id: str, portal_id: str, us
     return row
 
 
-async def authorize_file(db: AsyncSession, submission_id: str, user_id: str) -> None:
-    if (await db.execute(FILE_ACCESS_SELECT_INTAKE_SUBMISSIONS, {"submission_id": submission_id, "user_id": user_id})).first() is None:
+async def authorize_file(db: AsyncSession, entity_type: str, entity_id: str, user_id: str) -> None:
+    if entity_type == "intake-portal":
+        allowed = await db.execute(INTRO_FILE_ACCESS_SELECT_INTAKE_PORTALS, {"portal_id": entity_id, "user_id": user_id})
+    else:
+        allowed = await db.execute(FILE_ACCESS_SELECT_INTAKE_SUBMISSIONS, {"submission_id": entity_id, "user_id": user_id})
+    if allowed.first() is None:
         raise ApiError(404, "Attachment not found.", "Not Found")
