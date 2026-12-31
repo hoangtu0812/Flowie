@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Groundwork in Flowie Desktop for one lasting PM per project: how a plan, the person's yes to it, the team and the jobs of a room are written down, and the calls the window will use. Nothing on the screen changes yet. (DTD-2427)
+  VI: Phần nền trong Flowie Desktop cho một PM cố định của mỗi dự án: cách ghi kế hoạch, lời đồng ý của người dùng, đội và các việc của một phòng, cùng các lệnh mà cửa sổ sẽ dùng. Màn hình chưa đổi gì. (DTD-2427)
 - Releases of Flowie Desktop wait less for GitHub's macOS machines: one full run per release, on the commit that is released, and pull requests that touch nothing particular to macOS are tested on Windows with `windows_only`. A version is still published only after the full tests and the installers passed on both systems. Nothing in the app or on the server changes. (#797)
   VI: Phát hành Flowie Desktop bớt phải chờ máy macOS của GitHub: mỗi bản chạy đầy đủ một lượt, trên đúng commit được phát hành, và pull request không đụng phần riêng của macOS thì thử trên Windows với `windows_only`. Mỗi bản vẫn chỉ được phát hành sau khi trọn bộ test và bộ cài đạt trên cả hai hệ. App và máy chủ không đổi gì.
 

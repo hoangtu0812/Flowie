@@ -1,0 +1,181 @@
+// The room of a project's PM (DTD-2423) as plain data: the plan it proposes, the person's yes to it, the bots of the team, the jobs and
+// what the window shows. Shared by the window and the daemon, so it reads no file and starts nothing.
+// Who keeps what: the runs and their steps are in flow-runs.ts, the queue and the team in flow-rooms.ts (both sealed), the PM's chat,
+// its plans and the journal of the room in flow-pm.ts. The PM is an agent: nothing it says is a fact here or a yes of the person.
+// VI: Phòng PM của một dự án (DTD-2423) dưới dạng dữ liệu thuần: kế hoạch PM đề nghị, lời đồng ý của người dùng, các bot trong đội, các
+// VI: việc và những gì cửa sổ hiện. Cửa sổ và daemon dùng chung, nên ở đây không đọc file và không mở gì.
+// VI: Nơi nào giữ gì: các lần chạy và các bước ở flow-runs.ts, hàng chờ và đội ở flow-rooms.ts (đều có niêm), chat của PM, các kế hoạch
+// VI: của nó và nhật ký phòng ở flow-pm.ts. PM là một agent: lời nó nói không phải là sự thật ở đây, và không phải lời đồng ý của người dùng.
+import type { Flow, FlowStep, StepAccess, StepKind, Words } from './flow';
+import type { Ask, StepState } from './flow-runs';
+import type { AgentId } from './types';
+
+export type RoomTask = { identifier?: string; title: string };
+
+/* ---- the plan ---- */
+export type PlanStep = {
+   id: string;
+   kind: StepKind;
+   name: Words;
+   agent?: AgentId;
+   access: StepAccess;
+   // What the PM asks of this bot; Flowie adds the rules of the step to it. Empty for a gate. VI: PM giao gì cho bot này; Flowie thêm các luật của bước. Chốt thì để trống.
+   brief: string;
+   // Why this job goes without the step; only one the flow marks as optional. VI: Vì sao việc này không cần bước đó; chỉ với bước quy trình cho phép bỏ.
+   skip?: string;
+};
+// Kept by the app and drawn by it, so what the person agrees to is this and not how the PM tells it. Any change makes a new `rev` and a
+// new `hash`, and a yes to an older one is worth nothing.
+// VI: Do app giữ và app vẽ, nên người dùng đồng ý với đúng thứ này chứ không phải với lời PM kể. Đổi bất cứ gì cũng tạo `rev` và `hash` mới,
+// VI: và lời đồng ý cho bản cũ không còn giá trị.
+export type Plan = {
+   id: string;
+   rev: number;
+   // Over everything the person reads and everything that will run. VI: Tính trên mọi thứ người dùng đọc và mọi thứ sẽ chạy.
+   hash: string;
+   at: number;
+   task: RoomTask;
+   goal: string;
+   flow: string;
+   steps: PlanStep[];
+   // The files the PM expects to change: a guess, for finding jobs that meet (DTD-2430). VI: Các file PM dự kiến sẽ sửa: một phỏng đoán, để tìm việc đụng nhau (DTD-2430).
+   files: string[];
+   // The job it begins after. VI: Việc mà nó bắt đầu sau.
+   after?: string;
+   state: 'open' | 'agreed' | 'dropped';
+   job?: string;
+};
+// The card that was on the screen when the person wrote or pressed. A phone from before this sends none, so its words are no yes.
+// VI: Thẻ đang hiện trên màn hình lúc người dùng gõ hoặc bấm. Điện thoại bản trước không gửi, nên lời gõ từ đó không phải lời đồng ý.
+export type PlanShown = Pick<Plan, 'id' | 'rev' | 'hash'>;
+// The person's yes as the app took it down: the very words or the button, never what an agent says they said. It is used once.
+// VI: Lời đồng ý của người dùng do app ghi lại: đúng chữ đã gõ hoặc nút đã bấm, không bao giờ là điều agent nói họ đã nói. Chỉ dùng một lần.
+export type Consent = { plan: PlanShown; how: 'words' | 'button'; words?: string; by: string; device?: string; at: number };
+// What flow-pm.ts hands over once the person agreed, and the only way a job is led by the app: `FlowRuns.start` refuses one whose
+// consent is not for this very plan. VI: Thứ flow-pm.ts giao sang sau khi người dùng đồng ý, và là cách duy nhất để app dẫn một việc:
+// VI: `FlowRuns.start` từ chối khi lời đồng ý không dành cho đúng kế hoạch này.
+export type Agreed = { plan: Plan; flow: Flow; consent: Consent };
+
+/* ---- the team ---- */
+// A bot of the team: the first step of a kind is `code`, the second `code-2`, whatever a flow calls them.
+// VI: Một bot trong đội: bước đầu tiên của một loại là `code`, bước thứ hai là `code-2`, dù quy trình đặt tên gì.
+export type RoleId = string;
+// What the person set for it. `access` is the most a step of this bot may have, whatever the flow, the plan or the PM asks for; without
+// it that is the kind's own (KINDS). Only the window can write it, no phone and no `flowie` command.
+// VI: Những gì người dùng đặt cho nó. `access` là mức quyền cao nhất một bước của bot này được có, dù quy trình, kế hoạch hay PM xin gì; không
+// VI: đặt thì là mức của loại bước (KINDS). Chỉ cửa sổ ghi được, không phải điện thoại hay lệnh `flowie`.
+export type RoleSet = { agent?: AgentId; model?: string; access?: StepAccess };
+export type Team = Record<RoleId, RoleSet>;
+export type Role = { id: RoleId; kind: StepKind; name: Words; icon: string; what: string; agent?: AgentId; model?: string; access: StepAccess; jobs: string[] };
+
+export function roleOf(flow: Pick<Flow, 'steps'>, step: Pick<FlowStep, 'id' | 'kind'>): RoleId {
+   const at = flow.steps.filter(({ kind }) => kind === step.kind).findIndex(({ id }) => id === step.id);
+   return at > 0 ? `${step.kind}-${at + 1}` : step.kind;
+}
+
+/* ---- the room as it is shown ---- */
+// Two jobs that change the same files (DTD-2430). VI: Hai việc cùng sửa một số file (DTD-2430).
+export type Overlap = { job: string; task: RoomTask; files: string[] };
+export type Job = {
+   // The id of its run; one that waits has the id its run will get. VI: Mã lần chạy của nó; việc đang chờ có sẵn mã mà lần chạy sẽ nhận.
+   id: string;
+   task: RoomTask;
+   state: 'queue' | 'run' | 'ask' | 'paused' | 'broken' | 'done' | 'stopped';
+   // Paused by the person, or to make room for one they put first: that one goes on by itself. VI: Do người dùng tạm dừng, hay để nhường chỗ cho việc họ ưu tiên: khi đó nó tự chạy tiếp.
+   paused?: 'person' | 'room';
+   // Its place in the queue from 1, and why it cannot begin. VI: Thứ tự trong hàng chờ, từ 1, và vì sao chưa bắt đầu được.
+   place?: number;
+   after?: string;
+   problem?: Words;
+   flow: string;
+   // One for each step, in the order of the flow. VI: Mỗi bước một mục, theo thứ tự của quy trình.
+   steps: { id: string; role: RoleId; kind: StepKind; name: Words; state: StepState }[];
+   // What goes on now, and since when. VI: Đang làm gì, từ lúc nào.
+   now?: { step: string; role: RoleId; words: Words; since: number };
+   // What only the person answers, with `flow.answer`. VI: Điều chỉ người dùng trả lời được, bằng `flow.answer`.
+   asks: Ask[];
+   overlaps?: Overlap[];
+   branch?: string;
+   worktreeId?: string;
+   // Led by a chat of its own, as before the PM: the PM can stop it and no more. VI: Do một chat riêng dẫn, như trước khi có PM: PM chỉ dừng được nó.
+   lead?: string;
+   startedAt?: number;
+   endedAt?: number;
+};
+export type PmState = {
+   // No chat yet: the room was never opened. VI: Chưa có chat: phòng chưa từng được mở.
+   chatId?: string;
+   agent: AgentId;
+   model?: string;
+   state: 'new' | 'rest' | 'work' | 'limit' | 'failed';
+   // Out of usage: until when, and who could take over. VI: Hết hạn mức: tới khi nào, và ai thay được.
+   resetsAt?: number;
+   other?: AgentId;
+};
+// The whole of a room, and the only thing the window, the phone and the block of facts for the PM (`statusOf` in flow-pm.ts) are made
+// from, so all three say the same. VI: Toàn bộ một phòng, và là nguồn duy nhất cho cửa sổ, điện thoại và khối tình trạng gửi PM (`statusOf`
+// VI: trong flow-pm.ts), nên cả ba nói giống nhau.
+export type PmRoom = {
+   desk: string;
+   pm: PmState;
+   most: number;
+   team: Role[];
+   // Those still open. VI: Những kế hoạch còn đang mở.
+   plans: Plan[];
+   // What needs the person first, then what runs, what is paused, the queue, and the newest that ended.
+   // VI: Việc cần người dùng đứng đầu, rồi tới việc đang chạy, tạm dừng, hàng chờ, và những việc vừa kết thúc.
+   jobs: Job[];
+};
+
+/* ---- the journal of the room ---- */
+// What the window draws as one conversation, whichever chat of the PM it came from. Only ever added to; nothing is decided by it.
+// VI: Những gì cửa sổ vẽ thành một cuộc trò chuyện liền mạch, dù đến từ chat nào của PM. Chỉ ghi thêm; không gì được quyết định dựa vào nó.
+export type RoomLine = { n: number; at: number } & (
+   | { kind: 'say'; text: string; files?: number; by?: string }
+   | { kind: 'said'; text: string }
+   | { kind: 'plan'; plan: Plan }
+   // How a plan ended. VI: Một kế hoạch đã kết thúc ra sao.
+   | { kind: 'plan-end'; plan: string; how: 'agreed' | 'dropped' | 'changed'; consent?: Pick<Consent, 'how' | 'words' | 'by'> }
+   | { kind: 'job'; job: string; task: RoomTask; what: 'began' | 'waits' | 'paused' | 'on' | 'done' | 'stopped' | 'merged' }
+   | { kind: 'ask'; job: string; ask: Ask }
+   | { kind: 'answer'; job: string; ask: string; label?: Words; by: string }
+   // Something Flowie itself did, such as starting a bot again. VI: Điều chính Flowie đã làm, như cho một bot chạy lại.
+   | { kind: 'note'; words: Words; job?: string }
+);
+
+/* ---- calls ---- */
+// What the window may ask of the daemon about rooms, beside the `flow.` calls that stay as they are. The daemon tells of every change with
+// `flow:changed`. No `flowie` command and no phone reaches these. The arguments are in `api.pm` (ai-ui/api.ts).
+// VI: Những gì cửa sổ được hỏi daemon về phòng, bên cạnh các lệnh `flow.` vẫn giữ nguyên. Daemon báo mọi thay đổi bằng `flow:changed`. Lệnh
+// VI: `flowie` và điện thoại không tới được. Tham số nằm ở `api.pm` (ai-ui/api.ts).
+export const PM_CALLS = [
+   'pm.rooms',
+   'pm.log',
+   // The chat of the PM: made on the first visit, written to, and given to another agent. VI: Chat của PM: tạo ở lần vào đầu tiên, nhắn, và đổi agent.
+   'pm.open',
+   'pm.send',
+   'pm.choose',
+   // The buttons on the card of a plan. VI: Các nút trên thẻ kế hoạch.
+   'pm.agree',
+   'pm.drop',
+   // The panel of the team. VI: Bảng Đội.
+   'pm.team',
+   // The same as the PM's words below, by a button. VI: Giống lời của PM ở dưới, bằng nút.
+   'pm.pause',
+   'pm.resume',
+   'pm.first',
+] as const;
+// What the PM's chat may run without a question, each a plain `flowie` command. None says that the person agreed, answers a question of a
+// job, or sets access. `<job>` is a task's id such as KV-140, or the id of a job.
+// VI: Những gì chat PM được chạy mà không phải hỏi, mỗi mục là một lệnh `flowie` thường. Không lệnh nào nói rằng người dùng đã đồng ý, trả lời
+// VI: thay câu hỏi của một việc, hay đặt quyền. `<job>` là mã task như KV-140, hoặc mã của việc.
+export const PM_COMMANDS = {
+   'room show': 'flowie room show',
+   'job show': 'flowie job show <job>',
+   'job tell': 'flowie job tell <job> --step <step> --text "<what the person wants changed>"',
+   'job pause': 'flowie job pause <job>',
+   'job resume': 'flowie job resume <job>',
+   'job first': 'flowie job first <job>',
+   'plan propose': 'flowie plan propose --task "<id or words>" --goal "<what will be done>" [--flow "<name>"] --brief "<step>: <what it does>"... [--skip "<step>: <why>"]... [--file "<path>"]... [--after <job>]',
+   'plan drop': 'flowie plan drop <plan>',
+} as const;

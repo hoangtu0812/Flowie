@@ -1,0 +1,71 @@
+// Rooms of a PM (ai/flow-plan.ts) with made-up tasks, one for each state a screen has to show, so the screen can be written and tested
+// before the daemon answers `pm.rooms`. Nothing in the app imports this file; every name and number in it is invented.
+// VI: Các phòng PM (ai/flow-plan.ts) với task bịa, mỗi phòng một trạng thái mà màn hình phải hiện, để viết và thử màn hình trước khi daemon trả
+// VI: lời `pm.rooms`. Không file nào của app nạp file này; mọi tên và số trong đây đều là bịa.
+import { KINDS, nameOf, type StepKind, type Words } from '../src/ai/flow';
+import type { Ask, StepState } from '../src/ai/flow-runs';
+import type { Job, Plan, PmRoom, Role, RoomLine } from '../src/ai/flow-plan';
+
+const NOW = Date.UTC(2026, 11, 31, 3, 0);
+const ago = (minutes: number) => NOW - minutes * 60_000;
+const w = (vi: string, en: string): Words => ({ vi, en });
+const role = (id: string, kind: StepKind, more: Partial<Role> = {}): Role => ({ id, kind, name: nameOf({ kind, name: '' }), icon: KINDS[kind].icon, what: KINDS[kind].what.vi, agent: KINDS[kind].agent, access: KINDS[kind].access, jobs: [], ...more });
+const team = [role('ba', 'ba'), role('code', 'code'), role('code-2', 'code', { name: w('Code 2', 'Code 2'), agent: 'codex' }), role('rc', 'rc'), role('test', 'test'), role('dep', 'dep')];
+
+const SHORT: [string, StepKind][] = [['c1', 'code'], ['rc', 'rc'], ['g1', 'gate'], ['dep', 'dep']];
+const steps = (...states: StepState[]): Job['steps'] => SHORT.map(([id, kind], at) => ({ id, role: kind, kind, name: nameOf({ kind, name: '' }), state: states[at] ?? 'idle' }));
+const job = (id: string, title: string, more: Partial<Job>): Job => ({ id: `job-${id}`, task: { identifier: `KV-${id}`, title }, state: 'run', flow: 'Đường ngắn', steps: steps('run'), asks: [], startedAt: ago(30), ...more });
+const doing = (step: string, by: string, vi: string, en: string, minutes: number): Job['now'] => ({ step, role: by, words: w(vi, en), since: ago(minutes) });
+
+const deploy: Ask = {
+   id: 'ask-1', at: ago(3), step: 'g1', why: 'gate', commit: '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567', deploy: true,
+   title: w('Cho deploy KV-131?', 'Deploy KV-131?'),
+   text: w('Commit 4f1c2aa. Chỉ bạn bấm được nút này; agent không tự duyệt được.', 'Commit 4f1c2aa. Only you can press this; no agent can approve it.'),
+   facts: [{ ok: true, words: w('Review code: đạt ở 4f1c2aa', 'Code review: passed at 4f1c2aa') }, { ok: false, words: w('Quy trình này không có review bảo mật', 'This flow has no security review') }],
+   options: [{ id: 'yes', main: true, label: w('Cho deploy', 'Deploy') }, { id: 'pr', label: w('Chỉ mở pull request', 'Only open the pull request') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }],
+};
+const limit: Ask = {
+   id: 'ask-2', at: ago(8), step: 'c1', why: 'limit', title: w('Code hết hạn mức. Ai làm tiếp?', 'Code is out of usage. Who goes on?'), text: w('Phần đã làm còn nguyên trong worktree.', 'What was done is still in the worktree.'), facts: [],
+   options: [{ id: 'agent:codex', main: true, label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'wait', label: w('Chờ tới 14:00', 'Wait until 14:00') }],
+};
+const rounds: Ask = {
+   id: 'ask-3', at: ago(5), step: 'c1', why: 'rounds', title: w('Đã 3 vòng mà chưa đạt. Làm gì tiếp?', '3 rounds and still not good enough. What next?'), text: w('Review code vẫn chưa đạt.', 'Code review is still not satisfied.'), facts: [], said: 'Đơn đổi trả bị đếm hai lần (orders/total.ts:41).',
+   options: [{ id: 'more', main: true, label: w('Cho Code thêm một vòng', 'One more round for Code') }, { id: 'me', label: w('Tôi tự xử lý', 'I will deal with it') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }],
+};
+
+export const plan = (id: string, title: string, more: Partial<Plan> = {}): Plan => ({
+   id: `plan-${id}`, rev: 1, hash: `hash-${id}-1`, at: ago(2), task: { identifier: `KV-${id}`, title }, goal: 'Thêm bộ lọc theo ngày vào trang Đơn hàng, giữ bộ lọc khi tải lại trang.', flow: 'Đường ngắn',
+   steps: SHORT.map(([step, kind]) => ({ id: step, kind, name: nameOf({ kind, name: '' }), agent: KINDS[kind].agent, access: KINDS[kind].access, brief: kind === 'gate' ? '' : 'Đọc trang Đơn hàng rồi làm theo phạm vi đã nêu.' })),
+   files: ['src/orders/list.tsx', 'src/orders/filter.ts'], state: 'open', ...more,
+});
+const room = (more: Partial<PmRoom>): PmRoom => ({ desk: 'repo::C:/work/shop', pm: { chatId: 'pm-chat', agent: 'claude', state: 'rest' }, most: 2, team, plans: [], jobs: [], ...more });
+
+const working = [
+   job('140', 'Bảng phí giao hàng theo vùng', { now: doing('c1', 'code', 'Đang sửa file', 'Changing files', 12), branch: 'kv-140-fee' }),
+   job('131', 'Khách huỷ được đơn trước khi giao', { steps: steps('done', 'run'), now: doing('rc', 'rc', 'Đang đọc lại phần huỷ đơn', 'Reading the cancelling again', 4), branch: 'kv-131-cancel' }),
+   job('152', 'Lọc đơn theo ngày', { state: 'queue', place: 1, steps: steps('idle'), startedAt: undefined }),
+];
+export const ROOMS = {
+   first: room({ pm: { agent: 'claude', state: 'new' } }),
+   working: room({ jobs: working }),
+   plan: room({ plans: [plan('152', 'Lọc đơn theo ngày')], jobs: working.slice(0, 1) }),
+   twoPlans: room({ plans: [plan('152', 'Lọc đơn theo ngày'), plan('147', 'Trang đơn hàng mở chậm', { goal: 'Tải đơn theo trang, 50 đơn mỗi lần.' })] }),
+   approve: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'ask', steps: steps('done', 'done', 'ask'), asks: [deploy], branch: 'kv-131-cancel' }), working[0]!] }),
+   trouble: room({ jobs: [job('140', 'Bảng phí giao hàng theo vùng', { state: 'ask', steps: steps('limit'), asks: [limit] }), job('147', 'Trang đơn hàng mở chậm', { state: 'ask', steps: steps('ask', 'fail'), asks: [rounds] })] }),
+   pmLimit: room({ pm: { chatId: 'pm-chat', agent: 'claude', state: 'limit', resetsAt: NOW + 3_600_000, other: 'codex' }, jobs: working }),
+   paused: room({ jobs: [job('152', 'Lọc đơn theo ngày', { now: doing('c1', 'code', 'Đang thêm bộ lọc', 'Adding the filter', 2) }), job('147', 'Trang đơn hàng mở chậm', { state: 'paused', paused: 'room' }), job('131', 'Khách huỷ được đơn trước khi giao', { state: 'paused', paused: 'person', steps: steps('done', 'idle') })] }),
+   // Two jobs that meet, one that begins after another, and one led by its own chat as before the PM.
+   // VI: Hai việc đụng nhau, một việc bắt đầu sau việc khác, và một việc do chat riêng dẫn như trước khi có PM.
+   mixed: room({ most: 3, jobs: [{ ...working[0]!, overlaps: [{ job: 'job-131', task: working[1]!.task, files: ['src/orders/total.ts'] }] }, working[1]!, job('128', 'Đổi mẫu hoá đơn', { lead: 'old-lead', flow: 'Đầy đủ' }), job('155', 'Gửi mail khi huỷ đơn', { state: 'queue', place: 1, after: 'job-131', steps: steps('idle'), startedAt: undefined })] }),
+} satisfies Record<string, PmRoom>;
+
+export const JOURNAL: RoomLine[] = [
+   { n: 1, at: ago(40), kind: 'say', text: 'KV-152 làm thế nào?' },
+   { n: 2, at: ago(39), kind: 'said', text: 'Việc này chỉ chạm trang Đơn hàng. Kế hoạch ở thẻ dưới, bạn xem rồi nói “làm đi”.' },
+   { n: 3, at: ago(39), kind: 'plan', plan: plan('152', 'Lọc đơn theo ngày') },
+   { n: 4, at: ago(38), kind: 'say', text: 'làm đi' },
+   { n: 5, at: ago(38), kind: 'plan-end', plan: 'plan-152', how: 'agreed', consent: { how: 'words', words: 'làm đi', by: 'desktop' } },
+   { n: 6, at: ago(38), kind: 'job', job: 'job-152', task: { identifier: 'KV-152', title: 'Lọc đơn theo ngày' }, what: 'began' },
+   { n: 7, at: ago(12), kind: 'note', job: 'job-152', words: w('Review bị ngắt, Flowie đã cho chạy lại.', 'The review was cut off, Flowie started it again.') },
+   { n: 8, at: ago(3), kind: 'ask', job: 'job-131', ask: deploy },
+];

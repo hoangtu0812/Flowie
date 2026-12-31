@@ -10,5 +10,5 @@
       "skipLibCheck": true,
       "noEmit": true
    },
-   "include": ["src/ai-ui", "src/ai/types.ts", "src/css.d.ts"]
+   "include": ["src/ai-ui", "src/ai/types.ts", "src/css.d.ts", "test/pm-room-sample.ts"]
 }

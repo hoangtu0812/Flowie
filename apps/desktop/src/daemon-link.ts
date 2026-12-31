@@ -13,6 +13,7 @@ import { app, safeStorage } from 'electron';
 import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
+import { PM_CALLS } from './ai/flow-plan';
 import type { BrowserAccess } from './ai/local-page';
 import { currentEvent, currentRecord, keepsAutomations, OLD_METHODS, oldTalk } from './ai/old-bots';
 import type { Spawned, SpawnOptions } from './ai/pty';
@@ -652,7 +653,7 @@ export function mobileOf(daemon: Daemon) {
 export type PaneMobile = ReturnType<typeof mobileOf>;
 
 // The daemon's own methods the pane may call, beside chats, terminals and phones. VI: Các method riêng của daemon mà pane được gọi, ngoài chat, terminal và điện thoại.
-const PANE_METHODS = new Set([
+const PANE_METHODS = new Set<string>([
    'agents.models',
    'automations.list',
    'automations.damaged',
@@ -692,6 +693,8 @@ const PANE_METHODS = new Set([
    'flow.next',
    'flow.unqueue',
    'flow.most',
+   // The room of a project's PM (DTD-2423). VI: Phòng PM của một dự án (DTD-2423).
+   ...PM_CALLS,
 ]);
 export function callsOf(daemon: Daemon) {
    return {

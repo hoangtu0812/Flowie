@@ -85,6 +85,7 @@ import type { Proposal } from '../ai/flow-propose';
 import type { FlowEntry } from '../ai/flow-log';
 import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
+import type { PmRoom, RoleId, RoleSet, RoomLine, PlanShown } from '../ai/flow-plan';
 import type { Pm, SavedFlows } from '../ai/flow-saved';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
@@ -221,6 +222,21 @@ export const api = {
       onChange: (listen: () => void) => ipcRenderer.on('flow:changed', () => listen()),
       // A phone saved the flows of a project. VI: Một điện thoại vừa lưu các quy trình của một dự án.
       onSaved: (listen: () => void) => ipcRenderer.on('flow:saved', () => listen()),
+   },
+   // The room of a project's PM (DTD-2423): what each call does is in ai/flow-plan.ts. VI: Phòng PM của một dự án (DTD-2423): mỗi lệnh làm gì xem ở ai/flow-plan.ts.
+   pm: {
+      rooms: () => call<PmRoom[]>('daemon:call', 'pm.rooms'),
+      log: (desk: string, after: number) => call<RoomLine[]>('daemon:call', 'pm.log', desk, after),
+      open: (desk: string) => call<{ chatId: string }>('daemon:call', 'pm.open', desk),
+      // `shown`: the plan on the screen while the person wrote, when exactly one is open. VI: `shown`: kế hoạch đang hiện lúc người dùng gõ, khi chỉ có đúng một cái đang mở.
+      send: (desk: string, text: string, files: string[], shown?: PlanShown) => call<void>('daemon:call', 'pm.send', desk, text, files, shown),
+      choose: (desk: string, agent: AgentId, model?: string) => call<void>('daemon:call', 'pm.choose', desk, agent, model),
+      agree: (desk: string, shown: PlanShown) => call<void>('daemon:call', 'pm.agree', desk, shown),
+      drop: (desk: string, plan: string) => call<void>('daemon:call', 'pm.drop', desk, plan),
+      team: (desk: string, role: RoleId, set: RoleSet) => call<void>('daemon:call', 'pm.team', desk, role, set),
+      pause: (desk: string, job: string) => call<void>('daemon:call', 'pm.pause', desk, job),
+      resume: (desk: string, job: string) => call<void>('daemon:call', 'pm.resume', desk, job),
+      first: (desk: string, job: string) => call<void>('daemon:call', 'pm.first', desk, job),
    },
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
    asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('daemon:call', 'orch.person', command, options, coordinator),
