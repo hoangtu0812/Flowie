@@ -584,6 +584,7 @@ export function Chat({
    agent,
    told,
    strip,
+   closed,
 }: {
    hostId: string;
    chatId: string;
@@ -592,6 +593,8 @@ export function Chat({
    // Hears where the chat works, and what stands over the message box about it. VI: Nghe chat đang làm ở đâu, và phần nói về điều đó nằm trên ô nhập.
    told?: (state: MoveState) => void;
    strip?: ReactNode;
+   // Its folder is gone, so it can only be read. VI: Thư mục của nó đã mất nên chỉ còn đọc được.
+   closed?: boolean;
 }) {
    const { colors } = useColors();
    const [records, setRecords] = useState<Record[]>([]);
@@ -1187,7 +1190,7 @@ export function Chat({
                )}
                {state && <SwitchNote state={state} configure={configure} />}
                {strip}
-               <Composer
+               {(!closed || working) && <Composer
                   value={text}
                   onChange={setText}
                   send={send}
@@ -1200,7 +1203,7 @@ export function Chat({
                   {...mentions}
                   tools={state && <ChatChips state={state} show={setMenu} />}
                   hold={!!menu || choosing || savedOpen}
-               />
+               />}
                <SavedSheet
                   open={savedOpen}
                   close={() => setSavedOpen(false)}

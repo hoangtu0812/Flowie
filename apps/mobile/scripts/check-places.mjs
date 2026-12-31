@@ -125,6 +125,15 @@ assert.equal(desksOf('h', { ...view, desks: undefined, workers: undefined, workt
    assert.deepEqual([deskAt(messy, 'a::/x'), deskAt(messy, 'z::/z'), deskAt({}, 'a::/x')], ['s::/s', 'z::/z', 'a::/x']);
    assert.deepEqual([whereAt(messy, 's::/fix'), whereAt(messy, 'desk'), whereAt(messy, 'nowhere'), whereAt({ ...messy, projects: undefined }, 's::/fix')], [{ before: 'Shop', branch: 'web · fix', pr: 7 }, { before: 'Shared desk' }, undefined, undefined]);
    assert.equal(whereWords(undefined, 'fix'), 'fix');
+   // Two at work in one folder are told of each other; not a worker and its lead, one that rests, or a chat elsewhere. VI: Hai bên cùng làm trong một thư mục
+   // VI: thì được báo về nhau; không báo worker và chat chính của nó, bên đang nghỉ, hay chat ở nơi khác.
+   const crowd = (workers) => {
+      const tabs = [chat('p1', 'one', { status: 'working', label: 'One' }), chat('p2', 'two', { status: 'waiting', label: 'Two' }), chat('p3', 'rests', {})];
+      const all = rowsOf(desksOf('h', { ...messy, workers, worktrees: [tree('s', 'main', { tabs }), tree('s', 'fix', { tabs: [chat('p4', 'away', { status: 'working' })] })] }));
+      return Object.fromEntries(all.map(({ chatId, near }) => [chatId, near?.title]));
+   };
+   assert.deepEqual(crowd({}), { one: 'Two', two: 'One', rests: undefined, away: undefined });
+   assert.deepEqual(crowd({ two: { coordinator: 'One', chatId: 'one' } }), { one: undefined, two: undefined, rests: undefined, away: undefined });
    // Nothing open anywhere, and a computer that names no desk at all. VI: Không mở gì ở đâu, và máy tính không nêu bàn nào.
    const bare = messy.worktrees.map((one) => ({ ...one, tabs: [] }));
    assert.deepEqual(desksOf('h', { ...messy, desks: {}, worktrees: bare }).map(({ id, repos, cards }) => [id, repos, cards.length]), [['desk', [], 0]]);

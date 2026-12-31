@@ -1935,7 +1935,11 @@ function serve(home: string, appKey: string, pipe: string) {
                const repo = savedWorkspace().repos!.find(({ id }) => id === worktreeId.split('::')[0])!;
                const bases = async () => phoneBranches(root, repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path)));
                if (method === 'mobile.branches') return bases();
-               const create = (request: object) => ask('worktree.create', [{ from: worktreeId, ...request }]) as Promise<{ id: string; path: string; branch: string; setup?: string }>;
+               const create = async (request: object) => {
+                  const made = (await ask('worktree.create', [{ from: worktreeId, ...request }])) as { id: string; path: string; branch: string; setup?: string };
+                  gone.back(pathOf(made.id));
+                  return made;
+               };
                // Until the app says its files are copied and its command ended, or is closed and so says nothing more. VI: Tới khi app báo đã chép xong
                // VI: file và lệnh đã kết thúc, hoặc app đã đóng nên không còn báo gì.
                const ready = async ({ id, setup }: { id: string; setup?: string }) => {

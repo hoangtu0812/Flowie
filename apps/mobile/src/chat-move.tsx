@@ -12,7 +12,7 @@ import { LostAnswer } from './link';
 import { DESK, groupOf, isBranchName, problemText, repoOf, rowsOf, tabTitle, whereAt, wordsBranch } from './places';
 import { useDesks } from './desks';
 import { Pressable } from './press';
-import type { PhoneMisfit, PhoneMoveDone, PhoneMoveFile, PhoneMoveLook, PhoneMovePlace, PhoneNewWorktree } from './protocol';
+import type { PhoneBranches, PhoneMisfit, PhoneMoveDone, PhoneMoveFile, PhoneMoveLook, PhoneMovePlace, PhoneNewWorktree } from './protocol';
 import { call, callOnce, navigate, newOnce, openTab, refresh, toast, useStore } from './store';
 import { Text, TextInput } from './text';
 import { MONO, useColors } from './theme';
@@ -30,8 +30,10 @@ type Target = { id?: string; branch: string };
 type Asked = { count: number; to?: Target; misfits?: PhoneMisfit[] };
 
 const UNDO_MS = 12_000;
+// Chats the person lets work beside another in one folder, until the app closes. VI: Các chat người dùng cho làm chung một thư mục với chat khác, tới khi app đóng.
+const together = new Set<string>();
 
-export function useMove({ hostId, chatId, worktreeId, title, before }: { hostId: string; chatId?: string; worktreeId: string; title: string; before?: string }) {
+export function useMove({ hostId, chatId, worktreeId, title, before, near }: { hostId: string; chatId?: string; worktreeId: string; title: string; before?: string; near?: { chatId?: string; title: string } }) {
    const { colors } = useColors();
    const view = useStore((state) => state.homes[hostId]);
    const [state, setState] = useState<MoveState>({});
@@ -68,6 +70,7 @@ export function useMove({ hostId, chatId, worktreeId, title, before }: { hostId:
    if (!chatId || !where?.branch) return { at, told: setState };
    const main = view!.projects!.flatMap(({ repos }) => repos).find(({ id }) => id === repoOf(at))?.main;
    const { stuck } = state;
+   const beside = near && !state.next && !together.has(`${hostId} ${chatId} ${at}`) ? near : undefined;
    const small = { small: true as const };
    const strip = state.moving ? (
       <Strip>
@@ -94,18 +97,7 @@ export function useMove({ hostId, chatId, worktreeId, title, before }: { hostId:
          <Words>{stuck.files?.length ? t('The changes in {0} cannot go there.', pathsOf(stuck.files)) : saidOf(stuck.said)}</Words>
       </Strip>
    ) : tree?.gone ? (
-      <Strip
-         bad
-         buttons={
-            <>
-               {main && main !== at && <Button {...small} variant="primary" label={t('Go on in {0}', branchAt(main))} onPress={() => ask({ id: main, branch: branchAt(main) })} />}
-               <Button {...small} variant="secondary" label={t('Choose another branch')} onPress={() => ask()} />
-            </>
-         }
-      >
-         <Words bold>{t('The worktree of this chat is gone.')}</Words>
-         <Words>{t('You can still read it. To go on, choose where the chat works.')}</Words>
-      </Strip>
+      <GoneStrip hostId={hostId} at={at} main={main !== at ? main : undefined} mainBranch={main && branchAt(main)} ask={ask} />
    ) : moved && moved === at ? (
       <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 14, paddingRight: 4, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <View style={{ flex: 1 }}><Words>{t('“{0}” now works on {1}', title, branchAt(moved))}</Words></View>
@@ -126,12 +118,26 @@ export function useMove({ hostId, chatId, worktreeId, title, before }: { hostId:
          )}
          <IconButton name="X" size={18} label={t('Close')} onPress={() => setMoved(undefined)} />
       </View>
+   ) : beside ? (
+      <BesideStrip
+         hostId={hostId}
+         chatId={chatId}
+         at={at}
+         branch={where.branch}
+         near={beside}
+         own={() => ask({ branch: wordsBranch(title) || `chat-${chatId.slice(0, 6)}` })}
+         allow={() => {
+            together.add(`${hostId} ${chatId} ${at}`);
+            setState((now) => ({ ...now }));
+         }}
+      />
    ) : undefined;
    return {
       at,
+      gone: !!tree?.gone,
       told: setState,
       strip,
-      tag: <BranchTag before={before ?? where.before} branch={where.branch} own={at !== main} gone={!!tree?.gone} next={state.next && branchAt(state.next.to)} press={() => ask()} />,
+      tag: <BranchTag before={before ?? where.before} branch={where.branch} own={at !== main} gone={!!tree?.gone} shared={!!near} next={state.next && branchAt(state.next.to)} press={() => ask()} />,
       sheet: <MoveSheet key={asked.count} hostId={hostId} chatId={chatId} title={title} at={at} here={where.branch} pr={where.pr} isMain={at === main} gone={!!tree?.gone} next={state.next && branchAt(state.next.to)} asked={asked} open={open} close={() => setOpen(false)} />,
    };
 }
@@ -141,6 +147,88 @@ const saidOf = (said = '') => {
    const [vi, en = vi] = said.split('\n');
    return say({ vi, en });
 };
+
+// The chat can be read but not go on: its folder was deleted. Its branch is most often still there, as Flowie names the folder after it.
+// VI: Chat đọc được nhưng không làm tiếp được: thư mục của nó đã bị xoá. Nhánh của nó thường vẫn còn, vì Flowie đặt tên thư mục theo nhánh.
+function GoneStrip({ hostId, at, main, mainBranch, ask }: { hostId: string; at: string; main?: string; mainBranch?: string; ask: (to?: Target) => void }) {
+   const online = useStore((state) => state.status[hostId] === 'online');
+   const [branch, setBranch] = useState<string>();
+   const [busy, setBusy] = useState(false);
+   // Asked again after the connection dropped, it is the same request. VI: Hỏi lại sau khi mất kết nối thì vẫn là cùng một yêu cầu.
+   const once = useRef<string>(undefined);
+   const folder = at.split(/[\\/]/).at(-1)!;
+   useEffect(() => {
+      if (!main || !online) return;
+      let mine = true;
+      call<PhoneBranches>(hostId, 'mobile.branches', main).then(({ names }) => mine && setBranch(names.find((name) => name === folder) ?? names.find((name) => name.split('/').at(-1) === folder)), () => {});
+      return () => void (mine = false);
+   }, [main, online, folder]);
+   const again = async () => {
+      setBusy(true);
+      once.current ??= newOnce();
+      try {
+         const made = await callOnce<PhoneNewWorktree>(hostId, once.current, 'mobile.newWorktree', main, { branch, again: true });
+         once.current = undefined;
+         refresh(hostId, 0);
+         // In the old folder it is where the chat works already. VI: Nằm đúng thư mục cũ thì đó chính là nơi chat đang làm.
+         if (made.worktreeId === at) toast(t('The worktree of {0} is back', made.branch));
+         else ask({ id: made.worktreeId, branch: made.branch });
+      } catch (cause) {
+         if (!(cause instanceof LostAnswer)) once.current = undefined;
+         toast(problemText(cause));
+      } finally {
+         setBusy(false);
+      }
+   };
+   return (
+      <Strip
+         bad
+         buttons={
+            <>
+               {!!main && <Button small variant="primary" disabled={busy || !online} label={t('Go on in {0}', mainBranch!)} onPress={() => ask({ id: main, branch: mainBranch! })} />}
+               {branch ? <Button small variant="secondary" busy={busy} disabled={!online} label={t('Bring the branch back')} onPress={() => void again()} /> : <Button small variant="secondary" label={t('Choose another branch')} onPress={() => ask()} />}
+            </>
+         }
+      >
+         <Words bold>{t('The worktree of this chat is gone.')}</Words>
+         <Words>{t('You can still read it. To go on, choose where the chat works.')}</Words>
+      </Strip>
+   );
+}
+
+// Another agent is at work in the same folder; once both have written one file, that file is named. VI: Có agent khác đang làm trong cùng thư mục; khi cả
+// VI: hai đã ghi cùng một file thì nêu tên file đó.
+function BesideStrip({ hostId, chatId, at, branch, near, own, allow }: { hostId: string; chatId: string; at: string; branch: string; near: { chatId?: string; title: string }; own: () => void; allow: () => void }) {
+   // Asked again when what is not committed there changes. VI: Hỏi lại khi phần chưa commit ở đó thay đổi.
+   const changed = useGit(hostId, at, true);
+   const [both, setBoth] = useState<PhoneMoveFile[]>([]);
+   useEffect(() => {
+      if (!near.chatId) return setBoth([]);
+      let mine = true;
+      call<PhoneMoveLook>(hostId, 'mobile.moveLook', chatId).then(({ files }) => mine && setBoth(files.filter((file) => file.mine && file.others.includes(near.chatId!))), () => {});
+      return () => void (mine = false);
+   }, [near.chatId, changed]);
+   const move = <Button small variant="primary" label={t('Move this chat to its own branch')} onPress={own} />;
+   return both.length ? (
+      <Strip
+         bad
+         buttons={
+            <>
+               {move}
+               <Button small variant="secondary" label={t('See the changes')} onPress={() => navigate({ name: 'changes', hostId, worktreeId: at, chatId })} />
+               <Button small variant="secondary" label={t('Stop “{0}”', near.title)} onPress={() => void call(hostId, 'chat.stop', near.chatId).catch((cause) => toast(problemText(cause)))} />
+            </>
+         }
+      >
+         <Words bold>{t('Both agents changed {0}.', pathsOf(both))}</Words>
+         <Words>{t('Look before you commit: both parts are in the same file.')}</Words>
+      </Strip>
+   ) : (
+      <Strip buttons={<>{move}<Button small variant="secondary" label={t('Work side by side')} onPress={allow} /></>}>
+         <Words>{t('“{0}” is also at work on {1}. The two can write over each other.', near.title, branch)}</Words>
+      </Strip>
+   );
+}
 
 function Words({ bold, children }: { bold?: boolean; children: string }) {
    const { colors } = useColors();
@@ -158,20 +246,20 @@ function Strip({ bad, buttons, children }: { bad?: boolean; buttons?: ReactNode;
 }
 
 // The branch under a chat's name. In a tile the bar above names the project. VI: Nhánh dưới tên chat. Trong ô thì thanh phía trên đã nêu dự án.
-function BranchTag({ before, branch, own, gone, next, press }: { before: string; branch: string; own: boolean; gone: boolean; next?: string; press: () => void }) {
+function BranchTag({ before, branch, own, gone, shared, next, press }: { before: string; branch: string; own: boolean; gone: boolean; shared: boolean; next?: string; press: () => void }) {
    const { colors } = useColors();
    const tile = useContext(InTile);
-   const ink = gone ? colors.error : colors.text;
+   const ink = gone ? colors.error : shared ? colors.attention : colors.text;
    return (
       <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
          {!(tile && !tile.page) && <Text numberOfLines={1} style={{ flexShrink: 1, maxWidth: '45%', fontSize: 13, lineHeight: 18, color: colors.muted }}>{before}</Text>}
          <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t('Branch {0}', next ? `${branch}, ${t('moves to {0} when this turn ends', next)}` : branch)}
+            accessibilityLabel={t('Branch {0}', next ? `${branch}, ${t('moves to {0} when this turn ends', next)}` : shared ? `${branch}, ${t('another agent works there too')}` : branch)}
             accessibilityHint={t('Look at it or change it')}
             hitSlop={{ top: 10, bottom: 10, left: 4, right: 8 }}
             onPress={press}
-            style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 26, paddingHorizontal: 8, borderRadius: 8, backgroundColor: gone ? colors.error + '1f' : own ? colors.link + '1f' : colors.subtle }}
+            style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 26, paddingHorizontal: 8, borderRadius: 8, backgroundColor: gone ? colors.error + '1f' : shared ? colors.attention + '1f' : own ? colors.link + '1f' : colors.subtle }}
          >
             <Icon name={gone ? 'CircleAlert' : next ? 'Timer' : 'GitBranch'} size={13} color={ink} />
             <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: ink }}>{next ? `→ ${next}` : branch}</Text>

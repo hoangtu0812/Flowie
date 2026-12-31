@@ -509,6 +509,47 @@ test('the phone pushes while the computer lets it, and makes a worktree with an 
    }
 });
 
+// A chat and its branch (DTD-2403), through the real app: made for it, left and come back to, and its folder made again. VI: Chat và nhánh của nó
+// VI: (DTD-2403), qua app thật: được tạo cho nó, rời đi rồi quay lại, và thư mục được tạo lại.
+test('the phone starts a chat on a branch of its own, moves it with a file, takes that back, and brings a lost folder back', async () => {
+   const home = () => paired.call('mobile.home', undefined, { desks: true, projects: true });
+   const main = (await home()).projects.flatMap(({ repos }) => repos).find(({ id }) => id === 'acme').main;
+   const folderOf = (id) => id.slice(id.indexOf('::') + 2);
+   const made = await paired.call('mobile.newWorktree', main, { name: 'Phone branch', kind: 'claude', message: 'where are you' });
+   assert.deepEqual([made.unsent, made.worktreeId === main], [undefined, false]);
+   const own = folderOf(made.worktreeId);
+   const place = async () => (await home()).worktrees.find(({ tabs }) => tabs.some(({ chatId }) => chatId === made.chatId))?.id;
+   const says = async (words) => JSON.stringify((await paired.call('chat.open', made.chatId, made.worktreeId, 'claude')).records).includes(words);
+   await until('the answer from its own folder', () => says(`In ${own.replaceAll('\\', '/')} now.`));
+   const look = () => paired.call('mobile.moveLook', made.chatId);
+   await until('the turn to end', async () => !(await look()).busy);
+
+   // The name of a file that may hold secrets is not told, and it does not go along. VI: Tên file có thể chứa bí mật không được nói ra, và nó không đi theo.
+   await writeFile(join(own, 'notes.txt'), 'from the phone');
+   await writeFile(join(own, '.env'), 'KEY=1');
+   const { files, hidden, places } = await look();
+   assert.deepEqual([files.map(({ path }) => path), hidden, places.some(({ id }) => id === main)], [['notes.txt'], 1, true]);
+   const go = (how) => paired.call('chat.move', made.chatId, { to: main, seen: ['notes.txt'], message: 'Phone branch', ...how }, false);
+   assert.deepEqual(await go({ keep: 'take', files: ['notes.txt'] }), {});
+   await until('the chat in the main folder', async () => (await place()) === main);
+   assert.deepEqual([join(folderOf(main), 'notes.txt'), join(own, 'notes.txt'), join(own, '.env'), join(folderOf(main), '.env')].map(existsSync), [true, false, true, false]);
+   await paired.call('chat.moveUndo', made.chatId);
+   await until('the chat back on its branch', async () => (await place()) === made.worktreeId);
+   assert.deepEqual([existsSync(join(folderOf(main), 'notes.txt')), await readFile(join(own, 'notes.txt'), 'utf8')], [false, 'from the phone']);
+
+   assert.deepEqual(await go({ keep: 'leave', files: [] }), {});
+   await until('the chat in the main folder again', async () => (await place()) === main);
+   await paired.call('chat.message', made.chatId, 'where are you');
+   await until('the answer from the main folder', () => says(`In ${folderOf(main).replaceAll('\\', '/')} now.`));
+
+   await rm(own, { recursive: true, maxRetries: 20, retryDelay: 200 });
+   await assert.rejects(paired.call('mobile.newWorktree', main, { branch: 'never-made', again: true }), /is gone/);
+   const back = await paired.call('mobile.newWorktree', main, { branch: made.branch, again: true });
+   assert.deepEqual([back.worktreeId, git(own, 'branch', '--show-current')], [made.worktreeId, made.branch]);
+   const tab = (await home()).worktrees.find(({ id }) => id === main).tabs.find(({ chatId }) => chatId === made.chatId);
+   await paired.call('mobile.closeTab', main, tab.id);
+});
+
 // A real shell at the phone's size (DTD-2139), and the tile on the computer meanwhile. VI: Shell thật ở cỡ của điện thoại (DTD-2139), và ô trên máy tính trong lúc đó.
 test('a terminal has the size of the phone that shows it, says so on the computer, and gets its own back', async () => {
    const { ptyId } = paired.shell;

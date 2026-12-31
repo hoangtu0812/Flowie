@@ -376,11 +376,11 @@ export const placeName = (tree: OverviewWorktree) => (tree.id === DESK ? tree.na
 // One tab of the computer as the phone shows it, on a card or in a row: `route` is what a tap shows, `state` and `at` how it
 // stands, `last` what a chat said last, `branch` and `pr` where it works on a desk that holds several branches. `crew` are the chats that work for it, each followed by those that work for that one, `depth`
 // deeper; `of` is who gave a worker its work, `waitsFor` the workers it starts after, `running` whether it can still be stopped, and
-// `startedAt` and `doneAt` how long it worked.
+// `startedAt` and `doneAt` how long it worked. `near` is another agent at work in the same folder while this one is.
 // VI: Một tab của máy tính theo cách điện thoại hiện, trên thẻ hoặc trong một dòng: `route` là thứ hiện ra khi chạm, `state` và `at` là
 // VI: tình trạng, `last` là câu cuối của chat, `branch` và `pr` là nơi nó làm việc, trên bàn chứa nhiều nhánh. `crew` là các chat đang làm việc cho nó, sau mỗi chat là các chat làm việc cho chính chat đó,
 // VI: sâu hơn theo `depth`; `of` là ai giao việc cho worker, `waitsFor` là các worker mà nó bắt đầu sau, `running` là còn dừng được không,
-// VI: còn `startedAt` và `doneAt` cho biết nó làm bao lâu.
+// VI: còn `startedAt` và `doneAt` cho biết nó làm bao lâu. `near` là một agent khác đang làm trong cùng thư mục lúc agent này cũng đang làm.
 export type Row = {
    key: string;
    kind: OverviewTab['kind'];
@@ -403,6 +403,7 @@ export type Row = {
    running?: boolean;
    startedAt?: number;
    doneAt?: number;
+   near?: { chatId?: string; title: string };
 };
 // `cards` are the tiles of a desk in the computer's order, `more` its tabs that are not in a tile; `shown` is the desk on the
 // computer's own screen and `front` the tile in front there. A desk is a project's when the computer has such desks, and then `repos` are
@@ -546,6 +547,16 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
          return [row];
       });
       rows.set(desk.id, own);
+   }
+   // Two at work in one folder can write over each other. A worker and the one that gave it work are no surprise to each other. VI: Hai bên cùng làm trong một
+   // VI: thư mục có thể ghi đè lên nhau. Worker và nơi giao việc cho nó thì không bất ngờ về nhau.
+   if (view.projects) {
+      const busy = [...rows.values()].flat().filter((row) => row.tree !== DESK && (row.chatId || row.agent) && ['working', 'waiting'].includes(groupOf(row.state)));
+      const gave = (one: Row, other: Row) => !!one.chatId && view.workers?.[other.chatId ?? '']?.chatId === one.chatId;
+      for (const row of busy) {
+         const near = busy.find((other) => other !== row && other.tree === row.tree && !gave(row, other) && !gave(other, row));
+         if (near) row.near = { chatId: near.chatId, title: near.title };
+      }
    }
    const giver = (chatId?: string) => chats.get(view.workers?.[chatId ?? '']?.chatId ?? '');
    const under = (lead: Row, depth = 0): Row[] =>

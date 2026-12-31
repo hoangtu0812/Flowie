@@ -72,7 +72,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
             small={small}
             icon={<Tile row={row} small={small} />}
             title={row.title}
-            about={row.branch ? <BranchLine before={place} branch={row.branch} pr={row.pr?.number} small={small} /> : [place, step ?? ((!asks && say) || text)].filter(Boolean).join(' · ')}
+            about={row.branch ? <BranchLine before={place} branch={row.branch} shared={!!row.near} pr={row.pr?.number} small={small} /> : [place, step ?? ((!asks && say) || text)].filter(Boolean).join(' · ')}
             attention={asks}
             hint={front ? t('In front on the computer') : undefined}
             right={<Standing hostId={hostId} row={row} />}
@@ -87,14 +87,14 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
 
 // Where a tab works: its branch and the branch's pull request, with `before` ahead of them. The branch gives way when there is little room.
 // VI: Tab làm việc ở đâu: nhánh của nó và pull request của nhánh, với `before` đứng trước. Khi hẹp thì phần tên nhánh được cắt bớt.
-export function BranchLine({ before, branch, pr, small }: { before?: string; branch?: string; pr?: number; small?: boolean }) {
+export function BranchLine({ before, branch, shared, pr, small }: { before?: string; branch?: string; shared?: boolean; pr?: number; small?: boolean }) {
    const { colors } = useColors();
    const style = { fontSize: 13, lineHeight: small ? 17 : 19, color: colors.muted } as const;
    return (
-      <View accessible accessibilityLabel={[before, branch && t('Branch {0}', branch), pr && `#${pr}`].filter(Boolean).join(', ')} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+      <View accessible accessibilityLabel={[before, branch && t('Branch {0}', branch), shared && t('another agent works there too'), pr && `#${pr}`].filter(Boolean).join(', ')} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
          {!!before && <Text numberOfLines={1} style={[style, { flexShrink: branch ? 0 : 1, maxWidth: branch ? '55%' : undefined }]}>{branch ? `${before} ·` : before}</Text>}
-         {!!branch && <Icon name="GitBranch" size={13} color={colors.muted} />}
-         {!!branch && <Text numberOfLines={1} style={[style, { flexShrink: 1 }]}>{branch}</Text>}
+         {!!branch && <Icon name="GitBranch" size={13} color={shared ? colors.attention : colors.muted} />}
+         {!!branch && <Text numberOfLines={1} style={[style, { flexShrink: 1 }, shared && { color: colors.attention }]}>{branch}</Text>}
          {!!pr && <Text style={style}>{`· #${pr}`}</Text>}
       </View>
    );

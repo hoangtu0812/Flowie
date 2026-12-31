@@ -555,15 +555,17 @@ export async function phoneBranches(root: string, base: string): Promise<PhoneBr
 // VI: tên mà Git hiểu là tuỳ chọn hay một chỗ trong lịch sử bị từ chối ngay ở đây, và `base` phải là nhánh mà máy tính đã đưa ra.
 // With `here` the branch starts where the worktree is now and nothing opens in it, for a chat that is to move there. With a `name` instead of a
 // branch the computer names it, starts it at the newest of the usual branch, and sends `message` once the folder is ready, so the message still
-// goes when the phone is put away meanwhile (DTD-2403). A message that could not go is given back, as the chat is open by then.
+// goes when the phone is put away meanwhile (DTD-2403). A message that could not go is given back, as the chat is open by then. With `again` a branch
+// there is gets a folder once more, for a chat whose folder is gone.
 // VI: Có `here` thì nhánh tách từ chỗ worktree đang đứng và không mở gì trong đó, cho chat sắp chuyển sang. Có `name` thay cho tên nhánh thì máy
 // VI: tính tự đặt tên, tách từ bản mới nhất của nhánh thường dùng, và gửi `message` khi thư mục đã sẵn sàng, nên tin vẫn đi khi điện thoại bị cất
-// VI: đi giữa chừng (DTD-2403). Tin không gửi được thì trả lại, vì lúc đó chat đã mở.
+// VI: đi giữa chừng (DTD-2403). Tin không gửi được thì trả lại, vì lúc đó chat đã mở. Có `again` thì một
+// VI: nhánh đang có được tạo lại thư mục, cho chat bị mất thư mục.
 type Made = { id: string; path: string; branch: string; setup?: string };
 export async function phoneNewWorktree(
    host: TabHost & {
       bases(): Promise<PhoneBranches>;
-      create(request: { name: string; branch?: string; base?: string; start?: string; fresh?: boolean }): Promise<Made>;
+      create(request: { name: string; branch?: string; base?: string; start?: string; fresh?: boolean; again?: boolean }): Promise<Made>;
       head(): Promise<string>;
       ready(made: Made): Promise<void>;
       message(chatId: string, text: string): Promise<unknown>;
@@ -571,7 +573,7 @@ export async function phoneNewWorktree(
    options: unknown
 ): Promise<PhoneNewWorktree> {
    needApp(host);
-   const { branch: given, base, kind, here, name, message } = (options ?? {}) as Record<string, unknown>;
+   const { branch: given, base, kind, here, again, name, message } = (options ?? {}) as Record<string, unknown>;
    const knowsAgent = async () => {
       if (!(await host.agents()).some(({ id }) => id === kind)) throw new Problem('Agent này chưa dùng được trên máy tính.', 'This agent is not available on the computer.');
    };
@@ -597,6 +599,12 @@ export async function phoneNewWorktree(
    }
    if (here === true) {
       const made = await host.create({ name: branch, branch, start: await host.head() });
+      await host.ready(made);
+      return { worktreeId: made.id, branch: made.branch };
+   }
+   if (again === true) {
+      if (!(await host.bases()).names.includes(branch)) throw new Problem(`Không còn nhánh ${branch}.`, `The branch ${branch} is gone.`);
+      const made = await host.create({ name: branch.split('/').at(-1)!, branch, again });
       await host.ready(made);
       return { worktreeId: made.id, branch: made.branch };
    }
