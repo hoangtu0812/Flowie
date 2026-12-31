@@ -78,7 +78,8 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
          // The keys hold it, a press of the mouse does not. VI: Bàn phím giữ nó lại, còn cú bấm chuột thì không.
          onPointerLeave={({ currentTarget }) => setNear(last === setNear && !!currentTarget.querySelector(':focus-visible'))}
          onFocus={({ target }) => target.matches(':focus-visible') && come()}
-         onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setNear(false)}
+         // Reply takes the keys to the box while the mouse is still here. VI: Nút Trả lời đưa bàn phím xuống ô soạn trong khi chuột vẫn ở đây.
+         onBlur={({ currentTarget, relatedTarget }) => !currentTarget.contains(relatedTarget) && setNear(last === setNear && currentTarget.matches(':hover'))}
          className={cn(ROW, first ? 'mt-3.5' : 'mt-0.5', mine ? 'justify-end' : !first && 'pl-[38px]', flash && 'people-flash')}
       >
          {!mine && first && <span className="mt-0.5"><Face name={author.name} size={28} /></span>}

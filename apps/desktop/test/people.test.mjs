@@ -367,6 +367,8 @@ test('only one message at a time shows its buttons, and the keys can hold them',
    const shown = () => page().getByRole('toolbar').getByRole('button', { name: 'Reply', exact: true }).evaluateAll((all) => all.map((each) => each.closest('[data-message]').dataset.message));
    await act(one, 'React with 👍');
    assert.deepEqual(await shown(), [one]);
+   await box().focus();
+   assert.deepEqual(await shown(), [one], 'the mouse is still on it');
    await bubble(other).hover();
    await until('the other alone', async () => String(await shown()) === other);
    await box().hover();
