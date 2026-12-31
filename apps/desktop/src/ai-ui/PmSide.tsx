@@ -1,0 +1,214 @@
+// What opens at the right of a PM's room (DTD-2429): the thread of one job with its chart, the team, or the jobs that are over.
+// VI: Phần mở bên phải phòng PM (DTD-2429): luồng của một việc kèm sơ đồ, đội, hoặc các việc đã qua.
+import { ChevronDown, ChevronRight, RotateCw, Workflow, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { KINDS, type StepAccess } from '../ai/flow';
+import type { Job, PmRoom, RoleSet } from '../ai/flow-plan';
+import { isCustom } from '../ai/custom-agent';
+import type { AgentId, Tab } from '../ai/types';
+import { api } from './api';
+import { Chart } from './FlowChart';
+import { ACCESS_WORDS } from './flow-words';
+import { readLog, useFlows, useLogs, useRoom } from './flows';
+import { AskCard, Hint, leadOf, membersOf, Press, useBusy, useTail } from './PmRoom';
+import { liveIn, nameOfTask, standingOf } from './pm-room';
+import { agentWord, useApp, useSay, useUsableAgents } from './store';
+import { Bot, Dots } from './TeamBot';
+import { TeamComposer } from './TeamComposer';
+import { Broken, dayWords, Message } from './TeamRoom';
+import { flowName, ledRun, membersIn, standing, talksOf, type Member } from './team-room';
+import { cn, Dialog, IconButton } from './ui';
+
+export type Open = { job: string } | 'team' | 'past';
+type Props = { tab: Tab; room: PmRoom; steps: Member[]; open: Open; small: boolean; visible: boolean; root: RefObject<HTMLElement | null>; onOpen: (job: string) => void; onClose: () => void; onSetup: () => void };
+
+export function PmSide(props: Props) {
+   const { open, small, root, onClose } = props;
+   const box = useRef<HTMLElement>(null);
+   // The keyboard goes in with what was opened by a button, and back to that button; someone who types is left where they are.
+   // VI: Bàn phím đi vào cùng phần được mở bằng nút, rồi về lại nút đó; người đang gõ thì để yên chỗ của họ.
+   useEffect(() => {
+      const from = document.activeElement;
+      if (!(from instanceof HTMLElement) || !root.current?.contains(from) || (from instanceof HTMLTextAreaElement && !small)) return;
+      box.current!.focus({ preventScroll: true });
+      return () => {
+         if (from.isConnected) requestAnimationFrame(() => (document.activeElement === document.body || !document.activeElement) && from.focus({ preventScroll: true }));
+      };
+   }, []);
+   return (
+      <aside
+         ref={box} tabIndex={-1} data-pm-side={typeof open === 'string' ? open : 'job'}
+         // A dialog asked from here lies outside it on the page and closes by itself. VI: Hộp thoại mở từ đây nằm ngoài nó trên trang và tự đóng.
+         onKeyDown={(event) => event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node) && (event.preventDefault(), event.stopPropagation(), onClose())}
+         className={cn('team-side flex min-h-0 flex-col outline-none', small ? 'absolute inset-0 z-[5] bg-background' : 'w-[min(432px,46%)] shrink-0 border-l border-border bg-foreground/2')}
+      >
+         {open === 'team' ? <Team {...props} /> : open === 'past' ? <Past {...props} /> : <Thread {...props} job={open.job} />}
+      </aside>
+   );
+}
+
+const Top = ({ title, onClose, children, under }: { title: ReactNode; onClose: () => void; children?: ReactNode; under?: ReactNode }) => {
+   const say = useSay();
+   return (
+      <header className="grid shrink-0 gap-2 border-b border-border pt-[11px] pr-2.5 pl-4">
+         <div className={cn('flex items-start gap-1.5', !under && 'pb-[11px]')}>
+            <h3 className="m-0 min-w-0 flex-1 pt-[3px] text-sm leading-[1.4] font-semibold [overflow-wrap:anywhere]">{title}</h3>
+            {children}
+            <IconButton label={say({ vi: 'Đóng', en: 'Close' })} className="size-7" onClick={onClose}><X /></IconButton>
+         </div>
+         {under}
+      </header>
+   );
+};
+const Code = ({ children }: { children?: string }) => (children ? <code className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{children}</code> : null);
+
+function Thread({ tab, room, job: id, visible, small, onClose }: Props & { job: string }) {
+   const say = useSay();
+   const job = room.jobs.find((one) => one.id === id);
+   const run = useFlows((state) => state.runs.find((one) => one.id === id));
+   const news = useFlows((state) => state.news);
+   const { done } = useRoom(tab.worktreeId);
+   const log = useLogs((logs) => logs[id]);
+   const [view, setView] = useState<'log' | 'chart'>('log');
+   const [giving, setGiving] = useState(false);
+   const { busy, run: go } = useBusy();
+   const { box, inner, onScroll } = useTail();
+   const born = useRef(Date.now());
+   const over = !job || job.state === 'done' || job.state === 'stopped';
+   useEffect(() => void (visible && readLog(id)), [visible, id, news]);
+   const talks = useMemo(() => talksOf(log ?? [], flowName), [log]);
+   const members = useMemo(() => (run ? ledRun(run).steps : membersIn(log ?? [])), [run, log]);
+   const past = done.find((one) => one.id === id);
+   const task = job?.task ?? run?.task ?? past?.task;
+   const name = task ? nameOfTask(task) : '';
+   // Led by its own chat, as before the PM: it is written to there and can only be ended. VI: Do chat riêng dẫn, như trước khi có PM: nhắn cho chat đó và chỉ kết thúc được.
+   const lead = job?.lead ?? (job ? undefined : run?.lead);
+   const waits = job?.state === 'queue';
+   const words = job && say(standingOf(job, room));
+   return (
+      <>
+         <Top
+            title={<><Code>{task?.identifier}</Code>{task?.title ?? say({ vi: 'Việc này không còn', en: 'This job is gone' })}</>} onClose={onClose}
+            under={
+               <div role="tablist" aria-label={say({ vi: 'Xem', en: 'View' })} className="-ml-2 flex gap-0.5" onKeyDown={(event) => {
+                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                  setView(view === 'log' ? 'chart' : 'log');
+                  event.currentTarget.querySelector<HTMLElement>('[aria-selected=false]')?.focus();
+               }}>
+                  {([['log', { vi: 'Trao đổi', en: 'Messages' }], ['chart', { vi: 'Sơ đồ', en: 'Chart' }]] as const).map(([one, label]) => (
+                     <button key={one} type="button" role="tab" aria-selected={view === one} tabIndex={view === one ? 0 : -1} onClick={() => setView(one)} className={cn('relative h-8 rounded-md px-[9px] text-[13px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', view === one ? 'font-medium text-foreground after:absolute after:inset-x-[9px] after:-bottom-px after:h-0.5 after:rounded-sm after:bg-foreground' : 'text-muted-foreground hover:text-foreground')}>{say(label)}</button>
+                  ))}
+               </div>
+            }
+         >
+            {job && !over && !lead && (job.state === 'paused' ? <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Làm tiếp', en: 'Go on' })}</Press>
+               : waits ? <Press small disabled={busy} onClick={() => go(api.pm.first(room.desk, id))}>{say({ vi: 'Cho chạy trước', en: 'Put it first' })}</Press>
+               : job.state !== 'broken' && <Press small disabled={busy} onClick={() => go(api.pm.pause(room.desk, id))}>{say({ vi: 'Dừng', en: 'Stop' })}</Press>)}
+            {!over && (lead || waits || job.state === 'paused' || job.state === 'broken') && <Press small disabled={busy} onClick={() => (waits ? go(api.flows.unqueue(room.desk, id)) : setGiving(true))}>{lead && !waits ? say({ vi: 'Dừng', en: 'Stop' }) : say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>}
+         </Top>
+         {view === 'chart' && (run ? <Chart key={run.id} tab={tab} run={run} visible={visible} /> : (
+            <p className="m-auto px-6 text-center text-muted-foreground">{over ? say({ vi: 'Việc đã qua chỉ còn phần trao đổi.', en: 'Of a job that is over only the messages are kept.' }) : say({ vi: 'Việc chưa bắt đầu nên chưa có sơ đồ.', en: 'It has not begun, so there is no chart yet.' })}</p>
+         ))}
+         <div ref={box} hidden={view !== 'log'} onScroll={onScroll} tabIndex={0} role="log" aria-label={say({ vi: `Trao đổi về ${name}`, en: `Messages about ${name}` })} data-pm-thread={id} className="min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-4 text-[13.5px] leading-[1.55] outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+            <div ref={inner} className="flex min-h-full flex-col gap-[15px]">
+               {talks.map((talk) => <Message key={talk.key} talk={talk} steps={members} live={!over} fresh={talk.at > born.current} worktreeId={run?.worktreeId ?? past?.worktreeId ?? ''} bare name={flowName} />)}
+               {log && !talks.length && <p className="m-auto text-center text-muted-foreground">{say({ vi: 'Chưa ai làm việc này.', en: 'Nobody has worked on this yet.' })}{waits && <><br />{words}</>}</p>}
+               {job?.state === 'run' && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span><Dots /></div>}
+               {job?.state === 'paused' && <Hint>{words}</Hint>}
+               {job?.asks.map((ask) => <AskCard key={ask.id} mark={false} item={{ kind: 'ask', key: ask.id, job: id, ask, open: true }} />)}
+               {job?.state === 'broken' && !job.asks.length && (lead && run ? <Broken run={ledRun(run)} /> : (
+                  <div data-pm-broken role="group" aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="flex flex-col items-start gap-2 rounded-[14px] border border-agent-question/45 bg-[color-mix(in_srgb,var(--agent-question)_6%,var(--card))] px-3.5 py-3">
+                     <b className="font-semibold">{words}</b>
+                     <span className="text-muted-foreground">{say({ vi: 'Phần đã làm vẫn còn trong worktree.', en: 'What was done is still in the worktree.' })}</span>
+                     <Press look="main" disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}><RotateCw aria-hidden />{say({ vi: 'Chạy lại', en: 'Run again' })}</Press>
+                  </div>
+               ))}
+            </div>
+         </div>
+         {lead && run && !over && <TeamComposer run={ledRun(run)} hidden={view !== 'log'} narrow />}
+         <Dialog open={giving} onClose={() => setGiving(false)} role="alertdialog" width="w-[440px]">
+            <h2 className="m-0 text-lg font-semibold">{say({ vi: `Bỏ ${name}?`, en: `Give up ${name}?` })}</h2>
+            <p className={cn('mt-1 mb-4 text-muted-foreground', small && 'text-sm')}>{say({ vi: 'Các bot đang làm sẽ dừng. Phần đã làm vẫn còn trong worktree. Việc này không tiếp tục lại được.', en: 'The bots at work stop. What they did stays in the worktree. This job cannot go on again.' })}</p>
+            <div className="flex justify-end gap-2">
+               <Press autoFocus onClick={() => setGiving(false)}>{say({ vi: 'Không bỏ', en: 'Keep it' })}</Press>
+               <Press look="main" onClick={() => (go(api.flows.stop(id)), setGiving(false))}>{say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>
+            </div>
+         </Dialog>
+      </>
+   );
+}
+
+const SELECT = 'h-8 w-full rounded-lg border border-border bg-card px-2 text-foreground outline-none focus-visible:border-ring';
+function Team({ room, steps, onClose, onSetup }: Props) {
+   const say = useSay();
+   const name = useApp((state) => state.listings.find(({ repo }) => repo.id === room.desk.split('::')[0])?.repo.displayName ?? '');
+   const agents = useUsableAgents().filter(({ id, installed }) => installed && !isCustom(id));
+   const [edit, setEdit] = useState('');
+   const { busy, run } = useBusy();
+   const { desk, pm, team, most } = room;
+   const live = liveIn(room);
+   const choices = (now: AgentId | undefined, all: AgentId[]) => (!now || all.includes(now) ? all : [now, ...all]).map((id) => <option key={id} value={id} className="bg-popover">{agentWord(id)}</option>);
+   const rows = [{ id: leadOf(steps), kind: 'in' as const, name: { vi: 'PM', en: 'PM' }, agent: pm.agent, model: pm.model, access: 'read' as StepAccess }, ...team.filter(({ kind }) => kind !== 'gate' && kind !== 'in')];
+   return (
+      <>
+         <Top title={say({ vi: `Đội của ${name}`, en: `The team of ${name}` })} onClose={onClose} />
+         <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-4 pt-3.5 pb-4 text-[13.5px] [scrollbar-width:thin]">
+            <div className="flex min-h-[38px] items-center gap-2.5">
+               <span className="flex-1">{say({ vi: 'Số việc cùng lúc', en: 'Jobs at once' })}</span>
+               <span role="group" aria-label={say({ vi: 'Số việc cùng lúc', en: 'Jobs at once' })} className="inline-flex gap-0.5 rounded-[9px] bg-foreground/5 p-0.5">
+                  {[...new Set([1, 2, 3, most])].map((count) => <button key={count} type="button" disabled={busy} aria-pressed={count === most} onClick={() => run(api.flows.most(desk, count))} className={cn('h-[27px] rounded-[7px] px-[11px] text-[13px] focus-visible:outline-2 focus-visible:outline-ring', count === most ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.12)]' : 'text-muted-foreground hover:text-foreground')}>{count}</button>)}
+               </span>
+            </div>
+            <div className="my-2 h-px shrink-0 bg-border" />
+            {rows.map((role) => {
+               const lead = role.kind === 'in';
+               const open = edit === role.id;
+               const busyWith = live.filter((job) => job.state === 'run' && job.now?.role === role.id);
+               const set = (more: RoleSet) => run(api.pm.team(desk, role.id, { agent: role.agent, model: role.model, access: role.access, ...more }));
+               return (
+                  <div key={role.id} data-pm-role={role.id} className={cn('-mx-2 rounded-xl', open && 'bg-foreground/5')}>
+                     <button type="button" aria-expanded={open} onClick={() => setEdit(open ? '' : role.id)} className="flex w-full items-center gap-4 rounded-xl py-1.5 pr-2.5 pl-3 text-left hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                        <Bot steps={steps} id={role.id} pose={busyWith.length ? 'work' : 'wait'} className="size-11" />
+                        <span className="min-w-0 flex-1"><b className="block truncate text-sm font-medium">{say(role.name)}</b><small className="block truncate text-[12.5px] text-muted-foreground">{busyWith.length ? say({ vi: `đang làm ${busyWith.map(({ task }) => nameOfTask(task)).join(', ')}`, en: `at work on ${busyWith.map(({ task }) => nameOfTask(task)).join(', ')}` }) : [role.agent && agentWord(role.agent), say(ACCESS_WORDS[role.access][0])].filter(Boolean).join(' · ')}</small></span>
+                        {open ? <ChevronDown aria-hidden className="size-4 text-muted-foreground" /> : <ChevronRight aria-hidden className="size-4 text-muted-foreground" />}
+                     </button>
+                     {open && (
+                        <div className="grid gap-[9px] pt-0.5 pr-3.5 pb-3.5 pl-[72px] text-[13px]">
+                           <p className="m-0">{lead ? say(KINDS.in.what) : 'what' in role && role.what === KINDS[role.kind].what.vi ? say(KINDS[role.kind].what) : 'what' in role ? role.what : ''}</p>
+                           {role.agent && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">Agent</span><select disabled={busy} value={role.agent} onChange={({ target }) => (lead ? run(api.pm.choose(desk, target.value as AgentId)) : set({ agent: target.value as AgentId, model: undefined }))} className={SELECT}>{choices(role.agent, agents.map(({ id }) => id).filter((id) => !lead || id === 'claude' || id === 'codex'))}</select></label>}
+                           {!lead && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">{say({ vi: 'Quyền', en: 'Access' })}</span><select disabled={busy} value={role.access} onChange={({ target }) => set({ access: target.value as StepAccess })} className={SELECT}>{(Object.keys(ACCESS_WORDS) as StepAccess[]).map((one) => <option key={one} value={one} className="bg-popover">{say(ACCESS_WORDS[one][0])}</option>)}</select></label>}
+                           <p className="m-0 text-muted-foreground">{lead ? say({ vi: 'PM chỉ đọc code. Nó không sửa file và không duyệt thay bạn.', en: 'The PM only reads code. It changes no files and approves nothing for you.' }) : role.kind === 'dep' ? say({ vi: 'Dù chọn gì, gộp và deploy vẫn chờ bạn bấm.', en: 'Whatever you choose, merge and deploy still wait for your press.' }) : say({ vi: 'Dùng từ việc sau, việc đang chạy giữ như cũ.', en: 'Used from the next job on; running ones stay as they are.' })}</p>
+                        </div>
+                     )}
+                  </div>
+               );
+            })}
+            <div className="my-2 h-px shrink-0 bg-border" />
+            <Press small className="self-start" onClick={onSetup}><Workflow aria-hidden />{say({ vi: 'Xem và sửa quy trình', en: 'See and change the flows' })}</Press>
+         </div>
+      </>
+   );
+}
+
+// Every job that is over, also those from before the PM. VI: Mọi việc đã qua, kể cả những việc từ trước khi có PM.
+function Past({ tab, room, onOpen, onClose }: Props) {
+   const say = useSay();
+   const lang = useApp((state) => state.lang);
+   const { done } = useRoom(tab.worktreeId);
+   const ended = room.jobs.filter((job): job is Job & { endedAt: number } => (job.state === 'done' || job.state === 'stopped') && !!job.endedAt && !done.some(({ id }) => id === job.id));
+   const all = [...ended.map(({ id, task, endedAt, state }) => ({ id, task, endedAt, state: state as 'done' | 'stopped' })), ...done].toSorted((one, other) => other.endedAt - one.endedAt);
+   return (
+      <>
+         <Top title={say({ vi: 'Các việc đã qua', en: 'Past jobs' })} onClose={onClose} />
+         <div className="min-h-0 flex-1 overflow-y-auto p-2 [scrollbar-width:thin]">
+            {all.map((one) => (
+               <button key={one.id} type="button" data-past={one.id} onClick={() => onOpen(one.id)} className="flex min-h-[38px] w-full items-center gap-3 rounded-[9px] px-2 text-left text-[13.5px] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                  <span className="min-w-0 flex-1 truncate"><Code>{one.task.identifier}</Code>{one.task.title}</span>
+                  <small className="shrink-0 text-xs text-muted-foreground">{say(standing(one).words)}, {dayWords(one.endedAt, lang).toLowerCase()}</small>
+               </button>
+            ))}
+            {!all.length && <p className="m-0 px-2 py-2 text-muted-foreground">{say({ vi: 'Chưa có việc nào xong.', en: 'No job is over yet.' })}</p>}
+         </div>
+      </>
+   );
+}

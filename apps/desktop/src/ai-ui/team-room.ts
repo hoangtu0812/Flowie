@@ -43,7 +43,10 @@ export function pictureAt(steps: Member[], id: string, pose: Pose) {
 export type Tone = '' | 'run' | 'ask' | 'ok' | 'bad';
 export type Now = { words: Words; tone: Tone; pose: Pose };
 const list = (names: string[], and: string) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${and} ${names.at(-1)}`);
-export const namesOf = (steps: Member[]): Words => ({ vi: list(steps.map((one) => teamName(one).vi), 'và'), en: list(steps.map((one) => teamName(one).en), 'and') });
+// How a room calls its bots: the team's names, or in the PM's room those the flow gives them. VI: Phòng gọi các bot thế nào: tên theo đội, hoặc trong phòng PM là tên mà quy trình đặt.
+export type Naming = (one: Pick<Member, 'kind' | 'name'>) => Words;
+export const flowName: Naming = (one) => (one.kind === 'in' ? teamName(one) : one.name);
+export const namesOf = (steps: Member[], name: Naming = teamName): Words => ({ vi: list(steps.map((one) => name(one).vi), 'và'), en: list(steps.map((one) => name(one).en), 'and') });
 export const busyIn = ({ steps }: RunView) => steps.filter(({ kind, state }) => kind !== 'in' && kind !== 'gate' && state === 'run');
 export const roundsOf = ({ links }: Pick<RunView, 'links'>) => Math.max(0, ...links.map(({ kind, rounds }) => (kind === 'fail' && rounds) || 0));
 const DECIDE: Record<Ask['why'], Words> = {
@@ -106,14 +109,14 @@ export function membersIn(log: FlowEntry[]): Member[] {
 // A link an agent wrote. It says nothing of the pull request but where it is. VI: Link do agent viết. Nó không nói gì về pull request ngoài chỗ của nó.
 export const pullLink = (text = '') => /https:\/\/[^\s<>()[\]"'`]+\/(?:pull|pullrequest|merge_requests)\/\d+/i.exec(text)?.[0];
 
-export function talksOf(log: FlowEntry[]): Talk[] {
+export function talksOf(log: FlowEntry[], name: Naming = teamName): Talk[] {
    const steps = membersIn(log);
    const lead = steps.find(({ kind }) => kind === 'in')?.id ?? '';
    const named = (id: string) => {
       const step = steps.find((one) => one.id === id);
-      return step ? teamName(step) : { vi: id, en: id };
+      return step ? name(step) : { vi: id, en: id };
    };
-   const all = (ids: string[]) => namesOf(steps.filter(({ id }) => ids.includes(id)));
+   const all = (ids: string[]) => namesOf(steps.filter(({ id }) => ids.includes(id)), name);
    const asks = new Map<string, Ask>();
    const talks: Talk[] = [];
    // What the lead says as it hands work out repeats the work it gave, so it is left to the lead's own chat, unless it answers the person.

@@ -8,6 +8,7 @@ import type { RunView } from '../ai/flow-runs';
 import { DESK, type AgentId, type Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { deskFor, deskOf } from './desk-of';
+import { refreshRooms, setWords, usePm, withTask } from './pm-room';
 import { roomOfDesk } from './project-desks';
 
 import { addRepo, draftFiles, drafts, frontTab, allWorktrees, isGit, newChatTab, newTab, openContentTab, refresh, selectWorktree, showFailure, showProblem, useApp, useChats, withFiles, workOf, worktreeById } from './store';
@@ -57,7 +58,9 @@ export function readLog(runId: string): Promise<void> {
 
 const setFollow = (id: string, more: Partial<Follow>) => useFlows.setState(({ follow }) => ({ follow: { ...follow, [id]: { on: false, ...follow[id], ...more } } }));
 
-export const refreshFlows = () =>
+// The PM rooms are read beside the runs, and one failing leaves the other. VI: Phòng PM được đọc cạnh các lần chạy, bên này lỗi thì bên kia vẫn còn.
+export const refreshFlows = () => Promise.all([refreshRuns(), refreshRooms()]);
+const refreshRuns = () =>
    Promise.all([api.flows.runs(), api.flows.rooms()]).then(
       // An answer that comes late is not put over a newer one. VI: Câu trả lời tới trễ không đè lên câu mới hơn.
       ([runs, rooms]) => useFlows.setState((state) => ({ rooms, news: state.news + 1, runs: runs.map((run) => state.runs.find(({ id, rev }) => id === run.id && rev > run.rev) ?? run) })),
@@ -110,7 +113,19 @@ export async function addGitProject() {
    return main?.id;
 }
 
-export const giveTask = (giving: Giving) => useFlows.setState({ giving });
+// The PM rooms a desk shows: its project's, or one for each repository of a project that has several.
+// VI: Các phòng PM mà một bàn hiện: phòng của dự án, hoặc mỗi repository một phòng khi dự án có nhiều repository.
+export const pmRoomsAt = (desk: string) => (usePm.getState().rooms ?? []).filter((room) => deskFor(useApp.getState(), room.desk) === desk);
+// Where the project has a PM, the task goes into the box of its room and is not sent: the person sends it, and the PM answers with a plan.
+// VI: Nơi dự án có PM, task được đặt vào ô nhập của phòng và chưa gửi: người dùng tự gửi, rồi PM trả lời bằng một kế hoạch.
+export function giveTask(giving: Giving) {
+   const { place, task } = giving;
+   const room = usePm.getState().rooms?.find(({ desk }) => desk.split('::')[0] === place.split('::')[0]);
+   if (!room) return useFlows.setState({ giving });
+   setWords(room.desk, withTask(usePm.getState().words[room.desk] ?? '', task));
+   usePm.setState({ call: room.desk });
+   openFlow(place);
+}
 // From the palette: for the project in sight. VI: Từ bảng lệnh: cho dự án đang xem.
 export function giveTaskHere() {
    const place = workOf(useApp.getState());
