@@ -45,17 +45,23 @@ const less = (a: TokenUse, b: TokenUse): TokenUse => ({
 // lets commands touch. Plan mode reads only, and asks Codex to plan through its collaboration mode.
 // VI: Bốn chế độ quyền theo cách Codex hiểu: hỏi ai, và sandbox cho lệnh chạm tới đâu.
 // VI: Chế độ Plan chỉ đọc, và yêu cầu Codex lên kế hoạch qua collaboration mode.
+// `approvalsReviewer` says that the person answers. Left out, Codex chooses, and some versions then let an agent of
+// their own approve. A Codex older than 0.115.0 does not know the field and passes over it.
+// VI: `approvalsReviewer` nói rằng người dùng trả lời. Không gửi thì Codex tự chọn, và có bản để agent của chính nó duyệt
+// VI: thay. Codex cũ hơn 0.115.0 không biết trường này và bỏ qua nó.
 export function codexPolicy(mode: ChatPermissionMode, cwd: string) {
    switch (mode) {
       case 'bypassPermissions':
          return {
             approvalPolicy: 'never',
+            approvalsReviewer: undefined,
             sandbox: 'danger-full-access',
             sandboxPolicy: { type: 'dangerFullAccess' },
          };
       case 'acceptEdits':
          return {
             approvalPolicy: 'on-request',
+            approvalsReviewer: 'user',
             sandbox: 'workspace-write',
             sandboxPolicy: {
                type: 'workspaceWrite',
@@ -68,6 +74,7 @@ export function codexPolicy(mode: ChatPermissionMode, cwd: string) {
       default:
          return {
             approvalPolicy: 'on-request',
+            approvalsReviewer: 'user',
             sandbox: 'read-only',
             sandboxPolicy: { type: 'readOnly', networkAccess: false },
          };
@@ -106,7 +113,7 @@ export function modelsOf(reply: Json, configured = ''): ChatModel[] {
 }
 
 type Pending =
-   | { kind: 'command' | 'file'; rpcId: number | string }
+   | { kind: 'command' | 'file' | 'mcp'; rpcId: number | string }
    | { kind: 'question'; rpcId: number | string; ids: Record<string, string> }
    | { kind: 'plan' };
 
@@ -228,6 +235,7 @@ export class CodexEngine implements Engine {
          clientUserMessageId: id,
          input: inputOf(text, attachments),
          approvalPolicy: policy.approvalPolicy,
+         approvalsReviewer: policy.approvalsReviewer,
          sandboxPolicy: policy.sandboxPolicy,
          ...(state.model !== 'default' ? { model: state.model } : {}),
          ...(effort ? { effort } : {}),
@@ -312,6 +320,7 @@ export class CodexEngine implements Engine {
             cwd,
             ...(developerInstructions ? { developerInstructions } : {}),
             approvalPolicy: policy.approvalPolicy,
+            approvalsReviewer: policy.approvalsReviewer,
             sandbox: policy.sandbox,
             ...(state.model !== 'default' ? { model: state.model } : {}),
          };
@@ -592,6 +601,21 @@ export class CodexEngine implements Engine {
             },
             state: 'pending',
          });
+      } else if (method === 'mcpServer/elicitation/request' && (params._meta as Json | null)?.codex_approval_kind === 'mcp_tool_call') {
+         // Codex asks for leave to call a tool of an MCP server through the server's own way of asking. A form or a page
+         // the server itself wants filled in comes the same way without this mark, and is refused below.
+         // VI: Codex xin phép gọi công cụ của MCP server qua chính đường server dùng để hỏi. Biểu mẫu hay trang web mà server
+         // VI: tự muốn người dùng điền cũng đi đường này nhưng không có dấu này, và bị từ chối ở dưới.
+         const asked = params._meta as Json;
+         this.pending.set(id, { kind: 'mcp', rpcId });
+         room.add({
+            kind: 'approval',
+            id,
+            toolName: `mcp__${str(params.serverName)}__${str(asked.tool_name)}`,
+            input: (asked.tool_params ?? {}) as Json,
+            description: str(params.message) || undefined,
+            state: 'pending',
+         });
       } else {
          // Requests the chat cannot show are refused, so Codex never waits for nobody.
          // VI: Yêu cầu chat không hiển thị được thì bị từ chối, để Codex không phải chờ vô ích.
@@ -637,14 +661,19 @@ export class CodexEngine implements Engine {
          }
          connection?.reply(pending.rpcId, { answers });
       } else {
-         connection?.reply(pending.rpcId, {
-            decision:
-               answer.decision === 'allow'
-                  ? 'accept'
-                  : answer.decision === 'allow-session'
-                    ? 'acceptForSession'
-                    : 'decline',
-         });
+         connection?.reply(
+            pending.rpcId,
+            pending.kind === 'mcp'
+               ? { action: allowed ? 'accept' : 'decline', content: null, _meta: answer.decision === 'allow-session' ? { persist: 'session' } : null }
+               : {
+                    decision:
+                       answer.decision === 'allow'
+                          ? 'accept'
+                          : answer.decision === 'allow-session'
+                            ? 'acceptForSession'
+                            : 'decline',
+                 }
+         );
          // Codex takes no words with a refusal; they follow as the next message.
          // VI: Codex không nhận lời kèm khi từ chối; lời đó được gửi thành tin nhắn tiếp theo.
          if (!allowed && note) room.state.queued.unshift({ id: `n:${Date.now()}`, text: note });
@@ -657,7 +686,7 @@ export class CodexEngine implements Engine {
          if (pending.kind === 'plan') continue;
          this.room.cancel(id, 'aborted');
          if (pending.kind === 'question') this.connection?.reply(pending.rpcId, { answers: {} });
-         else this.connection?.reply(pending.rpcId, { decision: 'cancel' });
+         else this.connection?.reply(pending.rpcId, pending.kind === 'mcp' ? { action: 'cancel', content: null, _meta: null } : { decision: 'cancel' });
          this.pending.delete(id);
       }
       if (this.connection && this.threadId && this.turnId) {
