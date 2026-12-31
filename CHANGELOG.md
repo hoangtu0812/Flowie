@@ -24,6 +24,11 @@ pull request and commit references, which are for us.
 - Flowie Desktop: the desk a tab shows at and the worktree it works in are now told apart everywhere in the app, so that a later version can give a project one desk for all its worktrees. Nothing looks or works differently yet, and nothing saved changes. (DTD-2400, #780)
   VI: Flowie Desktop: desk mà một tab đang hiện và worktree mà nó làm việc nay được phân biệt ở mọi nơi trong app, để một bản sau cho mỗi dự án một desk chung cho mọi worktree. Hiện chưa có gì khác về hình thức hay cách dùng, và dữ liệu đã lưu không đổi. (DTD-2400, #780)
 
+### Fixed
+
+- Flowie Desktop: a git submodule, or a repository whose git files are kept in another folder, now opens in its own folder, also inside WSL. Its files, chats and terminals used to open among git's own files. Tabs left open there are not shown any more; open those chats again from Session history, with all projects shown. (DTD-2400, #781)
+  VI: Flowie Desktop: git submodule, hoặc repository để file của git ở thư mục khác, nay mở đúng thư mục của nó, kể cả trong WSL. Trước đây file, chat và terminal của nó mở nhầm vào chỗ git giữ file riêng. Các tab còn mở ở chỗ cũ không hiện nữa; hãy mở lại các chat đó từ Lịch sử phiên, chọn xem mọi dự án. (DTD-2400, #781)
+
 ## [0.47.1] — 2026-12-31 12:51 +07
 
 ### Fixed
