@@ -1,9 +1,9 @@
 // What an agent is doing and has done, in few words: consecutive steps fold into "Ran 4
 // commands · 1 failed" ("Running 2 commands" while one runs), worker updates into "3 updates", and the
-// step running now, with how long, becomes the line the sidebar, the "N running" list and Activity show.
+// step running now, with how long, becomes the line the sidebar, the "N workers running" list and Activity show.
 // VI: Agent đang làm gì và đã làm gì, nói ngắn gọn: các bước liên tiếp gộp thành "Ran 4 commands ·
 // VI: 1 failed" ("Running 2 commands" khi còn lệnh đang chạy), cập nhật của worker gộp thành "3 updates", và bước đang chạy
-// VI: cùng thời gian của nó thành dòng mà sidebar, danh sách "N running" và Activity hiện.
+// VI: cùng thời gian của nó thành dòng mà sidebar, danh sách "N workers running" và Activity hiện.
 import { browserStep } from '../../ai/local-page';
 import type { ChatRecord } from '../../ai/types';
 
@@ -98,8 +98,8 @@ export function stepsSummary(records: ChatRecord[]) {
    };
 }
 
-// The step running now in a chat, for the sidebar and "N running": what, and since when.
-// VI: Bước đang chạy trong một chat, cho sidebar và "N running": làm gì, từ lúc nào.
+// The step running now in a chat, for the sidebar and "N workers running": what, and since when.
+// VI: Bước đang chạy trong một chat, cho sidebar và "N workers running": làm gì, từ lúc nào.
 export function runningStep(records: ChatRecord[]): Tool | undefined {
    for (let at = records.length - 1; at >= 0; at -= 1) {
       const record = records[at];
