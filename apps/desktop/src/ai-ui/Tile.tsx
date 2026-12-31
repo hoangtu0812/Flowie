@@ -4,7 +4,7 @@ import { Activity, FileCode2, FileDiff, FolderGit2, GitBranch, Globe, GripVertic
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import { cleanTitle, type Tab, type TabContent } from '../ai/types';
-import { deskOf, tabsByDesk } from './desk-of';
+import { deskOf, isAway, tabsByDesk } from './desk-of';
 import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, openOwnDesk, shelveTile, toggleTogether, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
@@ -226,7 +226,7 @@ export function PaneBar({ children, className, named = true }: { children?: Reac
    const tab = useContext(InTile);
    const naming = useApp((state) => !!tab && state.naming === tab.id);
    const desk = useApp((state) => tab && deskOf(state, tab));
-   const away = !!tab && desk !== tab.worktreeId;
+   const away = useApp((state) => isAway(state, tab ?? undefined));
    return tab ? (
       <div data-tile-bar className="@container flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5 text-xs text-muted-foreground">
          {named && <TileTitle tab={tab} />}

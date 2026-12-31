@@ -8,7 +8,7 @@ import { DESK, type AgentId, type ChatPermissionMode } from '../ai/types';
 import { api, RequestFailed } from './api';
 import type { Pm } from '../ai/flow-saved';
 import { modesOf } from './chat/Composer';
-import { addGitProject, gitProjects, setUpFlows, startRun, useFlows, useRoom, type Giving } from './flows';
+import { addGitProject, gitProjects, setUpFlows, startRun, useDeskFor, useFlows, useRoom, type Giving } from './flows';
 import { PickProject } from './PickProject';
 import { AGENT_NAMES, isGit, useApp, useChats, useSay, useUsableAgents, usualPm, worktreeById } from './store';
 import { useTabTitle } from './Tile';
@@ -68,8 +68,9 @@ function Form({ giving }: { giving: Giving }) {
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
    const task = useRef<HTMLInputElement>(null);
-   const turn = useTurn(giving.place);
-   const waits = useRoom(giving.place).queue.length;
+   const room = useDeskFor(giving.place);
+   const turn = useTurn(room);
+   const waits = useRoom(room).queue.length;
    const ways = useRef<HTMLDivElement>(null);
    // The way the person chose, kept in the next project when it has one of that name. VI: Đường đi người dùng đã chọn, giữ lại ở dự án kế khi dự án đó có đường cùng tên.
    const picked = useRef<string>(undefined);
@@ -243,8 +244,8 @@ function Form({ giving }: { giving: Giving }) {
          {!!waits && (
             <section data-give-queue aria-label={say({ vi: 'Hàng chờ', en: 'Queue' })} className="-mx-2 flex max-h-44 flex-col overflow-y-auto border-t border-border px-2 pt-2.5 text-[13px] [scrollbar-width:thin]">
                <h3 className="m-0 mb-1 flex text-xs font-semibold text-muted-foreground">{say({ vi: 'Hàng chờ', en: 'Queue' })}<span className="ml-auto">{waits}</span></h3>
-               <Held desk={giving.place} className="mb-1" />
-               <QueueList desk={giving.place} />
+               <Held desk={room} className="mb-1" />
+               <QueueList desk={room} />
             </section>
          )}
          {!!place && alert}

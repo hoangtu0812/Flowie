@@ -38,7 +38,7 @@ import { forgetResults, needsYou, noteStatus } from './inbox';
 import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
 import { linuxOf } from '../ai/wsl';
-import { deskOf, landing, shownAt, stillShown, tabsByDesk } from './desk-of';
+import { deskFor, deskOf, landing, shownAt, stillShown, tabsByDesk } from './desk-of';
 import { across, GAPS, isEmpty, leaves, readTree, TILE, type Layout, type LayoutNode, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -99,6 +99,8 @@ type State = WorkspaceSession & {
    commitDrafts: Record<string, string>;
    // The desk of each tab that shows elsewhere than at its worktree (desk-of.ts), kept with the tiles. VI: Bàn của mỗi tab hiện ở nơi khác bàn của worktree nó (desk-of.ts), lưu cùng các ô.
    shownOn: Record<string, string>;
+   // The desk the worktrees of a repository share, by its id (desk-of.ts). Read from the listings, never saved. VI: Bàn mà các worktree của một repository dùng chung, theo id của nó (desk-of.ts). Đọc từ danh sách, không bao giờ lưu.
+   deskOfRepo: Record<string, string>;
    // The one agent or terminal kept in a corner in place of its tile (Corner.tsx). `front`: it has the keys; `from`: its desk's tiles before and after it left. No restart keeps these two.
    // VI: Agent hoặc terminal duy nhất được giữ ở góc thay cho ô của nó (Corner.tsx). `front`: nó đang nhận phím; `from`: các ô của bàn trước và sau khi nó rời đi. Hai thứ này không được lưu qua lần mở lại.
    corner?: { id: string; top?: boolean; left?: boolean; front?: boolean; from?: { before: LayoutNode; after: LayoutNode } };
@@ -251,6 +253,7 @@ const keptLayout = readLayout();
 
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
+   deskOfRepo: {},
    commitDrafts: {},
    tabsByWorktree: {},
    activeTabByWorktree: {},
@@ -392,8 +395,8 @@ export function closeDrawer(soon = false) {
    else close();
 }
 
-// The desk in sight: the worktree chosen, otherwise the one that belongs to no project.
-// VI: Bàn đang xem: worktree đã chọn, không thì bàn không thuộc dự án nào.
+// The desk in sight, otherwise the one that belongs to no project. A desk, not a place to work: what is opened works where `workOf` says.
+// VI: Bàn đang xem, không thì bàn không thuộc dự án nào. Đây là bàn, không phải nơi làm việc: thứ được mở thì làm việc ở nơi `workOf` trả lời.
 export const placeOf = ({ activeWorktreeId }: Pick<State, 'activeWorktreeId'>) => activeWorktreeId ?? DESK;
 
 // Whether a tile in sight shows a tab. VI: Có ô nào đang thấy hiện một tab hay không.
@@ -674,7 +677,8 @@ export function usualPm(): Pm {
    return { agent, permission: mode === 'plan' || (mode === 'auto' && agent !== 'claude') ? 'default' : mode };
 }
 
-export const selectWorktree = (worktreeId: string | null) => set({ activeWorktreeId: worktreeId === DESK ? null : worktreeId, view: 'workspace' });
+// Goes to the desk of a worktree; a desk's own id leads to that desk. VI: Tới bàn của một worktree; đưa chính mã bàn thì tới bàn đó.
+export const selectWorktree = (worktreeId: string | null) => set((state) => ({ activeWorktreeId: !worktreeId || worktreeId === DESK ? null : deskFor(state, worktreeId), view: 'workspace' }));
 
 // The state with one more tab, in front of its desk. `behind`: what is in front stays there, and the tab waits on the shelf; it is for tabs the
 // person at this window did not open, which must not take the keys from what they type in. An empty tile in front is still filled.
@@ -682,7 +686,7 @@ export const selectWorktree = (worktreeId: string | null) => set({ activeWorktre
 // VI: người ngồi trước cửa sổ này không tự mở, không được giành bàn phím khỏi chỗ họ đang gõ. Ô trống ở trước thì vẫn được điền.
 const withTab = (state: State, tab: Tab, behind = false, desk = landing(state, tab.worktreeId)) => ({
    tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: [...(state.tabsByWorktree[tab.worktreeId] ?? []), tab] },
-   ...(desk !== tab.worktreeId && { shownOn: { ...state.shownOn, [tab.id]: desk } }),
+   ...(desk !== deskFor(state, tab.worktreeId) && { shownOn: { ...state.shownOn, [tab.id]: desk } }),
    activeTabByWorktree: { ...state.activeTabByWorktree, [desk]: (behind && state.activeTabByWorktree[desk]) || tab.id },
 });
 
@@ -839,7 +843,7 @@ export function closeTab(tab: Tab, byPerson = true) {
    // A closed terminal has ended, so there is nothing to bring back. VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại.
    if (byPerson && tab.contentType !== 'terminal') {
       const desk = deskOf(get(), tab);
-      set(({ closedTabs }) => ({ closedTabs: [...closedTabs, desk === tab.worktreeId ? tab : { ...tab, desk }].slice(-MOST_CLOSED) }));
+      set(({ closedTabs }) => ({ closedTabs: [...closedTabs, desk === deskFor(get(), tab.worktreeId) ? tab : { ...tab, desk }].slice(-MOST_CLOSED) }));
    }
    forgetResults(({ tabId, run }) => tabId === tab.id && !run);
    // A run whose tab was closed does not come back. VI: Lần chạy đã đóng tab thì không quay lại.
@@ -892,7 +896,7 @@ export function reopenTab() {
    const open = (get().tabsByWorktree[worktreeId] ?? []).find(
       (one) => one.chatId === tab.chatId && sameContent(one, tab)
    );
-   const place = open ? deskOf(get(), open) : desk && isDesk(desk) ? desk : worktreeId;
+   const place = open ? deskOf(get(), open) : desk && isDesk(desk) ? desk : deskFor(get(), worktreeId);
    selectWorktree(place);
    if (open) return activateTab(worktreeId, open.id);
    set((state) => withTab(state, tab, false, place));
@@ -903,7 +907,7 @@ export function moveTab(tab: Tab, worktreeId: string) {
    set((state) => {
       const tabsByWorktree = { ...state.tabsByWorktree, [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).filter(({ id }) => id !== tab.id) };
       const { [tab.id]: _desk, ...shownOn } = state.shownOn;
-      return { shownOn, ...withTab({ ...state, tabsByWorktree, shownOn, activeTabByWorktree: { ...state.activeTabByWorktree, [deskOf(state, tab)]: null } }, { ...tab, worktreeId }, false, worktreeId) };
+      return { shownOn, ...withTab({ ...state, tabsByWorktree, shownOn, activeTabByWorktree: { ...state.activeTabByWorktree, [deskOf(state, tab)]: null } }, { ...tab, worktreeId }, false, deskFor(state, worktreeId)) };
    });
    selectWorktree(worktreeId);
 }
