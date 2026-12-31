@@ -273,12 +273,14 @@ export type PhoneBranches = { names: string[] };
 // `mobile.newWorktree(worktreeId, asked)` takes one of four: `{ branch, base, kind }`; and, from a computer that answers `projects`,
 // `{ name, kind, message? }`, where the computer names the branch after `name` and starts it at the newest of the usual branch, and
 // `{ branch, here: true }`, a branch from where that worktree is now with nothing opened in it, and `{ branch, again: true }`, the folder of a branch
-// there is, for a chat whose folder is gone. The last three answer once the folder is ready to work in, which may take minutes; `message` is sent by then, or `unsent` says why not.
+// there is, for a chat whose folder is gone. The last three answer once the folder is ready to work in, which may take minutes; `message` is sent by then, or `unsent` says why not. `behind` names the usual branch when its newest
+// could not be fetched, so the new one starts at what the computer has.
 // VI: `mobile.newWorktree(worktreeId, asked)` nhận một trong bốn dạng: `{ branch, base, kind }`; và, với máy tính có trả lời `projects`,
 // VI: `{ name, kind, message? }`, khi đó máy tính đặt tên nhánh theo `name` và tách từ bản mới nhất của nhánh thường dùng, và
 // VI: `{ branch, here: true }`, một nhánh tách từ chỗ worktree đó đang đứng mà không mở gì trong đó, và
-// VI: `{ branch, again: true }`, thư mục cho một nhánh đang có, dành cho chat bị mất thư mục. Ba dạng sau trả lời khi thư mục đã sẵn sàng để làm việc, có thể mất vài phút; lúc đó `message` đã được gửi, hoặc `unsent` cho biết vì sao chưa.
-export type PhoneNewWorktree = { worktreeId: string; branch: string; chatId?: string; ptyId?: string; unsent?: { vi: string; en: string } };
+// VI: `{ branch, again: true }`, thư mục cho một nhánh đang có, dành cho chat bị mất thư mục. Ba dạng sau trả lời khi thư mục đã sẵn sàng để làm việc, có thể mất vài phút; lúc đó `message` đã được gửi, hoặc `unsent` cho biết vì sao chưa. `behind` là tên nhánh thường dùng khi không lấy
+// VI: được bản mới nhất của nó, nên nhánh mới bắt đầu từ bản máy tính đang có.
+export type PhoneNewWorktree = { worktreeId: string; branch: string; chatId?: string; ptyId?: string; behind?: string; unsent?: { vi: string; en: string } };
 
 // A chat goes on in another worktree (DTD-2403), on a computer that answers `projects`. `mobile.moveLook(chatId)` says what is not committed
 // where it works and which worktrees it may go to; `chat.move(chatId, PhoneChatMove, now?)` takes it there, `chat.moveCancel` drops a move that

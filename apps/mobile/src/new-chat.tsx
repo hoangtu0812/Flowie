@@ -91,6 +91,7 @@ export function NewChat({ hostId, desk, tree: given }: { hostId: string; desk: s
             const asked = { name: [given, name].filter(Boolean).join(' ').slice(0, 60), kind, message: words };
             const made = await callOnce<PhoneNewWorktree>(hostId, once(JSON.stringify([place, asked])), 'mobile.newWorktree', place, asked);
             ({ worktreeId: at, chatId } = made);
+            if (made.behind) toast(t('The newest {0} could not be fetched, so the branch starts from what the computer has.', made.behind));
             if (made.unsent && chatId) {
                changeDraft(hostId, chatId, () => ({ text: words }));
                toast(t('The chat is open, but your message was not sent: {0}', say(made.unsent)));

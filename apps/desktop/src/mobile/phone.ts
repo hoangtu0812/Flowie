@@ -561,7 +561,7 @@ export async function phoneBranches(root: string, base: string): Promise<PhoneBr
 // VI: tính tự đặt tên, tách từ bản mới nhất của nhánh thường dùng, và gửi `message` khi thư mục đã sẵn sàng, nên tin vẫn đi khi điện thoại bị cất
 // VI: đi giữa chừng (DTD-2403). Tin không gửi được thì trả lại, vì lúc đó chat đã mở. Có `again` thì một
 // VI: nhánh đang có được tạo lại thư mục, cho chat bị mất thư mục.
-type Made = { id: string; path: string; branch: string; setup?: string };
+type Made = { id: string; path: string; branch: string; setup?: string; behind?: string };
 export async function phoneNewWorktree(
    host: TabHost & {
       bases(): Promise<PhoneBranches>;
@@ -582,7 +582,7 @@ export async function phoneNewWorktree(
       const made = await host.create({ name: name.trim().slice(0, 60), fresh: true });
       await host.ready(made);
       const opened = await phoneOpenTab({ ...host, folder: () => made.path }, made.id, kind);
-      const done: PhoneNewWorktree = { worktreeId: made.id, branch: made.branch, ...opened };
+      const done: PhoneNewWorktree = { worktreeId: made.id, branch: made.branch, ...(made.behind && { behind: made.behind }), ...opened };
       if (typeof message === 'string' && message.trim() && opened.chatId) {
          try {
             await host.message(opened.chatId, message);

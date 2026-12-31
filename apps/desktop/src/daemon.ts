@@ -1939,7 +1939,7 @@ function serve(home: string, appKey: string, pipe: string) {
                const bases = async () => phoneBranches(root, repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path)));
                if (method === 'mobile.branches') return bases();
                const create = async (request: object) => {
-                  const made = (await ask('worktree.create', [{ from: worktreeId, ...request }])) as { id: string; path: string; branch: string; setup?: string };
+                  const made = (await ask('worktree.create', [{ from: worktreeId, ...request }])) as { id: string; path: string; branch: string; setup?: string; behind?: string };
                   gone.back(pathOf(made.id));
                   return made;
                };

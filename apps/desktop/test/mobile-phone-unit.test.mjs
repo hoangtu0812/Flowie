@@ -524,6 +524,10 @@ test('a branch for a new chat or for a chat that moves is made by the computer, 
    const own = await phoneNewWorktree(host, { name: ' Fix the price ', kind: 'claude', message: 'Do it' });
    assert.deepEqual([own.worktreeId, own.branch, typeof own.chatId, own.unsent], ['r::/new', 'me/price', 'string', undefined]);
    assert.deepEqual(took(), [{ name: 'Fix the price', fresh: true }, 'ready running', 'chat', 'Do it']);
+   // The newest of the usual branch was out of reach: said, and the chat goes on. VI: Không lấy được bản mới nhất của nhánh thường dùng: báo lại, và chat vẫn tiếp tục.
+   const old = await phoneNewWorktree({ ...host, create: async (request) => ({ ...(await host.create(request)), behind: 'main' }) }, { name: 'x', kind: 'claude' });
+   assert.equal(old.behind, 'main');
+   took();
    // The chat is there by then, so its message comes back and is not lost. VI: Lúc đó chat đã có, nên tin được trả lại, không bị mất.
    const unsent = await phoneNewWorktree({ ...host, message: () => Promise.reject(Object.assign(new Error('No.'), { vi: 'Không.' })) }, { name: 'x', kind: 'claude', message: 'Do it' });
    assert.deepEqual(unsent.unsent, { en: 'No.', vi: 'Không.' });

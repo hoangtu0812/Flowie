@@ -1156,6 +1156,7 @@ export const VI: Record<string, string> = {
    'Go on in {0}': 'Làm tiếp ở {0}',
    'Choose another branch': 'Chọn nhánh khác',
    'The worktree of this chat is gone.': 'Worktree của chat này không còn.',
+   'The newest {0} could not be fetched, so the branch starts from what the computer has.': 'Không lấy được {0} mới nhất, nên nhánh bắt đầu từ bản máy tính đang có.',
    'Bring the branch back': 'Tạo lại nhánh',
    'The worktree of {0} is back': 'Đã tạo lại worktree cho {0}',
    'another agent works there too': 'agent khác cũng đang làm ở đó',

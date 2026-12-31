@@ -281,7 +281,7 @@ async function answerDaemon(method: string, args: unknown[]) {
          parentWorktreeId: parentId,
       });
       changed();
-      return place({ ...created, parentWorktreeId: parentId });
+      return { ...place({ ...created, parentWorktreeId: parentId }), ...(created.behind && { behind: created.behind }) };
    }
    if (method === 'worktree.remove') {
       const id = String(args[0] ?? '');
