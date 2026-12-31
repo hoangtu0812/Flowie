@@ -303,25 +303,32 @@ test('a branch made for a move gets what the turn still commits, and is left alo
 });
 
 test('a second try after a file did not fit still brings what was committed, before it and after', async () => {
-   const { chats, moves, main, side, two, git, change, both } = app();
+   const at = app();
+   const { chats, main, side, two, git, change, both } = at;
    const id = crypto.randomUUID();
    const made = { branch: 'side', at: git('rev-parse', 'main').trim(), from: 'main' };
    chats.open(id, main, 'claude');
    change();
    writeFileSync(join(two, 'new.txt'), 'mine\n');
    const first = chats.message(id, 'work through a list');
-   await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'], made });
+   await at.moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'], made });
    git('commit', '-q', '--allow-empty', '-m', 'second');
    await allow(chats, id);
    await first;
    await until('it was tried', async () => chats.stateOf(id).stuck);
    const { stuck } = chats.stateOf(id);
-   assert.deepEqual([stuck.files, stuck.made], [[{ path: 'new.txt', why: 'taken' }], made]);
+   assert.deepEqual([stuck.files, stuck.made], [[{ path: 'new.txt', why: 'taken' }], { ...made, at: git('rev-parse', 'main').trim() }]);
+   chats.close(id);
+   // The app is started again: the chat still says so, and is not among those that are done. VI: Mở lại app: chat vẫn báo điều đó và không nằm trong số đã xong.
+   const { chats: later, moves } = at.start();
+   later.open(id, main, 'claude');
+   assert.deepEqual(later.stateOf(id).stuck, stuck);
+   assert.deepEqual(await restsOf([{ id, file: join(at.home, 'chats', `${id}.json`) }]), {});
    git('commit', '-q', '--allow-empty', '-m', 'third');
    rmSync(join(two, 'new.txt'));
    assert.deepEqual(await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'], made: stuck.made }), {});
    assert.equal(git('log', '--format=%s', 'side').trim(), 'third\nsecond\nfirst');
-   assert.deepEqual([both(), noticesOf(chats, id)], [['first\n|', 'changed\n|new\n'], '']);
+   assert.deepEqual([both(), noticesOf(later, id), later.stateOf(id).stuck], [['first\n|', 'changed\n|new\n'], '', undefined]);
 });
 
 test('an undo that puts the files back but cannot save the chat is finished before the chat goes on', async () => {

@@ -223,6 +223,9 @@ type Saved = Pick<
    left?: string[];
    owes?: string;
    next?: ChatState['next'];
+   // Why the last move did not go. One still being put back is not kept here: chat-move.ts has its own journal of it.
+   // VI: Vì sao lần chuyển gần nhất không đi được. Lần chuyển còn đang trả lại không ghi ở đây: chat-move.ts có nhật ký riêng của nó.
+   stuck?: ChatState['stuck'];
    records: ChatRecord[];
 };
 
@@ -348,6 +351,7 @@ export class Chats {
                queued: [],
                spent: saved.spent,
                next: saved.next,
+               stuck: saved.stuck,
             },
             records,
             // A journal from before agents could change used the chat id as Claude's session id.
@@ -1569,6 +1573,7 @@ export class Chats {
          left: chat.left.length ? chat.left : undefined,
          owes: chat.owes,
          next: chat.state.next,
+         stuck: chat.state.stuck?.held ? undefined : chat.state.stuck,
          records: chat.records,
       };
       const file = this.file(chatId);

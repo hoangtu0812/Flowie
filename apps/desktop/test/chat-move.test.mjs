@@ -370,17 +370,17 @@ test('a terminal stays in its folder: a branch pressed in its menu opens a new t
 });
 
 test('a new branch asked for during a turn has what the turn still committed', async () => {
-   await go('Two');
-   await onBranch(TWO, 'main');
-   await say(TWO, 'write the notes');
-   await chat(TWO).getByRole('button', { name: /^Allow/ }).first().waitFor();
-   await tag(TWO).click();
+   await go('One');
+   await onBranch(ONE, 'main');
+   await say(ONE, 'write the notes');
+   await chat(ONE).getByRole('button', { name: /^Allow/ }).first().waitFor();
+   await tag(ONE).click();
    await menu().getByRole('textbox', { name: 'Name of the new branch' }).fill('grown');
    await menu().getByRole('button', { name: 'Move', exact: true }).click();
    await dialog().getByRole('button', { name: 'Move when done' }).click();
-   await until('it says where to', async () => /→ grown/.test(await tag(TWO).innerText()));
+   await until('it says where to', async () => /→ grown/.test(await tag(ONE).innerText()));
    git('commit', '-q', '--allow-empty', '-m', 'During the turn');
-   await chat(TWO).getByRole('button', { name: /^Allow$/ }).click();
-   await onBranch(TWO, 'grown');
+   await chat(ONE).getByRole('button', { name: /^Allow$/ }).click();
+   await onBranch(ONE, 'grown');
    assert.equal(git('log', '-1', '--format=%s', 'grown'), 'During the turn');
 });

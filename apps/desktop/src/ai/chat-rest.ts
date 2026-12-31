@@ -13,8 +13,9 @@ import { open } from 'node:fs/promises';
 export function isAtRest(head: string, tail = head) {
    const records = head.indexOf('"records":');
    const before = head.slice(0, records);
-   // `next`: it waits to move to another branch (DTD-2402). VI: `next`: chat đang chờ chuyển sang nhánh khác (DTD-2402).
-   if (records < 0 || /"turnStartedAt":\d|"queued":\[(?!\])|"next":[^n]/.test(before)) return false;
+   // `next`: it waits to move to another branch; `stuck`: it could not, and the person has yet to choose (DTD-2402).
+   // VI: `next`: chat đang chờ chuyển sang nhánh khác; `stuck`: chưa chuyển được và người dùng chưa chọn lại (DTD-2402).
+   if (records < 0 || /"turnStartedAt":\d|"queued":\[(?!\])|"(next|stuck)":[^n]/.test(before)) return false;
    const last = tail.lastIndexOf('{"kind":"turn"');
    if (last < 0) return false;
    const [turn, ...after] = tail.slice(last).split(/,(?=\{"kind":")/);

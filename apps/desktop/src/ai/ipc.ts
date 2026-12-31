@@ -725,7 +725,7 @@ export function answerPane(
    const moving = <T,>(asked: Promise<T>) => orOlder(asked, 'chuyển chat sang nhánh khác', 'move a chat to another branch');
    handle('chat:move-look', (chatId) => moving(chats.moveLook(text(chatId, 64))));
    handle('chat:move', (chatId, move: ChatMove, now) =>
-      moving(chats.move(text(chatId, 64), { to: text(move?.to, 4000), keep: move?.keep, files: Array.isArray(move?.files) ? move.files.map((file) => text(file, 4096)) : [], ...(Array.isArray(move?.seen) && { seen: move.seen.map((file) => text(file, 4096)) }), message: text(move?.message, 5000) }, now === true))
+      moving(chats.move(text(chatId, 64), { to: text(move?.to, 4000), keep: move?.keep, files: Array.isArray(move?.files) ? move.files.map((file) => text(file, 4096)) : [], ...(Array.isArray(move?.seen) && { seen: move.seen.map((file) => text(file, 4096)) }), message: text(move?.message, 5000), ...(move?.made && { made: { branch: text(move.made.branch, 4000), at: text(move.made.at, 64), from: text(move.made.from, 4000) } }) }, now === true))
    );
    handle('chat:move-cancel', (chatId) => moving(chats.moveCancel(text(chatId, 64))));
    handle('chat:move-undo', (chatId) => moving(chats.moveUndo(text(chatId, 64))));

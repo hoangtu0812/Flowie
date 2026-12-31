@@ -230,14 +230,16 @@ export class ChatMoves {
       if (!next || state.moving || state.stuck?.held) return;
       // `Chats` asks again once that work has ended. VI: `Chats` sẽ hỏi lại khi việc đó đã xong.
       if (runsBehind(state) && !next.now) return;
-      const { to, made } = next;
+      const { to } = next;
+      // As it is now, for the next try, which may come after a restart. VI: Theo tình trạng lúc này, cho lần thử sau, có thể là sau khi khởi động lại.
+      const made = () => next.made && { made: { ...next.made, at: this.brought.get(to) ?? next.made.at } };
       try {
          const no = holds(chatId);
          if (no) throw no;
          const { misfits } = await this.go(chatId, next, on);
-         if (misfits) chats.planMove(chatId, undefined, { to, made, files: misfits });
+         if (misfits) chats.planMove(chatId, undefined, { to, ...made(), files: misfits });
       } catch (cause) {
-         if (chats.stateOf(chatId)) chats.planMove(chatId, undefined, this.heldBy(chatId) ?? { to, made, said: wordsOf(cause).join('\n') });
+         if (chats.stateOf(chatId)) chats.planMove(chatId, undefined, this.heldBy(chatId) ?? { to, ...made(), said: wordsOf(cause).join('\n') });
       }
    }
 
