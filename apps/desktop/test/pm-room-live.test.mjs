@@ -43,8 +43,8 @@ after(async () => {
    await rm(bin, { recursive: true, force: true });
 });
 
-// From words to the PM to the press that begins the job. VI: Từ lời nhắn PM tới lần bấm cho việc bắt đầu.
-const give = async (app) => {
+// From words to the PM to the press that begins the job; `holds`: words the card must have. VI: Từ lời nhắn PM tới lần bấm cho việc bắt đầu; `holds`: chữ mà thẻ phải có.
+const give = async (app, holds) => {
    const { pane } = app;
    const here = pane.locator('[data-pm-room]:visible');
    await openMenu(pane, 'Team');
@@ -56,6 +56,7 @@ const give = async (app) => {
    await pane.keyboard.press('Enter');
    const yes = here.getByRole('button', { name: 'Go, run commands alone in its own branch' });
    await yes.waitFor();
+   if (holds) await here.getByText(holds).waitFor();
    // The PM is woken when a job ends and would propose it again. VI: PM được đánh thức khi việc kết thúc và sẽ đề nghị lại.
    await writeFile(wish, '');
    await here.getByText('Please write the notes', { exact: true }).first().waitFor();
@@ -108,7 +109,7 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
    try {
       alone.pane.setDefaultTimeout(30_000);
       await contentSize(alone.app, alone.pane, 1440, 900);
-      await give(alone);
+      await give(alone, 'left out: The project is on neither GitHub nor Azure DevOps, so the job ends with its branch');
       const here = alone.pane.locator('[data-pm-room]:visible');
       const run = await until('it is over', async () => (await callDaemon(alone.profile, alone.app, 'flow.runs')).find(({ endedAt }) => endedAt), 90_000);
       assert.deepEqual([run.state, run.asks], ['done', []]);

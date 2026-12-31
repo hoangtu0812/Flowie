@@ -19,6 +19,25 @@ let home;
 
 after(() => rm(home, { recursive: true, force: true, maxRetries: 5 }));
 
+test('git that cannot answer is not a project without a service', async () => {
+   const { hostingKnown, hostingOf } = require('../dist/ai/hosting.js');
+   const forced = process.env.FLOWIE_GIT_HOSTING;
+   delete process.env.FLOWIE_GIT_HOSTING;
+   const place = await realpath(await mkdtemp(join(tmpdir(), 'flowie-hosting-')));
+   try {
+      assert.deepEqual([await hostingKnown(join(place, 'gone')), await hostingOf(join(place, 'gone'))], [undefined, 'none']);
+      git(place, 'init', '-q');
+      assert.equal(await hostingKnown(place), 'none');
+      git(place, 'remote', 'add', 'origin', 'https://github.com/acme/web.git');
+      assert.equal(await hostingKnown(place), 'github');
+      git(place, 'remote', 'set-url', 'origin', 'https://git.example.com/acme/web.git');
+      assert.equal(await hostingKnown(place), 'none');
+   } finally {
+      if (forced !== undefined) process.env.FLOWIE_GIT_HOSTING = forced;
+      await rm(place, { recursive: true, force: true, maxRetries: 5 });
+   }
+});
+
 test('Azure DevOps: push, create the pull request without a shell, and read its policies as checks', async () => {
    home = await realpath(await mkdtemp(join(tmpdir(), 'flowie-az-')));
    const origin = join(home, 'origin.git');

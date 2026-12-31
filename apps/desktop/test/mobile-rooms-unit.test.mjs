@@ -37,7 +37,7 @@ async function begin(commands = 'ask') {
       begin: async (_desk, agreed) => void all.begun.push(agreed),
       flows: async () => ({ flows: flow.sampleFlows('en', ['claude', 'codex']), rev: 0 }),
       task: async (_desk, identifier) => ({ identifier, title: 'Filter orders by day', comments: [] }),
-      agents: async () => ['claude', 'codex'], resets: async () => undefined, deskOf: (desk) => desk,
+      agents: async () => ['claude', 'codex'], resets: async () => undefined, hosting: async () => undefined, deskOf: (desk) => desk,
       open: (chatId) => chats.add(chatId), isOpen: (chatId) => chats.has(chatId), send: async () => {}, close: (chatId) => chats.delete(chatId), changed: () => {},
    }));
    const calls = rooms.roomCalls({

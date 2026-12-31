@@ -40,15 +40,23 @@ import type { PullEventKind } from './schedule';
 import { jobsOf, stagesOf } from './workflow-plan';
 import type { CheckFailure, Pipelines, PipelineStep, PipelineRun, PlannedJob, PullRequestView, Review, ReviewNote } from './types';
 
-// Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
-export async function hostingOf(root: string): Promise<Hosting> {
+// Which service the worktree's origin lives on; tests may say it. Nothing when git could not say: that is not the same as having no origin.
+// Only git's own settings are read, so neither a sign-in nor the network matters.
+// VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định. Không có gì khi git không trả lời được: khác với việc không có origin.
+// VI: Chỉ đọc cấu hình của git, nên không cần đăng nhập hay mạng.
+export async function hostingKnown(root: string): Promise<Hosting | undefined> {
    const forced = process.env.FLOWIE_GIT_HOSTING;
    if (forced === 'github' || forced === 'azure' || forced === 'none') return forced;
-   const url = await git(root, 'remote', 'get-url', 'origin').catch(() => '');
+   const url = await git(root, 'remote', 'get-url', 'origin').catch(() => undefined);
+   if (url === undefined) {
+      const remotes = await git(root, 'remote').catch(() => undefined);
+      return remotes === undefined || remotes.split(/\s+/).includes('origin') ? undefined : 'none';
+   }
    if (/github\.com[:/]/i.test(url)) return 'github';
    if (/dev\.azure\.com|\.visualstudio\.com|ssh\.dev\.azure\.com/i.test(url)) return 'azure';
    return 'none';
 }
+export const hostingOf = async (root: string): Promise<Hosting> => (await hostingKnown(root)) ?? 'none';
 
 // The person's program, as their terminal finds it; a pinned path first (tests pin a stand-in).
 // VI: Chương trình của người dùng, tìm như terminal của họ; đường dẫn được ghim trước (test ghim bản giả).
