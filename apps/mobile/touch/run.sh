@@ -13,7 +13,7 @@ idof() { xcrun simctl list devices available -j | jq -r --arg kind "$1" '[.devic
 touchid() { for kind in pearl fingerTouch; do xcrun simctl spawn "$(cat /tmp/id)" notifyutil -p com.apple.BiometricKit_Sim.$kind.$1; done; }
 (while sleep 1; do for what in match fail; do [ -f /tmp/shots/$what-now ] && { rm /tmp/shots/$what-now; touchid $([ $what = match ] && echo match || echo nomatch); }; done; done) &
 watch=$!
-for code in before after; do
+for code in after; do
   echo "::group::build $code"
   cp apps/mobile/touch/$code/src/* apps/mobile/src/; cp apps/mobile/touch/$code/FlowieKeysModule.swift apps/mobile/modules/flowie-keys/ios/
   (cd apps/mobile && xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64 2>&1 | grep -E "error|FAILED" | head -n 20)

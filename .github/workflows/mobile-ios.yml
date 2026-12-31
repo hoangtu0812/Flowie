@@ -8,6 +8,7 @@ jobs:
   touch:
     if: ${{ !inputs.upload }}
     name: before and after
+    strategy: { fail-fast: false, matrix: { device: [iPad, iPhone] } }
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -28,7 +29,7 @@ jobs:
           pnpm exec expo prebuild --platform ios --no-install
           (cd ios && pod install)
       - run: brew install xcodegen
-      - run: bash apps/mobile/touch/run.sh "iPad iPhone"
+      - run: bash apps/mobile/touch/run.sh "${{ matrix.device }}"
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'touch', path: /tmp/out, if-no-files-found: ignore, retention-days: 5 }
+        with: { name: 'touch-${{ matrix.device }}', path: /tmp/out, if-no-files-found: ignore, retention-days: 5 }

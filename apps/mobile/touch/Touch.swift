@@ -67,7 +67,7 @@ final class Touch: XCTestCase {
     if what == "alert" { for words in ["Permission mode", "Full access"] { let it = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch; if it.waitForExistence(timeout: 8) { it.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { say("  no \(words)"); tree("alert-none") }; sleep(2) }; tree("alert-open") }
     if what == "share" { let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Recorded errors'")).firstMatch
       for _ in 1...10 where !(row.exists && row.isHittable) { app.swipeUp() }
-      sleep(1); if row.exists { row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { say("  no Recorded errors"); tree("share-none") }; sleep(3); shot("share-errors"); tap("Share"); sleep(5); tree("share-open") }
+      sleep(1); if row.exists { row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { say("  no Recorded errors"); tree("share-none") }; sleep(3); shot("share-errors"); _ = fetch("Share"); tap("Share"); sleep(5); tree("share-open") }
   }
   func state() -> String { "library \(library), share \(shares), alert \(asks), lock screen \(one("Flowie AI is locked").exists)" }
   func leave(_ what: String, after: String) {
@@ -100,6 +100,47 @@ final class Touch: XCTestCase {
     answers(name)
     if what == "library" { open("library"); shot(name + "-7-again"); say("\(name): opened again: \(state())") }
   }
+  // A question of the settings: "forget" stands on the screen itself, "delete" over a panel of the app.
+  var question: XCUIElement { app.alerts.firstMatch }
+  func fetch(_ words: String) -> XCUIElement { let it = one(words); for _ in 1...8 where !(it.exists && it.isHittable) { app.swipeUp(velocity: .slow) }; return it }
+  func press(_ it: XCUIElement) { if it.waitForExistence(timeout: 6) { it.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } }
+  func openQuestion(_ what: String) -> Bool {
+    if what == "forget" {
+      let below = one("Pair a computer"); guard below.waitForExistence(timeout: 20) else { say("  no Pair a computer"); return false }
+      below.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.5)).tap(); sleep(2); press(one("Forget…"))
+    } else {
+      if !one("This is all that is shared. Read it first: an error can quote a name or a path.").exists {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Recorded errors'")).firstMatch
+        for _ in 1...10 where !(row.exists && row.isHittable) { app.swipeUp() }
+        press(row); sleep(2)
+      }
+      press(fetch("Delete"))
+    }
+    return question.waitForExistence(timeout: 6)
+  }
+  func ask(_ what: String, after: String) -> Bool {
+    let name = "\(after == "0" ? "lock" : "stay")-\(what)"
+    app.launchArguments = ["-trialAfter", after, "-trialNoCap", "1", "-trialProblem", "1"]; app.launch(); sleep(12)
+    guard openQuestion(what) else { shot(name + "-NOT-OPEN"); tree(name + "-not-open"); say("\(name): STOP, the question did not open"); return false }
+    shot(name + "-1-open"); say("\(name): open: question '\(question.label)', \(state())")
+    XCUIDevice.shared.press(.home); sleep(3); app.activate(); sleep(3)
+    shot(name + "-2-back"); say("\(name): back: question \(question.exists), \(state())")
+    if after == "0" {
+      if board.buttons["Cancel"].firstMatch.exists { board.buttons["Cancel"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(3) }
+      shot(name + "-3-locked"); say("\(name): locked: question \(question.exists), \(state())")
+      let shut = one("Flowie AI is locked")
+      for _ in 1...4 where shut.exists {
+        if one("Unlock").exists && one("Unlock").isHittable { one("Unlock").tap(); sleep(2) }
+        ask("match-now"); for _ in 1...6 where shut.exists { sleep(1) }
+      }
+      sleep(2); shot(name + "-4-unlocked"); say("\(name): unlocked: question \(question.exists), \(state())")
+      let again = openQuestion(what); shot(name + "-5-again"); say("\(name): \(again ? "the app answers touches and the question opens again" : "HANGS or the question did not open again")")
+      if !again { tree(name + "-again") }
+    }
+    if question.exists { let no = question.buttons["Cancel"].firstMatch; press(no); sleep(2) }
+    shot(name + "-6-cancelled"); say("\(name): Cancel pressed: question \(question.exists), kept: \(what == "forget" ? app.buttons.matching(NSPredicate(format: "label CONTAINS '.local, '")).firstMatch.exists : one("Delete").exists)")
+    return true
+  }
   func toast(_ way: String) {
     app.launchArguments = []; guard start() else { return say("toast: no chat") }
     let copy = one("Copy the answer").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); let add = one(plus).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -112,7 +153,9 @@ final class Touch: XCTestCase {
     continueAfterFailure = true
     let isPad = UIDevice.current.userInterfaceIdiom == .pad
     if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
-    leave("alert", after: "0"); leave("share", after: "0"); leave("library", after: "5")
+    guard ask("forget", after: "0"), ask("forget", after: "5"), ask("delete", after: "0") else { return }
+    say("questions done")
+    leave("share", after: "0"); if isPad { leave("library", after: "5") }
     say("done")
   }
 }
