@@ -67,7 +67,9 @@ export function DeskList({ floating }: { floating: boolean }) {
    const facts = useFacts();
    const looking = !!facts.hits;
    const [showIdle, setShowIdle] = useState(false);
-   const idle = projects.filter(({ id }) => id !== place && !open[id]?.length);
+   // Folded away beside those in use, not when there is nothing else to see. VI: Chỉ gấp lại khi đứng cạnh các dự án đang dùng, không gấp khi chẳng còn gì khác để xem.
+   const unused = projects.filter(({ id }) => id !== place && !open[id]?.length);
+   const idle = unused.length < projects.length ? unused : [];
    const box = useRef<HTMLElement>(null);
    const list = useRef<HTMLDivElement>(null);
    const [pointed, setPointed] = useState(false);

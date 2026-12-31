@@ -126,9 +126,9 @@ addEventListener('DOMContentLoaded', () => {
    );
    listenToTiles();
    followFinished();
-   tellUpgrade();
    listenToFlows();
    void load().then(() => {
+      tellUpgrade();
       // Runs from while the window was closed need its tabs. VI: Các lần chạy lúc cửa sổ đóng cần các tab của nó.
       refreshAutomations();
       if (pendingPlace) openPlace(pendingPlace);

@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { branchMenu, branchRow, contentSize, goToDesk, openBranches, projectMenu, readJson, tabRows, until } from './wait.mjs';
+import { branchMenu, branchRow, contentSize, goToDesk, openBranches, pressTile, projectMenu, readJson, tabRows, until } from './wait.mjs';
 import { claudeOnPath, deskOf, openWorkspaceApp } from './workspace-app.mjs';
 
 const MAC = process.platform === 'darwin';
@@ -83,6 +83,11 @@ test('a project shows its chats with the branch of each, one long finished is fo
    await row('Shipping fee').waitFor();
    assert.equal(await row('Shipping fee').locator('[data-branch]').innerText(), 'main');
    assert.equal(await row('Sale banner').locator('[data-branch]').innerText(), 'banner');
+   // Never laid out before, the desk shows all of them; one that a tile shows is not put away. VI: Bàn chưa từng được sắp nên hiện cả bốn; chat đang ở ô thì không bị cất.
+   await row('Old banner notes').getByRole('button').first().click();
+   await front().getByText('About the notes').waitFor();
+   assert.equal(await list().locator('[data-finished]').count(), 0);
+   await pressTile(front(), /^Put on the shelf/);
    assert.equal(await list().locator('[data-desk-section]').count(), 3, 'the shared desk and the two projects with something open');
    const finished = list().getByRole('button', { name: '1 finished chat' });
    await finished.waitFor();
@@ -155,7 +160,7 @@ test('Ctrl N asks for the project, Enter takes the one in sight, and the first m
    assert.equal(await main.getAttribute('aria-pressed'), 'true');
    await front().locator('[data-chat-input]').fill('Free shipping over 50');
    await own.click();
-   assert.match(await front().locator('[data-start-hint]').innerText(), /free-shipping-over-50/);
+   assert.match(await front().locator('[data-start-hint]').innerText(), /^Flowie makes a branch, named after your first message, from the newest main when you send\./);
    await shot('own-branch');
    await front().locator('[data-chat-input]').press('Enter');
    const folder = join(work.folder, 'free-shipping-over-50');

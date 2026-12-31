@@ -135,11 +135,12 @@ function Menu({ label, name, className, children }: { label: string; name: strin
    const [open, setOpen] = useState(false);
    const [ask, setAsk] = useState<DeskAsk>();
    return (
-      <>
+      // Of its own, so Escape gives the keys back to this button and not to the one before it. VI: Đứng riêng, để Escape trả bàn phím về nút này chứ không về nút trước nó.
+      <span className="contents">
          <IconButton label={label} expanded={open} className={cn('size-6 [&_svg]:size-3.5', className)} onClick={() => setOpen(true)}><Ellipsis /></IconButton>
          <Popover open={open} onClose={() => setOpen(false)} className="top-7 right-0 w-64">{children(() => setOpen(false), setAsk)}</Popover>
          <DeskQuestion name={name} ask={ask} onClose={() => setAsk(undefined)} />
-      </>
+      </span>
    );
 }
 

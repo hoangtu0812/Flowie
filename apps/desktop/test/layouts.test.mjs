@@ -136,7 +136,7 @@ test('with the tabs at the side each session says what it is doing, and says the
    await still();
    assert.equal(await pane.locator('[role=tablist][aria-label="Desks"]').isVisible(), false);
    assert.equal((await box(pane.locator('[data-desk-list]'))).width, 304);
-   assert.equal(await doing('agent-session').innerText(), 'Wants to run git push -u origin feat/giao-nhieu-dia-chi');
+   assert.match(await doing('agent-session').innerText(), /^main\s+·\s+Wants to run git push -u origin feat\/giao-nhieu-dia-chi$/);
    assert.equal(await doing('git').innerText(), '1 file changed');
    assert.equal(await doing('terminal').innerText(), 'checkout · ±1');
    assert.equal(await doing('file').innerText(), 'src/orders');

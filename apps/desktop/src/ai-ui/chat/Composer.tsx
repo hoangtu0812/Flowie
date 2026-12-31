@@ -314,6 +314,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       try {
          const made = await api.worktrees.create({ repoId: tab.worktreeId.split('::')[0]!, name: branchName(message, task), fresh: true });
          await refresh();
+         if (made.behind) showFailure({ vi: `Không lấy được ${made.behind} mới nhất từ máy chủ git, nên nhánh bắt đầu từ bản máy này đang có.`, en: `The newest ${made.behind} could not be fetched, so the branch starts at what this computer has.` });
          const ready = await prepared(made.id);
          // Closed meanwhile, so nothing is wanted any more; the branch is there and empty. VI: Đã bị đóng trong lúc đó nên không cần gửi nữa; nhánh vẫn còn đó và trống.
          if (!Object.values(useApp.getState().tabsByWorktree).flat().some(({ id }) => id === tab.id)) return;

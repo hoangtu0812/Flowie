@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { nameOfTask } from '../../ai/naming';
 import type { Tab } from '../../ai/types';
+import { api } from '../api';
 import { labelOf } from '../branch-label';
 import { deskFor } from '../desk-of';
 import { projectsOf } from '../project-desks';
@@ -22,6 +23,19 @@ export const useOwn = create<Record<string, boolean | undefined>>(() => ({}));
 // The task's number and first words, otherwise the first words of the message. VI: Mã và mấy chữ đầu của task, không có task thì mấy chữ đầu của tin nhắn.
 export const branchName = (message: string, task?: Pick<HandedTask, 'identifier' | 'title'>) =>
    (task ? `${task.identifier} ${nameOfTask(task.title)}` : nameOfTask(message)).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+
+// The branch a worktree of that name gets, and the one it starts from, as the app will really make it: with the prefix of Settings and past a
+// name already taken. Undefined until it is known.
+// VI: Nhánh mà worktree mang tên đó sẽ có, và nhánh gốc của nó, đúng như app sẽ tạo: kèm tiền tố trong Cài đặt và tránh tên đã có. Chưa biết thì undefined.
+export function usePlanned(repoId: string | undefined, name = '') {
+   const [plan, setPlan] = useState<{ branch: string; base: string }>();
+   useEffect(() => {
+      let over = false;
+      if (repoId) void api.worktrees.planned(repoId, name).then((found) => over || setPlan(found), () => {});
+      return () => void (over = true);
+   }, [repoId, name]);
+   return plan;
+}
 
 // Whether a worktree just made is ready for an agent: true once its setup is done, false when that failed or was stopped.
 // VI: Một worktree vừa tạo đã sẵn sàng cho agent chưa: true khi chuẩn bị xong, false khi việc đó hỏng hoặc bị dừng.
@@ -109,14 +123,16 @@ export function StartHint({ tab, own, busy, name }: { tab: Tab; own: boolean; bu
    const say = useSay();
    const label = useApp((state) => labelOf(state.listings, tab.worktreeId));
    const near = useApp((state) => (own || !label ? undefined : state.tabsByWorktree[tab.worktreeId]?.find(({ id, chatId, launchAgent }) => id !== tab.id && (chatId || launchAgent) && ['working', 'waiting', 'blocked'].includes(state.agentStatus[`${id}:main`]?.state ?? ''))));
+   const plan = usePlanned(own ? tab.worktreeId.split('::')[0] : undefined, name);
    const line = 'm-0 px-3 pt-1.5 text-[12.5px] text-muted-foreground [&_b]:font-mono [&_b]:font-medium';
    if (!label) return <p data-start-hint className={line}>{say({ vi: 'Ở Bàn chung, không thuộc dự án nào.', en: 'On the shared desk, in no project.' })}</p>;
    const branch = <b>{label.text}</b>;
+   const base = plan?.base ?? say({ vi: 'nhánh chính', en: 'main branch' });
    return (
       <>
          <p data-start-hint role="status" className={line}>
-            {busy ? say({ vi: 'Đang tạo nhánh từ main mới nhất. Tin sẽ gửi ngay khi nhánh sẵn sàng.', en: 'Making the branch from the newest main. Your message goes as soon as it is ready.' })
-               : own ? (name ? <>{say({ vi: 'Flowie tạo nhánh ', en: 'Flowie makes the branch ' })}<b>{name}</b>{say({ vi: ' từ main mới nhất khi bạn gửi tin đầu tiên. Thư mục chính không bị đụng tới.', en: ' from the newest main when you send. The main folder is left alone.' })}</> : say({ vi: 'Flowie tạo nhánh từ main mới nhất khi bạn gửi tin đầu tiên và đặt tên theo tin đó. Thư mục chính không bị đụng tới.', en: 'Flowie makes a branch, named after your first message, from the newest main when you send. The main folder is left alone.' }))
+            {busy ? say({ vi: `Đang lấy ${base} mới nhất và tạo nhánh. Không lấy được trong 15 giây thì Flowie dùng bản máy này đang có. Tin sẽ gửi ngay khi nhánh sẵn sàng.`, en: `Fetching the newest ${base} and making the branch. If that takes over 15 seconds, Flowie uses what this computer has. Your message goes as soon as it is ready.` })
+               : own ? (plan?.branch ? <>{say({ vi: 'Flowie tạo nhánh ', en: 'Flowie makes the branch ' })}<b>{plan.branch}</b>{say({ vi: ` từ ${base} mới nhất khi bạn gửi tin đầu tiên. Thư mục chính không bị đụng tới.`, en: ` from the newest ${base} when you send. The main folder is left alone.` })}</> : say({ vi: `Flowie tạo nhánh từ ${base} mới nhất khi bạn gửi tin đầu tiên và đặt tên theo tin đó. Thư mục chính không bị đụng tới.`, en: `Flowie makes a branch, named after your first message, from the newest ${base} when you send. The main folder is left alone.` }))
                : label.main ? <>{say({ vi: 'Làm ngay trong thư mục chính, nhánh ', en: 'Works right in the main folder, on ' })}{branch}.</>
                : <>{say({ vi: 'Làm tiếp trong worktree đang có của nhánh ', en: 'Works in the worktree there is for ' })}{branch}.</>}
          </p>

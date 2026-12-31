@@ -122,7 +122,7 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    await pane.getByRole('button', { name: /^Tidy merged branches/ }).click();
    const list = pane.locator('[data-clean-list] li');
    await until('the listed worktrees', async () => (await list.count()) === 2);
-   assert.deepEqual((await list.allTextContents()).sort(), ['dtd-1790-donedtd-1790-done', 'dtd-1791-donedtd-1791-done']);
+   assert.deepEqual((await list.allTextContents()).sort(), ['dtd-1790-done0 chat', 'dtd-1791-done0 chat']);
    if (shots) await pane.screenshot({ path: join(shots, 'dtd-1792-confirm.png') });
 
    // A slow fetch holds the first check, so Cancel comes before git: nothing goes. VI: Fetch chậm giữ lần kiểm tra đầu, nên Huỷ đến trước git: không gì bị xoá.

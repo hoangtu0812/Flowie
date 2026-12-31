@@ -3,7 +3,7 @@
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
 import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PanelsTopLeft, Pencil, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DESK, type TabContent } from '../ai/types';
+import { DESK, type Tab, type TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { blockKey, named, useBlocks, useGroups, type Block, type Choice } from './Blocks';
@@ -78,8 +78,11 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string; i
    const ask = blocks.find(({ id }) => id === step)?.ask;
    const typed = query.trim();
    const shownCards: (Choice & Partial<Block>)[] = open === 'file' ? [] : matching(ask ? ask.choices() : typed ? named(blocks).map((block) => ({ ...block, more: block.what })) : blocks.filter(({ card }) => card), typed);
-   const openTabs = typed && !ask && open !== 'file' ? (tabs ?? []).map((tab) => ({ id: tab.id, name: tab.customLabel ?? tab.label, more: tab.path, hint: 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(desk, tab.id) })) : [];
-   const rows: Entry[] = [...matching(openTabs, typed), ...((typed && !ask) || open === 'file' ? matching(files, typed, MOST_FILES) : [])];
+   // What is open on another branch comes after the files of the one in front, and says which it is: one name can stand for a file of each.
+   // VI: Thứ đang mở ở nhánh khác đứng sau các file của nhánh đang xem và ghi rõ nhánh nào: một tên có thể là file của từng nhánh.
+   const elsewhere = ({ worktreeId, contentType }: Tab) => worktreeId !== work && worktreeId !== DESK && contentType !== 'agent-session';
+   const openTabs = (some: (tab: Tab) => boolean) => typed && !ask && open !== 'file' ? matching((tabs ?? []).filter(some).map((tab) => ({ id: tab.id, name: tab.customLabel ?? tab.label, more: tab.path, hint: elsewhere(tab) ? labelOf(useApp.getState().listings, tab.worktreeId)?.text : 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(desk, tab.id) })), typed) : [];
+   const rows: Entry[] = [...openTabs((tab) => !elsewhere(tab)), ...((typed && !ask) || open === 'file' ? matching(files, typed, MOST_FILES) : []), ...openTabs(elsewhere)];
    const all = [...shownCards, ...rows];
    const at = Math.min(picked, all.length - 1);
    const close = (back = true) => {

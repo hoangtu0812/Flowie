@@ -474,7 +474,7 @@ test('what an older version saved shows every tab: in the place of its group, or
          const { session } = JSON.parse(await readFile(file, 'utf8'));
          return session.activeTabByWorktree?.[worktreeId] === 'tab-0' && !('groupsByWorktree' in session) && session.ptyIdByTabId['tab-0'] === ran;
       });
-      assert.deepEqual(Object.keys(await saved()).toSorted(), ['columns', 'layout', 'shownOn', 'tiles']);
+      assert.deepEqual(Object.keys(await saved()).toSorted(), ['away', 'columns', 'layout', 'shownOn', 'tiles']);
    } finally {
       await work.end();
    }

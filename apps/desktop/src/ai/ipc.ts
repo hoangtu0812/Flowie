@@ -184,6 +184,7 @@ export function answerPane(
    handle('repos:reveal', (worktreeId) => workspaces.reveal(text(worktreeId)));
 
    handle('worktrees:suggest-name', (repoId) => workspaces.suggestName(text(repoId)));
+   handle('worktrees:planned', (repoId, name) => workspaces.planned(text(repoId), text(name, 200)));
    handle('worktrees:base-ref', (repoId) => workspaces.baseRefs(text(repoId)));
    handle('worktrees:create', (request: CreateWorktreeRequest) =>
       workspaces.create({

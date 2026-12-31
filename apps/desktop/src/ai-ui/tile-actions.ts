@@ -7,6 +7,8 @@ import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
 import { deskFor, deskOf, isAway, shownAt, tabsByDesk } from './desk-of';
 import { closeTab, cornered, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, twoIn, useApp } from './store';
+import { nestedTabs } from './worker-tree';
+import { useWorkers } from './workers';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, replaceLeaf, show, showNear, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
@@ -276,7 +278,10 @@ export function showBeside(tab: Tab, lead: Tab, behind = false) {
       const moved = { ...state, ...shownAt(state, [tab], desk) };
       const tabs = (tabsByDesk(moved)[desk] ?? []).filter(({ id }) => id !== tab.id);
       const now = state.tiles[desk] && without(state.tiles[desk], new Set([tab.id, ...tabs.map(({ id }) => id)]));
-      const guests = Object.keys(moved.shownOn).filter((id) => tabs.some((one) => one.id === id && isAway(moved, one)));
+      // Workers here and tabs of another project, the last to come at the end. VI: Các worker ở đây và tab của dự án khác, tới sau cùng đứng cuối.
+      const away = Object.keys(moved.shownOn).filter((id) => tabs.some((one) => one.id === id && isAway(moved, one)));
+      const { nested } = nestedTabs(tabs, useWorkers.getState().workers, state.ptyIdByTabId);
+      const guests = [...away, ...[...nested].filter((id) => !away.includes(id))];
       const { shownOn } = moved;
       const next = showNear(now ?? first(lead.id, tabs), tab.id, lead.id, guests, room.box);
       if (behind && now && leaves(next.root).includes(now.active)) return { shownOn, ...put(moved, desk, { ...next, active: now.active }) };

@@ -11,10 +11,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, openMenu, tabRows, until } from './wait.mjs';
+import { callDaemon, openBranches, openMenu, showTab, tabRows, until } from './wait.mjs';
 
 let work, bin, answer, place;
-const tile = () => work.pane.locator('[data-flow]:visible');
+// The Team tile, and once a second one is open the one in front. VI: Ô Đội, và khi đã mở ô thứ hai thì là ô đang ở trước.
+let shown = '[data-flow]:visible';
+const tile = () => work.pane.locator(shown);
 const board = () => tile().locator('[data-flow-board]');
 const step = (id) => board().locator(`[data-board-step="${id}"]`);
 const button = (name) => tile().getByRole('button', { name, exact: true });
@@ -64,14 +66,12 @@ before(async () => {
          git('commit', '-q', '-m', 'first');
          git('worktree', 'add', '-q', '-b', 'fix/stock', join(repository, '..', 'stock'));
       },
-      // A Team tile in a second worktree of the project. VI: Một ô Đội ở worktree thứ hai của dự án.
+      // A second worktree of the project, made by Flowie. VI: Worktree thứ hai của dự án, do Flowie tạo.
       seed: async (profile, worktreeId) => {
          const file = join(profile, 'ai-workspace.json');
          const saved = JSON.parse(await readFile(file, 'utf8'));
          const other = worktreeId.replace(/checkout$/, 'stock');
          saved.worktreeMeta = { [other]: { flowieCreatedAt: 1 } };
-         saved.session.tabsByWorktree[other] = [{ id: 'other-0', worktreeId: other, customLabel: null, createdAt: 1, label: 'Team', contentType: 'flow' }];
-         saved.session.activeTabByWorktree[other] = 'other-0';
          await writeFile(file, JSON.stringify(saved));
       },
    });
@@ -294,7 +294,7 @@ test('the next task uses what was saved, and less motion stops the lines', async
    await flows.click();
    await tile().getByRole('button', { name: 'Give a task' }).first().click();
    const dialog = pane.locator('[data-give-task]');
-   await until('the saved flows', async () => (await dialog.getByRole('radio').count()) === 3);
+   await until('the saved flows', async () => (await dialog.getByRole('radiogroup').first().getByRole('radio').count()) === 3);
    assert.equal(await dialog.getByRole('radio', { name: /^Quick/ }).getAttribute('aria-checked'), 'true', 'the default is chosen');
    await shots('give');
    await dialog.getByRole('button', { name: 'Edit the flows of this project' }).click();
@@ -310,8 +310,13 @@ test('the next task uses what was saved, and less motion stops the lines', async
 
 test('what was drawn in a worktree that is gone is saved from another tile of the project', async () => {
    const { pane } = work;
-   const desk = (name) => pane.locator('[data-worktree-tab]', { hasText: name });
-   await desk('stock').click();
+   await openBranches(pane, 'Checkout');
+   await pane.getByRole('button', { name: 'New chat on fix/stock' }).click();
+   await pane.locator('[data-tile][data-front]:visible [data-chat-input]').waitFor();
+   await openMenu(pane, 'Team');
+   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   shown = '[data-tile][data-front]:visible [data-flow]';
+   await tabRows(pane, 'flow', 'fix/stock').waitFor();
    await button('Set up the team and the flows').click();
    await tile().locator('[data-flow-tab]', { hasText: 'Short' }).click();
    await tile().getByRole('button', { name: 'Details' }).click();
@@ -323,7 +328,7 @@ test('what was drawn in a worktree that is gone is saved from another tile of th
    const { rev } = await stored();
    work.git('worktree', 'remove', '--force', join(work.repository, '..', 'stock'));
    // Its board was left open there. VI: Bảng vẽ ở đó vẫn đang mở.
-   await goToDesk(pane, 'Checkout');
+   await showTab(pane, 'flow', 'main');
    await tile().locator('[data-flow-tab]', { hasText: 'Drawn in stock' }).waitFor();
    await button('Save').click();
    await until('it is saved', async () => (await stored()).rev === rev + 1);

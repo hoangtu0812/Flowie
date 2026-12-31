@@ -308,6 +308,20 @@ export async function defaultBaseRef(repoPath: string) {
    return 'HEAD';
 }
 
+// Brings `base`, a branch of a remote such as origin/main, up to date here; false when that failed. A branch of this computer is as new as it is.
+// VI: Cập nhật `base`, một nhánh của remote như origin/main, về máy này; false khi không làm được. Nhánh của chính máy này thì vốn đã mới nhất.
+export async function fetchBase(repoPath: string, base: string) {
+   const [remote, ...rest] = base.split('/');
+   const branch = rest.join('/');
+   try {
+      if (!branch || !(await git(repoPath, 'remote')).split('\n').includes(remote!)) return true;
+      await git(repoPath, 'fetch', '--quiet', '--no-tags', remote!, `+refs/heads/${branch}:refs/remotes/${base}`);
+      return true;
+   } catch {
+      return false;
+   }
+}
+
 export const branchExists = (repoPath: string, branch: string) =>
    exists(repoPath, `refs/heads/${branch}`);
 

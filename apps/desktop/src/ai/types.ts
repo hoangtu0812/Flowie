@@ -79,6 +79,9 @@ export type Worktree = WorktreeMeta & {
    // Found on disk, not made by this app: listed behind the "Hiding N discovered worktrees" row.
    // VI: Tìm thấy trên đĩa, không do app này tạo: nằm sau dòng "Đang ẩn N worktree tìm thấy".
    discovered?: true;
+   // Said once, by its making: this branch could not be fetched, so the worktree starts at what the computer had of it.
+   // VI: Chỉ nói một lần, lúc vừa tạo: nhánh này không fetch được, nên worktree bắt đầu từ bản mà máy đang có.
+   behind?: string;
    // From the lineage the app keeps; children are listed under their parent.
    // VI: Từ quan hệ cha–con app lưu; worktree con được liệt kê dưới worktree cha.
    parentWorktreeId?: string;
@@ -371,7 +374,7 @@ export type CreateWorktreeRequest = {
    baseRef?: string;
    // The commit a new branch starts at, when that is not the base its changes go to. VI: Commit mà nhánh mới bắt đầu, khi đó không phải nhánh gốc mà thay đổi sẽ về.
    start?: string;
-   // Fetch the project's default branch first, so the new branch starts at the newest there is. VI: Fetch nhánh mặc định của dự án trước, để nhánh mới bắt đầu từ bản mới nhất.
+   // Fetch the branch it starts from first, so it starts at the newest there is. VI: Fetch nhánh gốc trước, để nhánh mới bắt đầu từ bản mới nhất.
    fresh?: boolean;
    agent?: AgentId | null;
    prompt?: string;

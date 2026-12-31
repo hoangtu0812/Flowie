@@ -162,7 +162,7 @@ test('quitting stops the command; opened again, the worktree says so and the wai
    await until('it is saved', () => made('Count-the-stock'));
    await work.reopen();
    pane().setDefaultTimeout(20_000);
-   await until('its desk', async () => (await bar().count()) || void (await goToDesk(pane(), 'Count-the-stock').catch(() => {})));
+   await until('its desk', async () => (await bar().count()) || void (await goToDesk(pane(), 'Checkout').catch(() => {})));
    await bar().getByText('The setup command was stopped').waitFor();
    assert.equal(await bar().getByRole('button', { name: 'Close' }).count(), 0, 'closing would lose the request');
    await press(bar(), 'Open Claude now');

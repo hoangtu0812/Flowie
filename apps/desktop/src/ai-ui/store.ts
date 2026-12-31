@@ -968,21 +968,25 @@ export function setAgentStatus(entry: AgentStatus) {
    });
 }
 
-// Dropping a removed worktree's tabs and layout. VI: Bỏ tab và bố cục của worktree đã xoá.
+// A removed worktree's tabs and layout go, but not its chats: what was said there can still be read, and only the person closes it.
+// VI: Bỏ các tab và bố cục của worktree đã xoá, trừ các chat: những gì đã nói ở đó vẫn đọc được, và chỉ người dùng mới đóng chúng.
 export function forgetWorktree(worktreeId: string) {
    forgetResults((result) => result.worktreeId === worktreeId);
+   const chats = useChats.getState();
    set((state) => {
       const without = <T>(record: Record<string, T>) => {
          const { [worktreeId]: _gone, ...rest } = record;
          return rest;
       };
+      const said = (state.tabsByWorktree[worktreeId] ?? []).filter(({ chatId }) => chatId && (!chats[chatId] || chats[chatId].partial || chats[chatId].records.length));
+      const tabsByWorktree = { ...without(state.tabsByWorktree), ...(said.length && { [worktreeId]: said }) };
       return {
-         tabsByWorktree: without(state.tabsByWorktree),
+         tabsByWorktree,
          activeTabByWorktree: without(state.activeTabByWorktree),
          tiles: without(state.tiles),
          commitDrafts: without(state.commitDrafts),
          // Tabs of other worktrees that were shown there go back to their own. VI: Tab của worktree khác từng hiện ở đó trở về bàn của mình.
-         shownOn: stillShown({ tabsByWorktree: without(state.tabsByWorktree), shownOn: state.shownOn }, (id) => id !== worktreeId),
+         shownOn: stillShown({ tabsByWorktree, shownOn: state.shownOn }, (id) => id !== worktreeId),
          activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,
       };
    });

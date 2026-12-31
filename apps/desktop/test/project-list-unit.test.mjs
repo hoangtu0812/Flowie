@@ -3,14 +3,18 @@
 // VI: Những gì danh sách theo dự án tính ra (DTD-2401): tên nhánh, bộ lọc tìm ra gì, chat nào được cất vì đã xong, chat nào đang làm cùng một chỗ, và
 // VI: chat chưa mở đã nghỉ từ lúc nào.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 
+const require = createRequire(import.meta.url);
 function load(file) {
    const built = buildSync({ entryPoints: [fileURLToPath(new URL(`../src/${file}`, import.meta.url))], bundle: true, format: 'cjs', platform: 'node', write: false }).outputFiles[0].text;
    const module = { exports: {} };
@@ -79,12 +83,81 @@ test('a chat is at rest only with a turn behind it, none under way and nothing q
    assert.ok(!isAtRest(kept('"queued":[{"text":"next"}],', turn)), 'a message waits');
    assert.ok(isAtRest(kept('', [{ kind: 'user', text: '"queued":[1' }, { kind: 'turn' }])), 'words of a message are not its state');
    assert.ok(!isAtRest(''));
+   const failed = { kind: 'turn', id: 't', ms: 1, isError: true, error: 'No credit' };
+   assert.ok(!isAtRest(kept('', [...turn, { kind: 'user', text: 'again' }, failed])), 'the last turn failed');
+   assert.ok(isAtRest(kept('', [{ kind: 'user' }, failed, { kind: 'user' }, { kind: 'turn', id: 'u', isError: false }, { kind: 'tool', id: 'x', isError: true }])), 'one before it failed');
+   assert.ok(!isAtRest(kept('', [...turn, { kind: 'user', text: 'never got its turn' }])), 'said something since');
+   assert.ok(!isAtRest(kept('"next":{"to":"x"},', turn)), 'waits to change its branch');
+   assert.ok(isAtRest(kept('"next":null,', turn)));
    const folder = await mkdtemp(join(tmpdir(), 'flowie-rest-'));
    try {
       await writeFile(join(folder, 'one.json'), kept('', turn));
       await utimes(join(folder, 'one.json'), 1000, 1000);
-      assert.deepEqual(await restsOf([{ id: 'one', file: join(folder, 'one.json') }, { id: 'none', file: join(folder, 'none.json') }]), { one: 1_000_000 });
+      // A long one: only its two ends are read. VI: Một journal dài: chỉ đọc hai đầu.
+      const long = Array.from({ length: 4000 }, (_, id) => ({ kind: 'assistant', id: String(id), text: 'ệ'.repeat(100) }));
+      for (const [name, last] of [['long', { kind: 'turn', isError: false }], ['broken', { kind: 'turn', isError: true }]]) {
+         await writeFile(join(folder, `${name}.json`), kept('', [{ kind: 'user' }, ...long, last]));
+         await utimes(join(folder, `${name}.json`), 2000, 2000);
+      }
+      assert.deepEqual(await restsOf(['one', 'long', 'broken', 'none'].map((id) => ({ id, file: join(folder, `${id}.json`) }))), { one: 1_000_000, long: 2_000_000 });
    } finally {
       await rm(folder, { recursive: true, force: true });
+   }
+});
+
+// The branch a new chat is told of is the branch it gets, from the project's own default branch, and a git server that does not answer or is
+// not there holds it up no longer than its limit, and no other worktree of the project at all.
+// VI: Nhánh báo trước cho chat mới đúng là nhánh nó nhận, tạo từ nhánh mặc định của chính dự án; máy chủ git treo hoặc không có thì chỉ giữ nó tới
+// VI: giới hạn, và không giữ worktree nào khác của dự án.
+test('a branch of its own starts at the newest default branch, or at what is here when that cannot be fetched', async () => {
+   const { Workspaces } = require('../dist/ai/workspaces.js');
+   const { Store } = require('../dist/ai/store.js');
+   const home = realpathSync.native(await mkdtemp(join(tmpdir(), 'dtd2401-fresh-')));
+   const git = (folder, ...args) => execFileSync('git', ['-C', join(home, folder), '-c', 'user.name=M', '-c', 'user.email=m@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', windowsHide: true }).trim();
+   let store;
+   const silent = createServer(() => {});
+   const sockets = new Set();
+   silent.on('connection', (socket) => sockets.add(socket.on('error', () => {})));
+   try {
+      git('.', 'init', '-q', '-b', 'develop', 'server');
+      git('server', 'commit', '-q', '--allow-empty', '-m', 'first');
+      git('.', 'clone', '-q', 'server', 'shop');
+      const before = git('shop', 'rev-parse', 'HEAD');
+      git('server', 'commit', '-q', '--allow-empty', '-m', 'second');
+      const newest = git('server', 'rev-parse', 'HEAD');
+      mkdirSync(join(home, 'worktrees'));
+      store = new Store(join(home, 'state.json'));
+      store.update(({ settings }) => void Object.assign(settings, { workspaceDir: join(home, 'worktrees'), branchPrefix: 'custom', branchPrefixCustom: 'mai' }));
+      const workspaces = new Workspaces(store);
+      const { id: repoId } = await workspaces.addRepo(join(home, 'shop'));
+      const head = (made) => execFileSync('git', ['-C', made.path, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim();
+
+      assert.deepEqual(await workspaces.planned(repoId, 'gift cards'), { branch: 'mai/gift-cards', base: 'develop' });
+      const made = await workspaces.create({ repoId, name: 'gift cards', fresh: true });
+      assert.equal(made.branch, 'mai/gift-cards');
+      assert.equal(head(made), newest);
+      assert.equal(made.behind, undefined);
+      assert.equal((await workspaces.planned(repoId, 'gift cards')).branch, 'mai/gift-cards-2', 'that name is taken now');
+
+      git('shop', 'update-ref', 'refs/remotes/origin/develop', before);
+      git('shop', 'remote', 'set-url', 'origin', join(home, 'nothing here'));
+      const offline = await workspaces.create({ repoId, name: 'offline', fresh: true });
+      assert.equal(head(offline), before);
+      assert.equal(offline.behind, 'develop');
+
+      await new Promise((done) => silent.listen(0, '127.0.0.1', done));
+      git('shop', 'remote', 'set-url', 'origin', `git://127.0.0.1:${silent.address().port}/shop`);
+      workspaces.fetchWait = 5000;
+      let over = false;
+      const waiting = workspaces.create({ repoId, name: 'hangs', fresh: true }).finally(() => (over = true));
+      await workspaces.create({ repoId, name: 'beside' });
+      assert.equal(over, false, 'another worktree is made while that one waits');
+      assert.equal((await waiting).behind, 'develop');
+   } finally {
+      // Its late write goes now, while the folder is there. VI: Lần ghi trễ của nó làm ngay, khi thư mục còn đó.
+      store?.flush();
+      for (const socket of sockets) socket.destroy();
+      silent.close();
+      await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
    }
 });

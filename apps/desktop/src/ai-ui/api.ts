@@ -140,6 +140,7 @@ export const api = {
    worktrees: {
       suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),
       baseRef: (repoId: string) => call<{ default: string }>('worktrees:base-ref', repoId),
+      planned: (repoId: string, name: string) => call<{ branch: string; base: string }>('worktrees:planned', repoId, name),
       create: (request: CreateWorktreeRequest) => call<Worktree>('worktrees:create', request),
       prepareAgain: (id: string) => call<void>('worktrees:prepare-again', id),
       prepareStop: (id: string) => call<void>('worktrees:prepare-stop', id),

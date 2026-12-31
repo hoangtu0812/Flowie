@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { branchMenu, branchRow, openBranches, goToDesk, newWorktree, openMenu, openRight, tabRows, until } from './wait.mjs';
+import { branchMenu, branchRow, deskLine, goToDesk, newWorktree, openBranches, openMenu, openRight, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = flowieServer();
@@ -142,8 +142,8 @@ test('a second terminal gets a tile of its own, and both come back after a resta
 
 test('the arrow of a project folds it and stays that way after a restart, its name goes there and folds nothing', async () => {
    const rows = () => tabRows(pane, 'terminal').count();
-   const fold = () => pane.locator('[data-fold="acme"]');
-   const name = () => pane.locator('[data-go-desk="acme"], [data-desk-section]:has([data-fold="acme"]) [data-go-desk]').first();
+   const fold = () => deskLine(pane, 'acme-web').locator('[data-fold]');
+   const name = () => deskLine(pane, 'acme-web').locator('[data-go-desk]');
    await until('its terminals', async () => (await rows()) === 2);
    assert.equal(await fold().getAttribute('aria-label'), 'Fold acme-web');
    await fold().click();

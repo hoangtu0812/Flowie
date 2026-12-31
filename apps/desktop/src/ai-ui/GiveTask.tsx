@@ -7,6 +7,7 @@ import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type ChatPermissionMode } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { labelOf } from './branch-label';
+import { usePlanned } from './chat/Start';
 import { projectsOf } from './project-desks';
 import type { Pm } from '../ai/flow-saved';
 import { modesOf } from './chat/Composer';
@@ -93,6 +94,7 @@ function Form({ giving }: { giving: Giving }) {
    const listings = useApp((state) => state.listings);
    const main = labelOf(listings, place)?.main !== false;
    const nameOfBranch = labelOf(listings, place)?.branch ?? '';
+   const base = usePlanned(place && !leads ? place.split('::')[0] : undefined)?.base ?? say({ vi: 'nhánh chính', en: 'main branch' });
    // A project of several repositories asks which one; a worktree given by a tile keeps its branch's name. VI: Dự án có nhiều repository thì hỏi repo nào; worktree do một ô đưa vào thì giữ tên nhánh của nó.
    const nameAt = (id: string) => {
       const project = projectsOf(listings).find(({ repos }) => repos.some(({ repo }) => id.startsWith(`${repo.id}::`)));
@@ -259,7 +261,7 @@ function Form({ giving }: { giving: Giving }) {
             }}>
                <span aria-hidden>{say({ vi: 'Làm ở đâu', en: 'Where' })}</span>
                {([
-                  ['new', { vi: 'Nhánh riêng', en: 'Own branch' }, { vi: 'Flowie tạo một nhánh từ main mới nhất, đặt tên theo task.', en: 'Flowie makes a branch from the newest main, named after the task.' }],
+                  ['new', { vi: 'Nhánh riêng', en: 'Own branch' }, { vi: `Flowie tạo một nhánh từ ${base} mới nhất, đặt tên theo task.`, en: `Flowie makes a branch from the newest ${base}, named after the task.` }],
                   ['in', main ? { vi: 'Nhánh chính', en: 'Main branch' } : { vi: `Nhánh ${nameOfBranch}`, en: `Branch ${nameOfBranch}` }, main ? { vi: 'Làm ngay trong thư mục chính, cùng chỗ với chat của bạn.', en: 'Works right in the main folder, beside your own chats.' } : { vi: 'Làm ngay trong worktree đang có của nhánh này.', en: 'Works right in the worktree this branch has.' }],
                ] as const).map(([kind, name, about]) => {
                   const on = where.startsWith(`${kind}:`);
