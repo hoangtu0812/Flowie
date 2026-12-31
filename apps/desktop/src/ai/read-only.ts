@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { parse } from '../cli';
+import { textOf } from './attachments';
 import { inFolder } from './chat-acp';
 import { PM_COMMANDS } from './flow-plan';
 import { flowieMay, plainWords } from './flowie-command';
@@ -33,7 +34,7 @@ export type Reader = keyof typeof COMMANDS;
 
 export const refused = (reader: Reader = 'worker') => [
    'You may only read here, and Flowie refuses everything else.',
-   'Allowed: reading and searching files of this folder; `git diff`, `git log`, `git show`, `git grep -e <text>` and `git ls-tree -r --name-only`, each at a commit, such as `git diff <commit> <commit> -- <path>` or `git show <commit>:<path>`;',
+   `Allowed: reading and searching files of this folder${reader === 'pm' ? ', and reading a file the person attached, by its exact path' : ''}; \`git diff\`, \`git log\`, \`git show\`, \`git grep -e <text>\` and \`git ls-tree -r --name-only\`, each at a commit, such as \`git diff <commit> <commit> -- <path>\` or \`git show <commit>:<path>\`;`,
    `${COMMANDS[reader]}.`,
    'One plain command at a time: no pipes, no redirection and no variables. Inside quotes, leave out backticks, `$` and a backslash before a quote.',
 ].join(' ');
@@ -108,7 +109,7 @@ export const READ_TOOL = 'read_only_command';
 export const readTool = (reader?: Reader) => ({
    type: 'function',
    name: READ_TOOL,
-   description: `Runs one command in the project folder and returns what it prints. ${refused(reader)}`,
+   description: `Runs one command in the project folder and returns what it prints. ${refused(reader)}${reader === 'pm' ? ' Read an attached file with ["cat","<its exact path>"]; only plain text can be read so.' : ''}`,
    inputSchema: {
       type: 'object',
       properties: {
@@ -120,17 +121,24 @@ export const readTool = (reader?: Reader) => ({
    },
 });
 const MOST_OUTPUT = 60_000;
+function part(out: string, from: unknown) {
+   const text = out.split('\n').slice(Math.max(0, (Number(from) || 1) - 1)).join('\n');
+   if (text.length <= MOST_OUTPUT) return text || '(no output)';
+   const shown = text.slice(0, MOST_OUTPUT).split('\n').length;
+   return `${text.slice(0, MOST_OUTPUT)}\n(cut here; read on with "from": ${Math.max(1, Number(from) || 1) + shown - 1})`;
+}
 
-export async function runReading(asked: unknown, folder: string, env: Record<string, string | undefined>, reader?: Reader): Promise<{ ok: boolean; text: string }> {
+// `given`: whether a path is a file the person attached. VI: `given`: đường dẫn có phải file người dùng đã đính kèm không.
+export async function runReading(asked: unknown, folder: string, env: Record<string, string | undefined>, reader?: Reader, given?: (path: unknown) => boolean): Promise<{ ok: boolean; text: string }> {
    const { command, from } = (asked ?? {}) as { command?: unknown; from?: unknown };
+   if (Array.isArray(command) && command.length === 2 && command[0] === 'cat' && given?.(command[1])) {
+      const text = textOf(command[1]);
+      return text === undefined ? { ok: false, text: 'This file is not plain text, so it cannot be read here. Tell the person so, and that they can paste its text or let Claude be the PM.' } : { ok: true, text: part(text, from) };
+   }
    if (!Array.isArray(command) || !command.every((word): word is string => typeof word === 'string') || !commandReads(command, folder, reader)) return { ok: false, text: refused(reader) };
    try {
       const out = command[0] === 'git' ? await git(folder, ...command.slice(1)) : await runFlowie(command.slice(1), folder, env);
-      const lines = out.split('\n').slice(Math.max(0, (Number(from) || 1) - 1));
-      const text = lines.join('\n');
-      if (text.length <= MOST_OUTPUT) return { ok: true, text: text || '(no output)' };
-      const shown = text.slice(0, MOST_OUTPUT).split('\n').length;
-      return { ok: true, text: `${text.slice(0, MOST_OUTPUT)}\n(cut here; read on with "from": ${Math.max(1, Number(from) || 1) + shown - 1})` };
+      return { ok: true, text: part(out, from) };
    } catch (cause) {
       return { ok: false, text: (cause as Error).message.slice(0, 4000) };
    }

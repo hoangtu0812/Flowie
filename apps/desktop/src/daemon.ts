@@ -430,7 +430,12 @@ function serve(home: string, appKey: string, pipe: string) {
          const folder = folders.get(state.worktreeId);
          const reads = (reader: Reader) => (toolName: string, input: Record<string, unknown>) => (!!folder && onlyReads(toolName, input, folder, reader)) || 'never';
          // The PM of a room is held as a step that may only read, with its own commands (flow-pm.ts). VI: PM của phòng bị giữ như một bước chỉ được đọc, với các lệnh của chính nó (flow-pm.ts).
-         if (pm.deskOf(state.chatId)) return { allow: reads('pm'), noMcp: true, readOnly: true, reader: 'pm' };
+         // Beside the project it reads the files the person attached in this room. VI: Ngoài dự án, nó đọc được các file người dùng đã đính kèm trong phòng này.
+         const room = pm.deskOf(state.chatId);
+         if (room) {
+            const given = (path: unknown) => pm.given(room, path);
+            return { allow: (toolName, input) => (toolName === 'Read' && given(input.file_path)) || reads('pm')(toolName, input), noMcp: true, readOnly: true, reader: 'pm', given };
+         }
          const worker = orchestration.workers().find(({ chatId }) => chatId === state.chatId);
          // Its steps in the browser tab, and the screenshots they made. VI: Các bước của nó trong tab trình duyệt, và ảnh chụp từ các bước đó.
          // The lead of a flow and its steps' workers go on without a question for each `flowie` command; a step that may only read is
@@ -888,6 +893,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const step = String(options.step ?? '');
          if (!job.steps.some(({ id }) => id === step)) throw new Problem('Không có bước này.', `Name the step with --step: ${job.steps.map(({ id }) => id).join(', ')}.`);
          await flows.tell(job.id, step, options.text, 'pm');
+         pm.answered(desk, job.id, step);
       } else if (what === 'pause' || what === 'resume' || what === 'first') await onJob(desk, job.id, what);
       const now = jobNamed(jobsAt(desk), job.id);
       return now.state === 'queue' ? `${now.task.identifier ?? now.id} waits in the queue, number ${now.place}${now.problem ? `: ${now.problem.en}` : ''}.` : `${now.paused ? 'This job is paused.\n' : ''}${flows.words(now.id)}`;

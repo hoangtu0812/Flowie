@@ -602,7 +602,7 @@ export class CodexEngine implements Engine {
       if (method === 'item/tool/call' && this.reading && params.tool === READ_TOOL) {
          const { connection } = this;
          void pathOfPerson()
-            .then((PATH) => runReading(params.arguments, this.cwd, ownEnvOf(PATH, room.env()), room.rules().reader))
+            .then((PATH) => runReading(params.arguments, this.cwd, ownEnvOf(PATH, room.env()), room.rules().reader, room.rules().given))
             .then(({ ok, text }) => connection?.reply(rpcId, { contentItems: [{ type: 'inputText', text }], success: ok }));
          return;
       }

@@ -8,7 +8,7 @@
 // VI: bị giới hạn (ảnh phải vừa giới hạn 5 MB của model).
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { ChatAttachment } from './types';
 
 export const MOST_ATTACHMENTS = 5;
@@ -112,6 +112,29 @@ export class Attachments {
 export function filesNote(files: ChatAttachment[]) {
    if (!files.length) return '';
    return `\n\nAttached files (read them from these paths):\n${files.map(({ name, path }) => `- ${name}: ${path}`).join('\n')}`;
+}
+
+// Whether a path an agent names is one of these files, and still that very file: one put there later as a link to elsewhere is refused. A path
+// that is none of them is refused by its letters, before the disk is touched. VI: Đường dẫn agent nêu có phải một trong các file này không, và vẫn là
+// VI: đúng file đó: file bị thay bằng liên kết trỏ đi nơi khác thì bị từ chối. Đường dẫn không thuộc danh sách bị từ chối ngay theo chữ, trước khi chạm đĩa.
+export function isOneOf(files: Pick<ChatAttachment, 'path'>[], named: unknown) {
+   if (typeof named !== 'string' || !isAbsolute(named)) return false;
+   const file = files.map(({ path }) => resolve(path)).find((path) => path === resolve(named));
+   try {
+      return !!file && realpathSync.native(file) === join(realpathSync.native(dirname(file)), basename(file));
+   } catch {
+      return false;
+   }
+}
+
+// The words of a file that is plain text; undefined for any other, such as a PDF. VI: Chữ của một file văn bản thường; file khác, như PDF, thì undefined.
+export function textOf(path: string) {
+   try {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
+      return text.includes('\0') ? undefined : text;
+   } catch {
+      return undefined;
+   }
 }
 
 export function base64Of(attachment: ChatAttachment) {

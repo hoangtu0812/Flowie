@@ -521,7 +521,8 @@ async function turn(prompt) {
          if (line === 'Write') {
             const answer = await useTool('Write', { file_path: 'pm.md', content: 'x' });
             if (answer?.behavior === 'allow') writeFileSync('pm.md', 'x');
-         } else await ranFlowie(line);
+         } else if (line.startsWith('Read ')) log(`read ${JSON.stringify([line.slice(5), (await useTool('Read', { file_path: line.slice(5) }))?.behavior])}`);
+         else await ranFlowie(line);
       }
       await say(`PM: ${['You are the PM', 'the conversation so far'].filter((part) => prompt.includes(part)).concat('state given').join('; ')}.`);
    } else if (process.env.FAKE_FLOW_ASK && prompt.includes('(From Flowie: if the user asks here to run the flow')) {

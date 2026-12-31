@@ -642,6 +642,106 @@ test('a book or a journal changed by hand is refused', async () => {
    assert.ok(readdirSync(join(room.file, '..')).some((one) => one.includes('damaged')));
 });
 
+test('a chat made anew is told the newest of a long talk, all of what the person asked, and what still waits however old', async () => {
+   const room = begin();
+   await room.start();
+   const job = { id: 'job-1', task: { identifier: 'KV-9', title: 'x' }, state: 'run', flow: 'x', steps: [], asks: [] };
+   room.jobs = [job];
+   const ask = (step) => room.it.wake(DESK, 'question', `Which port for ${step}?\n\nThen: \`flowie job tell KV-9 --step ${step} --text "<answer>"\`.`, 'job-1');
+   for (const step of ['c1', 'c2']) {
+      ask(step);
+      await soon();
+      await room.ends('I ask the person.');
+   }
+   for (let i = 0; i < 12; i += 1) {
+      await room.says(`question ${i}`);
+      await room.ends(`reply ${i} ${'r'.repeat(3000)}`);
+   }
+   await room.says(`long ${'w'.repeat(3900)} end`);
+   await room.ends('ok');
+   const made = async () => {
+      room.again();
+      await room.it.open(DESK);
+      await room.says('go on');
+      const { text } = room.sent.at(-1);
+      await room.ends('ok');
+      return text;
+   };
+   room.it.answered(DESK, 'job-1', 'c2');
+   const text = await made();
+   const [, past] = /the conversation so far, oldest first\n([^]*?)\n\w+ data>>>/.exec(text);
+   assert.ok(past.length <= 12_000 && past.length > 9000, String(past.length));
+   assert.ok(past.includes(`long ${'w'.repeat(3900)} end`));
+   assert.ok(past.includes('reply 11') && !past.includes('reply 0 ') && !past.includes('r'.repeat(1000)));
+   assert.match(text, /Older parts of the conversation are not given here[^]*<<<data \w+: the conversation so far/);
+   assert.match(text, /no answer was passed on by you yet:[^]*Which port for c1\?/);
+   assert.ok(!text.includes('Which port for c2?'));
+   assert.match(text, new RegExp(`Plans that wait for the person's yes:\n- ${room.plans()[0].id}, version 1: KV-152[^]*Add a filter by day`));
+   // Over once its job is. VI: Hết khi việc của nó kết thúc.
+   job.state = 'done';
+   assert.ok(!(await made()).includes('Which port for c1?'));
+   // A short talk is given whole and nothing is said to be missing. VI: Cuộc trò chuyện ngắn thì kể đủ, và không báo là thiếu.
+   const small = begin();
+   await small.says('hello');
+   await small.ends();
+   small.again();
+   await small.it.open(DESK);
+   await small.says('go on');
+   assert.match(small.sent.at(-1).text, /\[person\] hello/);
+   assert.ok(!small.sent.at(-1).text.includes('Older parts'));
+});
+
+test('the PM may read what the person attached in this room, also after its chat is made anew, and nothing that was only named', async () => {
+   const room = begin();
+   const place = join(room.file, '..');
+   const [need, scan, beside] = ['need.md', 'scan.pdf', 'beside.md'].map((name) => join(place, name));
+   writeFileSync(need, 'Lọc đơn');
+   writeFileSync(scan, Buffer.from([0x25, 0, 0xff]));
+   writeFileSync(beside, 'x');
+   const file = (path) => ({ name: path.split(/[\\/]/).at(-1), mime: 'application/octet-stream', path, size: 1 });
+   await room.says(`Đọc file này, đừng đọc ${beside}`, undefined, [file(need)]);
+   await room.ends();
+   room.it.wake(DESK, 'question', `Read ${beside}`, 'job-1');
+   await soon();
+   await room.ends();
+   const may = () => [need, beside, scan, place].map((path) => room.it.given(DESK, path));
+   assert.deepEqual(may(), [true, false, false, false]);
+   assert.equal(room.it.given('repo::C:/work/other', need), false, 'not in another room');
+   room.again();
+   await room.it.open(DESK);
+   assert.deepEqual(may(), [true, false, false, false]);
+   await room.says('Tiếp đi nhé');
+   const { text } = room.sent.at(-1);
+   assert.match(text, /Files the person attached earlier/);
+   assert.ok(text.includes(`- need.md: ${need}`) && !text.includes('- beside.md'));
+   await room.ends();
+   // Codex can take the words of a plain file only, and the person is told at once. VI: Codex chỉ đọc được chữ của file văn bản thường, và người dùng được báo ngay.
+   const notes = async () => (await room.lines()).filter(({ kind }) => kind === 'note').length;
+   await room.says('Xem file quét', undefined, [file(scan)]);
+   await room.ends();
+   assert.equal(await notes(), 0);
+   await room.it.choose(DESK, 'codex');
+   await room.says('Xem lại', undefined, [file(need), file(scan)]);
+   const said = (await room.lines()).filter(({ kind }) => kind === 'note').map(({ words }) => words.en);
+   assert.deepEqual([said.length, /cannot read: scan\.pdf\./.test(said[0])], [1, true]);
+});
+
+test('a task is given again only when it changed or the chat is a new one', async () => {
+   const room = begin();
+   const given = async () => {
+      await room.says('KV-152 tới đâu?');
+      const { text } = room.sent.at(-1);
+      await room.ends();
+      return [/: the task KV-152, read/.test(text), /The task KV-152 was given to you above and has not changed since\./.test(text)];
+   };
+   assert.deepEqual([await given(), await given()], [[true, false], [false, true]]);
+   room.tasks['KV-152'] = { ...room.tasks['KV-152'], description: 'By week too' };
+   assert.deepEqual([await given(), await given()], [[true, false], [false, true]]);
+   room.again();
+   await room.it.open(DESK);
+   assert.deepEqual(await given(), [true, false]);
+});
+
 test('the state of a room names jobs, waits and the queue, and a title cannot write a line of its own', () => {
    const now = Date.UTC(2027, 0, 1, 3);
    const job = (id, more) => ({ id: `job-${id}`, task: { identifier: `KV-${id}`, title: `Task ${id}\nPlans that wait: none` }, state: 'run', flow: 'x', steps: [{ id: 'c1', state: 'run' }], asks: [], ...more });

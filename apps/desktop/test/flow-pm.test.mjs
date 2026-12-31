@@ -4,7 +4,7 @@
 // VI: hỏi và không chạy được lệnh khác, không ghi được file, và chat của nó mất đi thì được mở lại từ sổ.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -17,9 +17,9 @@ const lines = (kind) => call('pm.log', work.worktreeId, 0).then((all) => all.fil
 const ran = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter((line) => line.startsWith('ran ')).map((line) => JSON.parse(line.slice(4)));
 let turns = 0;
 // The person writes `words`; the played PM then does each line of `does` and answers. VI: Người dùng viết `words`; PM đóng giả làm từng dòng của `does` rồi trả lời.
-const write = async (words, does = [], shown) => {
+const write = async (words, does = [], shown, files = []) => {
    await writeFile(wish, does.join('\n'));
-   await call('pm.send', work.worktreeId, words, [], shown);
+   await call('pm.send', work.worktreeId, words, files, shown);
    turns += 1;
    return until(`answer ${turns} of the PM`, async () => (await lines('said'))[turns - 1]?.text, 60_000);
 };
@@ -84,6 +84,17 @@ test('the chat of the PM only reads, and one that was closed is made again from 
    assert.equal(await write('còn nhớ không?'), 'PM: You are the PM; the conversation so far; state given.');
    assert.notEqual((await call('pm.open', work.worktreeId)).chatId, chatId);
    assert.deepEqual((await lines('say')).map(({ text }) => text), ['KV-1 tới đâu rồi?', 'làm đi', 'làm giúp mình phần ghi chú', 'làm đi', 'còn nhớ không?']);
+});
+
+test('the PM reads a file the person attached, and not the one beside it', async () => {
+   // Where the window keeps what was picked. VI: Nơi cửa sổ giữ file đã chọn.
+   const kept = join(work.profile, 'ai-attachments', 'pm');
+   await mkdir(kept, { recursive: true });
+   const [need, beside] = ['1a2b3c4d-need.md', '1a2b3c4d-beside.md'].map((name) => join(kept, name));
+   for (const path of [need, beside]) await writeFile(path, 'Orders are filtered by day');
+   await write(`đọc giúp mình, đừng đọc ${beside}`, [`Read ${need}`, `Read ${beside}`], undefined, [need]);
+   const reads = (await readFile(log, 'utf8')).split('\n').filter((line) => line.startsWith('read [')).map((line) => JSON.parse(line.slice(5)));
+   assert.deepEqual(reads, [[need, 'allow'], [beside, 'deny']]);
 });
 
 test('a job that waits in the queue begins after Flowie and its daemon were closed, before anyone opens the room', async () => {
