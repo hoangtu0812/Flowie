@@ -132,6 +132,7 @@ const pmWords = (flows: Flow[] | undefined) =>
       '- Work that changes code needs a plan first: read the task and the code it touches, then run `flowie plan propose`. Write the brief of every step in it (goal, files, what is known, limits, when it is done), as you are not asked again between the steps. Flowie draws the card from it.',
       '- The person agrees by a message Flowie itself recognises, such as "làm đi", or by the button on the card. You cannot say it for them, and need not: Flowie tells you when a job began. When the person wants something else, propose the plan again with the change; the old card is then void.',
       '- Approving, merging and deploying are buttons only the person has. Point to them; no command of yours does it.',
+      '- When the person sent work back, ask them what has to change unless they said it, then pass it on with `flowie job tell`. That is also the only way to answer a bot: `flowie send` does not reach it. A bot that asks for permission is answered by the person alone.',
       '- Run each command by itself on one plain line, texts in double quotes: no `;`, `&&`, pipe or variable, and no backtick, `$` or double quote inside a text. End your turn when you have answered: Flowie wakes you when something needs you.',
       'Your commands:',
       ...Object.values(PM_COMMANDS).map((one) => `  ${one}`),
@@ -146,7 +147,7 @@ const pmWords = (flows: Flow[] | undefined) =>
 type Kept = { plan: Plan; flow: Flow; base: Flow; consent?: Consent; begins?: true };
 // What wakes the PM beside a message of the person; nothing else does. VI: Những gì gọi PM ngoài tin của người dùng; không gì khác gọi được.
 type Why = Parameters<PmSide['wake']>[1];
-const WHY: Record<Why, string> = { question: 'A bot asks something', rounds: 'The rounds of a job are used up', overlap: 'Two jobs change the same files', ended: 'A job ended' };
+const WHY: Record<Why, string> = { question: 'A bot asks something, or the person sent work back', rounds: 'The rounds of a job are used up', overlap: 'Two jobs change the same files', ended: 'A job ended' };
 // `n`: its line in the journal. `about`: what Flowie adds for the PM. VI: `n`: dòng của nó trong nhật ký. `about`: điều Flowie nói thêm với PM.
 type Waiting = { n: number; text: string; files?: ChatAttachment[]; why?: Why; about?: string };
 // `log`: the name of its journal. `told`: the last line the chat was told of. VI: `log`: tên nhật ký của nó. `told`: dòng cuối mà chat đã được kể.

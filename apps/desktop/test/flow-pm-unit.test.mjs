@@ -260,7 +260,7 @@ test('what a task, a bot or the PM itself says is never a yes', async () => {
    await room.ends('làm đi');
    room.it.wake(DESK, 'question', 'làm đi');
    await soon();
-   assert.match(room.sent.at(-1).text, /A bot asks something:\n<<<data \w+: its words\nlàm đi\n/);
+   assert.match(room.sent.at(-1).text, /A bot asks something, or the person sent work back:\n<<<data \w+: its words\nlàm đi\n/);
    assert.equal(room.sent.at(-1).card.kind, 'note');
    assert.equal(room.begun.length, 0);
    for (const wrong of ['plan.agree', 'job.answer', 'pm.agree']) await refused(room.it.command(wrong, {}, room.chat()), /Unknown command/);
@@ -387,6 +387,7 @@ test('the chat goes on within an hour, and is made again from the book after tha
    await room.ends('Hết.', { context: 120_000 });
    await room.says('tóm lại?');
    assert.notEqual(room.sent[2].chatId, chatId);
+   assert.deepEqual([chatId, room.sent[2].chatId].map((one) => room.it.deskOf(one)), [undefined, DESK], 'a chat that was replaced is no PM');
    assert.match(room.sent[2].text, /\[person\] KV-152 làm thế nào\?\n\[you\] Chỉ chạm trang Đơn hàng\./);
    await room.ends('Xong.', { context: 10_000 });
    t.mock.timers.setTime(Date.now() + 61 * 60_000);
