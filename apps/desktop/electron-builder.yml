@@ -63,6 +63,11 @@ electronFuses:
    enableNodeCliInspectArguments: false
    enableEmbeddedAsarIntegrityValidation: true
    onlyLoadAppFromAsar: true
+   # Cookies on disk, Chat's 30-day sign-in among them, are sealed with the system's key (DPAPI, Keychain). A version from
+   # before this cannot read them, so going back means signing in again.
+   # VI: Cookie trên đĩa, gồm phiên đăng nhập 30 ngày của Chat, được niêm bằng khoá của hệ thống (DPAPI, Keychain). Bản cũ hơn
+   # VI: không đọc được chúng, nên quay về bản cũ thì phải đăng nhập lại.
+   enableCookieEncryption: true
 
 win:
    icon: icons/icon.ico

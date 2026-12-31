@@ -31,6 +31,11 @@ pull request and commit references, which are for us.
 - CI: browser tests no longer fail by chance on WebKit when a page starts a request while it is already being left, and two of them notice a real CORS failure again. Tests only, nothing to deploy. (DTD-2391, #773)
   VI: CI: các bài thử trình duyệt không còn hỏng ngẫu nhiên trên WebKit khi trang bắt đầu gọi một yêu cầu trong lúc đang bị rời đi, và hai bài trong số đó lại phát hiện được lỗi CORS thật. Chỉ đổi bài thử, không cần triển khai. (DTD-2391, #773)
 
+### Security
+
+- Flowie Desktop keeps cookies encrypted on the computer's disk with the system's own key: the sign-in of Chat, and those of the browser tabs inside the app. Sign-ins you already have stay. After going back to an older version you sign in again. On a Mac, the system may ask once after an update to let Flowie use its key; if you refuse, you sign in again, and updates still arrive. (DTD-2335)
+  VI: Flowie Desktop mã hoá cookie trên đĩa bằng khoá của chính hệ điều hành: phiên đăng nhập Chat và phiên trong các tab trình duyệt của app. Phiên đang có vẫn giữ nguyên. Quay về bản cũ hơn thì phải đăng nhập lại. Trên máy Mac, hệ thống có thể hỏi một lần sau khi cập nhật để cho Flowie dùng khoá; nếu từ chối thì bạn đăng nhập lại, còn bản cập nhật vẫn nhận được.
+
 ## [0.46.0] — 2026-12-30 11:58 +07
 
 ### Changed
