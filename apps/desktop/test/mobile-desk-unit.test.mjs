@@ -39,6 +39,9 @@ test('a deleted folder is gone, one whose drive is away is not, and one that com
    there.add(join(root, 'deleted'));
    await gone.look([join(root, 'deleted')]);
    assert.equal(changes, 1);
+   // Unless the app itself made it again. VI: Trừ khi chính app vừa tạo lại nó.
+   gone.back(join(root, 'deleted'));
+   assert.equal(gone.has(join(root, 'deleted')), false);
    const away = new GoneFolders(() => changes++, async () => false);
    await away.look([join(root, 'on a drive that is away')]);
    assert.equal(away.has(join(root, 'on a drive that is away')), false);

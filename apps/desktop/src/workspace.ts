@@ -232,6 +232,8 @@ async function answerDaemon(method: string, args: unknown[]) {
       branch: worktree.branch,
       parentWorktreeId: worktree.parentWorktreeId,
       setup: setupState(worktree.prepared),
+      ...(worktree.isMainWorktree && { main: true as const }),
+      ...(worktree.discovered && { discovered: true as const }),
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
    // The task for a chat's brief (DTD-1823): none, and nothing asked, while the app has no connection to Flowie. One that is only
@@ -257,7 +259,7 @@ async function answerDaemon(method: string, args: unknown[]) {
    }
    if (method === 'worktree.create') {
       // `branch` and `base` come only from a phone, checked in mobile/phone.ts. VI: `branch` và `base` chỉ đến từ điện thoại, đã kiểm tra trong mobile/phone.ts.
-      const { from, name, parent, branch, base, start, fresh } = (args[0] ?? {}) as { from?: string; name?: string; parent?: string; branch?: string; base?: string; start?: string; fresh?: boolean };
+      const { from, name, parent, branch, base, start, fresh, again } = (args[0] ?? {}) as { from?: string; name?: string; parent?: string; branch?: string; base?: string; start?: string; fresh?: boolean; again?: boolean };
       const known = await all();
       const repoId = originRepo(known, { from, parent });
       if (!repoId) {
@@ -275,10 +277,11 @@ async function answerDaemon(method: string, args: unknown[]) {
          baseRef: base,
          start,
          fresh: fresh === true,
+         branchMode: again === true ? 'existing' : undefined,
          parentWorktreeId: parentId,
       });
       changed();
-      return place({ ...created, parentWorktreeId: parentId });
+      return { ...place({ ...created, parentWorktreeId: parentId }), ...(created.behind && { behind: created.behind }) };
    }
    if (method === 'worktree.remove') {
       const id = String(args[0] ?? '');

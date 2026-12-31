@@ -15,10 +15,10 @@ import { AwayNeeds, NeedList } from './needs';
 import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
 import { moveCaret, settled } from './keyboard';
-import { commandsFor, filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, spotOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
+import { commandsFor, filePlace, firstRows, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, spotOf, unasked, unopened, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { isBroken, runsByDesk } from './flows';
 import { type OverviewWorktree, type PhoneFlowRun, type PhoneSession } from './protocol';
-import { call, drop, found as endFinding, getState, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, setDrag, show, touch, useNeeds, useSide, useStore, useTablet } from './store';
+import { call, drop, found as endFinding, getState, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, openProject, setSettings, refresh, reload, setDrag, show, touch, useNeeds, useSide, useStore, useTablet } from './store';
 import { Rows } from './rows';
 import { openSession, SessionRow } from './sessions';
 import { Lift, ListRow, TabRow } from './tab-row';
@@ -33,22 +33,31 @@ const MOST_FOUND = 8;
 // While something shown works, its computer is asked again this often, so the step it is at stays true.
 // VI: Khi thứ đang hiện có việc đang chạy, máy của nó được hỏi lại theo nhịp này để bước đang làm luôn đúng.
 const STEP_MS = 8000;
+export function useSteps(hostId: string, on: boolean) {
+   useEffect(() => {
+      if (!on) return;
+      const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
+      return () => clearInterval(timer);
+   }, [on, hostId]);
+}
 
-function Title({ name, note, right }: { name: string; note?: string; right?: ReactNode }) {
+// `press` opens the page of what it names. VI: `press` mở trang của thứ mà nó nêu tên.
+function Title({ name, note, right, press }: { name: string; note?: string; right?: ReactNode; press?: () => void }) {
    const { colors } = useColors();
    return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 12, paddingHorizontal: 4, paddingTop: 6 }}>
-         <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
+      <Pressable disabled={!press} accessibilityRole={press && 'button'} accessibilityLabel={press && name} accessibilityHint={press && t('Shows everything open there')} accessible={!!press} onPress={press} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 12, paddingHorizontal: 4, paddingTop: 6 }}>
+         <Text accessibilityRole={press ? undefined : 'header'} numberOfLines={1} style={{ flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
             {name}
             {!!note && <Text style={{ fontWeight: '400', color: colors.muted }}>{'  ' + note}</Text>}
          </Text>
          {right}
-      </View>
+         {press && <Icon name="ChevronRight" size={18} color={colors.muted} />}
+      </Pressable>
    );
 }
 
 // `still` for what a search finds, which changes with every letter. VI: `still` cho kết quả tìm, vốn đổi theo từng chữ gõ.
-function List({ children, still }: { children: ReactNode; still?: boolean }) {
+export function List({ children, still }: { children: ReactNode; still?: boolean }) {
    const { colors } = useColors();
    const style = { padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card } as const;
    return still ? <View style={style}>{children}</View> : <Rows style={style}>{children}</Rows>;
@@ -58,18 +67,23 @@ function List({ children, still }: { children: ReactNode; still?: boolean }) {
 const atWork = ({ cards, more }: Desk) => [...cards, ...more].filter((row) => [row, ...row.crew].some(({ state }) => groupOf(state) === 'working'));
 
 // One desk: its tiles, then a line that opens the tabs that are in no tile. An empty one says how to begin. `working` leaves only what is at work.
+// The desk of a project has a page of its own, so here are its tiles and what waits or works, and a way there.
 // VI: Một bàn: các ô của nó, rồi một dòng mở ra các tab không nằm trong ô nào. Bàn trống thì chỉ cách bắt đầu. `working` chỉ để lại thứ đang làm việc.
+// VI: Bàn của một dự án có trang riêng, nên ở đây chỉ có các ô của nó cùng thứ đang chờ hoặc đang làm việc, và lối sang trang đó.
 function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { hostId: string; desk: Desk; runs?: PhoneFlowRun[]; live: boolean; here?: string[]; working: boolean }) {
    const { colors } = useColors();
    const [all, setAll] = useState(false);
    const working = worksOf(desk.more);
-   const rows = only ? atWork(desk) : desk.cards;
+   const page = desk.repos && (() => openProject(hostId, desk.id));
+   const first = desk.repos ? firstRows(desk) : { rows: desk.cards, rest: 0 };
+   const rows = only ? atWork(desk) : first.rows;
    return (
       <Rows>
          <Title
             key="name"
             name={desk.name}
             note={desk.note}
+            press={page}
             right={
                <>
                   {desk.pr && (
@@ -88,7 +102,7 @@ function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { host
          />
          {rows.length || runs.length ? (
             <List key="tiles">
-               {!!runs.length && (!only || runs.some((run) => run.state === 'run' && !isBroken(run))) && <FlowRow key="flow" hostId={hostId} runs={runs} />}
+               {!!runs.length && (!only || runs.some((run) => run.state === 'run' && !isBroken(run))) && <FlowRow key="flow" hostId={hostId} runs={runs} byBranch={!!desk.repos} />}
                {rows.map((row) => (
                   <DeskRow key={row.key} hostId={hostId} row={row} live={live} front={desk.shown && desk.front === row.tab?.id} here={here} working={only} />
                ))}
@@ -102,7 +116,13 @@ function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { host
                <Button wide variant="primary" label={t('Open new')} onPress={() => openNew(desk.id)} />
             </View>
          )}
-         {!only && !!desk.more.length && (
+         {!only && !!first.rest && (
+            <Pressable key="rest" accessibilityRole="button" onPress={page} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 4 }}>
+               <Text style={{ fontSize: 14, color: colors.muted }}>{first.rest === 1 ? t('1 more tab') : t('{0} more tabs', first.rest)}</Text>
+               <Icon name="ChevronRight" size={16} color={colors.muted} />
+            </Pressable>
+         )}
+         {!only && !desk.repos && !!desk.more.length && (
             <Rows key="more">
                <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 4 }}>
                   <Text style={{ fontSize: 14, color: colors.muted }}>{desk.more.length === 1 ? t('1 more tab, not in a tile') : t('{0} more tabs, not in a tile', desk.more.length)}</Text>
@@ -127,20 +147,22 @@ function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { host
    );
 }
 
-function ProjectRow({ hostId, tree, hasGit }: { hostId: string; tree: OverviewWorktree; hasGit: boolean }) {
+// `project` is the desk of a project with nothing open, which its row opens. VI: `project` là bàn của một dự án không mở gì, dòng này mở trang của nó.
+function ProjectRow({ hostId, tree, hasGit, project }: { hostId: string; tree: OverviewWorktree; hasGit: boolean; project?: string }) {
    const name = placeName(tree);
    const at = { hostId, worktreeId: tree.id };
    const [title, about] = projectWords(tree);
    return (
       <ListRow
          icon={null}
-         title={title}
-         about={about}
+         title={project ?? title}
+         about={project ? undefined : about}
+         onPress={project ? () => openProject(hostId, tree.id) : undefined}
          right={
             <View style={{ flexDirection: 'row' }}>
                {hasGit && <IconButton name="GitBranch" quiet label={`${t('Git')}, ${name}`} onPress={() => navigate({ name: 'changes', ...at })} />}
                <IconButton name="Folder" quiet label={`${t('Files')}, ${name}`} onPress={() => navigate({ name: 'files', ...at })} />
-               <IconButton name="Plus" quiet label={t('Open new in {0}', name)} onPress={() => openNew(tree.id)} />
+               <IconButton name="Plus" quiet label={t('Open new in {0}', name)} onPress={() => (project ? navigate({ name: 'new', hostId, desk: tree.id }) : openNew(tree.id))} />
             </View>
          }
       />
@@ -171,7 +193,7 @@ function useFoundSessions(hostId: string, words: string) {
 
 // A row held long enough goes with the finger into a tile; let go where it is, it offers what holding a row does on a phone.
 // VI: Dòng được giữ đủ lâu thì đi theo ngón tay vào một ô; thả ngay tại chỗ thì mở bảng như khi giữ một dòng trên điện thoại.
-function useLift(tablet: boolean) {
+export function useLift(tablet: boolean) {
    const held = useRef<{ offer?: () => void }>(undefined);
    const [pan] = useState(() =>
       PanResponder.create({
@@ -221,6 +243,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const view = useStore((state) => state.homes[hostId]);
    const tooOld = useStore((state) => !!state.tooOld[hostId]);
    const kept = useStore((state) => state.sessions[hostId]);
+   const toldProjects = useStore((state) => state.settings.toldProjects);
    const needs = useNeeds();
    const desks = useDesks(hostId);
    // The tabs in the tiles of a tablet are marked in the list. VI: Các tab đang nằm trong ô của máy tính bảng được đánh dấu trong danh sách.
@@ -250,11 +273,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const open = [...running, ...rowsOf(desks)];
    const working = open.filter(({ state }) => groupOf(state) === 'working').length;
    const works = !!working;
-   useEffect(() => {
-      if (!live || !works) return;
-      const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
-      return () => clearInterval(timer);
-   }, [live, works, hostId]);
+   useSteps(hostId, live && works);
    const endSearch = () => {
       setQuery('');
       Keyboard.dismiss();
@@ -298,13 +317,16 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    // Not before the sessions came, or the list would fold again under the finger. VI: Không tính trước khi các phiên tới, kẻo danh sách lại gập ngay dưới ngón tay.
    const isEmpty = !!view && !!kept && !open.length && !recent.length;
    const isOpen = unfolded ?? isEmpty;
-   const projectRows = (list: OverviewWorktree[]) => list.map((tree) => <ProjectRow key={tree.id} hostId={hostId} tree={tree} hasGit={!!view?.changes} />);
+   const projectRows = (list: OverviewWorktree[], byName?: boolean) =>
+      list.map((tree) => <ProjectRow key={tree.id} hostId={hostId} tree={tree} hasGit={!!view?.changes} project={byName ? view?.projects?.find(({ id }) => id === tree.id)?.name : undefined} />);
 
    const found = () => {
-      const tabs = open.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? '']));
+      const deskName = new Map(desks.flatMap((desk) => rowsOf([desk]).map((row): [Row, string] => [row, desk.name])));
+      const tabs = open.filter((row) => matches(words, row.title, row.place, row.pr && `#${row.pr.number}`, deskName.get(row), AGENT_NAMES[row.agent ?? '']));
       // One that is open but was found by what was said in it, not by its name, is listed too. VI: Phiên đang mở mà tìm thấy nhờ nội dung đã nói, không phải nhờ tên, cũng được liệt kê.
       const others = (foundSessions ?? []).filter(notIn(tabs)).slice(0, MOST_FOUND);
-      const trees = projects.filter((tree) => matches(words, placeName(tree), tree.name)).slice(0, MOST_FOUND);
+      // A branch is found by its name, also when nothing is open on it. VI: Nhánh được tìm theo tên, kể cả khi không mở gì ở đó.
+      const trees = (view ? unopened(view) : []).filter((tree) => matches(words, placeName(tree), tree.name)).slice(0, MOST_FOUND);
       const paths = (Array.isArray(files) ? files : []).slice(0, MOST_FOUND);
       const commands = commandsFor(words, hostId, view).slice(0, MOST_FOUND);
       const run = ({ go }: (typeof commands)[number]) => {
@@ -328,10 +350,10 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          );
       return (
          <>
-            {part(t('Open now'), tabs.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => (endSearch(), show(row.route))} />))}
+            {part(t('Open now'), tabs.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.branch ? deskName.get(row) : row.place} onPress={() => (endSearch(), show(row.route))} />))}
             {part(t('Commands'), commands.map((one) => <ListRow key={one.key} small icon={<Icon name="ChevronsRight" size={20} color={colors.muted} />} title={one.label} about={one.about} onPress={() => run(one)} />))}
             {part(t('Sessions'), others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />))}
-            {part(t('Projects'), projectRows(trees))}
+            {part(view?.projects ? t('Projects and branches') : t('Projects'), projectRows(trees))}
             {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && navigate({ name: 'file', hostId, worktreeId: place.id, path })} />))}
             {isAsking ? <Skeleton rows={2} /> : !tabs.length && !commands.length && !others.length && !trees.length && !paths.length && nothing(t('Nothing found'))}
          </>
@@ -365,7 +387,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       ) : (
          first
       );
-   const flowRuns = runsByDesk(view?.flows?.runs, desks.map(({ id }) => id), Date.now());
+   const flowRuns = runsByDesk(view?.flows?.runs, desks, Date.now());
    const deskParts = (some: Desk[], working: boolean) => some.map((desk) => <DeskPart key={desk.id} hostId={hostId} desk={desk} runs={flowRuns.get(desk.id)} live={live} here={here} working={working} />);
    const atWorkNow = desks.filter((desk) => atWork(desk).length);
    const some = () => (
@@ -381,6 +403,17 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                  !working && nothing(t('Nothing is working')),
               ]}
       </Rows>
+   );
+
+   // Once, for who knew a desk for each branch. VI: Chỉ một lần, cho người đã quen mỗi nhánh một bàn.
+   const told = !!view?.projects && !toldProjects && (
+      <View key="told" style={{ gap: 6, marginTop: 8, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+         <Text accessibilityRole="header" style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{t('Desks now go by project')}</Text>
+         <Text style={{ fontSize: 14, lineHeight: 21, color: colors.muted }}>{t('The branch is under the name of each chat. No chat is lost: tap the name of a project to see them all, or type a branch in the search box.')}</Text>
+         <View style={{ flexDirection: 'row', marginTop: 4 }}>
+            <Button label={t('Got it')} onPress={() => void setSettings({ toldProjects: true })} />
+         </View>
+      </View>
    );
 
    const everything = () => {
@@ -416,13 +449,14 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                   </Text>
                   <Icon name={isOpen ? 'ChevronDown' : 'ChevronRight'} size={18} color={colors.muted} />
                </Pressable>
-               {isOpen && <List>{projectRows(projects)}</List>}
+               {isOpen && <List>{projectRows(projects, true)}</List>}
             </Rows>
          ),
       ];
       return columns(
          <Rows key="all">
             <UpdateCard key="update" />
+            {told}
             {(status !== 'connecting' || lost.current) && (
                <View key="connection" style={{ marginHorizontal: -16 }}>
                   <Connection hostId={hostId} />
@@ -458,7 +492,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const seek = (
       <>
          <View style={{ flex: 1 }}>
-            <SearchField label={side ? t('Search') : t('Search, or run a command')} value={query} change={setQuery} box={box} enter={() => words && first.current?.()} />
+            <SearchField label={side ? t('Search') : view?.projects ? t('Search: branch, task, chat') : t('Search, or run a command')} value={query} change={setQuery} box={box} enter={() => words && first.current?.()} />
          </View>
          <IconButton round primary name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
       </>

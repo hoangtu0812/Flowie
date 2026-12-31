@@ -54,9 +54,11 @@ function Tile({ row, small }: { row: Row; small?: boolean }) {
 export const Lift = createContext<((row: Row, offer?: () => void) => void) | undefined>(undefined);
 
 // `place` goes before what it says, for a list of tabs of several places; `small` is for the workers under a chat; `say` takes the place of
-// what the tab says; `front` marks the tile in front on the computer and `here` the one open beside the list.
+// what the tab says; `front` marks the tile in front on the computer and `here` the one open beside the list. On a desk that holds several
+// branches a row says its branch instead (DTD-2403).
 // VI: `place` đứng trước nội dung, cho danh sách tab ở nhiều nơi; `small` dành cho các worker dưới một chat; `say` thay cho câu của tab; `front`
-// VI: đánh dấu ô đang ở trước trên máy tính, còn `here` là ô đang mở bên cạnh danh sách.
+// VI: đánh dấu ô đang ở trước trên máy tính, còn `here` là ô đang mở bên cạnh danh sách. Trên bàn chứa nhiều nhánh thì dòng nêu nhánh của nó thay cho
+// VI: phần đó (DTD-2403).
 export function TabRow({ hostId, row, place, small, say, front, here, onPress }: { hostId: string; row: Row; place?: string; small?: boolean; say?: string; front?: boolean; here?: boolean; onPress: () => void }) {
    const { colors } = useColors();
    const view = useStore((state) => state.homes[hostId]);
@@ -70,7 +72,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
             small={small}
             icon={<Tile row={row} small={small} />}
             title={row.title}
-            about={[place, step ?? ((!asks && say) || text)].filter(Boolean).join(' · ')}
+            about={row.branch ? <BranchLine before={place} branch={row.branch} shared={!!row.near} pr={row.pr?.number} small={small} /> : [place, step ?? ((!asks && say) || text)].filter(Boolean).join(' · ')}
             attention={asks}
             hint={front ? t('In front on the computer') : undefined}
             right={<Standing hostId={hostId} row={row} />}
@@ -83,7 +85,22 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
    );
 }
 
-export function ListRow({ icon, title, lines = 1, about, attention, small, right, hint, here, onPress, onLongPress, close }: { icon: ReactNode; title: string; lines?: number; about?: string; attention?: boolean; small?: boolean; right?: ReactNode; hint?: string; here?: boolean; onPress?: () => void; onLongPress?: () => void; close?: () => void }) {
+// Where a tab works: its branch and the branch's pull request, with `before` ahead of them. The branch gives way when there is little room.
+// VI: Tab làm việc ở đâu: nhánh của nó và pull request của nhánh, với `before` đứng trước. Khi hẹp thì phần tên nhánh được cắt bớt.
+export function BranchLine({ before, branch, shared, pr, small }: { before?: string; branch?: string; shared?: boolean; pr?: number; small?: boolean }) {
+   const { colors } = useColors();
+   const style = { fontSize: 13, lineHeight: small ? 17 : 19, color: colors.muted } as const;
+   return (
+      <View accessible accessibilityLabel={[before, branch && t('Branch {0}', branch), shared && t('another agent works there too'), pr && `#${pr}`].filter(Boolean).join(', ')} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+         {!!before && <Text numberOfLines={1} style={[style, { flexShrink: branch ? 0 : 1, maxWidth: branch ? '55%' : undefined }]}>{branch ? `${before} ·` : before}</Text>}
+         {!!branch && <Icon name="GitBranch" size={13} color={shared ? colors.attention : colors.muted} />}
+         {!!branch && <Text numberOfLines={1} style={[style, { flexShrink: 1 }, shared && { color: colors.attention }]}>{branch}</Text>}
+         {!!pr && <Text style={style}>{`· #${pr}`}</Text>}
+      </View>
+   );
+}
+
+export function ListRow({ icon, title, lines = 1, about, attention, small, right, hint, here, onPress, onLongPress, close }: { icon: ReactNode; title: string; lines?: number; about?: ReactNode; attention?: boolean; small?: boolean; right?: ReactNode; hint?: string; here?: boolean; onPress?: () => void; onLongPress?: () => void; close?: () => void }) {
    const { colors } = useColors();
    return (
       <Pressable
@@ -102,7 +119,7 @@ export function ListRow({ icon, title, lines = 1, about, attention, small, right
             <Text numberOfLines={lines} style={{ fontSize: small ? 14 : 16, lineHeight: small ? 19 : 21, fontWeight: small ? '500' : '600', color: colors.text }}>
                {title}
             </Text>
-            {!!about && (
+            {typeof about !== 'string' ? about : !!about && (
                <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: small ? 17 : 19, color: attention ? colors.attention : colors.muted }}>
                   {about}
                </Text>

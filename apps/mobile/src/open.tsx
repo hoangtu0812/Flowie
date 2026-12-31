@@ -93,11 +93,19 @@ export function OpenSheet() {
    };
    const list = Array.isArray(agents) ? agents : [];
    const desk = chosen === DESK;
+   // On a computer with desks by project everything begins with a chat; the rest is under ⋯ on the project's page. VI: Trên máy tính có bàn theo dự án,
+   // VI: mọi thứ bắt đầu bằng một chat; phần còn lại nằm dưới nút ⋯ ở trang của dự án.
+   const projects = view?.projects;
+   const start = (id: string) => go(() => navigate({ name: 'new', hostId, desk: id }));
    return (
       <>
+      <Sheet title={t('New chat in which project?')} open={open && !opening.tree && !!projects} close={endOpening}>
+         {projects?.filter(({ id }) => id !== DESK).map(({ id, name }) => <SheetRow key={id} icon={<Icon name="FolderGit2" color={colors.muted} />} label={name} onPress={() => start(id)} />)}
+         <SheetRow icon={<Icon name="Layers" color={colors.muted} />} label={t('Shared desk, in no project')} onPress={() => start(DESK)} />
+      </Sheet>
       <Sheet
          title={step === 'place' ? t('Where to open') : step === 'agent' ? t('Agent') : t('Open new')}
-         open={open && !opening.tree}
+         open={open && !opening.tree && !projects}
          close={() => (step ? setStep(undefined) : endOpening())}
          left={step && <IconButton name="ChevronLeft" label={t('Back')} onPress={() => setStep(undefined)} />}
          right={making && <ActivityIndicator accessibilityLabel={t('Opening…')} color={colors.muted} style={{ width: 44 }} />}
