@@ -872,6 +872,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const step = String(options.step ?? '');
          if (!job.steps.some(({ id }) => id === step)) throw new Problem('Không có bước này.', `Name the step with --step: ${job.steps.map(({ id }) => id).join(', ')}.`);
          await flows.tell(job.id, step, options.text, 'pm');
+         pm.answered(desk, job.id, step);
       } else if (what === 'pause' || what === 'resume' || what === 'first') await onJob(desk, job.id, what);
       const now = jobNamed(jobsAt(desk), job.id);
       return now.state === 'queue' ? `${now.task.identifier ?? now.id} waits in the queue, number ${now.place}${now.problem ? `: ${now.problem.en}` : ''}.` : `${now.paused ? 'This job is paused.\n' : ''}${flows.words(now.id)}`;
