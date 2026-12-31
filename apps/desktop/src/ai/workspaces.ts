@@ -512,12 +512,15 @@ export class Workspaces {
       }
       let folder = name;
       for (let tier = 2; (await modesOf(root, [folder])).size; tier += 1) folder = `${name}-${tier}`;
-      const path = inWsl ? `${root}/${folder}` : join(root, folder);
-      // Of a folder deleted by hand git keeps the record, and makes no other there. The record of this very branch at this very path goes; no other does,
-      // as the folder of another may only be on a drive that is away. VI: Thư mục bị xoá tay thì git vẫn giữ bản ghi và không tạo lại ở đó. Chỉ bỏ bản ghi
-      // VI: của đúng nhánh này ở đúng đường dẫn này, không bỏ bản ghi nào khác, vì thư mục khác có thể chỉ đang nằm trên ổ đĩa chưa cắm.
-      const lost = existing && trees.find((one) => one.branch === branch && !one.isMainWorktree && samePath(one.path, path) && !existsSync(path));
-      if (lost) {
+      let path = inWsl ? `${root}/${folder}` : join(root, folder);
+      // Of a folder deleted by hand git keeps the record, and gives the branch no other. The record of this very branch goes and the folder comes back where
+      // it was, which may be a place someone else chose; not when the folder around it is not there either, as that may be a drive that is away.
+      // VI: Thư mục bị xoá tay thì git vẫn giữ bản ghi và không cho nhánh thư mục khác. Bản ghi của đúng nhánh này được bỏ và thư mục trở lại chỗ cũ, có
+      // VI: thể là chỗ do người khác chọn; nhưng thư mục chứa nó cũng không thấy thì thôi, vì có thể đó là ổ đĩa chưa cắm.
+      const lost = existing && trees.find((one) => one.branch === branch && !one.isMainWorktree);
+      const there = lost && (await modesOf(dirname(lost.path), ['.', basename(lost.path)]));
+      if (there && !there.has(basename(lost.path)) && (there.has('.') || samePath(lost.path, path))) {
+         path = lost.path;
          if (lost.locked) {
             throw new Problem(
                `Worktree cũ của nhánh ${branch} đang bị khoá trong git. Mở khoá bằng \`git worktree unlock\` rồi thử lại.`,

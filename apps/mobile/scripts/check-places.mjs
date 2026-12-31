@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { setLanguage } from '../src/words.ts';
-import { deskAt, isBranchName, movedWords, pageRows, whereAt, whereWords, wordsBranch, branchesOf, firstRows, isOver, unopened, isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge, flowChoice, unlessLocked } from '../src/places.ts';
+import { chatName, deskAt, isBranchName, movedWords, pageRows, whereAt, whereWords, wordsBranch, branchesOf, firstRows, isOver, unopened, isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge, flowChoice, unlessLocked } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -107,6 +107,7 @@ assert.equal(desksOf('h', { ...view, desks: undefined, workers: undefined, workt
    const old = shop.more.filter((row) => isOver(row, shop, now));
    assert.equal(old.length, 12);
    assert.equal(isOver({ ...old[0], at: now - DAY + 1 }, shop, now), false);
+   assert.equal(isOver({ ...old[0], tab: { ...old[0].tab, ended: now - DAY + 1 } }, shop, now), false, 'the computer has started again since');
    assert.equal(isOver({ ...old[0], state: 'working' }, shop, now), false);
    assert.equal(isOver(shop.cards[1], shop, now), false);
    assert.equal(isOver({ ...other.cards[0], last: 'said' }, other, now), true, 'a desk whose tiles are not told');
@@ -394,6 +395,8 @@ assert.equal(new Set(treeLines(held, ['src', 'docs']).map(({ key }) => key)).siz
    assert.deepEqual([left('', false), left('', true), left('gio web', false), left('a-1', false)], [['A-1', 'A-2'], ['A-1'], ['A-2'], ['A-1']]);
    assert.equal(taskIn(taskDraft('DTD-12', 'Look at the cart first')), 'DTD-12');
    assert.equal(taskDraft('DTD-13', taskDraft('DTD-12', 'Look at the cart first')), taskDraft('DTD-13', 'Look at the cart first'));
+   // A branch of its own is named with a task or without one. VI: Nhánh riêng có tên dù có gắn task hay không.
+   assert.deepEqual([chatName('\n Fix the fee \nand more'), chatName(taskDraft('DTD-12', 'Look at the cart')), chatName(taskDraft('DTD-12'))], ['Fix the fee', 'DTD-12 Look at the cart', 'DTD-12']);
    assert.deepEqual([taskIn('Do task DTD-12 and more'), taskIn('see DTD-12'), taskIn('')], [undefined, undefined, undefined]);
    assert.deepEqual([wordsBranch('Làm tròn thuế: 1 đồng'), wordsBranch('…'), taskBranch('DTD-12', '…')], ['lam-tron-thue-1-dong', '', 'dtd-12']);
    assert.deepEqual(['fix/cart', 'a', '', 'a b', 'a..b', '-a', '.a', 'a/', 'a.lock', 'a@{1}', 'a*'].filter(isBranchName), ['fix/cart', 'a']);

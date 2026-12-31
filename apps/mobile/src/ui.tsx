@@ -659,7 +659,8 @@ export function Screen({
                        )}
                     </View>
                  )}
-            {inTile && (subtitle ?? (!!branch && <View style={{ flexShrink: 1 }}><BranchLine branch={branch} /></View>))}
+            {/* In a narrow tile the branch gives way before the name does. VI: Ở ô hẹp thì nhãn nhánh co lại trước, tên giữ chỗ. */}
+            {inTile && (!!subtitle || !!branch) && <View style={{ flexShrink: 8, minWidth: 76 }}>{subtitle ?? <BranchLine branch={branch} />}</View>}
          </View>
       </>
    );

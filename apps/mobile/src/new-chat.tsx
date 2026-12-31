@@ -8,7 +8,7 @@ import { useDesks } from './desks';
 import { say } from './flows';
 import { LostAnswer } from './link';
 import { useMentions } from './mentions';
-import { AGENT_NAMES, branchWords, DESK, groupOf, problemText, repoOf, rowsOf, taskDraft, taskIn } from './places';
+import { chatName, AGENT_NAMES, branchWords, DESK, groupOf, problemText, repoOf, rowsOf, taskDraft, taskIn } from './places';
 import { Pressable } from './press';
 import type { PhoneNewWorktree, PhoneOpenOptions, PhoneTask, PhoneTasks } from './protocol';
 import { back, call, callOnce, changeDraft, EMPTY_DRAFT, getState, newOnce, openPlace, refresh, sendDraft, toast, useStore } from './store';
@@ -21,16 +21,14 @@ type Way = 'main' | 'here' | 'own';
 function Segments<T extends string>({ label, parts, chosen, choose }: { label: string; parts: { id: T; name: string; icon?: IconName }[]; chosen: T; choose: (id: T) => void }) {
    const { colors } = useColors();
    return (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
-         <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: 'row', padding: 3, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
-            {parts.map(({ id, name, icon }) => (
-               <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: id === chosen }} hitSlop={{ top: 4, bottom: 4 }} onPress={() => choose(id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, maxWidth: 220, paddingHorizontal: 12, borderRadius: 8, backgroundColor: id === chosen ? colors.subtle : undefined }}>
-                  {icon && <Icon name={icon} size={15} color={id === chosen ? colors.text : colors.muted} />}
-                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, lineHeight: 20, color: id === chosen ? colors.text : colors.muted }}>{name}</Text>
-               </Pressable>
-            ))}
-         </View>
-      </ScrollView>
+      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ alignSelf: 'flex-start', flexDirection: 'row', flexWrap: 'wrap', padding: 3, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
+         {parts.map(({ id, name, icon }) => (
+            <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: id === chosen }} hitSlop={{ top: 4, bottom: 4 }} onPress={() => choose(id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, maxWidth: '100%', paddingHorizontal: 12, borderRadius: 8, backgroundColor: id === chosen ? colors.subtle : undefined }}>
+               {icon && <Icon name={icon} size={15} color={id === chosen ? colors.text : colors.muted} />}
+               <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, lineHeight: 20, color: id === chosen ? colors.text : colors.muted }}>{name}</Text>
+            </Pressable>
+         ))}
+      </View>
    );
 }
 
@@ -87,8 +85,7 @@ export function NewChat({ hostId, desk, tree: given }: { hostId: string; desk: s
          let at = place;
          let chatId: string | undefined;
          if (way === 'own') {
-            const name = words.split('\n').map((line) => line.trim()).filter((line) => line && taskIn(line) !== given).at(0);
-            const asked = { name: [given, name].filter(Boolean).join(' ').slice(0, 60), kind, message: words };
+            const asked = { name: chatName(words), kind, message: words };
             const made = await callOnce<PhoneNewWorktree>(hostId, once(JSON.stringify([place, asked])), 'mobile.newWorktree', place, asked);
             ({ worktreeId: at, chatId } = made);
             if (made.behind) toast(t('The newest {0} could not be fetched, so the branch starts from what the computer has.', made.behind));

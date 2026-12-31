@@ -52,6 +52,10 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: khi thư mục của một worktree đã bị xoá ngoài app, chat và terminal ở đó báo rõ thay vì mở agent ở thư mục không còn. Chat và những gì terminal hiện lần cuối vẫn đọc được. (DTD-2400)
 - Flowie Desktop: a worker opened the moment it appears comes beside the chat that gave it work, and what was in the tile in front keeps its place. (DTD-2400)
   VI: Flowie Desktop: worker được mở ngay lúc vừa xuất hiện sẽ nằm cạnh chat đã giao việc cho nó, và thứ đang ở ô phía trước giữ nguyên chỗ. (DTD-2400)
+- Flowie Desktop: a branch whose worktree was made outside Flowie, or in a folder Flowie would not choose, also gets its deleted folder back, where it was. It used to be refused as "already used by worktree". When the folder around it is missing too, as with a drive that is away, nothing is changed. (DTD-2403, #787)
+  VI: Flowie Desktop: nhánh có worktree được tạo ngoài Flowie, hoặc ở thư mục Flowie không tự chọn, cũng lấy lại được thư mục đã xoá, đúng chỗ cũ. Trước đây việc này bị từ chối vì "already used by worktree". Nếu cả thư mục chứa nó cũng không thấy, như khi ổ đĩa chưa cắm, thì không có gì bị đổi. (DTD-2403, #787)
+- Phone app: a new chat on a branch of its own starts without a task too, and its branch is named after the first message. After the computer starts again, chats that ended within the last day stay in the list. With large letters the choice of branch wraps instead of running off the screen. Needs a Desktop built from the same version. (DTD-2403, #787)
+  VI: App điện thoại: chat mới ở nhánh riêng nay mở được cả khi không gắn task, và nhánh được đặt tên theo tin nhắn đầu tiên. Sau khi máy tính khởi động lại, chat xong trong vòng một ngày vẫn nằm trong danh sách. Khi để chữ to, phần chọn nhánh xuống dòng thay vì tràn khỏi màn hình. Cần bản Desktop cùng đợt. (DTD-2403, #787)
 
 ### Security
 

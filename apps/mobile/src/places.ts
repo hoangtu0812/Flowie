@@ -643,7 +643,7 @@ export function branchesOf(desk: Desk, view: Pick<HomeView, 'worktrees'>): { tre
 // ended before what the computer still remembers. VI: Các chat của bàn đã xong từ một ngày trước trở lên, được gấp lại trên trang của bàn: không phải
 // VI: chat trong ô, cũng không phải chat có worker. Chat không rõ xong lúc nào thì đã xong trước khoảng máy tính còn nhớ.
 export const isOver = (row: Row, { cards, tiled }: Pick<Desk, 'cards' | 'tiled'>, now: number) =>
-   !(tiled && cards.includes(row)) && row.kind === 'chat' && !row.crew.length && ['done', 'idle'].includes(groupOf(row.state)) && !!row.last && now - (row.at ?? 0) > 86_400_000;
+   !(tiled && cards.includes(row)) && row.kind === 'chat' && !row.crew.length && ['done', 'idle'].includes(groupOf(row.state)) && !!row.last && now - (row.at ?? row.tab?.ended ?? 0) > 86_400_000;
 
 // Words an agent wrote, on one line of a row, without the marks of Markdown. VI: Chữ agent viết, trên một dòng, không kèm dấu của Markdown.
 export const plainWords = (text = '') =>
@@ -918,6 +918,13 @@ export const taskColumns = (columns: PhoneTaskColumn[], words: string, mine: boo
 const GIVEN = /^(?:Do task|Thực hiện task) ([A-Z][A-Z0-9]{1,9}-\d{1,6})$/m;
 export const taskIn = (text: string) => GIVEN.exec(text)?.[1];
 export const taskDraft = (id: string, text = '') => [t('Do task {0}', id), text.replace(GIVEN, '').trim()].filter(Boolean).join('\n');
+// What a chat's own branch is named by: its task, and the first line that says something else. VI: Nhánh riêng của chat được đặt tên theo: task của nó, và
+// VI: dòng đầu tiên nói điều khác.
+export const chatName = (text: string) => {
+   const given = taskIn(text);
+   const line = text.split('\n').map((one) => one.trim()).find((one) => one && !(given && taskIn(one) === given));
+   return [given, line].filter(Boolean).join(' ').slice(0, 60);
+};
 // A branch named after its task, as the computer reads it back. VI: Nhánh đặt tên theo task, để máy tính đọc ngược lại được.
 export const taskBranch = (id: string, title: string) => [id.toLowerCase(), wordsBranch(title)].filter(Boolean).join('-').slice(0, 60);
 export const wordsBranch = (words: string) => folded(words).split(/[^a-z0-9]+/).filter(Boolean).slice(0, 5).join('-').slice(0, 60);

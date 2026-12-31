@@ -678,7 +678,7 @@ test('the phone sees the desk on the computer with its tiles, the last lines of 
    await until('its tiles', async () => (await shell()).tiles?.includes(paired.shell.id));
    assert.equal((await shell()).front, paired.shell.id);
    const chat = (await homeOf()).worktrees.find(({ id }) => id === paired.worktree).tabs.find(({ chatId }) => chatId === paired.chat.chatId);
-   assert.ok(chat.last, 'what the chat said last');
+   assert.ok(chat.last && chat.ended > Date.now() - 3_600_000, 'what the chat said last, and when its turn ended');
 
    await paired.call('mobile.watch', { ptys: [], chats: [], tails: [paired.shell.ptyId] });
    await paired.call('pty.write', paired.shell.ptyId, 'echo seen-on-the-card\r');

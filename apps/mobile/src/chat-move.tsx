@@ -367,7 +367,7 @@ function MoveSheet({ hostId, chatId, title, at, here, pr, isMain, gone, next, as
       const there = to.branch;
       return (
          <Sheet
-            title={t('Move “{0}” to {1}', title, there)}
+            title={t('Move to {0}', there)}
             open={open}
             close={() => busy || close()}
             footer={

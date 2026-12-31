@@ -100,6 +100,15 @@ test('a branch whose folder was removed, or deleted by hand, gets it back at the
       assert.deepEqual([back.id, back.branch], [made.id, how]);
       assert.equal(execFileSync('git', ['-C', back.path, 'log', '-1', '--format=%s']).toString().trim(), how);
    }
+   // One made by hand elsewhere comes back where it was; not while the folder around it is away too. VI: Worktree tự tạo ở chỗ khác thì trở lại đúng chỗ
+   // VI: cũ; nhưng thư mục chứa nó cũng không thấy thì chưa.
+   mkdirSync(join(home, 'by hand'));
+   git('app', 'worktree', 'add', '-q', '../by hand/place', '-b', 'hand');
+   rmSync(join(home, 'by hand', 'place'), { recursive: true, maxRetries: 5 });
+   renameSync(join(home, 'by hand'), join(home, 'away'));
+   await assert.rejects(again('hand'));
+   renameSync(join(home, 'away'), join(home, 'by hand'));
+   assert.equal(resolve((await again('hand')).path), join(home, 'by hand', 'place'));
    const recorded = async (branch) => (await listWorktrees(join(home, 'app'))).filter((one) => one.branch === branch).length;
    const lose = (name) => rmSync(join(home, 'made', 'app', name), { recursive: true, maxRetries: 5 });
    // Another whose folder is not there keeps its record: it may be on a drive that is away. VI: Worktree khác không thấy thư mục thì vẫn giữ bản ghi: có

@@ -1241,7 +1241,7 @@ function serve(home: string, appKey: string, pipe: string) {
                            agent: state?.agent ?? tab.launchAgent ?? 'claude',
                            chatId: tab.chatId,
                            status: state?.status ?? 'idle',
-                           ...(desks && { last: lastSaid(tab.chatId) }),
+                           ...(desks && { last: lastSaid(tab.chatId), ended: lastEnd(tab.chatId)?.at }),
                         },
                      ];
                   }
@@ -1274,6 +1274,8 @@ function serve(home: string, appKey: string, pipe: string) {
       const record = chats.stateOf(chatId) && chats.recordsOf(chatId).findLast((one) => one.kind === 'text' && !one.parent && !!one.text.trim());
       return record?.kind === 'text' ? record.text.trim().slice(0, 300) : undefined;
    };
+
+   const lastEnd = (chatId: string) => (chats.stateOf(chatId) && chats.recordsOf(chatId).findLast((one) => one.kind === 'turn')) || undefined;
 
    // The name a phone shows for a chat's place: a worktree's folder, or the home folder for the shared desk.
    // VI: Tên điện thoại hiện cho nơi của chat: thư mục worktree, hoặc thư mục nhà với Bàn chung.

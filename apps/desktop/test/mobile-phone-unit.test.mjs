@@ -523,7 +523,7 @@ test('a branch for a new chat or for a chat that moves is made by the computer, 
    const took = () => steps.splice(0);
    const own = await phoneNewWorktree(host, { name: ' Fix the price ', kind: 'claude', message: 'Do it' });
    assert.deepEqual([own.worktreeId, own.branch, typeof own.chatId, own.unsent], ['r::/new', 'me/price', 'string', undefined]);
-   assert.deepEqual(took(), [{ name: 'Fix the price', fresh: true }, 'ready running', 'chat', 'Do it']);
+   assert.deepEqual(took(), [{ name: 'fix-the-price', fresh: true }, 'ready running', 'chat', 'Do it']);
    // The newest of the usual branch was out of reach: said, and the chat goes on. VI: Không lấy được bản mới nhất của nhánh thường dùng: báo lại, và chat vẫn tiếp tục.
    const old = await phoneNewWorktree({ ...host, create: async (request) => ({ ...(await host.create(request)), behind: 'main' }) }, { name: 'x', kind: 'claude' });
    assert.equal(old.behind, 'main');

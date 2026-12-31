@@ -2,7 +2,7 @@
 // chat. A phone shows it over the first screen; on a tablet it takes the place of the list beside the tiles of that desk (`close`).
 // VI: Trang của bàn một dự án (DTD-2403): mọi thứ đang mở trên đó, theo nhánh, các chat đã xong từ một ngày trước được gấp lại, và một nút rộng để mở
 // VI: chat mới. Điện thoại hiện nó trên màn đầu tiên; trên máy tính bảng nó thay chỗ danh sách cạnh các ô của bàn đó (`close`).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeskRow, FlowRow, useGit } from './desk-rows';
@@ -80,6 +80,13 @@ export function ProjectPage({ hostId, desk: id, close }: { hostId: string; desk:
    const desk = desks.find((one) => one.id === id) ?? { id, name: project?.name ?? '', note: '', repos: project?.repos ?? [], shown: false, tiled: false, cards: [], more: [] };
    const branches = view ? branchesOf(desk, view) : [];
    const chosen = branches.find(({ tree }) => tree.id === picked);
+   // The chosen one stands first, so its whole name is seen. VI: Nhánh đang chọn đứng đầu để thấy đủ tên.
+   const chips = chosen ? [chosen, ...branches.filter((one) => one !== chosen)] : branches;
+   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+   const pick = (tree?: string) => {
+      setPicked(tree);
+      strip.current?.scrollTo({ x: 0, animated: false });
+   };
    const every = rowsOf([desk]);
    const works = every.some(({ state }) => groupOf(state) === 'working');
    useSteps(hostId, live && works);
@@ -124,9 +131,9 @@ export function ProjectPage({ hostId, desk: id, close }: { hostId: string; desk:
             <IconButton name="Ellipsis" label={t('More for {0}', title)} onPress={() => setMore(true)} />
          </View>
          {branches.length > 1 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingBottom: 10 }}>
-               <BranchChip name={t('All branches')} chosen={!chosen} press={() => setPicked(undefined)} />
-               {branches.map(({ tree, name }) => <BranchChip key={tree.id} icon name={name} chosen={tree.id === chosen?.tree.id} press={() => setPicked(tree.id === picked ? undefined : tree.id)} />)}
+            <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingBottom: 10 }}>
+               <BranchChip name={t('Every branch')} chosen={!chosen} press={() => pick()} />
+               {chips.map(({ tree, name }) => <BranchChip key={tree.id} icon name={name} chosen={tree.id === chosen?.tree.id} press={() => pick(tree.id === picked ? undefined : tree.id)} />)}
             </ScrollView>
          )}
          <Connection hostId={hostId} />

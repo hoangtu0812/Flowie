@@ -13,6 +13,7 @@ import { placeName, type AutomationView } from '../ai/schedule';
 import { branchesOf, commitDetails, commitDiff, history, pull } from '../ai/history';
 import { inThread } from '../ai/colours';
 import { commitMessage } from '../ai/commit-message';
+import { nameOfTask } from '../ai/naming';
 import { hostingOf, mergePullRequest, pipelineLog, pipelinesOf, pipelineSteps, pullRequestOf, rerunFailed } from '../ai/hosting';
 import { openDiff } from '../ai/patch';
 import { searchFiles } from '../ai/search';
@@ -579,7 +580,8 @@ export async function phoneNewWorktree(
    };
    if (given === undefined && typeof name === 'string' && name.trim()) {
       await knowsAgent();
-      const made = await host.create({ name: name.trim().slice(0, 60), fresh: true });
+      // In the words a new chat on the computer gets its branch by. VI: Theo cách đặt tên nhánh của chat mới trên máy tính.
+      const made = await host.create({ name: nameOfTask(name.slice(0, 200)).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''), fresh: true });
       await host.ready(made);
       const opened = await phoneOpenTab({ ...host, folder: () => made.path }, made.id, kind);
       const done: PhoneNewWorktree = { worktreeId: made.id, branch: made.branch, ...(made.behind && { behind: made.behind }), ...opened };

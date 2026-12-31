@@ -62,6 +62,8 @@ export type KeyPair = { secret: Uint8Array; public: Uint8Array };
 // VI: Kết quả của `mobile.overview`: các worktree cùng chat và terminal đang mở.
 // A phone that asks for `desks` (below) also gets the tabs of the other kinds, with the file or the address they show in `path`, and what
 // a chat said last. VI: Điện thoại hỏi `desks` (bên dưới) còn nhận các tab loại khác, kèm file hoặc địa chỉ đang hiện trong `path`, và câu cuối của chat.
+// `ended`: when the last turn of the chat ended, which the results sent lose as the computer starts again. VI: `ended`: lượt cuối của chat kết thúc lúc nào, điều
+// VI: mà các kết quả gửi kèm bị mất khi máy tính khởi động lại.
 export type OverviewTab = {
    id: string;
    kind: 'chat' | 'terminal' | 'git' | 'diff' | 'file' | 'browser' | 'checks' | 'processes' | 'board';
@@ -69,6 +71,7 @@ export type OverviewTab = {
    staged?: boolean;
    commit?: string;
    last?: string;
+   ended?: number;
    label: string;
    agent?: string;
    chatId?: string;
