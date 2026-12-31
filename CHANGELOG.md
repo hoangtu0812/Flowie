@@ -58,7 +58,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: a chat with a very long turn at work keeps its length when it comes back from the shelf. Its scrollbar could show it as less than a quarter as long as it is until you scrolled through it, and a few pixels off when it had just opened. (DTD-2397, #XXX)
+- Flowie Desktop: a chat with a very long turn at work keeps its length when it comes back from the shelf. Its scrollbar could show it as less than a quarter as long as it is until you scrolled through it, and a few pixels off when it had just opened. (DTD-2397, #822)
   VI: Flowie Desktop: chat có lượt rất dài đang làm giữ đúng chiều dài khi được mở lại từ khay. Trước đây thanh cuộn có thể hiện chat ngắn chưa bằng một phần tư chiều dài thật cho tới khi bạn cuộn hết, và lệch vài pixel khi chat vừa mở.
 - When the sessions of Flowie Desktop stop twice within a minute, Flowie now always opens new ones by itself when that minute is over, as it says. Now and then it gave up instead and said that they keep stopping, until you did something. (DTD-2397, #821)
   VI: Khi các phiên của Flowie Desktop dừng hai lần trong một phút, Flowie nay luôn tự mở phiên mới khi hết phút đó, đúng như đã báo. Trước đây thỉnh thoảng nó bỏ cuộc và báo rằng các phiên liên tục tự dừng, cho tới khi bạn làm gì đó.
