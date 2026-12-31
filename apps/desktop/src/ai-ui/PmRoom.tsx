@@ -384,7 +384,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
    const choose = needsChoice(plan.steps, room.commands);
    // Those that ask before each command whatever is chosen, as the daemon says. VI: Những agent chọn gì cũng vẫn hỏi trước từng lệnh, theo lời daemon.
    const asksOn = choose ? [...new Set(plan.steps.flatMap(({ agent, asks, skip }) => (asks && agent && !skip ? [agentWord(agent)] : [])))].join(', ') : '';
-   // Codex has one access that asks, for files and commands alike. VI: Codex chỉ có một mức quyền biết hỏi, chung cho cả file và lệnh.
+   // Where Codex asks, it works in a read-only sandbox (codexPolicy): reading runs unasked, files and the network do not. VI: Ở mức hỏi, Codex làm trong vùng chỉ đọc (codexPolicy): lệnh đọc chạy không hỏi, sửa file và ra mạng thì hỏi.
    const codexAsks = choose && plan.steps.some(({ kind, agent, access, skip }) => !skip && (kind === 'code' || kind === 'test') && agent === 'codex' && access === 'ask');
    const first = plan.after && room.jobs.find(({ id }) => id === plan.after);
    // The bot of a step: the first of a kind and the second are two bots, as in the team. VI: Bot của một bước: bước đầu và bước thứ hai cùng loại là hai bot, như trong đội.
@@ -413,7 +413,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
             {!!plan.files.length && <details className="mt-0.5"><summary className="w-max cursor-pointer hover:text-foreground">{say({ vi: `Dự kiến sửa ${plan.files.length} file`, en: `Expects to change ${plan.files.length} ${plan.files.length === 1 ? 'file' : 'files'}` })}</summary>{plan.files.map((path) => <code key={path} className="block truncate font-mono text-xs" title={path}>{path}</code>)}</details>}
          </div>
          {choose && <Hint icon={<TriangleAlert aria-hidden />}>{say({ vi: 'Tự chạy thì bot có thể chạy cả lệnh ngoài ý muốn, nên khoá nhánh chính trên GitHub hoặc Azure DevOps. Chọn một lần cho dự án, đổi lại ở bảng Đội.', en: 'Alone, a bot may also run commands you did not want, so protect the main branch on GitHub or Azure DevOps. Chosen once for the project; the team panel changes it.' })}</Hint>}
-         {codexAsks && <Hint icon={<Info aria-hidden />}>{say({ vi: 'Nếu chọn hỏi từng lệnh, Codex hỏi cả khi sửa file.', en: 'If each command is asked, Codex also asks before it changes files.' })}</Hint>}
+         {codexAsks && <Hint icon={<Info aria-hidden />}>{say({ vi: 'Nếu chọn hỏi từng lệnh, Codex hỏi trước khi sửa file hoặc ra mạng. Lệnh chỉ đọc thì tự chạy trong vùng khoá.', en: 'If each command is asked, Codex asks before it changes files or reaches the network. Commands that only read run by themselves in a locked sandbox.' })}</Hint>}
          {asksOn && <Hint icon={<Info aria-hidden />}>{say({ vi: `${asksOn} vẫn hỏi từng lệnh dù bạn chọn tự chạy.`, en: `${asksOn} still asks before each command, even if you let the bots run them alone.` })}</Hint>}
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
             {choose ? FIRST_YES.map(([one, words]) => <Press key={one} look="main" disabled={busy} onClick={() => run(opened(room.desk).then(() => api.pm.agree(room.desk, shown, one)))}>{say(words)}</Press>)

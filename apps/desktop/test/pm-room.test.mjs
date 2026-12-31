@@ -197,9 +197,9 @@ test('the first yes of a project also says how commands run, by one of two butto
    assert.equal((await told('pm.agree', 3))[2], 'ask');
    assert.equal((await asked('pm.commands')).length, 0, 'one press, one call');
    assert.equal(await card('plan-152').getByText(/still asks before each command/).count(), 0);
-   assert.equal(await card('plan-152').getByText(/Codex also asks/).count(), 0);
+   assert.equal(await card('plan-152').getByText(/Codex asks before/).count(), 0);
    await put(ROOMS.chooseCodex, JOURNAL.slice(0, 3));
-   await card('plan-152').getByText('If each command is asked, Codex also asks before it changes files.').waitFor();
+   await card('plan-152').getByText('If each command is asked, Codex asks before it changes files or reaches the network. Commands that only read run by themselves in a locked sandbox.').waitFor();
    assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Codex · commands alone: Edit files, asking each: Ask first/);
    assert.equal(await card('plan-152').getByText(/still asks before each command/).count(), 0);
    await put(ROOMS.chooseAsks, JOURNAL.slice(0, 3));
