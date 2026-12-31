@@ -19,6 +19,7 @@ import { FLOW_TOOL } from './flow.generated';
 import { AskCard, VERDICT_MS, type Verdict } from './needs';
 import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
+import { useRemade } from './remade';
 import { openWritten } from './links';
 import { FilesOf, Markdown } from './markdown';
 import { DESK, noteWords, askParts, askTitle, canResend, flowChoice, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
@@ -620,15 +621,19 @@ export function Chat({
    // another height when the phone is turned, so a number of pixels would lead elsewhere.
    // VI: Dòng ở trên cùng và người dùng đang đọc tới đâu trong dòng đó, ghi lại khi cuộn tay xong; không có khi ở cuối chat. Xoay máy thì các
    // VI: dòng đổi chiều cao, nên nhớ theo số điểm ảnh sẽ dẫn tới chỗ khác.
-   const spot = useRef<{ row: { offsetTop: number; offsetHeight: number }; part: number }>(undefined);
+   const spot = useRef<{ row: { offsetTop: number; offsetHeight: number }; index: number; part: number }>(undefined);
    const turning = useRef(0);
+   const wide = useRef(0);
    const toEnd = () => {
       follow.current = true;
       spot.current = undefined;
+      again.current = undefined;
    };
    // Rows hidden above, counted from the oldest so that new ones never shift what is on screen.
    // VI: Số dòng đang ẩn phía trên, đếm từ dòng cũ nhất để dòng mới không làm xê dịch phần đang xem.
    const [hidden, setHidden] = useState<number>();
+   const before = useRemade(`chat:${hostId}:${chatId}`, () => spot.current && { hidden, index: spot.current.index, part: spot.current.part });
+   const again = useRef(before);
 
    useEffect(() => {
       if (!online) return;
@@ -641,7 +646,7 @@ export function Chat({
             ({ records: all, ...rest }) => {
                setFailed('');
                setRecords(all);
-               setHidden((now) => now ?? Math.max(0, visibleRows(all).length - FIRST_ROWS));
+               setHidden((now) => now ?? before?.hidden ?? Math.max(0, visibleRows(all).length - FIRST_ROWS));
                setState(rest);
             },
             // Cut off, it is read again once connected. VI: Bị ngắt giữa chừng thì được đọc lại khi có kết nối.
@@ -885,10 +890,13 @@ export function Chat({
    const measured = useRef(false);
    const frame = useRef(0);
    useEffect(() => () => cancelAnimationFrame(frame.current), []);
+   const laid = () => [...(list.current?.getNativeScrollRef()?.getInnerViewRef()?.children ?? [])].map((one) => one as unknown as { offsetTop: number; offsetHeight: number });
    const mark = () => {
       const { y } = place.current;
-      const row = follow.current ? undefined : [...(list.current?.getNativeScrollRef()?.getInnerViewRef()?.children ?? [])].map((one) => one as unknown as { offsetTop: number; offsetHeight: number }).find((one) => one.offsetTop + one.offsetHeight > y);
-      spot.current = row && { row, part: (y - row.offsetTop) / row.offsetHeight };
+      const all = follow.current ? [] : laid();
+      const index = all.findIndex((one) => one.offsetTop + one.offsetHeight > y);
+      const row = all[index];
+      spot.current = row && { row, index, part: (y - row.offsetTop) / row.offsetHeight };
    };
    const { width } = useWindowDimensions();
    useLayoutEffect(() => {
@@ -1034,11 +1042,18 @@ export function Chat({
                   else if (up) follow.current = false;
                   setAway(!follow.current);
                }}
+               onScrollBeginDrag={() => (again.current = undefined)}
                onScrollEndDrag={mark}
                onMomentumScrollEnd={mark}
                contentContainerStyle={{ ...column, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 12 }}
-               onContentSizeChange={(_, height) => {
+               onContentSizeChange={(across, height) => {
                   place.current.content = height;
+                  // The rows take their new height only now, which on a slow phone is long after it was turned or folded.
+                  // VI: Tới lúc này các dòng mới có chiều cao mới; trên máy chậm, việc đó tới muộn hơn nhiều so với lúc xoay hay gập máy.
+                  const row = filled && again.current && laid()[again.current.index];
+                  if (row) spot.current = { row, ...again.current! };
+                  if ((row || across !== wide.current) && spot.current) turning.current = performance.now() + TURN_MS;
+                  wide.current = across;
                   measured.current = filled;
                   stick();
                }}
@@ -1238,6 +1253,7 @@ export function Chat({
                )}
                {state && <SwitchNote state={state} configure={configure} />}
                <Composer
+                  id={`${hostId}:${chatId}`}
                   value={text}
                   onChange={setText}
                   send={send}
