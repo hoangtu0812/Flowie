@@ -52,6 +52,7 @@ test('the files stay small, and an error that repeats stops being written', () =
 let work;
 before(async () => {
    work = await openWorkspaceApp({
+      env: { FLOWIE_FLOW_TICK_MS: '300' },
       make: (repository, git) => {
          writeFileSync(join(repository, 'notes.txt'), 'still here\n');
          git('add', '.');
@@ -78,6 +79,25 @@ test('a tab that fails to draw says so in its place, and the others go on', asyn
    await work.tab('notes.txt').click();
    await work.pane.getByText('still here').waitFor();
    assert.ok(lines().some(({ part, stack }) => part === 'window' && stack?.length));
+});
+
+test('a saved workspace the session daemon cannot read is recorded once for each kind of failure, without its words (DTD-2423)', async () => {
+   const file = join(work.profile, 'ai-workspace.json');
+   const kept = readFileSync(file, 'utf8');
+   const told = () => lines().filter(({ part, name }) => part === 'sessions' && name === 'SyntaxError');
+   try {
+      // The app may save over it at any moment, so it is damaged again until it is read. VI: App có thể ghi đè bất cứ lúc nào, nên làm hỏng lại tới khi nó được đọc.
+      await until('it is recorded', () => (writeFileSync(file, `{"${SECRET}`), told().length));
+      for (let turn = 0; turn < 8; turn += 1) {
+         writeFileSync(file, turn % 2 ? kept : `${' '.repeat(turn)}${SECRET}`);
+         await new Promise((next) => setTimeout(next, 400));
+      }
+   } finally {
+      writeFileSync(file, kept);
+   }
+   assert.equal(told().length, 1);
+   assert.ok(told()[0].stack.some((line) => line.startsWith('savedWorkspace daemon.js:')));
+   assert.ok(!readCrashes(work.profile).includes(SECRET));
 });
 
 test('errors of the app, of a lost page and of the session daemon are in the saved file', async () => {

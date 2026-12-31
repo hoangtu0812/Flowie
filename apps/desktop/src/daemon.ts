@@ -576,9 +576,9 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: mất bàn.
    // Before the first reading, which the automations do as they load. VI: Đặt trước lần đọc đầu tiên, do automation thực hiện khi nạp.
    let deskOfRepo: Record<string, string> = {};
-   // What was read last, kept while a read fails (as orchestrationSettings does), and why it failed, told once. VI: Lần đọc gần nhất, giữ khi đọc bị lỗi (như orchestrationSettings), và lý do lỗi, chỉ ghi một lần.
+   // What was read last, kept while a read fails (as orchestrationSettings does), and the kinds of failure told, each once: this is read many times a minute. VI: Lần đọc gần nhất, giữ khi đọc bị lỗi (như orchestrationSettings), và các loại lỗi đã ghi, mỗi loại một lần: chỗ này được đọc nhiều lần mỗi phút.
    let lastSaved: Saved = {};
-   let unread = '';
+   const unread = new Set<string>();
    const automations: Automations = new Automations(
       join(home, 'automations.json'),
       {
@@ -1344,10 +1344,14 @@ function serve(home: string, appKey: string, pipe: string) {
          const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as Saved;
          deskOfRepo = desksOfRepos(saved.repos ?? []);
          lastSaved = { ...saved, session: saved.session && withoutBots(home, saved.session) };
-         unread = '';
       } catch (cause) {
-         if (unread !== String(cause) && existsSync(join(home, 'ai-workspace.json'))) console.error('[daemon] the saved workspace cannot be read:', cause);
-         unread = String(cause);
+         const { code, name } = cause as NodeJS.ErrnoException;
+         const kind = code ?? name;
+         // No file yet is no failure. VI: Chưa có file thì không phải lỗi.
+         if (unread.has(kind) || !existsSync(join(home, 'ai-workspace.json'))) return lastSaved;
+         unread.add(kind);
+         console.error('[daemon] the saved workspace cannot be read:', cause);
+         recordCrash(home, 'sessions', app.getVersion(), { cause });
       }
       return lastSaved;
    };
