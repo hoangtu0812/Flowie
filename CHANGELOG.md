@@ -28,10 +28,17 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie AI with the app lock on: a question that was still open, such as "Turn on Full access?" or "Paste 3 lines?", is now closed as cancelled when the app locks, and none of its buttons do anything while the app is locked. Applies to Android, iPhone and iPad. Needs a new build of the phone app; no server change. (DTD-2394, #777)
-  VI: Flowie AI khi bật khoá app: hộp thoại còn mở, như "Turn on Full access?" hay "Paste 3 lines?", nay được đóng và tính là Huỷ lúc app khoá, và không nút nào của nó có tác dụng khi app đang khoá. Áp dụng cho Android, iPhone và iPad. Cần bản dựng mới của app điện thoại; máy chủ không đổi.
-- Flowie AI on iPad and iPhone, with the app lock on: once the app locks, the photo library, the camera, the share sheet or a question that was still open is closed, so the lock screen shows at once. Needs a new build of the phone app; no server change. (DTD-2392, #776)
-  VI: Flowie AI trên iPad và iPhone, khi bật khoá app: lúc app khoá, thư viện ảnh, camera, bảng chia sẻ hay hộp thoại hỏi còn mở được đóng lại, nên màn khoá hiện ra ngay. Cần bản dựng mới của app điện thoại; máy chủ không đổi.
+- Flowie Desktop: a git submodule, or a repository whose git files are kept in another folder, now opens in its own folder, also inside WSL. Its files, chats and terminals used to open among git's own files. Tabs left open there are not shown any more; open those chats again from Session history, with all projects shown. (DTD-2400, #781)
+  VI: Flowie Desktop: git submodule, hoặc repository để file của git ở thư mục khác, nay mở đúng thư mục của nó, kể cả trong WSL. Trước đây file, chat và terminal của nó mở nhầm vào chỗ git giữ file riêng. Các tab còn mở ở chỗ cũ không hiện nữa; hãy mở lại các chat đó từ Lịch sử phiên, chọn xem mọi dự án. (DTD-2400, #781)
+
+## [0.47.1] — 2026-12-31 12:51 +07
+
+### Fixed
+
+- Flowie AI with the app lock on: a question that was still open, such as "Turn on Full access?" or "Paste 3 lines?", is now closed as cancelled when the app locks, and none of its buttons do anything while the app is locked. Applies to Android, iPhone and iPad. Flowie AI 0.26.3; no server change. (DTD-2394, #777, b5753ab1)
+  VI: Flowie AI khi bật khoá app: hộp thoại còn mở, như "Turn on Full access?" hay "Paste 3 lines?", nay được đóng và tính là Huỷ lúc app khoá, và không nút nào của nó có tác dụng khi app đang khoá. Áp dụng cho Android, iPhone và iPad. Flowie AI 0.26.3; máy chủ không đổi.
+- Flowie AI on iPad and iPhone, with the app lock on: once the app locks, the photo library, the camera, the share sheet or a question that was still open is closed, so the lock screen shows at once. Flowie AI 0.26.3; no server change. (DTD-2392, #776, 5942dccc)
+  VI: Flowie AI trên iPad và iPhone, khi bật khoá app: lúc app khoá, thư viện ảnh, camera, bảng chia sẻ hay hộp thoại hỏi còn mở được đóng lại, nên màn khoá hiện ra ngay. Flowie AI 0.26.3; máy chủ không đổi.
 
 ## [0.47.0] — 2026-12-31 12:05 +07
 
