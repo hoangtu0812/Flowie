@@ -57,6 +57,7 @@ import type {
    AgentId,
    BuiltInAgent,
    ChatAnswer,
+   ChatMove,
    CreateWorktreeRequest,
    OpenedFile,
    WorkspaceSession,
@@ -701,6 +702,13 @@ export function answerPane(
       chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments, text(chatId, 64)), now === true, text(task, 40) || undefined)
    );
    handle('chat:tasks', (chatIds) => chats.tasks(Array.isArray(chatIds) ? chatIds.map((id) => text(id, 64)) : []));
+   handle('chat:move-look', (chatId) => chats.moveLook(text(chatId, 64)));
+   handle('chat:move', (chatId, move: ChatMove, now) =>
+      chats.move(text(chatId, 64), { to: text(move?.to, 4000), keep: move?.keep, files: Array.isArray(move?.files) ? move.files.map((file) => text(file, 4096)) : [], ...(Array.isArray(move?.seen) && { seen: move.seen.map((file) => text(file, 4096)) }), message: text(move?.message, 5000) }, now === true)
+   );
+   handle('chat:move-cancel', (chatId) => chats.moveCancel(text(chatId, 64)));
+   handle('chat:move-undo', (chatId) => chats.moveUndo(text(chatId, 64)));
+   handle('chat:move-retry', (chatId) => chats.moveRetry(text(chatId, 64)));
    handle('chat:drop-task', (chatId, worktreeId, agent, task) => chats.dropTask(text(chatId, 64), text(worktreeId, 4000), text(agent, 64) as AgentId, text(task, 40)));
    // A picked, dropped or pasted file, kept for the chat. VI: File đã chọn, kéo thả hay dán, được giữ cho chat.
    handle('chat:attach', (chatId, name, mime, base64) =>

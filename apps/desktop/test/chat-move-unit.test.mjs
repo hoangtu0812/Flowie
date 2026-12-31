@@ -1,0 +1,334 @@
+// A chat goes on in another worktree (DTD-2402): the same session in the new folder, told once where it is now; a turn that runs is
+// waited for; and an app that ends halfway leaves neither the chat nor a file in between.
+// VI: Chat làm tiếp ở worktree khác (DTD-2402): cùng phiên đó trong thư mục mới, được báo một lần rằng nay nó ở đâu; lượt đang chạy thì được
+// VI: chờ; và app tắt giữa chừng không để chat hay file nào lơ lửng.
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { until } from './wait.mjs';
+
+const APP = fileURLToPath(new URL('..', import.meta.url));
+const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'flowie-chat-move-')));
+const bundled = join(APP, 'node_modules', '.flowie-test', `chat-move-${process.pid}.cjs`);
+const [claudeLog, codexLog, lost] = ['claude.log', 'codex.log', 'lost'].map((name) => join(folder, name));
+let Chats, ChatMoves, writtenBy;
+const open = [];
+
+before(async () => {
+   Object.assign(process.env, {
+      FLOWIE_CLAUDE_PATH: join(APP, 'test', 'fixtures', 'fake-claude.mjs'),
+      FLOWIE_CODEX_PATH: join(APP, 'test', 'fixtures', 'fake-codex.mjs'),
+      FAKE_CLAUDE_LOG: claudeLog,
+      FAKE_CODEX_LOG: codexLog,
+      FAKE_CLAUDE_LOST: lost,
+   });
+   const electron = join(folder, 'electron.cjs');
+   writeFileSync(electron, "exports.app = { getVersion: () => '0.0.0-test' };");
+   await build({
+      stdin: { contents: "export { Chats } from './chat'; export { ChatMoves, writtenBy } from './chat-move';", resolveDir: join(APP, 'src', 'ai'), loader: 'ts' },
+      bundle: true,
+      format: 'cjs',
+      platform: 'node',
+      outfile: bundled,
+      alias: { electron },
+      external: ['@anthropic-ai/claude-agent-sdk'],
+      logLevel: 'silent',
+   });
+   process.env.FLOWIE_MOVE_AGAIN_MS = '1500';
+   ({ Chats, ChatMoves, writtenBy } = createRequire(import.meta.url)(bundled));
+});
+after(async () => {
+   for (const chats of open) for (const id of chats.openIds()) chats.close(id);
+   rmSync(bundled, { force: true });
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+let made = 0;
+const root = (id) => id.slice(id.indexOf('::') + 2);
+// A repository with the worktrees `main` and `side`, and the chats of an app that has it. VI: Repository có worktree `main` và `side`, cùng các chat của app dùng nó.
+function app(holds = () => undefined) {
+   const home = join(folder, `home-${++made}`);
+   const [one, two] = ['one', 'two'].map((name) => join(home, name));
+   mkdirSync(one, { recursive: true });
+   const git = (...args) => execFileSync('git', ['-C', one, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+   git('init', '-q', '-b', 'main');
+   for (const [key, value] of [['user.name', 'Test'], ['user.email', 't@example.com'], ['core.autocrlf', 'false']]) git('config', key, value);
+   writeFileSync(join(one, 'a.txt'), 'first\n');
+   git('add', '-A');
+   git('commit', '-q', '-m', 'first');
+   git('worktree', 'add', '-q', '-b', 'side', two);
+   const start = () => {
+      const chats = new Chats(join(home, 'chats'), () => {}, async (id) => root(id));
+      open.push(chats);
+      const moves = new ChatMoves(join(home, 'moves'), { chats, folderOf: root, placeFor: async (id) => root(id), holds, moved: () => {} });
+      return { chats, moves };
+   };
+   const change = () => (writeFileSync(join(one, 'a.txt'), 'changed\n'), writeFileSync(join(one, 'new.txt'), 'new\n'));
+   const both = () => [one, two].map((at) => ['a.txt', 'new.txt'].map((file) => (existsSync(join(at, file)) ? readFileSync(join(at, file), 'utf8') : '')).join('|'));
+   return { home, git, one, two, main: `r::${one}`, side: `r::${two}`, start, change, both, ...start() };
+}
+const rests = (chats, id) => until('the turn is over', async () => ['idle', 'failed'].includes(chats.stateOf(id)?.status) && !chats.stateOf(id).moving);
+const said = (chats, id) => chats.recordsOf(id).filter(({ kind }) => kind === 'text').map(({ text }) => text);
+const linesOf = (file, start) => readFileSync(file, 'utf8').split('\n').filter((line) => line.startsWith(start));
+
+for (const agent of ['claude', 'codex']) {
+   test(`${agent} goes on with its session in the other worktree and is told once`, async () => {
+      const { chats, moves, main, side, one, two, change, both } = app();
+      const id = crypto.randomUUID();
+      chats.open(id, main, agent);
+      await chats.message(id, 'hello');
+      await rests(chats, id);
+      const session = JSON.parse(readFileSync(join(chats.folder, `${id}.json`), 'utf8')).sessionId;
+      change();
+      assert.deepEqual(await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'] }), {});
+      assert.deepEqual(both(), ['first\n|', 'changed\n|new\n']);
+      assert.equal(chats.stateOf(id).worktreeId, side);
+      const note = chats.recordsOf(id).at(-1);
+      assert.deepEqual([note.kind, note.event, note.text, note.moved.count], ['note', 'moved', 'main → side', 2]);
+      for (const words of ['second', 'third']) {
+         await chats.message(id, words);
+         await rests(chats, id);
+      }
+      if (agent === 'claude') {
+         const [, second, third] = said(chats, id);
+         assert.match(second, new RegExp(`Echo: \\[Flowie: this chat now works in another worktree of the same repository\\.[^]*\\(branch side\\)[^]*second[^]*resumed ${session}`));
+         assert.ok(second.includes(two) && second.includes(`The earlier folder ${one} belongs to other work`));
+         assert.match(third, /Echo: third/);
+         assert.equal(linesOf(claudeLog, 'cwd ').at(-1), `cwd ${two.replaceAll('\\', '/')}`);
+      } else {
+         const resumed = readFileSync(codexLog, 'utf8').split('\n').filter((line) => line.includes('thread/resume')).at(-1);
+         assert.ok(resumed.includes(JSON.stringify(two).slice(1, -1)) && resumed.includes(session), resumed);
+      }
+      // Going back is told too: the agent last worked over there. VI: Quay về cũng được báo: agent vừa làm ở bên kia.
+      await moves.move(id, { to: main, keep: 'leave', files: [] });
+      assert.match(chats.toldOf(id).owes, /belongs to other work/);
+      assert.deepEqual(both(), ['first\n|', 'changed\n|new\n']);
+   });
+}
+
+test('the words are kept until the agent takes a message, also when the app closes before', async () => {
+   const { chats, moves, main, side, start } = app();
+   const id = crypto.randomUUID();
+   chats.open(id, main, 'claude');
+   // Nothing was said yet: there is nothing to tell. VI: Chưa nói gì thì không có gì phải báo.
+   await moves.move(id, { to: side, keep: 'leave', files: [] });
+   assert.equal(chats.toldOf(id).owes, undefined);
+   await chats.message(id, 'hello');
+   await rests(chats, id);
+   await moves.move(id, { to: main, keep: 'leave', files: [] });
+   chats.close(id);
+   const later = start();
+   await later.moves.recover();
+   assert.equal(later.chats.open(id, side, 'claude').worktreeId, main);
+   assert.match(later.chats.toldOf(id).owes, /^\[Flowie: this chat now works/);
+   // Back before anything was said there: the agent never knew. VI: Quay lại trước khi nói gì ở đó: agent chưa từng biết.
+   await later.moves.move(id, { to: side, keep: 'leave', files: [] });
+   assert.equal(later.chats.toldOf(id).owes, undefined);
+});
+
+test('a move waits for the turn, goes before the queue, and is still there after a restart', async () => {
+   const { chats, moves, main, side, start } = app();
+   const id = crypto.randomUUID();
+   chats.open(id, main, 'claude');
+   const first = chats.message(id, 'hello');
+   assert.deepEqual(await moves.move(id, { to: side, keep: 'leave', files: [] }), { waits: true });
+   await chats.message(id, 'where are you');
+   assert.equal(chats.stateOf(id).worktreeId, main);
+   await first;
+   await until('both turns', async () => said(chats, id).length === 2);
+   await rests(chats, id);
+   assert.deepEqual(chats.recordsOf(id).filter(({ kind }) => kind === 'user' || kind === 'note').map(({ text }) => text), ['hello', 'main → side', 'where are you']);
+   assert.equal(chats.stateOf(id).next, undefined);
+   // The app ends while a move waits. VI: App tắt khi lần chuyển còn chờ.
+   chats.planMove(id, { to: main, keep: 'leave', files: [] });
+   chats.close(id);
+   const later = start();
+   later.chats.open(id, side, 'claude');
+   await until('it went', async () => later.chats.stateOf(id).worktreeId === main && !later.chats.stateOf(id).moving);
+});
+
+test('what the chat writes while its move waits goes along; what someone else writes stays and is named', async () => {
+   for (const keep of ['take', 'commit']) {
+      const { chats, moves, main, side, one, two, git, change } = app();
+      const id = crypto.randomUUID();
+      chats.open(id, main, 'claude');
+      await chats.configure(id, { permissionMode: 'acceptEdits' });
+      change();
+      const first = chats.message(id, 'work through a list');
+      // `new.txt` was seen and left out. VI: `new.txt` đã được xem và bị bỏ chọn.
+      assert.deepEqual(await moves.move(id, { to: side, keep, files: ['a.txt'], message: 'Mine' }), { waits: true });
+      writeFileSync(join(one, 'whose.txt'), 'someone\n');
+      await first;
+      await until('it went', async () => chats.stateOf(id).worktreeId === side && !chats.stateOf(id).moving);
+      assert.equal(git('status', '--porcelain'), '?? new.txt\n?? whose.txt\n');
+      if (keep === 'take') assert.deepEqual(['a.txt', 'note.md'].map((file) => readFileSync(join(two, file), 'utf8')), ['changed\n', 'noted']);
+      else assert.deepEqual(git('show', '--name-only', '--format=%s').trim().split(/\n+/), ['Mine', 'a.txt', 'note.md']);
+      const words = chats.recordsOf(id).filter(({ kind }) => kind === 'notice').map(({ text }) => text).join();
+      assert.match(words, /stay in the old worktree: whose\.txt$/);
+   }
+});
+
+test('a move that cannot be put back yet is said in the chat, which sends nothing until it is done', async () => {
+   for (const itself of [false, true]) {
+      const { home, one, main, side, git, change, both, start } = app();
+      const id = crypto.randomUUID();
+      change();
+      await new Promise((done) => execFile(process.execPath, [join(APP, 'test', 'fixtures', 'move-dies.cjs'), bundled, home, id, main, side, 'move', 'before'], done));
+      assert.deepEqual(both(), ['first\n|', 'changed\n|new\n']);
+      // Another git holds the index. VI: Một git khác đang giữ index.
+      const lock = join(one, '.git', 'index.lock');
+      writeFileSync(lock, '');
+      const { chats, moves } = start();
+      const recovered = moves.recover();
+      chats.open(id, main, 'claude');
+      await chats.message(id, 'where are you');
+      await recovered;
+      const state = () => chats.stateOf(id);
+      assert.ok(state().stuck.held && moves.movingIn(main) && moves.movingIn(side));
+      assert.match(state().stuck.said, /^[^\n]*đang thử lại[^\n]*\n[^\n]*index\.lock[^\n]*keeps trying[^\n]*$/);
+      assert.deepEqual([state().queued.length, said(chats, id)], [1, []]);
+      assert.equal(chats.recordsOf(id).filter(({ kind, text }) => kind === 'notice' && text === state().stuck.said).length, 1);
+      // Nothing lets a message through before the files are back. VI: Không cách nào để tin lọt qua trước khi file về lại.
+      for (const to of [side, main]) await assert.rejects(moves.move(id, { to, keep: 'leave', files: [] }), /keeps trying/);
+      moves.cancel(id);
+      await chats.message(id, 'second');
+      await chats.unqueue(id, state().queued[0].id, true);
+      assert.ok(state().stuck.held);
+      assert.deepEqual([state().status, state().queued.map(({ text }) => text), said(chats, id)], ['idle', ['where are you', 'second'], []]);
+      if (!itself) await assert.rejects(moves.retry(id), /index\.lock/);
+      rmSync(lock);
+      if (itself) await until('it was tried again', async () => !state().stuck);
+      else await moves.retry(id);
+      assert.deepEqual([state().stuck, state().worktreeId, both(), moves.movingIn(main)], [undefined, main, ['changed\n|new\n', 'first\n|'], false]);
+      assert.equal(git('status', '--porcelain'), ' M a.txt\n?? new.txt\n');
+      // What was typed meanwhile is still there to send, and does not go by itself: the chat is not where the person meant it to be.
+      // VI: Tin gõ trong lúc đó vẫn còn để gửi, và không tự đi: chat không ở nơi người dùng định.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.deepEqual([state().queued.length, said(chats, id)], [2, []]);
+      await chats.unqueue(id, state().queued[0].id, true);
+      await until('both answers', async () => said(chats, id).length === 2);
+   }
+});
+
+test('a file that does not fit stops the move: nothing changes and what waits stays waiting', async () => {
+   const { chats, moves, main, side, two, change, both } = app();
+   const id = crypto.randomUUID();
+   chats.open(id, main, 'claude');
+   change();
+   writeFileSync(join(two, 'new.txt'), 'mine\n');
+   const misfits = [{ path: 'new.txt', why: 'taken' }];
+   assert.deepEqual(await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'] }), { misfits });
+   assert.deepEqual([chats.stateOf(id).worktreeId, both()], [main, ['changed\n|new\n', 'first\n|mine\n']]);
+   const first = chats.message(id, 'hello');
+   await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'] });
+   await chats.message(id, 'for the other branch');
+   await first;
+   await until('it was tried', async () => chats.stateOf(id).stuck);
+   await rests(chats, id);
+   assert.deepEqual(chats.stateOf(id).stuck, { to: side, files: misfits });
+   assert.deepEqual([chats.stateOf(id).worktreeId, chats.stateOf(id).queued.map(({ text }) => text)], [main, ['for the other branch']]);
+   assert.deepEqual(both(), ['changed\n|new\n', 'first\n|mine\n']);
+});
+
+test('undo brings the chat and its files back; so does undoing a commit', async () => {
+   const { chats, moves, main, side, git, change, both } = app();
+   const id = crypto.randomUUID();
+   chats.open(id, main, 'claude');
+   change();
+   await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'] });
+   await moves.undo(id);
+   assert.deepEqual([chats.stateOf(id).worktreeId, both()], [main, ['changed\n|new\n', 'first\n|']]);
+   await assert.rejects(moves.undo(id), /nothing to undo/);
+   await moves.move(id, { to: side, keep: 'commit', files: ['a.txt'], message: 'My chat' });
+   assert.equal(git('log', '--format=%s', 'main').trim(), 'My chat\nfirst');
+   assert.deepEqual(both(), ['changed\n|new\n', 'first\n|']);
+   await moves.undo(id);
+   assert.equal(git('log', '--format=%s', 'main').trim(), 'first');
+   assert.deepEqual([chats.stateOf(id).worktreeId, both()], [main, ['changed\n|new\n', 'first\n|']]);
+});
+
+test('an app killed halfway leaves the chat and its files together, on one side', async () => {
+   const bundle = bundled;
+   for (const [way, when, where] of [['move', 'before', 'main'], ['move', 'after', 'side'], ['undo', 'before', 'main'], ['undo', 'after', 'main']]) {
+      const { home, main, side, change, both, start } = app();
+      const id = crypto.randomUUID();
+      change();
+      const code = await new Promise((done) => execFile(process.execPath, [join(APP, 'test', 'fixtures', 'move-dies.cjs'), bundle, home, id, main, side, way, when], (error, _, words) => done(error?.code === 9 ? 9 : words)));
+      assert.equal(code, 9);
+      const { chats, moves } = start();
+      await moves.recover();
+      const at = chats.open(id, main, 'claude');
+      const name = `${way} ${when}`;
+      assert.equal(at.worktreeId, where === 'main' ? main : side, name);
+      assert.deepEqual(both(), where === 'main' ? ['changed\n|new\n', 'first\n|'] : ['first\n|', 'changed\n|new\n'], name);
+      if (way === 'move') assert.equal(at.records.some(({ kind, text }) => kind === 'notice' && /did not finish/.test(text)), when === 'before', name);
+   }
+});
+
+test('from a worktree that is gone a chat still moves, and a session that is lost is said out loud', async () => {
+   const { chats, moves, main, side, two, git } = app();
+   const id = crypto.randomUUID();
+   chats.open(id, side, 'claude');
+   await chats.message(id, 'remember the word plum');
+   await rests(chats, id);
+   chats.close(id);
+   chats.open(id, side, 'claude');
+   // Windows deletes the folder once the agent that ended has let go of it. VI: Windows xoá được thư mục khi agent vừa kết thúc đã nhả nó ra.
+   await until('the old folder is gone', async () => {
+      try {
+         rmSync(two, { recursive: true, force: true });
+         return true;
+      } catch {
+         return false;
+      }
+   });
+   git('worktree', 'prune');
+   assert.deepEqual((await moves.look(id)).files, []);
+   await assert.rejects(moves.move(id, { to: main, keep: 'take', files: ['a.txt'] }), /old folder is gone/);
+   await moves.move(id, { to: main, keep: 'leave', files: [] });
+   writeFileSync(lost, '');
+   try {
+      await chats.message(id, 'second');
+      await until('it is said', async () => chats.recordsOf(id).some(({ kind, text }) => kind === 'notice' && /could not open its earlier session/.test(text)));
+      await rests(chats, id);
+   } finally {
+      rmSync(lost);
+   }
+   await new Promise((resolve) => setTimeout(resolve, 500));
+   await chats.message(id, 'third');
+   await until('the answer', async () => said(chats, id).length === 2);
+   assert.match(said(chats, id).at(-1), /Echo: \[Flowie: this chat now works[^]*remember the word plum[^]*third[^]*\| new /);
+});
+
+test('a chat that is held stays, and says why', async () => {
+   const no = Object.assign(new Error('workers'), { vi: 'có worker', en: 'workers' });
+   const { chats, moves, main, side } = app(() => no);
+   const id = crypto.randomUUID();
+   chats.open(id, main, 'claude');
+   assert.deepEqual((await moves.look(id)).no, { vi: 'có worker', en: 'workers' });
+   await assert.rejects(moves.move(id, { to: side, keep: 'leave', files: [] }), /workers/);
+   assert.equal(chats.stateOf(id).worktreeId, main);
+});
+
+test('the list says which chats wrote a file, wherever they came from', async () => {
+   const { chats, moves, main, side, one, change } = app();
+   const [id, other] = [crypto.randomUUID(), crypto.randomUUID()];
+   chats.open(id, main, 'claude');
+   chats.open(other, main, 'codex');
+   change();
+   const tool = (name, input) => ({ kind: 'tool', id: crypto.randomUUID(), name, input, done: true });
+   chats.recordsOf(id).push(tool('Edit', { file_path: join(one, 'a.txt') }), tool('Write', { file_path: join(folder, 'elsewhere.txt') }));
+   chats.recordsOf(other).push(tool('Patch', { changes: [{ path: join(one, 'a.txt') }] }), tool('Bash', { command: 'touch new.txt' }));
+   const { files, busy } = await moves.look(id);
+   assert.equal(busy, false);
+   assert.deepEqual(files.map(({ path, status, mine, others }) => [path, status, mine, others]), [['a.txt', 'M', true, [other]], ['new.txt', '?', false, []]]);
+   await moves.move(id, { to: side, keep: 'take', files: ['a.txt'] });
+   assert.deepEqual([...writtenBy(chats.recordsOf(id), root(side), side)], ['a.txt']);
+});
