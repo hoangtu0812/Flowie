@@ -19,7 +19,8 @@ export async function fakePeople() {
    const cards = (content) => [...new Set(content.match(/\bKV-\d+\b/g) ?? [])].flatMap((identifier) => (TASKS[identifier] ? { identifier, ...TASKS[identifier] } : []));
    let turn = 0;
    // `away`: 502 to everything; `gone`: the line is cut; `gate`: a promise the paths that match wait for. VI: `away`: trả 502 cho mọi thứ; `gone`: đứt đường truyền; `gate`: lời hứa mà các đường dẫn khớp phải chờ.
-   const site = { away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'] };
+   // `web`: the pages of the web itself, for the version that still shows them. VI: `web`: các trang của chính web, cho bản còn hiện chúng.
+   const site = { web: undefined, away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'] };
 
    const quote = (one) => (one ? { id: one.id, seq: one.seq, authorId: one.author.id, authorName: one.author.name, excerpt: one.content.slice(0, 200), filename: one.attachments[0]?.filename ?? null, deleted: !!one.deletedAt } : null);
    const person = (id) => ({ ...PEOPLE[id], avatarUrl: null });
@@ -86,7 +87,7 @@ export async function fakePeople() {
       if (path === '/api/v1/auth/microsoft/start') return site.start ? answer.writeHead(302, { location: site.start }).end() : answer.writeHead(302, { location: '/flowie/api/v1/auth/microsoft/callback?next=/' }).end();
       if (path === '/api/v1/auth/microsoft/callback') return answer.writeHead(302, { location: '/flowie/', 'set-cookie': cookiesFor(site.account) }).end();
       if (path === '/auth/login') return page(answer, 'Log in to My Bank', '<a id="microsoft" href="/flowie/api/v1/auth/microsoft/start?next=/">Continue with Microsoft</a> <a id="direct" href="https://login.microsoftonline.com/x">direct</a> <a id="site" href="https://example.com/x">site</a> <a id="blank" target="_blank" href="https://example.com/y">blank</a> <a id="inside" href="/flowie/team/inbox">inbox</a>');
-      if (!path.startsWith('/api/')) return page(answer, 'Flowie');
+      if (!path.startsWith('/api/')) return site.web ? site.web(path, answer, !!cookie(request, 'flowie_refresh')) : page(answer, 'Flowie');
 
       const me = access.get(cookie(request, 'flowie_access'));
       if (!me) return wrong(401);
@@ -237,4 +238,23 @@ export async function fakePeople() {
       end: () => refresh.clear(),
       close: () => (sockets.forEach((one) => one.terminate()), web.closeAllConnections(), web.close()),
    };
+}
+
+// Runs in the main process: which stores of the partition hold something of the server's pages, after writing to each when asked.
+// VI: Chạy trong tiến trình chính: những kho nào của partition đang giữ thứ gì của các trang máy chủ, sau khi ghi vào từng kho nếu được yêu cầu.
+export async function keptByPages({ BrowserWindow }, { partition, url, write }) {
+   const page = new BrowserWindow({ show: false, webPreferences: { partition } });
+   try {
+      await page.loadURL(url);
+      return await page.webContents.executeJavaScript(`(async () => {
+         if (${!!write}) {
+            localStorage.setItem('draft', 'x');
+            await new Promise((done, fail) => Object.assign(indexedDB.open('old'), { onsuccess: ({ target }) => done(target.result.close()), onerror: fail }));
+            await caches.open('old');
+         }
+         return [['localStorage', localStorage.length], ['indexedDB', (await indexedDB.databases()).length], ['caches', (await caches.keys()).length]].flatMap(([name, count]) => (count ? [name] : []));
+      })()`);
+   } finally {
+      page.destroy();
+   }
 }

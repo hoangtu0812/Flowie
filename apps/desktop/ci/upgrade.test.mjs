@@ -2,14 +2,16 @@
 // each project is one desk (DTD-2398). desktop-installers.yml runs it by hand (`upgrade_from`), one part at a time:
 // - `tabs`: the old app, the new one twice, the old one, the new one, while three terminals and a chat that waits for approval go on;
 // - `queue`: the update comes while tasks run and wait; the person then stops each task, and the next one must begin;
-// - `finish`: the same, but each task ends by itself.
+// - `finish`: the same, but each task ends by itself;
+// - `chat`: a person signed in to Chat, which up to 0.59.0 was a page of the web, stays signed in and that page leaves nothing (DTD-2421).
 // FLOWIE_OLD_DESKTOP is apps/desktop of a checkout of the released tag, built like this one. Both must carry different version numbers, as
 // after a release: the app replaces an idle daemon only when its version is another one.
 // VI: Nâng cấp Flowie Desktop từ một bản đã phát hành lên bản checkout này trên cùng dữ liệu giả, rồi quay lại, để chứng minh không mất gì khi mỗi
 // VI: dự án là một bàn (DTD-2398). desktop-installers.yml chạy nó bằng tay (`upgrade_from`), từng phần một:
 // VI: - `tabs`: app cũ, app mới hai lần, app cũ, app mới, trong lúc ba terminal và một chat chờ duyệt vẫn tiếp tục;
 // VI: - `queue`: bản cập nhật tới khi đang có task chạy và task chờ; sau đó người dùng dừng từng task, và task kế phải bắt đầu;
-// VI: - `finish`: như trên, nhưng mỗi task tự kết thúc.
+// VI: - `finish`: như trên, nhưng mỗi task tự kết thúc;
+// VI: - `chat`: người đang đăng nhập Chat, tới bản 0.59.0 còn là một trang của web, vẫn đăng nhập và trang đó không để lại gì (DTD-2421).
 // VI: FLOWIE_OLD_DESKTOP là apps/desktop của bản checkout ở tag đã phát hành, build như bản này. Hai bản phải mang số phiên bản khác nhau, như
 // VI: sau khi phát hành: app chỉ thay daemon đang rảnh khi daemon đó mang số phiên bản khác.
 import assert from 'node:assert/strict';
@@ -22,6 +24,7 @@ import { basename, join } from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { _electron } from '@playwright/test';
+import { fakePeople, keptByPages } from '../test/fixtures/fake-people.mjs';
 import { freePort } from '../test/free-port.mjs';
 import { electronNaming, endApp, letGo, stopApp, stopDaemon } from '../test/stop-daemon.mjs';
 import * as here from '../test/wait.mjs';
@@ -32,7 +35,7 @@ let app, pane, running, use;
 after(() => endApp({ profile, running, server, folder }));
 const { callDaemon, daemonInfo, painted, readJson, until } = here;
 const PART = process.env.FLOWIE_UPGRADE;
-assert.ok(['tabs', 'queue', 'finish'].includes(PART), 'FLOWIE_UPGRADE is tabs, queue or finish');
+assert.ok(['tabs', 'queue', 'finish', 'chat'].includes(PART), 'FLOWIE_UPGRADE is tabs, queue, finish or chat');
 const OLD = process.env.FLOWIE_OLD_DESKTOP;
 assert.ok(OLD, 'FLOWIE_OLD_DESKTOP is apps/desktop of the released version');
 const versionOf = async (desktop) => (await readJson(join(desktop, 'package.json'))).version;
@@ -125,6 +128,7 @@ async function show(id) {
 const call = (method, ...args) => callDaemon(profile, app, method, ...args);
 
 if (PART === 'tabs') test(`${APPS.old.version} to this version and back keeps every tab, terminal and chat`, tabsGoOn);
+else if (PART === 'chat') test(`who is signed in to Chat in ${APPS.old.version} stays so, and its page of the web leaves nothing`, peopleStaySignedIn);
 else test(`tasks that run and wait while ${APPS.old.version} is updated ${PART === 'finish' ? 'go on by themselves' : 'go on as each one is stopped'}`, queueGoesOn);
 
 async function tabsGoOn() {
@@ -224,6 +228,49 @@ async function branchMenuSaysWhy() {
    await pane.keyboard.press('Escape');
    await menu.waitFor({ state: 'detached' });
    console.log(`ok: the branch menu says why: ${why}`);
+}
+
+async function peopleStaySignedIn() {
+   if (!existsSync(join(OLD, 'src', 'people.ts')) || existsSync(join(OLD, 'src', 'people-sign-in.ts'))) return console.log(`SKIPPED: ${APPS.old.version} does not show the chat page of the web.`);
+   const fake = await fakePeople();
+   after(() => fake.close());
+   fake.say('group', 'chi', 'Ready when you are');
+   // As the web does: its front page leads to the workspace, and its chat page renews the session by itself. VI: Như web: trang đầu dẫn tới workspace, và trang chat tự làm mới phiên.
+   fake.site.web = (path, answer, signedIn) =>
+      signedIn
+         ? answer.setHeader('content-type', 'text/html').end(`<!doctype html><title>Flowie</title><script>${path === '/' ? 'history.replaceState(0, "", "/flowie/w1/inbox")' : 'void fetch("/flowie/api/v1/auth/refresh", { method: "POST" })'}</script>`)
+         : answer.writeHead(307, { location: '/flowie/auth/login' }).end();
+   const partition = 'persist:flowie-people';
+   const refreshed = () => fake.asked.filter((line) => line === 'POST /api/v1/auth/refresh').length;
+   const inChat = () => pane.locator('[data-people="open"]').waitFor({ state: 'attached' });
+
+   await open('old');
+   await pane.getByRole('button', { name: 'Chat', exact: true }).click();
+   await pane.getByLabel('Server', { exact: true }).fill(fake.url);
+   await pane.getByRole('button', { name: 'Sign in', exact: true }).click();
+   const inPage = (code) => app.evaluate(({ webContents, session }, [name, code]) => webContents.getAllWebContents().find((one) => one.session === session.fromPartition(name))?.executeJavaScript(code, true), [partition, code]);
+   await until('the sign-in page', () => inPage('!!document.querySelector("#microsoft")').catch(() => false));
+   await inPage('document.querySelector("#microsoft").click()');
+   await inChat();
+   assert.ok(fake.asked.includes('GET /w1/chat'), 'the old version shows the page of the web');
+   await until('the page renewed the session', refreshed);
+   assert.deepEqual(await app.evaluate(keptByPages, { partition, url: `${fake.url}/w1/chat`, write: true }), ['localStorage', 'indexedDB', 'caches']);
+   await quit();
+
+   // The short cookie has run out by then, so the new app needs the one that works once. VI: Tới lúc đó cookie ngắn hạn đã hết, nên app mới cần tới cookie chỉ dùng được một lần.
+   fake.expire();
+   fake.asked.length = 0;
+   await open('new');
+   await until('a socket of its own', () => fake.sockets.size === 1);
+   await pane.locator('[data-desk-list]').getByRole('button', { name: /^Chat(,|$)/ }).last().click();
+   await inChat();
+   await pane.locator('[data-conversation="group"]').getByText('Ready when you are').waitFor();
+   assert.equal(refreshed(), 1);
+   assert.deepEqual(fake.asked.filter((line) => /auth\/login|\/chat$/.test(line) && !line.includes('/api/')), [], 'no sign-in and no page of the web');
+   fake.site.web = undefined;
+   assert.deepEqual(await app.evaluate(keptByPages, { partition, url: `${fake.url}/w1/chat` }), [], 'the page left nothing');
+   console.log('ok: still signed in, and nothing of the page is left');
+   await quit();
 }
 
 async function queueGoesOn() {
