@@ -52,6 +52,7 @@ export const roundsOf = ({ links }: Pick<RunView, 'links'>) => Math.max(0, ...li
 const DECIDE: Record<Ask['why'], Words> = {
    gate: { vi: 'chờ bạn duyệt', en: 'waits for your approval' }, start: { vi: 'chờ bạn duyệt', en: 'waits for your approval' },
    rounds: { vi: 'chờ bạn chọn làm tiếp hay dừng', en: 'waits for you to go on or stop' }, limit: { vi: 'chờ bạn chọn ai làm tiếp', en: 'waits for you to choose who goes on' },
+   stuck: { vi: 'chờ bạn chọn làm tiếp hay dừng', en: 'waits for you to go on or stop' },
 };
 const now = (vi: string, en: string, tone: Tone, pose: Pose): Now => ({ words: { vi, en }, tone, pose });
 const low = (words: Words): Words => ({ vi: words.vi.charAt(0).toLowerCase() + words.vi.slice(1), en: words.en.charAt(0).toLowerCase() + words.en.slice(1) });

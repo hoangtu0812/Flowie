@@ -1,16 +1,16 @@
 // What opens at the right of a PM's room (DTD-2429): the thread of one job with its chart, the team, or the jobs that are over.
 // VI: Phần mở bên phải phòng PM (DTD-2429): luồng của một việc kèm sơ đồ, đội, hoặc các việc đã qua.
-import { ChevronDown, ChevronRight, RotateCw, Workflow, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Workflow, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { KINDS, type StepAccess } from '../ai/flow';
-import type { Job, PmRoom, RoleSet } from '../ai/flow-plan';
+import { accessFor, type Job, type PmRoom, type RoleSet } from '../ai/flow-plan';
 import { isCustom } from '../ai/custom-agent';
 import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
 import { Chart } from './FlowChart';
 import { ACCESS_WORDS } from './flow-words';
 import { readLog, useFlows, useLogs, useRoom } from './flows';
-import { AskCard, Hint, leadOf, membersOf, Press, useBusy, useTail } from './PmRoom';
+import { AskCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useTail } from './PmRoom';
 import { liveIn, nameOfTask, standingOf } from './pm-room';
 import { agentWord, useApp, useSay, useUsableAgents } from './store';
 import { Bot, Dots } from './TeamBot';
@@ -116,13 +116,8 @@ function Thread({ tab, room, job: id, visible, small, onClose }: Props & { job: 
                {job?.state === 'run' && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span><Dots /></div>}
                {job?.state === 'paused' && <Hint>{words}</Hint>}
                {job?.asks.map((ask) => <AskCard key={ask.id} mark={false} item={{ kind: 'ask', key: ask.id, job: id, ask, open: true }} />)}
-               {job?.state === 'broken' && !job.asks.length && (lead && run ? <Broken run={ledRun(run)} /> : (
-                  <div data-pm-broken role="group" aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="flex flex-col items-start gap-2 rounded-[14px] border border-agent-question/45 bg-[color-mix(in_srgb,var(--agent-question)_6%,var(--card))] px-3.5 py-3">
-                     <b className="font-semibold">{words}</b>
-                     <span className="text-muted-foreground">{say({ vi: 'Phần đã làm vẫn còn trong worktree.', en: 'What was done is still in the worktree.' })}</span>
-                     <Press look="main" disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}><RotateCw aria-hidden />{say({ vi: 'Chạy lại', en: 'Run again' })}</Press>
-                  </div>
-               ))}
+               {/* One the app leads has a question of its own then. VI: Việc do app dẫn thì khi đó có câu hỏi riêng. */}
+               {job?.state === 'broken' && !job.asks.length && lead && run && <Broken run={ledRun(run)} />}
             </div>
          </div>
          {lead && run && !over && <TeamComposer run={ledRun(run)} hidden={view !== 'log'} narrow />}
@@ -159,12 +154,19 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                   {[...new Set([1, 2, 3, most])].map((count) => <button key={count} type="button" disabled={busy} aria-pressed={count === most} onClick={() => run(api.flows.most(desk, count))} className={cn('h-[27px] rounded-[7px] px-[11px] text-[13px] focus-visible:outline-2 focus-visible:outline-ring', count === most ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.12)]' : 'text-muted-foreground hover:text-foreground')}>{count}</button>)}
                </span>
             </div>
+            <CommandsChoice room={room} />
             <div className="my-2 h-px shrink-0 bg-border" />
             {rows.map((role) => {
                const lead = role.kind === 'in';
                const open = edit === role.id;
                const busyWith = live.filter((job) => job.state === 'run' && job.now?.role === role.id);
-               const set = (more: RoleSet) => run(api.pm.team(desk, role.id, { agent: role.agent, model: role.model, access: role.access, ...more }));
+               // What is left out goes back to its default, so an access that is the default is left out and goes on following the project's choice.
+               // VI: Phần không gửi thì về mặc định, nên mức quyền đang là mặc định thì không gửi, để nó tiếp tục theo lựa chọn của dự án.
+               const set = (more: RoleSet) => {
+                  const next = { agent: role.agent, model: role.model, ...more };
+                  const own = more.access ?? (role.access === accessFor(role.kind, role.agent, undefined, room.commands) ? undefined : role.access);
+                  return run(api.pm.team(desk, role.id, { ...next, access: own === accessFor(role.kind, next.agent, undefined, room.commands) ? undefined : own }));
+               };
                return (
                   <div key={role.id} data-pm-role={role.id} className={cn('-mx-2 rounded-xl', open && 'bg-foreground/5')}>
                      <button type="button" aria-expanded={open} onClick={() => setEdit(open ? '' : role.id)} className="flex w-full items-center gap-4 rounded-xl py-1.5 pr-2.5 pl-3 text-left hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
@@ -177,6 +179,7 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                            <p className="m-0">{lead ? say(KINDS.in.what) : 'what' in role && role.what === KINDS[role.kind].what.vi ? say(KINDS[role.kind].what) : 'what' in role ? role.what : ''}</p>
                            {role.agent && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">Agent</span><select disabled={busy} value={role.agent} onChange={({ target }) => (lead ? run(api.pm.choose(desk, target.value as AgentId)) : set({ agent: target.value as AgentId, model: undefined }))} className={SELECT}>{choices(role.agent, agents.map(({ id }) => id).filter((id) => !lead || id === 'claude' || id === 'codex'))}</select></label>}
                            {!lead && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">{say({ vi: 'Quyền', en: 'Access' })}</span><select disabled={busy} value={role.access} onChange={({ target }) => set({ access: target.value as StepAccess })} className={SELECT}>{(Object.keys(ACCESS_WORDS) as StepAccess[]).map((one) => <option key={one} value={one} className="bg-popover">{say(ACCESS_WORDS[one][0])}</option>)}</select></label>}
+                           {'asks' in role && role.asks && <p className="m-0 text-agent-question">{say({ vi: 'Agent này vẫn hỏi trước từng lệnh: nó không có mức quyền nào vừa tự chạy vừa bị giới hạn.', en: 'This agent still asks before each command: it has no access that both runs alone and stays limited.' })}</p>}
                            <p className="m-0 text-muted-foreground">{lead ? say({ vi: 'PM chỉ đọc code. Nó không sửa file và không duyệt thay bạn.', en: 'The PM only reads code. It changes no files and approves nothing for you.' }) : role.kind === 'dep' ? say({ vi: 'Dù chọn gì, gộp và deploy vẫn chờ bạn bấm.', en: 'Whatever you choose, merge and deploy still wait for your press.' }) : say({ vi: 'Dùng từ việc sau, việc đang chạy giữ như cũ.', en: 'Used from the next job on; running ones stay as they are.' })}</p>
                         </div>
                      )}

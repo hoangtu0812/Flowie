@@ -6,7 +6,7 @@
 // VI: việc và những gì cửa sổ hiện. Cửa sổ và daemon dùng chung, nên ở đây không đọc file và không mở gì.
 // VI: Nơi nào giữ gì: các lần chạy và các bước ở flow-runs.ts, hàng chờ và đội ở flow-rooms.ts (đều có niêm), chat của PM, các kế hoạch
 // VI: của nó và nhật ký phòng ở flow-pm.ts. PM là một agent: lời nó nói không phải là sự thật ở đây, và không phải lời đồng ý của người dùng.
-import type { Flow, FlowStep, StepAccess, StepKind, Words } from './flow';
+import { KINDS, type Flow, type FlowStep, type StepAccess, type StepKind, type Words } from './flow';
 import type { Ask, StepState } from './flow-runs';
 import type { AgentId } from './types';
 
@@ -31,18 +31,20 @@ export type PlanStep = {
 export type Plan = {
    id: string;
    rev: number;
-   // Over everything the person reads and everything that will run. VI: Tính trên mọi thứ người dùng đọc và mọi thứ sẽ chạy.
+   // Over everything the person reads and everything that will run (`hashOf`, flow-hash.ts). VI: Tính trên mọi thứ người dùng đọc và mọi thứ sẽ chạy (`hashOf`, flow-hash.ts).
    hash: string;
    at: number;
    task: RoomTask;
    goal: string;
    flow: string;
+   // Every step of the flow but those of the kind `in`, which the PM itself has done with this plan. VI: Mọi bước của quy trình trừ loại `in`, phần mà PM đã làm xong khi lập kế hoạch này.
    steps: PlanStep[];
    // The files the PM expects to change: a guess, for finding jobs that meet (DTD-2430). VI: Các file PM dự kiến sẽ sửa: một phỏng đoán, để tìm việc đụng nhau (DTD-2430).
    files: string[];
    // The job it begins after. VI: Việc mà nó bắt đầu sau.
    after?: string;
    state: 'open' | 'agreed' | 'dropped';
+   // The id its job gets, kept before the job is begun: beginning it twice with one id makes one job. VI: Mã mà việc của nó sẽ nhận, được giữ trước khi việc bắt đầu: bắt đầu hai lần với một mã chỉ tạo một việc.
    job?: string;
 };
 // The card that was on the screen when the person wrote or pressed. A phone from before this sends none, so its words are no yes.
@@ -52,7 +54,7 @@ export type PlanShown = Pick<Plan, 'id' | 'rev' | 'hash'>;
 // VI: Lời đồng ý của người dùng do app ghi lại: đúng chữ đã gõ hoặc nút đã bấm, không bao giờ là điều agent nói họ đã nói. Chỉ dùng một lần.
 export type Consent = { plan: PlanShown; how: 'words' | 'button'; words?: string; by: string; device?: string; at: number };
 // What flow-pm.ts hands over once the person agreed, and the only way a job is led by the app: `FlowRuns.start` refuses one whose
-// consent is not for this very plan. VI: Thứ flow-pm.ts giao sang sau khi người dùng đồng ý, và là cách duy nhất để app dẫn một việc:
+// consent is not for this very plan and flow. VI: Thứ flow-pm.ts giao sang sau khi người dùng đồng ý, và là cách duy nhất để app dẫn một việc:
 // VI: `FlowRuns.start` từ chối khi lời đồng ý không dành cho đúng kế hoạch này.
 export type Agreed = { plan: Plan; flow: Flow; consent: Consent };
 
@@ -66,7 +68,30 @@ export type RoleId = string;
 // VI: đặt thì là mức của loại bước (KINDS). Chỉ cửa sổ ghi được, không phải điện thoại hay lệnh `flowie`.
 export type RoleSet = { agent?: AgentId; model?: string; access?: StepAccess };
 export type Team = Record<RoleId, RoleSet>;
-export type Role = { id: RoleId; kind: StepKind; name: Words; icon: string; what: string; agent?: AgentId; model?: string; access: StepAccess; jobs: string[] };
+// Whether the bots that write and test code ask before each command, or run commands by themselves in the branch of their job. The person
+// chooses once for each project, in the window; until then no job that changes code begins.
+// VI: Các bot viết và thử code hỏi trước từng lệnh, hay tự chạy lệnh trong nhánh của việc. Người dùng chọn một lần cho mỗi dự án, trong cửa
+// VI: sổ; chưa chọn thì không việc nào có sửa code được bắt đầu.
+export type Commands = 'ask' | 'alone';
+// The narrowest access with which an agent runs a test without stopping to ask: Claude Code judges each command itself, Codex runs them
+// inside its sandbox. The others have none below full access, which is never taken for the person, so they go on asking.
+// VI: Mức quyền hẹp nhất mà agent chạy test không dừng lại hỏi: Claude Code tự xét từng lệnh, Codex chạy lệnh trong sandbox của nó. Các agent
+// VI: khác không có mức nào dưới toàn quyền, và app không bao giờ tự lấy mức đó thay người dùng, nên chúng vẫn hỏi.
+const ALONE: Partial<Record<AgentId, StepAccess>> = { claude: 'auto', codex: 'edit' };
+const RUNS_CODE: StepKind[] = ['code', 'test'];
+// The most a bot may have now. What the person set for this very bot goes before what they chose for the project. A plan is made with
+// this, and each step is held to it again when it begins.
+// VI: Mức quyền cao nhất một bot được có lúc này. Mức người dùng đặt cho riêng bot đó đi trước lựa chọn cho cả dự án. Kế hoạch được lập theo
+// VI: mức này, và mỗi bước lại bị giữ theo nó khi bắt đầu.
+export function accessFor(kind: StepKind, agent: AgentId | undefined, set?: RoleSet, commands?: Commands): StepAccess {
+   const own = set?.access ?? (commands === 'alone' && RUNS_CODE.includes(kind) && agent ? ALONE[agent] : undefined) ?? KINDS[kind].access;
+   return own === 'auto' && agent !== 'claude' ? 'edit' : own;
+}
+// Whether it still asks before each command although the project lets it run them. VI: Nó có vẫn hỏi trước từng lệnh dù dự án đã cho tự chạy không.
+export const asksStill = (kind: StepKind, agent: AgentId | undefined, set?: RoleSet, commands?: Commands) => commands === 'alone' && !set?.access && RUNS_CODE.includes(kind) && !!agent && !ALONE[agent];
+
+// `jobs`: the ids of the jobs it works in now. `asks`: see `asksStill`. VI: `jobs`: mã các việc mà nó đang làm. `asks`: xem `asksStill`.
+export type Role = { id: RoleId; kind: StepKind; name: Words; icon: string; what: string; agent?: AgentId; model?: string; access: StepAccess; asks?: true; jobs: string[] };
 
 export function roleOf(flow: Pick<Flow, 'steps'>, step: Pick<FlowStep, 'id' | 'kind'>): RoleId {
    const at = flow.steps.filter(({ kind }) => kind === step.kind).findIndex(({ id }) => id === step.id);
@@ -80,6 +105,7 @@ export type Job = {
    // The id of its run; one that waits has the id its run will get. VI: Mã lần chạy của nó; việc đang chờ có sẵn mã mà lần chạy sẽ nhận.
    id: string;
    task: RoomTask;
+   // `broken`: a step stopped twice, or cannot be started, and only its question of the kind `stuck` is open. VI: `broken`: một bước đã dừng hai lần, hoặc không mở được, và chỉ còn câu hỏi loại `stuck` của nó.
    state: 'queue' | 'run' | 'ask' | 'paused' | 'broken' | 'done' | 'stopped';
    // Paused by the person, or to make room for one they put first: that one goes on by itself. VI: Do người dùng tạm dừng, hay để nhường chỗ cho việc họ ưu tiên: khi đó nó tự chạy tiếp.
    paused?: 'person' | 'room';
@@ -103,7 +129,7 @@ export type Job = {
    endedAt?: number;
 };
 export type PmState = {
-   // No chat yet: the room was never opened. VI: Chưa có chat: phòng chưa từng được mở.
+   // None while the state is `new`: the room was never opened. Reading a room makes no chat. VI: Không có khi trạng thái là `new`: phòng chưa từng được mở. Đọc một phòng thì không tạo chat.
    chatId?: string;
    agent: AgentId;
    model?: string;
@@ -119,6 +145,8 @@ export type PmRoom = {
    desk: string;
    pm: PmState;
    most: number;
+   // Not there until the person chose. VI: Không có cho tới khi người dùng chọn.
+   commands?: Commands;
    team: Role[];
    // Those still open. VI: Những kế hoạch còn đang mở.
    plans: Plan[];
@@ -130,7 +158,8 @@ export type PmRoom = {
 /* ---- the journal of the room ---- */
 // What the window draws as one conversation, whichever chat of the PM it came from. Only ever added to; nothing is decided by it.
 // VI: Những gì cửa sổ vẽ thành một cuộc trò chuyện liền mạch, dù đến từ chat nào của PM. Chỉ ghi thêm; không gì được quyết định dựa vào nó.
-export type RoomLine = { n: number; at: number } & (
+export type RoomLine = { n: number; at: number } & NewLine;
+export type NewLine =
    | { kind: 'say'; text: string; files?: number; by?: string }
    | { kind: 'said'; text: string }
    | { kind: 'plan'; plan: Plan }
@@ -140,8 +169,7 @@ export type RoomLine = { n: number; at: number } & (
    | { kind: 'ask'; job: string; ask: Ask }
    | { kind: 'answer'; job: string; ask: string; label?: Words; by: string }
    // Something Flowie itself did, such as starting a bot again. VI: Điều chính Flowie đã làm, như cho một bot chạy lại.
-   | { kind: 'note'; words: Words; job?: string }
-);
+   | { kind: 'note'; words: Words; job?: string };
 
 /* ---- calls ---- */
 // What the window may ask of the daemon about rooms, beside the `flow.` calls that stay as they are. The daemon tells of every change with
@@ -149,6 +177,7 @@ export type RoomLine = { n: number; at: number } & (
 // VI: Những gì cửa sổ được hỏi daemon về phòng, bên cạnh các lệnh `flow.` vẫn giữ nguyên. Daemon báo mọi thay đổi bằng `flow:changed`. Lệnh
 // VI: `flowie` và điện thoại không tới được. Tham số nằm ở `api.pm` (ai-ui/api.ts).
 export const PM_CALLS = [
+   // One room for every Git project, opened or not; a desk without one has none. VI: Mỗi dự án Git một phòng, đã mở hay chưa; bàn không có dự án Git thì không có phòng.
    'pm.rooms',
    'pm.log',
    // The chat of the PM: made on the first visit, written to, and given to another agent. VI: Chat của PM: tạo ở lần vào đầu tiên, nhắn, và đổi agent.
@@ -158,9 +187,13 @@ export const PM_CALLS = [
    // The buttons on the card of a plan. VI: Các nút trên thẻ kế hoạch.
    'pm.agree',
    'pm.drop',
-   // The panel of the team. VI: Bảng Đội.
+   // The panel of the team: the whole RoleSet of one bot, where what is left out goes back to its default. VI: Bảng Đội: cả bộ RoleSet của một bot, phần không gửi thì về mặc định.
    'pm.team',
-   // The same as the PM's words below, by a button. VI: Giống lời của PM ở dưới, bằng nút.
+   // The choice of `Commands`, on the card of the first plan that changes code and in the panel of the team. VI: Lựa chọn `Commands`, trên thẻ của kế hoạch đầu tiên có sửa code và ở bảng Đội.
+   'pm.commands',
+   // The same as the PM's words below, by a button. `pm.resume` also starts the step again of a job that is `broken`: the plan is the same,
+   // so it needs no new yes. A job with a `lead` takes none of these. VI: Giống lời của PM ở dưới, bằng nút. `pm.resume` cũng chạy lại bước hỏng của một
+   // VI: việc đang `broken`: vẫn là kế hoạch đó nên không cần đồng ý lại. Việc có `lead` thì không nhận lệnh nào trong số này.
    'pm.pause',
    'pm.resume',
    'pm.first',
@@ -179,3 +212,23 @@ export const PM_COMMANDS = {
    'plan propose': 'flowie plan propose --task "<id or words>" --goal "<what will be done>" [--flow "<name>"] --brief "<step>: <what it does>"... [--skip "<step>: <why>"]... [--file "<path>"]... [--after <job>]',
    'plan drop': 'flowie plan drop <plan>',
 } as const;
+
+/* ---- the two halves in the daemon ---- */
+// What the runs and the queue need of the PM (flow-pm.ts), and the other way round. Both are put together in daemon.ts.
+// VI: Phần các lần chạy và hàng chờ cần ở PM (flow-pm.ts), và chiều ngược lại. Cả hai được ghép trong daemon.ts.
+export interface PmSide {
+   part(desk: string): Pick<PmRoom, 'pm' | 'plans'>;
+   // The desk whose PM this chat is. VI: Bàn mà chat này là PM.
+   deskOf(chatId: string): string | undefined;
+   note(desk: string, line: NewLine): void;
+   // Something the PM has to see to: a bot asks or the person sends work back, two jobs meet, a job ended. VI: Điều PM phải lo: một bot hỏi hoặc người dùng trả việc lại, hai việc đụng nhau, một việc đã kết thúc.
+   // The team or the choice of `Commands` changed: plans still open get the access of now, as a new `rev`. VI: Đội hoặc lựa chọn `Commands` vừa đổi: các kế hoạch còn mở nhận mức quyền mới, thành một `rev` mới.
+   refit(desk: string): void;
+   wake(desk: string, why: 'question' | 'rounds' | 'overlap' | 'ended', text: string, job?: string): void;
+}
+export interface JobSide {
+   // Thrown while the files cannot be read yet, so no block of facts is made of nothing. VI: Ném lỗi khi chưa đọc được file, để không có khối tình trạng nào dựng từ chỗ trống.
+   facts(desk: string): Promise<Pick<PmRoom, 'most' | 'commands' | 'team' | 'jobs'>>;
+   // Refused, and nothing is kept, when the yes is not for this plan or the choice of `Commands` is missing. Over once the job runs or waits in the queue. VI: Bị từ chối, và không giữ lại gì, khi lời đồng ý không dành cho kế hoạch này hoặc chưa có lựa chọn `Commands`. Xong khi việc đã chạy hoặc đã nằm trong hàng chờ.
+   begin(desk: string, agreed: Agreed): Promise<void>;
+}

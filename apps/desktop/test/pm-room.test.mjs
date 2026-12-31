@@ -166,6 +166,17 @@ test('a plan is agreed to by its button, or by words written while its card is i
    assert.equal((await told('pm.send', 6))[3], null);
 });
 
+test('the first plan asks how commands run, and is given out only after that', async () => {
+   await put(ROOMS.choose, JOURNAL.slice(0, 3));
+   const go = button('Go ahead', card('plan-152'));
+   await until('it cannot be given out yet', () => go.isDisabled());
+   await card('plan-152').getByRole('button', { name: 'Ask me before each command' }).click();
+   assert.deepEqual(await told('pm.commands'), [work.worktreeId, 'ask']);
+   await put({ ...ROOMS.choose, commands: 'ask' }, JOURNAL.slice(0, 3));
+   await until('it can be given out', () => go.isEnabled());
+   assert.equal(await card('plan-152').locator('[data-pm-commands]').count(), 0);
+});
+
 test('a deploy is let go by its button only, with the commit that was shown', async () => {
    const [first] = ROOMS.approve.jobs;
    await put(ROOMS.approve, JOURNAL, { runs: [runOf(first)], logs: { [first.id]: logOf(first) } });
@@ -235,6 +246,8 @@ test('the team: how many jobs at once, and the access of a bot', async () => {
    const [, role, set] = await told('pm.team');
    assert.equal(role, 'code');
    assert.equal(set.access, 'ask');
+   await side().locator('[data-pm-commands]').getByRole('button', { name: /^Run them alone/ }).click();
+   assert.deepEqual(await told('pm.commands', 2), [work.worktreeId, 'alone']);
    await side().locator('[data-pm-role="@lead"]').getByRole('button').first().click();
    assert.equal(await side().locator('[data-pm-role="@lead"]').getByLabel('Access').count(), 0, 'the PM only reads, and that is not a setting');
    await button('See the team').click();
@@ -289,7 +302,7 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await work.theme(scheme, lang);
       const take = async (name) => (await pane.waitForTimeout(350), await shot(`${name}-${scheme}`));
       for (const [name, at, lines, more] of [
-         ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['7-chot-duyet', ROOMS.approve, JOURNAL], ['8-loi', ROOMS.trouble, JOURNAL.slice(0, 2)],
+         ['1-vao-phong', ROOMS.first, []], ['4-chon-lenh', ROOMS.choose, JOURNAL.slice(0, 3)], ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['7-chot-duyet', ROOMS.approve, JOURNAL], ['8-loi', ROOMS.trouble, JOURNAL.slice(0, 2)],
          ['8-pm-het', ROOMS.pmLimit, JOURNAL.slice(0, 2)], ['9-viec-nho', ROOMS.paused, JOURNAL.slice(0, 7)], ['10-doi', ROOMS.mixed, JOURNAL.slice(0, 7), run(second)],
       ]) {
          await put(at, lines, more);

@@ -20,9 +20,9 @@ export type Ask = {
    id: string;
    at: number;
    step: string;
-   // A gate of the flow; a step that needs a yes of its own; out of rounds; an agent out of its usage.
-   // VI: Chốt của quy trình; bước cần được đồng ý riêng; hết số vòng; agent hết hạn mức.
-   why: 'gate' | 'start' | 'rounds' | 'limit';
+   // A gate of the flow; a step that needs a yes of its own; out of rounds; an agent out of its usage; a step the app that leads cannot get on with.
+   // VI: Chốt của quy trình; bước cần được đồng ý riêng; hết số vòng; agent hết hạn mức; bước mà app đang dẫn không đi tiếp được.
+   why: 'gate' | 'start' | 'rounds' | 'limit' | 'stuck';
    commit?: string;
    // A yes lets a deploy go. VI: Đồng ý là cho deploy đi.
    deploy?: boolean;
@@ -142,7 +142,7 @@ const MODE: Record<StepAccess, ChatPermissionMode> = { read: 'default', ask: 'de
 export const modeOfStep = ({ access }: FlowStep) => MODE[access];
 // How each agent says its plan's usage is used up. shortcut: read from its words, as none reports it apart; use a code of its own once one does.
 // VI: Cách mỗi agent báo đã hết hạn mức của gói. shortcut: đọc từ câu chữ vì chưa agent nào báo riêng; có mã riêng thì dùng mã đó.
-const LIMIT = /usage limit|hit your .{0,20}limit|limit reached|out of .{0,20}usage|quota|resource[_ ]exhausted/i;
+export const LIMIT = /usage limit|hit your .{0,20}limit|limit reached|out of .{0,20}usage|quota|resource[_ ]exhausted/i;
 const DOCUMENT = /\.(mdx?|txt|rst|adoc)$/i;
 const DATABASE = /(^|\/)migrations?\/|\.sql$|schema\.prisma$/i;
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
