@@ -1,10 +1,11 @@
 // Chat between people (DTD-2419): the page of the conversation chosen in the list, or what stands in its place until the person is signed in.
 // VI: Chat giữa người với người (DTD-2419): trang của cuộc trò chuyện đang chọn trong danh sách, hoặc phần thay chỗ cho tới khi người dùng đăng nhập.
 import { LoaderCircle, ShieldAlert, WifiOff } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import type { Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { choose, usePeople } from './people';
+import { PeopleDetails } from './PeopleDetails';
 import { newChat, PeopleList, toProjects } from './PeopleList';
 import { PeopleThread } from './PeopleThread';
 import { showProblem, useApp, useSay } from './store';
@@ -16,9 +17,16 @@ export function PeoplePage({ beside }: { beside: boolean }) {
    const say = useSay();
    const stage = usePeople(({ state }) => state.stage);
    const chosen = usePeople((state) => state.chosen);
+   const details = usePeople((state) => !!state.details);
+   const page = useRef<HTMLElement>(null);
    return (
-      <section aria-label="Chat" data-people={stage} className="flex min-w-0 flex-1">
-         {stage !== 'open' ? <NotOpen /> : chosen ? <PeopleThread key={chosen} id={chosen} seen onBack={beside ? undefined : () => choose(undefined)} /> : !beside ? <PeopleList onBack={toProjects} /> : (
+      <section aria-label="Chat" data-people={stage} ref={page} className="@container/people relative flex min-w-0 flex-1">
+         {stage !== 'open' ? <NotOpen /> : chosen ? (
+            <>
+               <PeopleThread key={chosen} id={chosen} seen onBack={beside ? undefined : () => choose(undefined)} />
+               {details && <PeopleDetails key={`about ${chosen}`} id={chosen} narrow={() => page.current!.offsetWidth <= 720} />}
+            </>
+         ) : !beside ? <PeopleList onBack={toProjects} /> : (
             <div className="flex flex-1 overflow-auto">
                <div className={EMPTY}>
                   <Faces />

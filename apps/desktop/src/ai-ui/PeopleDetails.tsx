@@ -1,0 +1,200 @@
+// What stands beside a conversation between people (DTD-2420), after the approved mockup (DTD-2418): its people, tasks and files, and what can be changed.
+// VI: Phần đứng cạnh một cuộc trò chuyện giữa người với người (DTD-2420), theo bản mẫu đã duyệt (DTD-2418): người, task, tệp, và những gì đổi được.
+import { ArrowLeft, Bell, BellOff, Check, ExternalLink, FileText, Image, LogOut, MessageSquare, Pencil, UserMinus, UserPlus, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { clock, dayMonth, othersIn, PICTURE, plain, titleOf, type Conversation, type IssueCard, type Known, type SentFile } from '../ai/people-text';
+import { choose, inCommon, jumpTo, knownPeople, leaveGroup, linkedTasks, manage, openProfile, openTask, sentFiles, usePeople, whyNot, writeTo } from './people';
+import { ConversationFace, Face } from './PeopleFace';
+import { useWrong } from './PeopleMessage';
+import { useSay } from './store';
+import { Button, cn, Dialog, IconButton } from './ui';
+
+export const FIELD = 'h-8 w-full rounded-lg border border-border bg-transparent px-2.5 text-[13px] font-normal outline-none focus:border-ring';
+
+export function PeoplePicker({ picked, onPick, not = [] }: { picked: Known[]; onPick: (people: Known[]) => void; not?: string[] }) {
+   const say = useSay();
+   const [people, setPeople] = useState<Known[]>();
+   const [failed, setFailed] = useState(false);
+   const [words, setWords] = useState('');
+   const load = () => {
+      setFailed(false);
+      void knownPeople().then(setPeople, () => setFailed(true));
+   };
+   useEffect(load, []);
+   const shown = useMemo(() => people?.filter((one) => !not.includes(one.id) && plain(one.name).includes(plain(words.trim()))), [people, words, not.join()]);
+   return (
+      <>
+         {!!picked.length && (
+            <div className="flex max-h-[70px] shrink-0 flex-wrap gap-1.5 overflow-y-auto [scrollbar-width:thin]">
+               {picked.map((one) => (
+                  <span key={one.id} className="flex h-7 max-w-full items-center gap-1.5 rounded-full bg-foreground/8 pr-1 pl-1 text-[12.5px]">
+                     <Face name={one.name} size={20} />
+                     <span className="truncate">{one.name}</span>
+                     <IconButton label={say({ vi: `Bỏ ${one.name}`, en: `Remove ${one.name}` })} className="size-5 [&_svg]:size-3" onClick={() => onPick(picked.filter(({ id }) => id !== one.id))}><X /></IconButton>
+                  </span>
+               ))}
+            </div>
+         )}
+         <input autoFocus value={words} onChange={({ target }) => setWords(target.value)} onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()} placeholder={say({ vi: 'Tìm người', en: 'Find people' })} aria-label={say({ vi: 'Tìm người', en: 'Find people' })} className={cn(FIELD, 'shrink-0')} />
+         <div className="h-52 overflow-y-auto rounded-lg border border-border p-1 [scrollbar-width:thin]">
+            {failed ? <p role="alert" className="m-0 p-2 text-[13px] text-removed">{say({ vi: 'Không tải được danh sách người.', en: 'Could not load the people.' })}<button type="button" onClick={load} className="ml-2 underline">{say({ vi: 'Thử lại', en: 'Try again' })}</button></p>
+            : !shown ? <div aria-busy className="space-y-3 p-2">{['60%', '45%', '70%'].map((width) => <span key={width} aria-hidden className="block h-6 animate-pulse rounded-xl bg-foreground/8" style={{ width }} />)}</div>
+            : !shown.length ? <p className="p-2 text-center text-[13px] text-muted-foreground">{say({ vi: 'Không tìm thấy.', en: 'Nothing found.' })}</p>
+            : shown.map((one) => {
+               const on = picked.some(({ id }) => id === one.id);
+               return (
+                  <button key={one.id} type="button" role="checkbox" aria-checked={on} onClick={() => onPick(on ? picked.filter(({ id }) => id !== one.id) : [...picked, one])} className={cn('flex h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px]', on ? 'bg-foreground/8' : 'hover:bg-foreground/5')}>
+                     <Face name={one.name} size={28} online={one.isOnline} />
+                     <span className="min-w-0 flex-1 leading-[17px]"><span className="block truncate">{one.name}</span>{one.title && <small className="block truncate text-xs text-muted-foreground">{one.title}</small>}</span>
+                     <span aria-hidden className={cn('grid size-4 place-items-center rounded-[5px] border-[1.5px]', on ? 'border-hot bg-hot text-background' : 'border-muted-foreground')}>{on && <Check className="size-3" />}</span>
+                  </button>
+               );
+            })}
+         </div>
+      </>
+   );
+}
+
+const LINE = 'flex min-h-10 w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[13px] leading-[17px]';
+const Head = ({ children }: { children: ReactNode }) => <h3 className="m-0 mt-4 mb-1 flex h-6 items-center px-1.5 text-xs font-medium text-muted-foreground">{children}</h3>;
+const None = ({ children }: { children: ReactNode }) => <p className="m-0 px-1.5 py-0.5 text-[13px] text-muted-foreground">{children}</p>;
+
+// `narrow`: it covers the conversation instead of standing beside it. VI: `narrow`: nó che cuộc trò chuyện thay vì đứng bên cạnh.
+export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolean }) {
+   const say = useSay();
+   const conversation = usePeople(({ threads }) => threads[id]?.conversation);
+   const me = usePeople(({ state }) => state.me?.id);
+   // Its files and tasks are read again when a message brings or takes one. VI: Tệp và task được đọc lại khi có tin mang thêm hoặc bớt đi.
+   const holds = usePeople(({ threads }) => threads[id]?.messages.reduce((sum, { issues, attachments }) => sum + issues.length + attachments.length, 0));
+   const [files, setFiles] = useState<{ files: SentFile[]; more: boolean }>();
+   const [tasks, setTasks] = useState<(IssueCard & { messageId: string })[]>();
+   const [common, setCommon] = useState<Conversation[]>();
+   const [asking, setAsking] = useState<'add' | 'rename' | 'leave'>();
+   const other = conversation?.kind === 'direct' ? othersIn(conversation, me)[0] : undefined;
+   const ready = !!conversation;
+   useEffect(() => {
+      if (!ready) return;
+      let current = true;
+      void sentFiles(id).then((all) => current && setFiles(all), () => {});
+      void linkedTasks(id).then((all) => current && setTasks(all as (IssueCard & { messageId: string })[]), () => {});
+      return () => void (current = false);
+   }, [id, ready, holds]);
+   useEffect(() => {
+      if (other) void inCommon(other.id).then(setCommon, () => {});
+   }, [other?.id]);
+   if (!conversation) return null;
+   const { kind, members, ownerId, muted } = conversation;
+   const group = kind === 'group';
+   const owner = members.find((one) => one.id === ownerId);
+   const close = () => usePeople.setState({ details: false });
+   const act = (name: 'mute' | 'takeOut', given: unknown) => void manage(id, name, given).catch(whyNot);
+   const goTo = (messageId: string) => {
+      if (narrow()) close();
+      jumpTo(id, messageId);
+   };
+   return (
+      <aside data-people-details aria-label={say({ vi: 'Thông tin', en: 'Details' })} className="flex w-[300px] shrink-0 flex-col border-l border-border bg-background @max-[720px]/people:absolute @max-[720px]/people:inset-0 @max-[720px]/people:z-10 @max-[720px]/people:w-full @max-[720px]/people:border-l-0">
+         <div className="flex h-[46px] shrink-0 items-center gap-1 border-b border-border pr-2 pl-3.5">
+            <IconButton label={say({ vi: 'Quay lại', en: 'Back' })} className="-ml-2 @min-[720.1px]/people:hidden" onClick={close}><ArrowLeft /></IconButton>
+            <b className="flex-1 text-[14px] font-semibold">{group ? say({ vi: 'Thông tin nhóm', en: 'Group details' }) : say({ vi: 'Thông tin', en: 'Details' })}</b>
+            <IconButton label={say({ vi: 'Đóng', en: 'Close' })} className="@max-[720px]/people:hidden" onClick={close}><X /></IconButton>
+         </div>
+         <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-4 [scrollbar-width:thin]">
+            <div className="flex flex-col items-center gap-1 px-2 pt-5 pb-1 text-center text-[13px]">
+               <ConversationFace conversation={conversation} me={me} size={52} />
+               <b className="mt-1.5 max-w-full text-[15px] font-semibold [overflow-wrap:anywhere]">{titleOf(conversation, me)}</b>
+               <span className="text-muted-foreground">
+                  {group ? [say({ vi: `${members.length} thành viên`, en: `${members.length} members` }), owner && say({ vi: `${owner.name} là chủ nhóm`, en: `owned by ${owner.name}` })].filter(Boolean).join(' · ') : [other?.title, other?.isOnline ? 'Online' : 'Offline'].filter(Boolean).join(' · ')}
+               </span>
+               <div className="mt-2 flex gap-2">
+                  <Button aria-pressed={muted} onClick={() => act('mute', !muted)}>{muted ? <Bell aria-hidden className="size-3.5" /> : <BellOff aria-hidden className="size-3.5" />}{muted ? say({ vi: 'Bật báo', en: 'Unmute' }) : say({ vi: 'Tắt báo', en: 'Mute' })}</Button>
+                  {group ? <Button onClick={() => setAsking('rename')}><Pencil aria-hidden className="size-3.5" />{say({ vi: 'Đổi tên', en: 'Rename' })}</Button> : other && <Button onClick={() => openProfile(other.id)}><ExternalLink aria-hidden className="size-3.5" />{say({ vi: 'Hồ sơ', en: 'Profile' })}</Button>}
+               </div>
+            </div>
+            {group && (
+               <>
+                  <Head><span className="flex-1">{say({ vi: 'Thành viên', en: 'Members' })} · {members.length}</span><button type="button" onClick={() => setAsking('add')} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-foreground hover:bg-foreground/8"><UserPlus aria-hidden className="size-3.5" />{say({ vi: 'Thêm', en: 'Add' })}</button></Head>
+                  {members.map(({ id: person, name, isOnline, active }) => (
+                     <div key={person} data-member={person} className={cn(LINE, 'group hover:bg-foreground/5')}>
+                        <Face name={name} size={28} online={isOnline} />
+                        <span className="min-w-0 flex-1"><span className="block truncate">{name}{person === me && <span className="text-muted-foreground"> ({say({ vi: 'bạn', en: 'you' })})</span>}</span><small className="block text-xs text-muted-foreground">{!active ? say({ vi: 'Đã rời workspace', en: 'Left the workspace' }) : isOnline ? 'Online' : 'Offline'}</small></span>
+                        {person === ownerId && <span className="text-xs text-muted-foreground">{say({ vi: 'Chủ nhóm', en: 'Owner' })}</span>}
+                        {person !== me && (
+                           <span className="flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                              {active && <IconButton label={say({ vi: `Nhắn ${name}`, en: `Message ${name}` })} className="size-6 [&_svg]:size-3.5" onClick={() => void writeTo(person)}><MessageSquare /></IconButton>}
+                              {ownerId === me && <IconButton label={say({ vi: `Đưa ${name} ra khỏi nhóm`, en: `Remove ${name} from the group` })} className="size-6 [&_svg]:size-3.5" onClick={() => act('takeOut', person)}><UserMinus /></IconButton>}
+                           </span>
+                        )}
+                     </div>
+                  ))}
+               </>
+            )}
+            <Head>{say({ vi: 'Task liên quan', en: 'Linked tasks' })}{!!tasks?.length && ` · ${tasks.length}`}</Head>
+            {tasks && !tasks.length && <None>{say({ vi: 'Chưa có task liên quan.', en: 'No linked tasks yet.' })}</None>}
+            {tasks?.map(({ identifier, accessible, title, status, assignee, messageId }) => (
+               <button key={identifier} type="button" onClick={() => (accessible ? openTask(identifier) : goTo(messageId))} className={cn(LINE, 'hover:bg-foreground/5')}>
+                  <i aria-hidden className="size-[9px] shrink-0 rounded-full bg-muted-foreground" style={{ background: status?.color }} />
+                  <span className="min-w-0 flex-1"><span className="block truncate">{identifier} {title}</span><small className="block truncate text-xs text-muted-foreground">{accessible ? [status?.name, assignee?.name].filter(Boolean).join(' · ') : say({ vi: 'Bạn không có quyền xem', en: 'No access' })}</small></span>
+               </button>
+            ))}
+            <Head>{say({ vi: 'Tệp đã gửi', en: 'Shared files' })}</Head>
+            {files && !files.files.length && <None>{say({ vi: 'Chưa có tệp nào.', en: 'No files yet.' })}</None>}
+            {files?.files.map(({ id: file, filename, mimeType, uploadedBy, createdAt, messageId }) => (
+               <button key={file} type="button" title={say({ vi: 'Tới tin có tệp này', en: 'Go to the message with this file' })} onClick={() => goTo(messageId)} className={cn(LINE, 'hover:bg-foreground/5')}>
+                  {PICTURE.test(mimeType) ? <Image aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+                  <span className="min-w-0 flex-1"><span className="block truncate">{filename}</span><small className="block truncate text-xs text-muted-foreground">{uploadedBy.name} · {dayMonth(createdAt)} {clock(createdAt)}</small></span>
+               </button>
+            ))}
+            {files?.more && <button type="button" onClick={() => void sentFiles(id, files.files.at(-1)!.id).then((next) => setFiles({ files: [...files.files, ...next.files], more: next.more }), whyNot)} className={cn(LINE, 'justify-center text-muted-foreground hover:bg-foreground/5')}>{say({ vi: 'Xem thêm', en: 'Show more' })}</button>}
+            {other && (
+               <>
+                  <Head>{say({ vi: 'Nhóm chung', en: 'Groups in common' })}</Head>
+                  {common && !common.length && <None>{say({ vi: 'Không có nhóm chung.', en: 'No groups in common.' })}</None>}
+                  {common?.map((one) => <button key={one.id} type="button" onClick={() => choose(one.id)} className={cn(LINE, 'hover:bg-foreground/5')}><ConversationFace conversation={one} me={me} size={28} /><span className="truncate">{titleOf(one, me)}</span></button>)}
+               </>
+            )}
+            {group && <Button className="mt-4 text-destructive" onClick={() => setAsking('leave')}><LogOut aria-hidden className="size-3.5" />{say({ vi: 'Rời nhóm…', en: 'Leave group…' })}</Button>}
+         </div>
+         <Dialog open={!!asking} role={asking === 'leave' ? 'alertdialog' : 'dialog'} width={asking === 'add' ? undefined : 'w-[440px]'} onClose={() => setAsking(undefined)}>
+            {asking && <Ask key={asking} what={asking} conversation={conversation} onClose={() => setAsking(undefined)} />}
+         </Dialog>
+      </aside>
+   );
+}
+
+function Ask({ what, conversation, onClose }: { what: 'add' | 'rename' | 'leave'; conversation: Conversation; onClose: () => void }) {
+   const say = useSay();
+   const me = usePeople(({ state }) => state.me?.id);
+   const { id, members } = conversation;
+   const [name, setName] = useState(conversation.name ?? '');
+   const [picked, setPicked] = useState<Known[]>([]);
+   const [busy, setBusy] = useState(false);
+   const [wrong, setWrong] = useWrong();
+   const title = titleOf(conversation, me);
+   const submit = (event: FormEvent) => {
+      event.preventDefault();
+      if (busy) return;
+      setBusy(true);
+      void (what === 'leave' ? leaveGroup(id) : what === 'rename' ? manage(id, 'rename', name) : manage(id, 'add', picked.map((one) => one.id))).then(onClose, (cause) => (setWrong(cause), setBusy(false)));
+   };
+   const { head, about, go } = {
+      add: { head: { vi: 'Thêm người', en: 'Add people' }, about: { vi: 'Người mới đọc được toàn bộ tin cũ và tệp đã gửi trong nhóm.', en: 'New people can read every earlier message and file of the group.' }, go: { vi: 'Thêm vào nhóm', en: 'Add to the group' } },
+      rename: { head: { vi: 'Đổi tên nhóm', en: 'Rename group' }, about: { vi: 'Ai trong nhóm cũng đổi được tên. Để trống thì hiện tên các thành viên.', en: 'Anybody in the group can rename it. Left empty, it shows the members’ names.' }, go: { vi: 'Lưu', en: 'Save' } },
+      leave: { head: { vi: `Rời ${title}?`, en: `Leave ${title}?` }, about: { vi: 'Bạn sẽ không còn thấy cuộc trò chuyện này, kể cả tin cũ và tệp.', en: 'You stop seeing this chat, with its earlier messages and files.' }, go: { vi: 'Rời nhóm', en: 'Leave' } },
+   }[what];
+   return (
+      <form className="flex min-h-0 flex-col gap-3.5" onSubmit={submit}>
+         <div>
+            <h2 className="m-0 text-[17px] leading-6 font-semibold [overflow-wrap:anywhere]">{say(head)}</h2>
+            <p className="m-0 text-[13px] text-muted-foreground">{say(about)}</p>
+         </div>
+         {what === 'rename' && <input autoFocus value={name} maxLength={80} onChange={({ target }) => setName(target.value)} aria-label={say({ vi: 'Tên nhóm', en: 'Group name' })} className={FIELD} />}
+         {what === 'add' && <PeoplePicker picked={picked} onPick={setPicked} not={members.map((one) => one.id)} />}
+         {wrong && <p role="alert" className="m-0 text-[13px] text-removed">{wrong}</p>}
+         <div className="flex justify-end gap-2">
+            <Button autoFocus={what === 'leave'} onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            <Button type="submit" primary={what !== 'leave'} className={what === 'leave' ? 'text-destructive' : undefined} disabled={busy || (what === 'add' && !picked.length)}>{say(go)}</Button>
+         </div>
+      </form>
+   );
+}

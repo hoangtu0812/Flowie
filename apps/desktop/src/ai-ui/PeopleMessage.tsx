@@ -2,13 +2,14 @@
 // text: nothing in them becomes HTML, and a link opens in the browser.
 // VI: Một tin nhắn giữa người với người (DTD-2419, DTD-2420), theo bản mẫu đã duyệt (DTD-2418), và những gì làm được với nó. Chữ trong tin chỉ được vẽ
 // VI: như chữ: không gì trong đó thành HTML, và liên kết mở bằng trình duyệt.
-import { ArrowRight, CircleAlert, Clock, Copy, Download, Ellipsis, File, FileText, Link, LockKeyhole, Pencil, RefreshCw, Reply, SmilePlus, Trash2 } from 'lucide-react';
+import { ArrowRight, CircleAlert, Clock, Copy, Download, Ellipsis, File, FileText, Link, LockKeyhole, Pencil, RefreshCw, Reply, SmilePlus, SquareKanban, Trash2 } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { clock, dayMonth, fileSize, partsOf, PICTURE, quoteOf, type ChatFile, type IssueCard, type Message } from '../ai/people-text';
 import { api } from './api';
 import { briefOf, copyLink, dropMessage, editMessage, jumpTo, openTask, react, readPicture, type Refused, removeMessage, retryMessage, saveFile, setDraft, usePeople, type Outgoing } from './people';
 import { BOX, Emojis, Menu, Opens, WordsBox } from './PeopleComposer';
 import { Face } from './PeopleFace';
+import { TaskFrom } from './PeopleTask';
 import { showProblem, useSay } from './store';
 import { Button, cn, Dialog, IconButton, MenuItem } from './ui';
 
@@ -20,17 +21,17 @@ const QUICK = ['👍', '❤️', '😂'];
 const REACTIONS = '👍 ❤️ 😂 🎉 👀 🙏 ✅ 🚀 😮 😢 🔥 👏 💯 🤔 🙌 👎'.split(' ');
 
 // What went wrong, for a place that shows it itself. VI: Chuyện gì đã sai, cho nơi tự hiện nó.
-function useWrong() {
+export function useWrong() {
    const say = useSay();
    const [wrong, setWrong] = useState<string>();
-   return [wrong, (cause: unknown) => setWrong((cause as Refused).message || say({ vi: 'Máy chủ không trả lời. Thử lại sau.', en: 'The server did not answer. Try again later.' }))] as const;
+   return [wrong, (cause: unknown) => setWrong(cause === undefined ? undefined : (cause as Refused).message || say({ vi: 'Máy chủ không trả lời. Thử lại sau.', en: 'The server did not answer. Try again later.' }))] as const;
 }
 
 // `names`: who it was told to, one to a line; only they have a colour. VI: `names`: tin được báo cho ai, mỗi dòng một tên; chỉ các tên đó có màu.
 function Words({ content, names, called, own, edited, faded }: { content: string; names: string; called?: string; own: boolean; edited?: boolean; faded?: boolean }) {
    const say = useSay();
    return (
-      <p className={cn('m-0 [overflow-wrap:anywhere] whitespace-pre-wrap select-text', own && OWN_WORDS, faded && 'opacity-55')}>
+      <p data-words className={cn('m-0 [overflow-wrap:anywhere] whitespace-pre-wrap select-text', own && OWN_WORDS, faded && 'opacity-55')}>
          {partsOf(content, names.split('\n')).map(({ kind, text }, at) =>
             kind === 'text' ? text
             : kind === 'bold' ? <strong key={at} className="font-semibold">{text}</strong>
@@ -60,7 +61,7 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
    const [near, setNear] = useState(false);
    const [open, setOpen] = useState(false);
    const [editing, setEditing] = useState(false);
-   const [asking, setAsking] = useState(false);
+   const [asking, setAsking] = useState<'delete' | 'task'>();
    const shown = near || open;
    return (
       <div
@@ -104,16 +105,19 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
                            <MenuItem role="menuitem" onClick={() => setDraft(conversationId, { replyTo: message })}><Reply />{say({ vi: 'Trả lời', en: 'Reply' })}</MenuItem>
                            {content && <MenuItem role="menuitem" onClick={() => void navigator.clipboard.writeText(content).catch(showProblem)}><Copy />{say({ vi: 'Sao chép nội dung', en: 'Copy text' })}</MenuItem>}
                            <MenuItem role="menuitem" onClick={() => copyLink(message)}><Link />{say({ vi: 'Sao chép link tới tin', en: 'Copy link to message' })}</MenuItem>
+                           <MenuItem role="menuitem" onClick={() => setAsking('task')}><SquareKanban />{say({ vi: 'Tạo task…', en: 'Create task…' })}</MenuItem>
                            {mine && <div className="m-1 h-px bg-border" />}
                            {mine && content && <MenuItem role="menuitem" onClick={() => setEditing(true)}><Pencil />{say({ vi: 'Sửa', en: 'Edit' })}</MenuItem>}
-                           {mine && <MenuItem role="menuitem" onClick={() => setAsking(true)}><Trash2 className="text-removed" /><span className="text-removed">{say({ vi: 'Xoá…', en: 'Delete…' })}</span></MenuItem>}
+                           {mine && <MenuItem role="menuitem" onClick={() => setAsking('delete')}><Trash2 className="text-removed" /><span className="text-removed">{say({ vi: 'Xoá…', en: 'Delete…' })}</span></MenuItem>}
                         </Menu>
                      )}
                   </Opens>
                </div>
             </div>
          )}
-         <Dialog open={asking && !deletedAt} role="alertdialog" width="w-[460px]" onClose={() => setAsking(false)}><Remove message={message} onClose={() => setAsking(false)} /></Dialog>
+         <Dialog open={!!asking && !deletedAt} role={asking === 'delete' ? 'alertdialog' : 'dialog'} width={asking === 'delete' ? 'w-[460px]' : undefined} onClose={() => setAsking(undefined)}>
+            {asking === 'task' ? <TaskFrom message={message} onClose={() => setAsking(undefined)} /> : <Remove message={message} onClose={() => setAsking(undefined)} />}
+         </Dialog>
       </div>
    );
 });

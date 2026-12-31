@@ -13,7 +13,7 @@ import { app, clipboard, dialog, net, Notification, powerMonitor, session, shell
 import { flowieAddress } from './ai/flowie';
 import { Problem } from './ai/git';
 import { NOTICES, quiet } from './ai/notices';
-import { PICTURE, safeFileName, titleOf, type ChatFile, type Conversation, type PeopleAnswer, type PeopleEvent, type Person } from './ai/people-text';
+import { PICTURE, safeFileName, titleOf, type ChatFile, type Conversation, type Known, type PeopleAnswer, type PeopleEvent, type Person, type TaskPlace } from './ai/people-text';
 import type { Store } from './ai/store';
 import type { PeopleState } from './ai/types';
 import { sameServer } from './people-pages';
@@ -456,13 +456,50 @@ const DOES: Record<string, (one: Life, ...given: any[]) => Promise<{ data: unkno
    },
    openTask: async (one, identifier) => ({ data: await shell.openExternal(onWeb(one, `issue/${place(identifier)}`)) }),
    copyLink: async (one, id, messageId) => ({ data: clipboard.writeText(onWeb(one, `chat/${place(id)}?message=${place(messageId)}`)) }),
+   openProfile: async (one, id) => ({ data: await shell.openExternal(onWeb(one, `profiles/${place(id)}`)) }),
+   // Without `id` in every conversation of the person. VI: Không có `id` thì tìm trong mọi cuộc trò chuyện của người dùng.
+   search: async (one, words, id) => {
+      const q = text(words, 200).trim();
+      return q ? ask(one, `/chat/search?${new URLSearchParams({ workspaceId: one.workspace!.id, q, limit: '50', ...(id !== undefined && { conversationId: place(id) }) })}`) : { data: { conversations: [], messages: [] } };
+   },
+   files: (one, id, before) => ask(one, at(id, `/files?${new URLSearchParams({ limit: '30', ...(before !== undefined && { before: place(before) }) })}`)),
+   linked: (one, id) => ask(one, at(id, '/issues')),
+   common: (one, person) => ask(one, `/chat/conversations?${new URLSearchParams({ workspaceId: one.workspace!.id, withUserId: place(person) })}`),
+   rename: (one, id, name) => ask(one, at(id), { method: 'PATCH', body: { name: text(name, 80).trim() || null } }),
+   mute: (one, id, muted) => ask(one, at(id, '/mute'), { method: 'PUT', body: { muted: muted === true } }),
+   add: (one, id, ids) => ask(one, at(id, '/members'), { method: 'POST', body: { userIds: places(ids, 100) } }),
+   // The person themselves is a leaving. VI: Chính người dùng thì là rời nhóm.
+   takeOut: (one, id, person) => ask(one, at(id, `/members/${place(person)}`), { method: 'DELETE' }),
+   // Where this person may make a task, and who may do it there: a viewer or guest of a team can do neither. VI: Nơi người dùng tạo được task, và ai làm được ở đó: người chỉ xem hoặc khách của một nhóm thì không.
+   taskPlaces: async (one) => {
+      type Options = { projects: { id: string; name: string; teamId: string | null }[]; members: (Person & { teamRoles?: Record<string, string> })[] };
+      const { data } = await ask<Options>(one, `/issues/options?${new URLSearchParams({ workspaceId: one.workspace!.id, allProjects: 'true' })}`);
+      const works = (role?: string) => role !== 'VIEWER' && role !== 'GUEST';
+      const mine = data.members.find(({ id }) => id === one.me!.id)?.teamRoles;
+      return {
+         data: data.projects.flatMap(({ id, name, teamId }): TaskPlace[] =>
+            teamId && works(mine?.[teamId]) ? [{ id, name, teamId, people: data.members.filter(({ teamRoles }) => teamRoles?.[teamId] && works(teamRoles[teamId])).map((person) => ({ id: person.id, name: person.name })) }] : []
+         ),
+      };
+   },
+   createTask: async (one, given) => {
+      const { data } = await ask<{ id: string; identifier: string }>(one, '/issues', {
+         method: 'POST',
+         body: {
+            workspaceId: one.workspace!.id, teamId: place(given?.teamId), projectId: place(given?.projectId), title: text(given?.title, 500).trim(), description: text(given?.description, 20_000),
+            ...(given?.assigneeId && { assigneeId: place(given.assigneeId) }), ...(/^\d{4}-\d\d-\d\d$/.test(given?.dueDate) && { dueDate: given.dueDate }),
+         },
+      });
+      return { data: { id: data.id, identifier: data.identifier } };
+   },
+   link: (one, id, task) => ask(one, message(id, '/issues'), { method: 'POST', body: { issueId: place(task) } }),
    read: (one, id, seq) => ask(one, at(id, '/read'), { method: 'POST', body: { seq: Number(seq) } }),
    typing: (one, id) => ask(one, at(id, '/typing'), { method: 'POST' }),
    create: (one, ids, name) => ask(one, '/chat/conversations', { method: 'POST', body: { workspaceId: one.workspace!.id, userIds: places(ids, 100), name: text(name, 80).trim() || null } }),
    // Names only: the server's list has addresses and roles as well. VI: Chỉ lấy tên: danh sách của máy chủ còn có email và vai trò.
    people: async (one) => {
-      const { data } = await ask<(Person & { teams?: { role: string }[] })[]>(one, `/users?workspaceId=${one.workspace!.id}`);
-      return { data: data.filter(({ id, teams }) => id !== one.me!.id && !teams?.some(({ role }) => role === 'BOT')).map(({ id, name, title }) => ({ id, name, title: title ?? null })) };
+      const { data } = await ask<(Known & { teams?: { role: string }[] })[]>(one, `/users?workspaceId=${one.workspace!.id}`);
+      return { data: data.filter(({ id, teams }) => id !== one.me!.id && !teams?.some(({ role }) => role === 'BOT')).map(({ id, name, title, isOnline }): Known => ({ id, name, title: title ?? null, isOnline: !!isOnline })) };
    },
 };
 export async function doPeople(name: string, ...given: unknown[]): Promise<PeopleAnswer> {

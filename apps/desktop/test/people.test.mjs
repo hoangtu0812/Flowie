@@ -416,7 +416,7 @@ test('a reply quotes, and the quote leads to its message; what a person wrote th
    await bubble(id).getByText('Message deleted.').waitFor();
    await bubble(first).hover();
    await act(first, 'More');
-   assert.deepEqual(await pane.getByRole('menuitem').allInnerTexts(), ['Reply', 'Copy text', 'Copy link to message'], 'nothing to change in the words of others');
+   assert.deepEqual(await pane.getByRole('menuitem').allInnerTexts(), ['Reply', 'Copy text', 'Copy link to message', 'Create task…'], 'nothing to change in the words of others');
    await pane.keyboard.press('Escape');
 });
 
@@ -441,6 +441,112 @@ test('a task is found and linked, its card opens in the browser, and one out of 
    await more(sent().id, 'Copy link to message');
    await until('the link', async () => (await work.app.evaluate(() => globalThis.copied))[0] === `${fake.url}/w1/chat/group?message=${sent().id}`);
    await row('direct').click();
+});
+
+test('people, groups and messages are found, accents aside, and the message found is opened at its place', async () => {
+   const search = pane.getByRole('textbox', { name: 'Search people, groups, messages' });
+   await search.fill('tran');
+   await pane.locator('[data-found-person="binh"]').waitFor();
+   await search.fill('RELEASE room');
+   await pane.locator('[data-people-list] [data-conversation="group"]').click();
+   await page('group').waitFor();
+   // Far above what is loaded. VI: Ở xa phía trên phần đã tải.
+   await search.fill('line 5');
+   const hit = pane.locator('[data-found-message="direct-m5"]');
+   await hit.waitFor();
+   assert.equal(await hit.locator('mark').innerText(), 'line 5');
+   await hit.click();
+   await page().locator('[data-message="direct-m5"] .people-flash').waitFor();
+   await search.fill('không có gì như thế');
+   await pane.getByText('Only your own chats are searched.').waitFor();
+   await search.press('Escape');
+   await row('group').waitFor();
+});
+
+test('inside a conversation the results are gone through one by one', async () => {
+   await row('group').click();
+   for (const n of [1, 2]) fake.say('group', 'chi', `Kiểm thử lần ${n}`);
+   await pane.keyboard.press('Control+f');
+   const find = page().getByRole('textbox', { name: 'Search in this chat' });
+   await find.fill('kiem thu');
+   await page().getByText('1/2', { exact: true }).waitFor();
+   await find.press('Enter');
+   await page().getByText('2/2', { exact: true }).waitFor();
+   await page().locator('[data-message]', { hasText: 'Kiểm thử lần 1' }).locator('.people-flash').waitFor();
+   const marked = () => pane.evaluate(() => [...(CSS.highlights.get('find') ?? [])].map(String));
+   await until('the marks', async () => (await marked()).join() === 'Kiểm thử,Kiểm thử');
+   await find.press('Escape');
+   await find.waitFor({ state: 'detached' });
+   assert.deepEqual(await marked(), []);
+});
+
+test('the details of a group: who is in it, its tasks and files, its name, notices and people', async () => {
+   await page().getByRole('button', { name: 'Details', exact: true }).click();
+   const details = pane.locator('[data-people-details]');
+   const dialog = pane.getByRole('dialog');
+   await details.getByText('Members · 3').waitFor();
+   await details.getByRole('button', { name: /KV-1 Check the release/ }).waitFor();
+   await details.getByRole('button', { name: /paste\.png/ }).click();
+   await page().locator('.people-flash').getByRole('button', { name: 'View picture paste.png' }).waitFor();
+
+   for (const name of ['Launch', 'Release room']) {
+      await details.getByRole('button', { name: 'Rename' }).click();
+      await dialog.getByRole('textbox', { name: 'Group name' }).fill(name);
+      await dialog.getByRole('button', { name: 'Save' }).click();
+      await row('group').getByText(name).waitFor();
+   }
+   await details.getByRole('button', { name: 'Mute', exact: true }).click();
+   await details.getByRole('button', { name: 'Unmute', exact: true }).click();
+   await details.getByRole('button', { name: 'Mute', exact: true }).waitFor();
+   assert.equal(fake.conversations.get('group').muted, false);
+
+   await details.getByRole('button', { name: 'Add', exact: true }).click();
+   await dialog.getByText('New people can read every earlier message and file of the group.').waitFor();
+   assert.deepEqual((await dialog.getByRole('checkbox').allInnerTexts()).map((one) => one.split('\n').at(-2)), ['Vũ Giang'], 'only who is not in it');
+   await dialog.getByRole('checkbox').click();
+   await dialog.getByRole('button', { name: 'Add to the group' }).click();
+   await details.locator('[data-member="other"]').hover();
+   await details.getByRole('button', { name: 'Remove Vũ Giang from the group' }).click();
+   await details.locator('[data-member="other"]').waitFor({ state: 'detached' });
+   assert.deepEqual(fake.conversations.get('group').members, ['me', 'binh', 'chi']);
+});
+
+test('a task is made from a message once, also when the answer is lost', async () => {
+   const { id } = fake.say('group', 'chi', 'Sửa giá vận chuyển. Gấp nhé');
+   const dialog = pane.getByRole('dialog');
+   fake.site.lose = /issues$/;
+   await more(id, 'Create task…');
+   assert.equal(await dialog.getByLabel('Title').inputValue(), 'Sửa giá vận chuyển.');
+   const project = dialog.getByLabel('Project');
+   await until('the projects', async () => (await project.locator('option').count()) === 2);
+   assert.deepEqual(await project.locator('option').allInnerTexts(), ['Choose a project', 'Storefront'], 'none this person may only look at');
+   await project.selectOption('p1');
+   assert.deepEqual(await dialog.getByLabel('Assignee').locator('option').allInnerTexts(), ['Unassigned', 'Lê An', 'Phạm Chi'], 'nor a guest as assignee');
+   await dialog.getByLabel('Due').fill('2027-01-09');
+   await dialog.getByRole('button', { name: 'Create task' }).click();
+   const link = dialog.getByRole('button', { name: /^Link KV-/ });
+   await link.waitFor();
+   fake.site.lose = undefined;
+   await link.click();
+   await bubble(id).locator('[data-task-card]').getByText('Todo · Lê An · Due 9/1').waitFor();
+   assert.equal(fake.site.tasks.length, 1);
+   assert.match(fake.site.tasks[0].description, /^Phạm Chi, .*\nSửa giá vận chuyển\. Gấp nhé$/);
+});
+
+test('leaving a group asks first, and the group is gone from the list', async () => {
+   fake.add('left', 'group', ['binh', 'me'], 'To leave');
+   fake.say('left', 'binh', 'hello');
+   await row('left').click();
+   const details = pane.locator('[data-people-details]');
+   await details.getByText('Members · 2').waitFor();
+   await details.getByRole('button', { name: 'Leave group…' }).click();
+   const asked = pane.getByRole('alertdialog');
+   await asked.getByText('Leave To leave?').waitFor();
+   await asked.getByRole('button', { name: 'Leave', exact: true }).click();
+   await row('left').waitFor({ state: 'detached' });
+   assert.deepEqual(fake.conversations.get('left').members, ['binh']);
+   await row('direct').click();
+   await pane.locator('[data-people-details]').waitFor({ state: 'detached' });
 });
 
 test('many answers of a session that ran out ask for one new one, and it is on the disk first', async () => {

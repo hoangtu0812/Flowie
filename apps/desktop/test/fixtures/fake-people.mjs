@@ -19,7 +19,7 @@ export async function fakePeople() {
    const cards = (content) => [...new Set(content.match(/\bKV-\d+\b/g) ?? [])].flatMap((identifier) => (TASKS[identifier] ? { identifier, ...TASKS[identifier] } : []));
    let turn = 0;
    // `away`: 502 to everything; `gone`: the line is cut; `gate`: a promise the paths that match wait for. VI: `away`: trả 502 cho mọi thứ; `gone`: đứt đường truyền; `gate`: lời hứa mà các đường dẫn khớp phải chờ.
-   const site = { away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], workspaces: ['w1'] };
+   const site = { away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'] };
 
    const quote = (one) => (one ? { id: one.id, seq: one.seq, authorId: one.author.id, authorName: one.author.name, excerpt: one.content.slice(0, 200), filename: one.attachments[0]?.filename ?? null, deleted: !!one.deletedAt } : null);
    const person = (id) => ({ ...PEOPLE[id], avatarUrl: null });
@@ -94,9 +94,27 @@ export async function fakePeople() {
       if (line === 'GET /api/v1/users/me') return json({ ...person(me), email: 'someone@example.com' });
       if (line === 'GET /api/v1/workspaces/me') return json(site.workspaces.map((id) => ({ id: `m-${id}`, role: 'MEMBER', workspace: { id, name: 'Team', slug: id } })));
       if (line === 'POST /api/v1/auth/presence') return json({});
-      if (line === 'GET /api/v1/users') return json([...Object.keys(PEOPLE).map((id) => ({ ...person(id), title: 'Engineer', email: 'x@example.com', teams: [{ role: 'MEMBER' }] })), { id: 'bot', name: 'A bot', teams: [{ role: 'BOT' }] }]);
+      if (line === 'GET /api/v1/users') return json([...Object.keys(PEOPLE).map((id) => ({ ...person(id), title: 'Engineer', isOnline: id === 'binh', email: 'x@example.com', teams: [{ role: 'MEMBER' }] })), { id: 'bot', name: 'A bot', teams: [{ role: 'BOT' }] }]);
       const mine = [...conversations.values()].filter(({ members }) => members.includes(me));
-      if (line === 'GET /api/v1/chat/conversations') return json(mine.map((one) => view(one, me)).sort((one, other) => other.lastMessageAt.localeCompare(one.lastMessageAt)));
+      const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+      if (line === 'GET /api/v1/chat/search') {
+         const wanted = plain(url.searchParams.get('q'));
+         const only = url.searchParams.get('conversationId');
+         const messages = mine.filter(({ id }) => !only || id === only).flatMap(({ messages }) => messages).filter(({ content, deletedAt }) => !deletedAt && plain(content).includes(wanted)).sort((one, other) => other.createdAt.localeCompare(one.createdAt) || other.seq - one.seq);
+         return json({ conversations: [], messages }, { hasMore: false });
+      }
+      if (line === 'GET /api/v1/issues/options') return json({ projects: [{ id: 'p1', name: 'Storefront', teamId: 'team1' }, { id: 'p2', name: 'Only to look at', teamId: 'team2' }], members: [{ ...PEOPLE.me, teamRoles: { team1: 'MEMBER', team2: 'VIEWER' } }, { ...PEOPLE.chi, teamRoles: { team1: 'MEMBER' } }, { ...PEOPLE.binh, teamRoles: { team1: 'GUEST' } }] });
+      if (line === 'POST /api/v1/issues') {
+         const { title, assigneeId, dueDate } = JSON.parse(body);
+         const identifier = `KV-${Object.keys(TASKS).length + 20}`;
+         TASKS[identifier] = { id: `t-${identifier}`, accessible: true, title, dueDate: dueDate ? `${dueDate}T00:00:00` : null, status: { name: 'Todo', category: 'UNSTARTED', color: '#888888' }, assignee: PEOPLE[assigneeId] ?? null };
+         site.tasks.push(JSON.parse(body));
+         if (!site.lose?.test(path)) return json({ id: TASKS[identifier].id, identifier }, undefined, 201);
+         answer.writeHead(201).flushHeaders();
+         return setTimeout(() => request.socket.destroy(), 50);
+      }
+      const beside = url.searchParams.get('withUserId');
+      if (line === 'GET /api/v1/chat/conversations') return json(mine.filter(({ kind, members }) => !beside || (kind === 'group' && members.includes(beside))).map((one) => view(one, me)).sort((one, other) => other.lastMessageAt.localeCompare(one.lastMessageAt)));
       if (line === 'GET /api/v1/chat/unread') return json({ messages: mine.filter(({ muted }) => !muted).reduce((sum, one) => sum + view(one, me).unread, 0) });
       if (line === 'POST /api/v1/chat/conversations') {
          const { userIds, name } = JSON.parse(body);
@@ -115,14 +133,17 @@ export async function fakePeople() {
          if (request.method === 'DELETE') return files.delete(file), json({ id: file, deleted: true });
          return answer.writeHead(200, { 'content-type': found.mimeType, 'content-disposition': `${how === 'preview' ? 'inline' : 'attachment'}; filename="${found.filename}"` }).end(found.bytes);
       }
-      const [, message, deed] = /^\/api\/v1\/chat\/messages\/([^/]+)(\/reactions\/toggle)?$/.exec(path) ?? [];
+      const [, message, deed] = /^\/api\/v1\/chat\/messages\/([^/]+)(\/reactions\/toggle|\/issues)?$/.exec(path) ?? [];
       if (message) {
          const place = mine.find(({ messages }) => messages.some(({ id }) => id === message));
          const found = place?.messages.find(({ id }) => id === message);
          if (!found) return wrong(404);
          if (request.method === 'GET') return json(found);
          if (site.refuse) return wrong(400, site.refuse);
-         if (deed) {
+         if (deed === '/issues') {
+            const [identifier, task] = Object.entries(TASKS).find(([, { id }]) => id === JSON.parse(body).issueId);
+            found.issues = [...found.issues.filter((one) => one.identifier !== identifier), { identifier, ...task }];
+         } else if (deed) {
             const { emoji } = JSON.parse(body);
             const users = found.reactions.find((one) => one.emoji === emoji)?.userIds ?? [];
             const now = users.includes(me) ? users.filter((one) => one !== me) : [...users, me];
@@ -139,10 +160,28 @@ export async function fakePeople() {
          answer.writeHead(200).flushHeaders();
          return setTimeout(() => request.socket.destroy(), 50);
       }
-      const [, id, what] = /^\/api\/v1\/chat\/conversations\/([^/]+)(?:\/(\w+))?$/.exec(path) ?? [];
+      const [, id, what, whom] = /^\/api\/v1\/chat\/conversations\/([^/]+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(path) ?? [];
       const one = mine.find((conversation) => conversation.id === id);
       if (!one) return wrong(404, 'Chat not found.');
+      const changed = () => (tell(one, () => ({ type: 'chat.conversation.changed', conversationId: id })), json(view(one, me, true)));
+      if (!what && request.method === 'PATCH') return (one.name = JSON.parse(body).name), changed();
       if (!what) return json(view(one, me, true));
+      if (what === 'mute') return (one.muted = JSON.parse(body).muted), changed();
+      if (what === 'members') {
+         if (request.method === 'POST') JSON.parse(body).userIds.forEach((person) => ((one.read[person] = 0), one.members.push(person)));
+         else {
+            sockets.forEach((socket) => socket.person === whom && socket.send(JSON.stringify({ type: 'chat.conversation.removed', conversationId: id })));
+            one.members = one.members.filter((person) => person !== whom);
+         }
+         return changed();
+      }
+      if (what === 'issues') return json(one.messages.flatMap(({ id: messageId, issues }) => issues.map((issue) => ({ ...issue, messageId }))));
+      if (what === 'files' && request.method === 'GET') {
+         const all = one.messages.flatMap(({ id: messageId, seq, attachments, author, createdAt }) => attachments.map((file) => ({ ...file, messageId, seq, createdAt, uploadedBy: author }))).reverse();
+         const from = all.findIndex((file) => file.id === url.searchParams.get('before')) + 1;
+         const limit = Number(url.searchParams.get('limit'));
+         return json(all.slice(from, from + limit), { hasMore: all.length > from + limit });
+      }
       if (what === 'read') {
          one.read[me] = Math.max(one.read[me], JSON.parse(body).seq);
          tell(one, () => ({ type: 'chat.read', conversationId: id, userId: me, seq: one.read[me] }));
