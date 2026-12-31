@@ -4,10 +4,12 @@
 // VI: mất, và các phiên agent của máy cùng cách làm tiếp từng phiên.
 import { stat } from 'node:fs/promises';
 import { basename, parse, resolve } from 'node:path';
+import { desksOfRepos } from '../ai-ui/project-desks';
 import type { HistorySession } from '../ai/session-history';
-import { DESK, type ChatRecord } from '../ai/types';
+import { DESK, type ChatRecord, type Repo, type WorkspaceSession } from '../ai/types';
+import { isAsleep } from '../ai/wsl-program';
 import { plain as folded } from './phone';
-import type { PhoneSaid, PhoneSession } from './protocol';
+import type { OverviewWorktree, PhoneProject, PhoneSaid, PhoneSession } from './protocol';
 
 const MOST_READ = 20_000;
 const WIDE = 200;
@@ -72,7 +74,8 @@ export class GoneFolders {
 
    constructor(
       private readonly changed: () => void,
-      private readonly there = (path: string) => stat(path).then(() => true, (cause: NodeJS.ErrnoException) => cause.code !== 'ENOENT' && cause.code !== 'ENOTDIR')
+      // One inside a Linux that is off is taken to be there: a look at it would start that Linux. VI: Thư mục trong bản Linux đang tắt được coi là còn: nhìn vào nó sẽ làm Linux đó bật lên.
+      private readonly there = async (path: string) => (await isAsleep(path)) || stat(path).then(() => true, (cause: NodeJS.ErrnoException) => cause.code !== 'ENOENT' && cause.code !== 'ENOTDIR')
    ) {}
 
    has(path: string) {
@@ -97,6 +100,41 @@ export class GoneFolders {
       );
       if (changed) this.changed();
    }
+}
+
+// ---- Projects. VI: Dự án.
+
+type Desks = NonNullable<WorkspaceSession['desks']>;
+
+// The tiles and the tile in front of a worktree, for a phone that shows a desk for each: those of its own tabs at the desk of its project.
+// `desks` of a window from before that has a desk for each worktree.
+// VI: Các ô và ô ở trước của một worktree, cho điện thoại hiện mỗi worktree một bàn: lấy phần của các tab thuộc nó ở bàn của dự án. `desks` do cửa
+// VI: sổ bản trước ghi thì mỗi worktree có một bàn.
+export function tilesOf(desks: Desks | undefined, desk: string, worktreeId: string, tabs: { id: string }[]): Pick<OverviewWorktree, 'tiles' | 'front'> {
+   const shown = desks?.[worktreeId] ?? desks?.[desk];
+   const own = (id: string) => tabs.some((tab) => tab.id === id);
+   return { tiles: shown?.tiles.filter(own), front: shown && own(shown.front) ? shown.front : undefined };
+}
+
+// The desks as this computer has them (`HomeView.projects`): the shared one, then one for each project. Only tabs the phone is told of are named.
+// VI: Các bàn đúng như trên máy tính (`HomeView.projects`): Bàn chung, rồi mỗi dự án một bàn. Chỉ nêu những tab mà điện thoại được biết.
+export function phoneProjects(repos: Pick<Repo, 'id' | 'path' | 'project' | 'displayName'>[], desks: Desks | undefined, worktrees: OverviewWorktree[]): PhoneProject[] {
+   const deskOf = desksOfRepos(repos);
+   const known = new Set(worktrees.flatMap(({ tabs }) => tabs.map(({ id }) => id)));
+   const at = (id: string) => (id === DESK ? DESK : deskOf[id.split('::')[0]!]);
+   return [DESK, ...new Set(Object.values(deskOf))].map((id) => {
+      const lead = repos.find((repo) => id === `${repo.id}::${repo.path}`);
+      const own = repos.filter((repo) => deskOf[repo.id] === id).toSorted((one, other) => Number(other === lead) - Number(one === lead));
+      const { tiles = [], front, tabs = worktrees.filter((one) => at(one.id) === id).flatMap((one) => one.tabs.map((tab) => tab.id)) } = desks?.[id] ?? {};
+      return {
+         id,
+         name: lead?.displayName ?? 'Desk',
+         repos: own.map((repo) => ({ id: repo.id, name: repo.displayName, main: `${repo.id}::${repo.path}` })),
+         tabs: tabs.filter((tab) => known.has(tab)),
+         tiles: tiles.filter((tab) => known.has(tab)),
+         ...(front && known.has(front) && { front }),
+      };
+   });
 }
 
 // ---- Agent sessions. VI: Phiên agent.

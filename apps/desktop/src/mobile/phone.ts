@@ -5,6 +5,7 @@
 // VI: liệt kê và đọc file của worktree mà không ra ngoài, mở và đóng tab, và tạo, sửa, chạy hoặc xoá automation, không bao giờ
 // VI: đổi quyền của nó.
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, isValidBranchName, Problem } from '../ai/git';
@@ -17,6 +18,7 @@ import { hostingOf, mergePullRequest, pipelineLog, pipelinesOf, pipelineSteps, p
 import { openDiff } from '../ai/patch';
 import { searchFiles } from '../ai/search';
 import { graphOf } from '../ai-ui/graph';
+import { desksOfRepos } from '../ai-ui/project-desks';
 import { commit, push, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
 import { unplaced } from './server';
 import type { ChatTask, ProcessList, ProcessRow, Repo } from '../ai/types';
@@ -365,12 +367,17 @@ export async function phoneMerge(root: string, branch: unknown, head: unknown, h
    });
 }
 
-// The repositories whose runs a worktree's Checks page shows: its own, then those linked to the same Flowie project (DTD-2306).
-// VI: Các repository mà trang Checks của một worktree hiện lượt chạy: của chính nó, rồi những repo liên kết với cùng dự án Flowie (DTD-2306).
-export function reposBeside<One extends Pick<Repo, 'id'> & { kind?: string; flowie?: Pick<NonNullable<Repo['flowie']>, 'address' | 'projectId'> }>(repos: One[], own: string): One[] {
+// The repositories whose runs a worktree's Checks page shows: its own, then the others of its project, then those linked to the same Flowie
+// project (DTD-2306), which is no reason to share a desk.
+// VI: Các repository mà trang Checks của một worktree hiện lượt chạy: của chính nó, rồi các repo khác trong dự án, rồi những repo liên kết với cùng
+// VI: dự án Flowie (DTD-2306); chỉ liên kết thôi thì không dùng chung bàn.
+export function reposBeside<One extends Pick<Repo, 'id' | 'path' | 'project'> & { kind?: string; flowie?: Pick<NonNullable<Repo['flowie']>, 'address' | 'projectId'> }>(repos: One[], own: string): One[] {
    const mine = repos.find(({ id }) => id === own);
    const { address, projectId } = mine?.flowie ?? {};
-   return [...(mine ? [mine] : []), ...repos.filter(({ id, kind, flowie }) => id !== own && kind === 'git' && !!projectId && flowie?.projectId === projectId && flowie.address === address)];
+   const desks = desksOfRepos(repos);
+   const others = repos.filter(({ id, kind }) => id !== own && kind === 'git');
+   const grouped = others.filter(({ id }) => desks[id] === desks[own]);
+   return [...(mine ? [mine] : []), ...grouped, ...others.filter((one) => !grouped.includes(one) && !!projectId && one.flowie?.projectId === projectId && one.flowie.address === address)];
 }
 
 const MOST_RUNS = 200;
@@ -501,6 +508,10 @@ export type TabHost = {
 
 export const needApp = (host: Pick<TabHost, 'attached'>) => {
    if (!host.attached()) throw new Problem('Hãy mở Flowie trên máy tính để làm việc này.', 'Open Flowie on the computer to do this.');
+};
+
+export const needFolder = (folder: string) => {
+   if (!existsSync(folder)) throw new Problem('Thư mục của worktree này không còn trên máy tính. Hãy chọn nơi khác để làm việc.', 'The folder of this worktree is no longer on the computer. Choose another place to work.');
 };
 
 export async function phoneOpenTab(host: TabHost, place: unknown, kind: unknown) {

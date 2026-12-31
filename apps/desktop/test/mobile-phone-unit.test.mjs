@@ -558,10 +558,10 @@ test('a phone gets each program with its session, how long it has run, and no co
    assert.equal(now - sent.rows[7].forMs, 134112633040000000 / 10_000 - 11_644_473_600_000);
 });
 
-test('the runs of a worktree stand beside those of the repositories in the same Flowie project only', () => {
+test('the runs of a worktree stand beside those of the repositories in its project and in the same Flowie project', () => {
    const { reposBeside } = require('../dist/mobile/phone.js');
-   const repo = (id, projectId, more) => ({ id, kind: 'git', ...(projectId && { flowie: { address: 'https://flowie.example', projectId } }), ...more });
-   const repos = [repo('api', 'shop'), repo('web', 'shop'), repo('docs'), repo('other', 'bank'), repo('notes', 'shop', { kind: 'folder' }), repo('far', 'shop', { flowie: { address: 'https://else.example', projectId: 'shop' } }), repo('loose')];
+   const repo = (id, projectId, more) => ({ id, path: `/${id}`, kind: 'git', ...(projectId && { flowie: { address: 'https://flowie.example', projectId } }), ...more });
+   const repos = [repo('api', 'shop'), repo('web', 'shop'), repo('docs'), repo('other', 'bank'), repo('notes', 'shop', { kind: 'folder' }), repo('far', 'shop', { flowie: { address: 'https://else.example', projectId: 'shop' } }), repo('loose'), repo('guide', undefined, { project: 'web' })];
    const beside = (id) => reposBeside(repos, id).map((one) => one.id);
-   assert.deepEqual([beside('web'), beside('docs'), beside('gone')], [['web', 'api'], ['docs'], []]);
+   assert.deepEqual([beside('web'), beside('guide'), beside('docs'), beside('gone')], [['web', 'guide', 'api'], ['guide', 'web'], ['docs'], []]);
 });
