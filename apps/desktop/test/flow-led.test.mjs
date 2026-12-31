@@ -82,8 +82,10 @@ test('a bot asks, the PM answers it, and a job closed in the middle goes on with
    const { id, worktreeId } = await job();
    assert.notEqual(worktreeId, work.worktreeId);
 
+   // As in flow.test.mjs: a daemon ended by force before this file is there cannot open its key again. VI: Như trong flow.test.mjs: daemon bị tắt cưỡng bức trước khi có file này thì không mở lại được khoá của nó.
+   if (process.platform === 'win32') await until('the system key is on the disk', async () => /os_crypt/.test(await readFile(join(work.profile, 'daemon', 'Local State'), 'utf8').catch(() => '')), 60_000);
+   const { pid } = await daemonInfo(work.profile);
    await work.reopen(async () => {
-      const { pid } = await daemonInfo(work.profile);
       process.kill(pid);
       await until('the daemon is gone', () => {
          try {
@@ -93,6 +95,8 @@ test('a bot asks, the PM answers it, and a job closed in the middle goes on with
          }
       });
    });
+   // The file still names the one that is gone until the new one is up. VI: File vẫn ghi daemon đã mất cho tới khi daemon mới lên.
+   await until('a new daemon', async () => (await daemonInfo(work.profile)).pid !== pid, 60_000);
    // Paused only once it goes on again. VI: Chỉ tạm dừng khi nó đã làm tiếp.
    const bot = async () => (await call('orch.workers'))[0];
    await until('the bot goes on', async () => (await call('chat.open', (await bot()).chatId, worktreeId, 'claude')).records.some(({ text }) => /Flowie was closed while you worked/.test(text ?? '')), 60_000);
