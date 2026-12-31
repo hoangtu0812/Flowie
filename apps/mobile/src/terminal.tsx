@@ -13,7 +13,7 @@
 // VI: Ô bên dưới là chỗ gõ duy nhất: chữ được gửi khi Enter, hoặc từng chữ ngay khi bật Trực tiếp (DTD-2140).
 import * as Clipboard from 'expo-clipboard';
 import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, PanResponder, PixelRatio, Platform, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
+import { PanResponder, PixelRatio, Platform, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
@@ -24,6 +24,7 @@ import { Covered, mayMove, OPEN_MS } from './motion';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
 import { Pressable } from './press';
+import { question } from './question';
 import { ChatPicker } from './share';
 import { call, changeDraft, clearCommands, hostName, listen, navigate, rememberCommand, resynced, setSettings, toast, useSide, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
@@ -384,7 +385,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       const lines = words.replace(/[\r\n]+$/, '').split(/\r\n|\r|\n/);
       if (!words) return toast(t('Nothing to paste.'));
       if (lines.length === 1) return add(lines[0]);
-      Alert.alert(t('Paste {0} lines?', lines.length), t('The terminal may run each line as it arrives.'), [
+      question(t('Paste {0} lines?', lines.length), t('The terminal may run each line as it arrives.'), [
          { text: t('Cancel'), style: 'cancel' },
          { text: t('Paste'), onPress: () => {
             run(`window.paste(${JSON.stringify(words)})`);
