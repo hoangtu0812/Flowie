@@ -578,6 +578,7 @@ function serve(home: string, appKey: string, pipe: string) {
    let deskOfRepo: Record<string, string> = {};
    // What was read last, kept while a read fails (as orchestrationSettings does), and why it failed, told once. VI: Lần đọc gần nhất, giữ khi đọc bị lỗi (như orchestrationSettings), và lý do lỗi, chỉ ghi một lần.
    let lastSaved: Saved = {};
+   console.error('PROBE daemon up', Date.now());
    let unread = '';
    const automations: Automations = new Automations(
       join(home, 'automations.json'),

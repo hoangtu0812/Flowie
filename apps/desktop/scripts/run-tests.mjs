@@ -130,6 +130,8 @@ if (existsSync(hangs)) {
    for (const line of readFileSync(hangs, 'utf8').split('\n').filter(Boolean)) lines.push(`- ${line}`);
 }
 const summary = lines.join('\n');
+const probe = join(evidence, 'probe.log');
+console.log(existsSync(probe) ? readFileSync(probe, 'utf8') : 'PROBELOG missing');
 console.log(`\n${summary}`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
 for (const [file, names] of flaky) console.log(`::warning title=Flaky desktop test::${name(file)}: ${[...names].join('; ')}`);
