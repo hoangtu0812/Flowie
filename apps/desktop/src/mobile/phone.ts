@@ -568,6 +568,7 @@ export async function phoneNewWorktree(
       bases(): Promise<PhoneBranches>;
       create(request: { name: string; branch?: string; base?: string; start?: string; fresh?: boolean; again?: boolean }): Promise<Made>;
       head(): Promise<string>;
+      branch(): Promise<string>;
       ready(made: Made): Promise<void>;
       message(chatId: string, text: string): Promise<unknown>;
    },
@@ -600,9 +601,10 @@ export async function phoneNewWorktree(
       throw new Problem(`Tên nhánh không hợp lệ: ${branch.slice(0, 80)}`, `Not a valid branch name: ${branch.slice(0, 80)}`);
    }
    if (here === true) {
-      const made = await host.create({ name: branch, branch, start: await host.head() });
+      const [at, from] = await Promise.all([host.head(), host.branch()]);
+      const made = await host.create({ name: branch, branch, start: at });
       await host.ready(made);
-      return { worktreeId: made.id, branch: made.branch };
+      return { worktreeId: made.id, branch: made.branch, made: { branch: made.branch, at, from } };
    }
    if (again === true) {
       if (!(await host.bases()).names.includes(branch)) throw new Problem(`Không còn nhánh ${branch}.`, `The branch ${branch} is gone.`);

@@ -12,7 +12,7 @@ import { LostAnswer } from './link';
 import { DESK, groupOf, isBranchName, problemText, repoOf, rowsOf, tabTitle, whereAt, wordsBranch } from './places';
 import { useDesks } from './desks';
 import { Pressable } from './press';
-import type { PhoneBranches, PhoneMisfit, PhoneMoveDone, PhoneMoveFile, PhoneMoveLook, PhoneMovePlace, PhoneNewWorktree } from './protocol';
+import type { PhoneBranches, PhoneMadeBranch, PhoneMisfit, PhoneMoveDone, PhoneMoveFile, PhoneMoveLook, PhoneMovePlace, PhoneNewWorktree } from './protocol';
 import { call, callOnce, navigate, newOnce, openTab, refresh, toast, useStore } from './store';
 import { Text, TextInput } from './text';
 import { MONO, useColors } from './theme';
@@ -22,11 +22,11 @@ import { many, t } from './words';
 // What a chat says of its place. `stuck.said` has both languages, one a line, Vietnamese first; `held`: the computer is still putting a move
 // back, and nothing else can be done until it has. VI: Chat cho biết gì về nơi nó làm. `stuck.said` có hai ngôn ngữ, mỗi thứ một dòng, tiếng Việt
 // VI: trước; `held`: máy tính còn đang trả lại một lần chuyển, và chưa làm được gì khác cho tới khi xong.
-export type MoveState = { worktreeId?: string; busy?: boolean; next?: { to: string }; stuck?: { to: string; files?: PhoneMisfit[]; said?: string; held?: true }; moving?: true };
+export type MoveState = { worktreeId?: string; busy?: boolean; next?: { to: string }; stuck?: { to: string; made?: PhoneMadeBranch; files?: PhoneMisfit[]; said?: string; held?: true }; moving?: true };
 export type MovedNote = { from: string; to: string; keep: 'take' | 'commit' | 'leave'; count: number; files?: string[]; back?: true };
-// A worktree there is, or without `id` a branch to make first from where the chat is now. VI: Một worktree đang có, hoặc khi không có `id` là một nhánh
-// VI: sẽ tạo trước từ chỗ chat đang làm.
-type Target = { id?: string; branch: string };
+// A worktree there is, or without `id` a branch to make first from where the chat is now; `made` when it was made for this very move. VI: Một worktree
+// VI: đang có, hoặc khi không có `id` là một nhánh sẽ tạo trước từ chỗ chat đang làm; `made` khi nó được tạo cho chính lần chuyển này.
+type Target = { id?: string; branch: string; made?: PhoneMadeBranch };
 type Asked = { count: number; to?: Target; misfits?: PhoneMisfit[] };
 
 const UNDO_MS = 12_000;
@@ -88,7 +88,7 @@ export function useMove({ hostId, chatId, worktreeId, title, before, near }: { h
          bad
          buttons={
             <>
-               <Button {...small} variant="primary" label={t('Choose again')} onPress={() => ask({ id: stuck.to, branch: branchAt(stuck.to) }, stuck.files)} />
+               <Button {...small} variant="primary" label={t('Choose again')} onPress={() => ask({ id: stuck.to, branch: branchAt(stuck.to), made: stuck.made }, stuck.files)} />
                <Button {...small} variant="secondary" label={t('Stay on this branch')} onPress={() => act('chat.moveCancel')} />
             </>
          }
@@ -324,14 +324,14 @@ function MoveSheet({ hostId, chatId, title, at, here, pr, isMain, gone, next, as
             // Made before anything of the chat changes, and it is the place from then on: asking again makes no second one.
             // VI: Được tạo trước khi chat có gì thay đổi, và từ đó chính là nơi chuyển tới: hỏi lại không tạo thêm nhánh nữa.
             const made = await sure<PhoneNewWorktree>('mobile.newWorktree', at, { branch: place.branch, here: true });
-            place = { id: made.worktreeId, branch: made.branch };
+            place = { id: made.worktreeId, branch: made.branch, made: made.made };
             setTo((shown) => shown && place);
             refresh(hostId, 0);
          }
-         const done = await sure<PhoneMoveDone>('chat.move', chatId, { to: place.id, ...how, seen: found.files.map(({ path }) => path), message: title }, stop);
+         const done = await sure<PhoneMoveDone>('chat.move', chatId, { to: place.id, ...how, made: place.made, seen: found.files.map(({ path }) => path), message: title }, stop);
          if (done.misfits?.length) return setBad(done.misfits);
          close();
-         if (done.waits) toast(t('The chat moves to {0} when this turn ends.', place.branch));
+         if (done.waits) toast(found.behind ? t('The chat moves to {0} when the work in the background ends.', place.branch) : t('The chat moves to {0} when this turn ends.', place.branch));
       } catch (cause) {
          setProblem(cause instanceof LostAnswer ? t('The connection dropped. See which branch is under the chat’s name before you try again.') : problemText(cause));
       } finally {
@@ -390,9 +390,9 @@ function MoveSheet({ hostId, chatId, title, at, here, pr, isMain, gone, next, as
                )}
                {look.busy && (
                   <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
-                     <Words>{t('The agent is in the middle of a turn')}</Words>
-                     <Choice on={!now} press={() => setNow(false)} title={t('Move when this turn ends')} about={t('It finishes on {0}. The branch under the chat’s name says where it goes next.', here)} />
-                     <Choice on={now} press={() => setNow(true)} title={t('Stop this turn and move now')} about={t('What it is doing stops; files already changed are kept.')} />
+                     <Words>{look.behind ? t('The agent still has work running in the background') : t('The agent is in the middle of a turn')}</Words>
+                     <Choice on={!now} press={() => setNow(false)} title={look.behind ? t('Move when that work ends') : t('Move when this turn ends')} about={t('It finishes on {0}. The branch under the chat’s name says where it goes next.', here)} />
+                     <Choice on={now} press={() => setNow(true)} title={look.behind ? t('Stop that work and move now') : t('Stop this turn and move now')} about={t('What it is doing stops; files already changed are kept.')} />
                   </View>
                )}
                {!!all.length && (

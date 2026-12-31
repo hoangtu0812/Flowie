@@ -36,6 +36,7 @@ import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
 import { Chats, type ChatChange, type ChatRules } from './ai/chat';
 import { ChatMoves } from './ai/chat-move';
+import { placesOf as placesOfChats } from './ai/chat-place';
 import { defaultBaseRef, git, listWorktrees, needFolder, Problem, samePath } from './ai/git';
 import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
@@ -1195,21 +1196,28 @@ function serve(home: string, appKey: string, pipe: string) {
    // for a phone that groups by project: it is told of such a folder that is gone too, which another phone would offer as a place to work.
    // VI: Worktree chính của mọi dự án luôn có mặt, cả khi không mở gì ở đó, vì việc mới mặc định làm ở đó (DTD-2400). `projects` dành cho điện thoại
    // VI: gom theo dự án: nó được biết cả khi thư mục đó đã mất, còn điện thoại khác thì sẽ mời làm việc ở đó.
-   // A chat that moved stands where it works now, though the window has not said so yet or is closed (DTD-2403). VI: Chat đã chuyển thì đứng ở nơi nó
-   // VI: đang làm, dù cửa sổ chưa kịp báo hoặc đang đóng (DTD-2403).
+   // A chat that moved stands where it works now, though the window has not said so yet or is closed (DTD-2403). Of one not open here only its
+   // journal knows; those are read before a phone gets its home. VI: Chat đã chuyển thì đứng ở nơi nó đang làm, dù cửa sổ chưa kịp báo hoặc đang đóng
+   // VI: (DTD-2403). Chat chưa mở ở đây thì chỉ journal của nó biết; các journal đó được đọc trước khi điện thoại nhận trang chính.
+   let resting: Record<string, string> = {};
    const tabsOf = ({ repos = [], session }: Saved) => {
       const placed: WorkspaceSession['tabsByWorktree'] = {};
       for (const [saved, tabs] of Object.entries(session?.tabsByWorktree ?? {})) {
          placed[saved] ??= [];
          for (const tab of tabs) {
-            const now = tab.chatId && saved !== DESK ? chats.stateOf(tab.chatId)?.worktreeId : undefined;
+            const now = tab.chatId && saved !== DESK ? (chats.stateOf(tab.chatId)?.worktreeId ?? resting[tab.chatId]) : undefined;
             (placed[now && repos.some(({ id }) => id === now.split('::')[0]) ? now : saved] ??= []).push(tab);
          }
       }
       return placed;
    };
    const placesOf = (saved: Saved) => [...new Set([...Object.keys(tabsOf(saved)), ...(saved.repos ?? []).map(({ id, path }) => `${id}::${path}`)])];
-   const lookForGone = () => gone.look(placesOf(savedWorkspace()).filter((id) => id !== DESK).map(pathOf));
+   const lookAtPlaces = async () => {
+      const saved = savedWorkspace();
+      const closed = Object.values(saved.session?.tabsByWorktree ?? {}).flatMap((tabs) => tabs.flatMap(({ chatId }) => (chatId && !chats.stateOf(chatId) ? [chatId] : [])));
+      resting = await placesOfChats(closed.map((id) => ({ id, file: join(home, 'ai-chats', `${id}.json`) })));
+      await gone.look(placesOf(saved).filter((id) => id !== DESK).map(pathOf));
+   };
    const overview = (desks = false, projects = false): OverviewWorktree[] => {
       const saved = savedWorkspace();
       const live = new Map(ptys.list().map((pty) => [pty.id, pty]));
@@ -1817,7 +1825,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'mobile.home') {
             const asked = (args[1] ?? {}) as { desks?: unknown; flows?: unknown; projects?: unknown; fresh?: unknown };
             if (asked.fresh === true) void pulls.refresh();
-            await lookForGone();
+            await lookAtPlaces();
             return homeView(asked.desks === true, asked.flows === true, asked.projects === true);
          }
          if (method === 'mobile.sessions') return phoneSessions(await reader.list(), await sessionPlaces(), String(args[0] ?? '').slice(0, 200));
@@ -1957,7 +1965,7 @@ function serve(home: string, appKey: string, pipe: string) {
                   const failed = orchestration.setupOf(chats.stateOf(chatId)?.worktreeId ?? '');
                   return chats.message(chatId, failed?.state === 'failed' ? `${text}\n\n(This worktree may not be ready to work in. ${failed.why ?? ''})` : text, [], false, taskIdIn(text));
                };
-               return phoneNewWorktree({ ...tabHost, bases, create, head: () => git(root, 'rev-parse', 'HEAD'), ready, message }, args[1]);
+               return phoneNewWorktree({ ...tabHost, bases, create, head: () => git(root, 'rev-parse', 'HEAD'), branch: () => git(root, 'branch', '--show-current'), ready, message }, args[1]);
             }
             if (method === 'mobile.commits') return phoneCommits(root, args[1]);
             if (method === 'mobile.commitDetails') return phoneCommitDetails(root, String(args[1] ?? ''));

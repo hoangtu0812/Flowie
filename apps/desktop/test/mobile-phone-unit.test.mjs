@@ -515,6 +515,7 @@ test('a branch for a new chat or for a chat that moves is made by the computer, 
       startTerminal: async () => 'pty',
       tell: () => {},
       head: async () => 'abc123',
+      branch: async () => 'main',
       bases: async () => ({ names: ['main', 'me/lost'] }),
       create: async (request) => (steps.push(request), { id: 'r::/new', path: '/new', branch: request.branch ?? 'me/price', setup: 'running' }),
       ready: async ({ setup }) => (await new Promise((resolve) => setTimeout(resolve, 5)), void steps.push('ready ' + setup)),
@@ -532,7 +533,7 @@ test('a branch for a new chat or for a chat that moves is made by the computer, 
    const unsent = await phoneNewWorktree({ ...host, message: () => Promise.reject(Object.assign(new Error('No.'), { vi: 'Không.' })) }, { name: 'x', kind: 'claude', message: 'Do it' });
    assert.deepEqual(unsent.unsent, { en: 'No.', vi: 'Không.' });
    took();
-   assert.deepEqual(await phoneNewWorktree(host, { branch: 'kv-1', here: true }), { worktreeId: 'r::/new', branch: 'kv-1' });
+   assert.deepEqual(await phoneNewWorktree(host, { branch: 'kv-1', here: true }), { worktreeId: 'r::/new', branch: 'kv-1', made: { branch: 'kv-1', at: 'abc123', from: 'main' } });
    assert.deepEqual(took(), [{ name: 'kv-1', branch: 'kv-1', start: 'abc123' }, 'ready running'], 'nothing opens there');
    assert.deepEqual(await phoneNewWorktree(host, { branch: 'me/lost', again: true }), { worktreeId: 'r::/new', branch: 'me/lost' });
    assert.deepEqual(took(), [{ name: 'lost', branch: 'me/lost', again: true }, 'ready running'], 'a branch there is gets its folder again');
