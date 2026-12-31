@@ -188,7 +188,7 @@ test('the first yes of a project also says how commands run, by one of two butto
    await alone.waitFor();
    assert.equal(await button('Go ahead', card('plan-152')).count(), 0);
    assert.equal(await alone.getAttribute('class'), await each.getAttribute('class'), 'neither is chosen for the person');
-   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /commands alone: Automatic, asking each: Edit files/);
+   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Claude Code · changes files in its own branch; runs commands the way you choose below/);
    assert.match(await card('plan-152').locator('[data-plan-step="rc"]').innerText(), /Codex · Read only/, 'a bot that runs no code has one access');
    await card('plan-152').getByText(/protect the main branch on GitHub or Azure DevOps/).waitFor();
    await alone.click();
@@ -200,10 +200,11 @@ test('the first yes of a project also says how commands run, by one of two butto
    assert.equal(await card('plan-152').getByText(/Codex asks before/).count(), 0);
    await put(ROOMS.chooseCodex, JOURNAL.slice(0, 3));
    await card('plan-152').getByText('If each command is asked, Codex asks before it changes files or reaches the network. Commands that only read run by themselves in a locked sandbox.').waitFor();
-   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Codex · commands alone: Edit files, asking each: Ask first/);
+   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Codex · runs commands the way you choose below; if it has to ask, it asks before changing files too/);
    assert.equal(await card('plan-152').getByText(/still asks before each command/).count(), 0);
    await put(ROOMS.chooseAsks, JOURNAL.slice(0, 3));
    await card('plan-152').getByText(/^Antigravity still asks before each command/).waitFor();
+   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Antigravity · changes files in its own branch; still asks before each command/);
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
    await button('Go ahead', card('plan-152')).waitFor();
    assert.equal(await alone.count(), 0, 'it is asked once only');
@@ -232,7 +233,8 @@ test('the thread has what the bots said and the chart, and Escape gives the keyb
    await side().locator('[data-pm-now]').getByText(/Code review: reading the cancelling again/).waitFor();
    assert.equal(await side().getByText('Coder', { exact: true }).count(), 0, 'the bots go by the same names as in the strip');
    await side().getByRole('tab', { name: 'Chart' }).click();
-   await side().locator('[data-step="rc"][data-state="run"]').waitFor();
+   await side().locator('[data-step="rc"][data-state="run"]').getByText('reading the cancelling again').waitFor();
+   assert.deepEqual(await side().locator('[data-step]').evaluateAll((all) => all.map(({ dataset }) => `${dataset.step} ${dataset.state}`)), ['c1 done', 'rc run', 'g1 idle', 'dep idle']);
    await side().getByRole('tab', { name: 'Messages' }).click();
    await button('Stop', side()).click();
    assert.deepEqual(await told('pm.pause'), [work.worktreeId, 'job-131']);
@@ -242,6 +244,36 @@ test('the thread has what the bots said and the chart, and Escape gives the keyb
    await work.pane.keyboard.press('Escape');
    await until('the thread is closed', async () => (await side().count()) === 0);
    await until('the keyboard is back on its line', () => line.evaluate((node) => node === document.activeElement));
+});
+
+// Two coders side by side, two checks that wait for one of them each, and a review that sent the work back once.
+// VI: Hai bot code chạy cùng lúc, hai bước kiểm mà mỗi bước chờ một bot, và một lần review trả việc về.
+const branching = () => {
+   const [, job] = ROOMS.working.jobs;
+   const base = runOf(job);
+   const step = (id, kind, name, state, more) => ({ id, kind, name: w(name, name), state, icon: 'code', agent: 'claude', access: 'edit', what: '', ...more });
+   const steps = [step('ba', 'ba', 'BA', 'done'), step('c1', 'code', 'Code', 'run', { chatId: 'code-chat', worktreeId: work.worktreeId }), step('c2', 'code', 'Code 2', 'done'), step('rc', 'rc', 'Review', 'idle'), step('test', 'test', 'Test', 'done'), step('g1', 'gate', 'You approve', 'idle')];
+   const link = (a, b) => ({ id: `${a}-${b}`, a, b, kind: 'ok' });
+   const links = [link('ba', 'c1'), link('ba', 'c2'), link('c1', 'rc'), link('c2', 'test'), link('rc', 'g1'), link('test', 'g1'), { id: 'back', a: 'rc', b: 'c1', kind: 'fail', round: 2, rounds: 3, active: true, to: 'c1' }];
+   const now = { ...job, steps: steps.map(({ id, kind, name, state }) => ({ id, role: id === 'c2' ? 'code-2' : id === 'c1' ? 'code' : kind, kind, name, state })), now: { step: 'c1', role: 'code', words: w('Đang sửa lỗi review tìm ra', 'Putting right what the review found'), since: job.startedAt } };
+   const log = [...logOf(job), { n: 9, at: job.startedAt + 300_000, kind: 'report', step: 'rc', verdict: 'fail', text: 'Đơn đúng 5 kg bị tính thêm 4.000 đ.' }];
+   return [{ ...ROOMS.working, jobs: [now] }, JOURNAL.slice(0, 2), { runs: [{ ...base, steps, links }], logs: { [job.id]: log } }];
+};
+
+test('the chart tells steps side by side, whom a step waits for and work that was sent back', async () => {
+   await put(...branching());
+   await jobs().first().getByRole('button').first().click();
+   await side().getByRole('tab', { name: 'Chart' }).click();
+   const step = (id) => side().locator(`[data-step="${id}"]`);
+   await step('rc').getByText('sent back', { exact: true }).waitFor();
+   assert.deepEqual(await side().locator('[data-step]').evaluateAll((all) => all.map(({ dataset }) => `${dataset.step} ${'beside' in dataset}`)), ['ba false', 'c1 true', 'c2 true', 'rc true', 'test true', 'g1 false']);
+   assert.match(await step('rc').innerText(), /after Code · Đơn đúng 5 kg/);
+   assert.match(await step('test').innerText(), /after Code 2 · /);
+   assert.doesNotMatch(await step('g1').innerText(), /after/, 'it waits for all just above it, as the line says');
+   assert.match(await step('c1').innerText(), /putting right what the review found/);
+   await side().getByText('Review sent it back to Code once. This is round 2 of at most 3.', { exact: true }).waitFor();
+   assert.equal(await step('ba').getByRole('button').count(), 0, 'nothing to open');
+   await side().getByRole('button', { name: 'Close' }).click();
 });
 
 test('a paused job goes on, or is given up after a question', async () => {
@@ -331,6 +363,17 @@ test('a step that stopped twice asks with the choices of the app', async () => {
 });
 
 test('questions are answered by their buttons, and a PM out of usage changes agent', async () => {
+   await put(ROOMS.trouble);
+   const about = (job) => room().locator(`[data-ask-job="${job}"]`);
+   assert.equal(await about('job-140').innerText(), 'KV-140 stands still: no usage left.');
+   assert.equal(await about('job-147').innerText(), 'KV-147 needs a decision from you.');
+   await about('job-147').getByRole('button', { name: 'KV-147' }).click();
+   await side().getByText('Trang đơn hàng mở chậm').first().waitFor();
+   await side().getByRole('button', { name: 'Close' }).click();
+   // A job without a number goes by its title. VI: Việc không có mã thì gọi bằng tên.
+   const [, other] = ROOMS.trouble.jobs;
+   await put({ ...ROOMS.trouble, jobs: [ROOMS.trouble.jobs[0], { ...other, task: { title: other.task.title } }] });
+   await until('it is called by its title', async () => (await about('job-147').innerText()) === 'Trang đơn hàng mở chậm needs a decision from you.');
    await put(ROOMS.trouble);
    await button('Answer KV-147').click();
    await button('One more round for Code', card('ask-3')).click();
@@ -509,6 +552,9 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await take('5-luong');
       await side().getByRole('tab').nth(1).click();
       await take('5-so-do');
+      await put(...branching());
+      await take('10-so-do');
+      await put(ROOMS.working, JOURNAL.slice(0, 7), run(second));
       await side().getByRole('tab').first().click();
       await contentSize(work.app, pane, 620, 900);
       await take('5-hep-luong');
@@ -525,4 +571,15 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await take('8-bot-xin-lenh');
       await pane.keyboard.press('Escape');
    }
+});
+
+// Last, as it puts another tile beside the room. VI: Đứng cuối vì nó đặt thêm một ô cạnh phòng.
+test('a press on a step that has begun opens its session beside the room', async () => {
+   await put(...branching());
+   await jobs().first().getByRole('button').first().click();
+   await side().getByRole('tab').nth(1).click();
+   assert.equal(await work.pane.locator('[data-tile][data-tab-kind="agent-session"]:visible').count(), 0);
+   await side().locator('[data-step="c1"]').getByRole('button').click();
+   await work.pane.locator('[data-tile][data-tab-kind="agent-session"]:visible').waitFor();
+   assert.equal(await room().count(), 1, 'the room stays');
 });

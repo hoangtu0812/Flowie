@@ -84,16 +84,17 @@ export function tallyOf(rooms: RoomNow[]) {
    const live = rooms.flatMap(liveIn);
    return { all: live.length, run: live.filter((job) => job.state === 'run' && !job.waits).length, wait: live.filter(needsYou).length };
 }
+// What is zero is left out. VI: Phần nào bằng không thì bỏ.
 export function countsOf(...rooms: RoomNow[]): Words {
    const { all, run, wait } = tallyOf(rooms);
    if (!all) return { vi: 'đang rảnh', en: 'free' };
    return {
-      vi: [`${all} việc`, `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
-      en: [`${all} ${all === 1 ? 'job' : 'jobs'}`, `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
+      vi: [`${all} việc`, run && `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
+      en: [`${all} ${all === 1 ? 'job' : 'jobs'}`, run && `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
    };
 }
 
-const low = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+export const low = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 export const nameOfTask = ({ identifier, title }: Job['task']) => identifier ?? title;
 // The bot a job is with now; none is the PM. VI: Bot đang giữ một việc; không có thì là PM.
 export function roleIn(job: JobNow): string | undefined {

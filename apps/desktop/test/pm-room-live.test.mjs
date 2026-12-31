@@ -49,7 +49,7 @@ test('a message, a plan, one press, and a job that runs until the deploy waits f
    assert.deepEqual(await callDaemon(work.profile, work.app, 'flow.runs'), [], 'nothing runs before the press');
    await yes.click();
    await jobs().first().waitFor();
-   await until('the deploy waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 0 running, 1 for you', 90_000);
+   await until('the deploy waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 for you', 90_000);
    assert.equal(await yes.count(), 0, 'the plan is not asked twice');
 });
 

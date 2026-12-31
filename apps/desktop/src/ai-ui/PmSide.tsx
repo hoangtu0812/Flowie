@@ -7,10 +7,10 @@ import type { Job, RoleSet } from '../ai/flow-plan';
 import { isCustom } from '../ai/custom-agent';
 import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
-import { Chart } from './FlowChart';
 import { ACCESS_WORDS } from './flow-words';
 import { readLog, useFlows, useLogs, useRoom } from './flows';
 import { AskCard, BotCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useFlash, useTail } from './PmRoom';
+import { PmChart } from './PmChart';
 import { liveIn, nameOfTask, opened, standingOf, type RoomNow } from './pm-room';
 import { agentWord, useApp, useSay, useUsableAgents } from './store';
 import { Bot, Dots } from './TeamBot';
@@ -108,7 +108,7 @@ function Thread({ tab, room, flash, job: id, visible, small, onClose }: Props & 
                : <Press small disabled={busy} onClick={() => go(api.pm.pause(room.desk, id))}>{say({ vi: 'Dừng', en: 'Stop' })}</Press>)}
             {!over && (lead || waits || job.state === 'paused' || job.state === 'broken') && <Press small disabled={busy} onClick={() => (waits ? go(api.flows.unqueue(room.desk, id)) : setGiving(true))}>{lead && !waits ? say({ vi: 'Dừng', en: 'Stop' }) : say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>}
          </Top>
-         {view === 'chart' && (run ? <Chart key={run.id} tab={tab} run={run} visible={visible} /> : (
+         {view === 'chart' && (run ? <PmChart tab={tab} run={run} job={job} steps={members} /> : (
             <p className="m-auto px-6 text-center text-muted-foreground">{over ? say({ vi: 'Việc đã qua chỉ còn phần trao đổi.', en: 'Of a job that is over only the messages are kept.' }) : say({ vi: 'Việc chưa bắt đầu nên chưa có sơ đồ.', en: 'It has not begun, so there is no chart yet.' })}</p>
          ))}
          <div ref={box} hidden={view !== 'log'} onScroll={onScroll} tabIndex={0} role="log" aria-label={say({ vi: `Trao đổi về ${name}`, en: `Messages about ${name}` })} data-pm-thread={id} className="min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-4 text-[13.5px] leading-[1.55] outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">

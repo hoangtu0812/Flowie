@@ -7,7 +7,7 @@
 import { ArrowUp, Check, CircleCheck, GitMerge, History, Info, Lock, MessageCircle, Paperclip, Pause, Rocket, TriangleAlert, Undo2, UserRound } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { KINDS, type Words } from '../ai/flow';
-import { needsChoice, roleOf, type Commands, type Job, type PmRoom, type RoomLine } from '../ai/flow-plan';
+import { needsChoice, roleOf, type Commands, type Job, type PlanStep, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard } from './chat/Approval';
@@ -324,6 +324,12 @@ const JOB_WORDS: Record<Extract<RoomLine, { kind: 'job' }>['what'], Words> = {
    began: { vi: 'đã bắt đầu', en: 'began' }, waits: { vi: 'đã vào hàng chờ', en: 'is in the queue' }, paused: { vi: 'đang dừng', en: 'is paused' }, on: { vi: 'chạy tiếp', en: 'goes on' },
    done: { vi: 'đã xong', en: 'is done' }, stopped: { vi: 'đã bỏ', en: 'was given up' }, merged: { vi: 'đã gộp', en: 'was merged' },
 };
+// Which job a question is about and why it stands still, over its card. VI: Câu hỏi thuộc việc nào và vì sao việc đứng lại, nằm ngay trên thẻ.
+const WAITS: Record<Extract<Item, { kind: 'ask' }>['ask']['why'], Words> = {
+   limit: { vi: 'tạm đứng vì hết hạn mức.', en: 'stands still: no usage left.' },
+   gate: { vi: 'chờ bạn duyệt.', en: 'waits for your approval.' }, start: { vi: 'chờ bạn duyệt.', en: 'waits for your approval.' },
+   rounds: { vi: 'cần bạn quyết.', en: 'needs a decision from you.' }, stuck: { vi: 'cần bạn quyết.', en: 'needs a decision from you.' },
+};
 function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; steps: Member[]; goes: boolean; onOpen: (job: string) => void }) {
    const say = useSay();
    const time = !!item.at && <time dateTime={new Date(item.at).toISOString()} className="self-end text-[11.5px] text-muted-foreground tabular-nums opacity-0 group-hover:opacity-100">{timeOf(item.at)}</time>;
@@ -341,6 +347,7 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
       );
    }
    const asks = item.kind === 'ask' && item.open;
+   const task = item.kind === 'ask' ? room.jobs.find(({ id }) => id === item.job)?.task : undefined;
    const done = item.kind === 'job' && (item.line.what === 'done' || item.line.what === 'merged');
    // The PM is drawn once for what it says in a row; a question has it again. VI: PM được vẽ một lần cho các tin liền nhau; câu hỏi thì vẽ lại.
    const hides = goes && !asks;
@@ -350,7 +357,12 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
          <div className="flex min-w-0 flex-1 flex-col items-start gap-[9px] pt-px">
             {item.kind === 'pm' ? <div className="max-w-full"><Markdown text={linkJobs(item.text, room.jobs)} /></div>
                : item.kind === 'plan' ? <PlanCard item={item} room={room} steps={steps} onOpen={onOpen} />
-               : item.kind === 'ask' ? <AskCard item={item} onOpen={() => onOpen(item.job)} />
+               : item.kind === 'ask' ? (
+                  <>
+                     {task && <p data-ask-job={item.job} className="m-0 max-w-full [overflow-wrap:anywhere]"><button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(item.job)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(task)}</button> {say(WAITS[item.ask.why])}</p>}
+                     <AskCard item={item} name={task && nameOfTask(task)} onOpen={() => onOpen(item.job)} />
+                  </>
+               )
                : item.kind === 'job' ? <ToThread ok={done} icon={item.line.what === 'paused' ? <Pause /> : item.line.what === 'merged' ? <GitMerge /> : undefined} onOpen={() => onOpen(item.line.job)}>{nameOfTask(item.line.task)} {say(JOB_WORDS[item.line.what])} · {say({ vi: 'xem luồng việc', en: 'see the thread' })}</ToThread>
                : <Hint icon={<Info aria-hidden />}>{say(item.words)}</Hint>}
          </div>
@@ -384,6 +396,17 @@ export function CommandsChoice({ value, busy, onChoose }: { value?: Commands; bu
    );
 }
 
+// What a bot may do while the person has not chosen yet how commands run. The daemon gives `alone` only when that choice changes something and
+// `asks` when the agent asks either way (flow-pm.ts); with neither, its access was set for this bot or lowered in the flow.
+// VI: Bot được làm gì khi người dùng chưa chọn cách chạy lệnh. Daemon chỉ gửi `alone` khi lựa chọn đó làm thay đổi điều gì, và `asks` khi agent
+// VI: đằng nào cũng hỏi (flow-pm.ts); không có cả hai thì quyền đã được đặt riêng cho bot này hoặc bị hạ trong quy trình.
+function rightsOf({ access, alone, asks }: PlanStep): Words {
+   const first = access === 'ask';
+   if (asks && access !== 'read') return first ? { vi: 'hỏi trước khi sửa file và trước từng lệnh', en: 'asks before it changes files and before each command' } : { vi: 'tự sửa file trong nhánh riêng; vẫn hỏi từng lệnh', en: 'changes files in its own branch; still asks before each command' };
+   if (!alone) return { vi: `${ACCESS_WORDS[access][0].vi}, chọn cách nào dưới đây cũng vậy`, en: `${ACCESS_WORDS[access][0].en}, whatever you choose below` };
+   return first ? { vi: 'chạy lệnh theo cách bạn chọn dưới đây; nếu chọn hỏi thì trước khi sửa file cũng hỏi', en: 'runs commands the way you choose below; if it has to ask, it asks before changing files too' }
+      : { vi: 'tự sửa file trong nhánh riêng; chạy lệnh theo cách bạn chọn dưới đây', en: 'changes files in its own branch; runs commands the way you choose below' };
+}
 function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { item: Extract<Item, { kind: 'plan' }>; room: PmRoom; steps: Member[]; onOpen: (job: string) => void }) {
    const say = useSay();
    const { busy, run } = useBusy();
@@ -415,9 +438,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
                   {step.kind === 'gate' ? <span aria-hidden className="grid size-[26px] shrink-0 place-items-center rounded-lg bg-agent-question/14 text-agent-question"><UserRound className="size-3.5" /></span> : <Bot steps={steps} id={roles[index]!} pose={step.skip ? 'sleep' : 'wait'} className={cn('size-[26px]', step.skip && 'opacity-45')} />}
                   <span className={cn('min-w-0 flex-1 pt-[3px] [overflow-wrap:anywhere]', step.skip && 'text-muted-foreground')}>
                      <b className="font-semibold">{say(step.name)}</b> {step.skip ? say({ vi: `bỏ qua: ${step.skip}`, en: `left out: ${step.skip}` }) : step.kind === 'gate' ? say({ vi: 'trước khi đi tiếp', en: 'before it goes on' }) : step.brief}
-                     {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {choose && (step.kind === 'code' || step.kind === 'test')
-                        ? say({ vi: `tự chạy lệnh: ${ACCESS_WORDS[step.alone ?? step.access][0].vi}, hỏi từng lệnh: ${ACCESS_WORDS[step.access][0].vi}`, en: `commands alone: ${ACCESS_WORDS[step.alone ?? step.access][0].en}, asking each: ${ACCESS_WORDS[step.access][0].en}` })
-                        : say(ACCESS_WORDS[step.access][0])}</small>}
+                     {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {say(choose && (step.kind === 'code' || step.kind === 'test') ? rightsOf(step) : ACCESS_WORDS[step.access][0])}</small>}
                   </span>
                </li>
             ))}
@@ -442,7 +463,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
 // A question of a job. Only a press answers it, and the answer carries the commit that was shown. `mark` is left out in the thread, so
 // the button of the strip finds the one in the talk. VI: Câu hỏi của một việc. Chỉ bấm nút mới trả lời được, và câu trả lời mang theo commit đã
 // VI: hiện. Trong luồng việc thì không có `mark`, để nút trên dải việc tìm đúng thẻ trong cuộc trò chuyện.
-export function AskCard({ item: { ask, job, open, answer }, mark = true, onOpen }: { item: Extract<Item, { kind: 'ask' }>; mark?: boolean; onOpen?: () => void }) {
+export function AskCard({ item: { ask, job, open, answer }, mark = true, name, onOpen }: { item: Extract<Item, { kind: 'ask' }>; mark?: boolean; name?: string; onOpen?: () => void }) {
    const say = useSay();
    const { busy, run } = useBusy();
    const gate = ask.why === 'gate';
@@ -452,7 +473,7 @@ export function AskCard({ item: { ask, job, open, answer }, mark = true, onOpen 
       return gate && onOpen ? <ToThread ok onOpen={onOpen}>{say({ vi: 'Bạn đã bấm', en: 'You pressed' })} “{said}” · {say({ vi: 'xem luồng việc', en: 'see the thread' })}</ToThread> : <Hint icon={<Check aria-hidden />}>{say(ask.title)} <b className="font-medium text-foreground">{said}</b></Hint>;
    }
    return (
-      <div data-card={mark ? ask.id : undefined} data-ask-card={ask.id} role="group" tabIndex={-1} aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className={cn(CARD, ASKS)}>
+      <div data-card={mark ? ask.id : undefined} data-ask-card={ask.id} role="group" tabIndex={-1} aria-label={name ? say({ vi: `${name} cần bạn`, en: `${name} needs you` }) : say({ vi: 'Cần bạn', en: 'Needs you' })} className={cn(CARD, ASKS)}>
          <h3 className="m-0 text-sm leading-[1.45] font-semibold">{say(ask.title)}</h3>
          {ask.facts.map(({ ok, words }) => <div key={words.en} data-fact={ok ? 'ok' : 'note'} className="flex items-start gap-2">{ok ? <CircleCheck aria-hidden className="mt-[3px] size-[15px] shrink-0 text-agent-done" /> : <TriangleAlert aria-hidden className="mt-[3px] size-[15px] shrink-0 text-agent-question" />}<span>{say(words)}</span></div>)}
          <div className="[overflow-wrap:anywhere] text-muted-foreground">{say(ask.text)}</div>
@@ -489,7 +510,7 @@ function Hello({ room, steps }: { room: PmRoom; steps: Member[] }) {
    ];
    return (
       <div data-pm-hello className="flex flex-col items-center gap-1.5 pt-5 pb-1.5 text-center">
-         <Bot steps={steps} id={leadOf(steps)} pose="talk" whole className="size-24" />
+         <Bot steps={steps} id={leadOf(steps)} pose="talk" className="size-24" />
          <h2 className="m-0 mt-1.5 text-[21px] leading-[1.35] font-semibold tracking-[-.012em]">{say({ vi: `Chào bạn, mình là PM của ${name}`, en: `Hello, I am the PM of ${name}` })}</h2>
          <p className="m-0 max-w-[470px] text-muted-foreground">{say({ vi: 'Cứ nhắn như với đồng nghiệp: hỏi một task, nhờ phân tích, hay giao việc. Mình chia cho đội rồi báo lại ở đây.', en: 'Write as you would to a colleague: ask about a task, have it analysed, or give it out. I share it among the team and report back here.' })}</p>
          <div className="mt-[18px] grid w-full max-w-[600px] grid-cols-3 gap-px overflow-hidden rounded-[14px] border border-border bg-border text-left @max-[767px]/tile:grid-cols-1">
