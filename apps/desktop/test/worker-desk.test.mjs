@@ -243,7 +243,8 @@ test('in each layout a file, Git and a terminal opened from a worker are its own
       await go(worker);
       await press('t');
       await opened('terminal');
-      await front().locator('.xterm-screen').click();
+      // At its corner: the card of the worker that waits may lie over the middle. VI: Bấm ở góc: thẻ của worker đang chờ có thể che phần giữa.
+      await front().locator('.xterm-screen').click({ position: { x: 20, y: 20 } });
       await pane().keyboard.type('echo made > made.txt');
       await pane().keyboard.press('Enter');
       await until(`${name}: made there`, () => existsSync(join(folder, 'made.txt')));

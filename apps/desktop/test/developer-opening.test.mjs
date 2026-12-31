@@ -75,7 +75,7 @@ test('an agent’s tile opens with its name over the landscape and its box in th
    const opening = front().locator('[data-opening-name]');
    await opening.waitFor();
    // The installed version comes a moment later. VI: Phiên bản đã cài tới sau một chút.
-   await until('its version', async () => /Claude Code\s+9\.9\.9/.test(await opening.innerText()));
+   await until('its version', async () => /Claude Code\s+checkout · 9\.9\.9/i.test(await opening.innerText()));
    const box = front().locator('.composer');
    const tile = await front().boundingBox();
    const at = ((await middleOf(box)) - tile.y) / tile.height;
@@ -219,12 +219,21 @@ test('a new agent changes its folder in its box, with what is typed and picked k
    assert.equal(choices.at(-1), 'other');
    await front().locator(`[data-folder-choice="${choices[1]}"] button`).focus();
    await pane.keyboard.press('Enter');
-   await until('the box in the project', async () => !/~/.test(await folder().innerText().catch(() => '~')));
+   // In a project the box asks for the branch instead of the folder. VI: Trong dự án, ô nhập hỏi nhánh thay cho thư mục.
+   await front().locator('[data-start]').waitFor();
+   assert.equal(await folder().count(), 0);
    assert.equal(await front().locator('[data-chat-input]').inputValue(), 'where are you');
    await front().getByRole('button', { name: /^Plan/ }).waitFor();
    await shot('folder-moved');
 
    // To a folder that was no project yet. VI: Sang một thư mục chưa là dự án.
+   await pane.locator('[data-desk-tab]').click();
+   await count(1);
+   await pane.getByRole('button', { name: 'Split right' }).click();
+   await front().locator('[data-block="agent:claude"]').click();
+   await front().locator('[data-choice="home"]').click();
+   await folder().waitFor();
+   await front().locator('[data-chat-input]').fill('where are you');
    const other = join(work.folder, 'other-place');
    await mkdir(other);
    await work.app.evaluate(({ dialog }, path) => void (dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })), other);

@@ -11,12 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, openBranches, openMenu, showTab, tabRows, until } from './wait.mjs';
+import { callDaemon, openBranches, openMenu, showTab, tabRows, until, zoomTile } from './wait.mjs';
 
 let work, bin, answer, place;
-// The Team tile, and once a second one is open the one in front. VI: Ô Đội, và khi đã mở ô thứ hai thì là ô đang ở trước.
-let shown = '[data-flow]:visible';
-const tile = () => work.pane.locator(shown);
+const tile = () => work.pane.locator('[data-flow]:visible');
 const board = () => tile().locator('[data-flow-board]');
 const step = (id) => board().locator(`[data-board-step="${id}"]`);
 const button = (name) => tile().getByRole('button', { name, exact: true });
@@ -308,27 +306,29 @@ test('the next task uses what was saved, and less motion stops the lines', async
    await button('Stop').click();
 });
 
-test('what was drawn in a worktree that is gone is saved from another tile of the project', async () => {
+// A project has one room and one board (DTD-2400), whichever branch it is asked from. VI: Một dự án có một phòng và một bảng vẽ (DTD-2400), dù gọi từ nhánh nào.
+test('what was drawn while on a branch that is gone since is still there and is saved', async () => {
    const { pane } = work;
    await openBranches(pane, 'Checkout');
    await pane.getByRole('button', { name: 'New chat on fix/stock' }).click();
    await pane.locator('[data-tile][data-front]:visible [data-chat-input]').waitFor();
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
-   shown = '[data-tile][data-front]:visible [data-flow]';
-   await tabRows(pane, 'flow', 'fix/stock').waitFor();
-   await button('Set up the team and the flows').click();
+   await until('the room comes to the front', async () => (await pane.locator('[data-tile][data-front]:visible').getAttribute('data-tab-kind')) === 'flow');
+   assert.equal(await tabRows(pane, 'flow').count(), 1, 'the one room of the project');
+   await zoomTile(tile());
+   if (await button('Set up the team and the flows').count()) await button('Set up the team and the flows').click();
    await tile().locator('[data-flow-tab]', { hasText: 'Short' }).click();
    await tile().getByRole('button', { name: 'Details' }).click();
-   // Loaded again from here, so this worktree is the one the board was last read for. VI: Nạp lại từ đây, nên worktree này là nơi bảng vẽ được đọc lần cuối.
    await tile().getByLabel('Name of the flow').fill('Dropped');
    await button('Discard').click();
    await tile().locator('[data-flow-tab]', { hasText: 'Dropped' }).waitFor({ state: 'detached' });
    await tile().getByLabel('Name of the flow').fill('Drawn in stock');
    const { rev } = await stored();
    work.git('worktree', 'remove', '--force', join(work.repository, '..', 'stock'));
-   // Its board was left open there. VI: Bảng vẽ ở đó vẫn đang mở.
-   await showTab(pane, 'flow', 'main');
+   // The room goes to the shelf and comes back. VI: Phòng vào khay rồi trở lại.
+   await tabRows(pane, 'agent-session', 'fix/stock').first().locator('[data-row-open]').click();
+   await showTab(pane, 'flow');
    await tile().locator('[data-flow-tab]', { hasText: 'Drawn in stock' }).waitFor();
    await button('Save').click();
    await until('it is saved', async () => (await stored()).rev === rev + 1);

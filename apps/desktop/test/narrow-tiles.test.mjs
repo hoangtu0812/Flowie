@@ -155,6 +155,7 @@ test('a full shelf scrolls with the wheel, says there is more, and tells one cha
    pane = work.pane;
    const shelf = pane.locator('[data-shelf]:visible');
    // The shelf shows a few until the rest are asked for. VI: Khay chỉ hiện vài thẻ cho tới khi được yêu cầu hiện nốt.
+   await shelf.locator('[data-shelf-rest]').waitFor();
    assert.equal(await shelf.locator('[data-shelved]').count(), 6);
    await shelf.locator('[data-shelf-rest]').click();
    for (let index = 1; index <= 8; index++) await shelf.locator('[data-shelved]', { hasText: `Question ${index} about the report` }).waitFor({ state: 'attached' });

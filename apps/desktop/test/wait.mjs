@@ -208,3 +208,13 @@ export async function pressTile(tile, name, at) {
 // What the bell counts: agents waiting on the person and results not seen; '' for none.
 // VI: Con số trên chuông: agent đang chờ và kết quả chưa xem; '' khi không có gì.
 export const bellCount = async (pane) => (await pane.locator('[data-bell-count]').allInnerTexts()).join('').trim();
+
+// Gives the tile with this in it the whole desk: the chats of every branch share the desk of their project, and a Team tile beside one of them
+// is too narrow for its details.
+// VI: Cho ô chứa phần tử này chiếm cả bàn: chat của mọi nhánh dùng chung bàn của dự án, và ô Đội đứng cạnh một chat thì quá hẹp cho phần chi tiết.
+export async function zoomTile(inside) {
+   const pane = inside.page();
+   const tile = pane.locator('[data-tile]:visible').filter({ has: inside });
+   if ((await pane.locator('[data-tile]:visible').count()) > 1) await pressTile(tile, 'Zoom tile');
+   await until('it fills the desk', async () => (await pane.locator('[data-tile]:visible').count()) === 1);
+}

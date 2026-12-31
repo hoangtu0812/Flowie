@@ -149,8 +149,8 @@ test('with the tabs at the side each session says what it is doing, and says the
    await work.shot('layout-side');
    // Follows the agent's next state within a moment. VI: Theo trạng thái kế tiếp của agent trong chốc lát.
    await tile('agent-session').getByRole('button', { name: /^Allow/ }).first().click();
-   await until('it pushes', async () => /git push/.test(await doing('agent-session').innerText()) && /^Running a command/.test(await doing('agent-session').innerText()), 1500, 20);
-   await until('the turn is over', async () => (await doing('agent-session').innerText()) === 'Turn done');
+   await until('it pushes', async () => /git push/.test(await doing('agent-session').innerText()) && /^main\s+·\s+Running a command/.test(await doing('agent-session').innerText()), 1500, 20);
+   await until('the turn is over', async () => /^main\s+·\s+Turn done$/.test(await doing('agent-session').innerText()));
 });
 
 test('other desks open from the list, and the tabs come back when the list goes', async () => {

@@ -74,7 +74,7 @@ test('it comes beside the chat that gave it work, unless the person has gone on'
    await work.pane.locator('[data-worker-row]', { hasText: 'left-at-once' }).waitFor();
    assert.equal(await work.pane.locator('[data-tile][data-front]:visible').getAttribute('data-tile'), lead, 'the person who went back to the chat stays there');
    const stayed = await pressed('stayed-with');
-   await until('both in sight', async () => (await inSight()).toSorted().join() === [lead, stayed].toSorted().join());
+   await until('both in sight', async () => { const seen = await inSight(); return [lead, stayed].every((one) => seen.includes(one)); });
    assert.equal(await work.pane.locator('[data-tile][data-front]:visible').getAttribute('data-tile'), stayed);
    const { worktreeId } = JSON.parse(await readFile(join(work.profile, 'orchestration.json'), 'utf8')).workers.find(({ name }) => name === 'stayed-with');
    assert.ok(!(await work.pane.locator('[data-worktree-tab]').evaluateAll((all) => all.map((one) => one.dataset.worktreeTab))).includes(worktreeId), 'no desk of its own is left');

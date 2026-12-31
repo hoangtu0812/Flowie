@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
+import { callDaemon, contentSize, openMenu, until, zoomTile } from './wait.mjs';
 
 let work, bin, hold;
 const tile = () => work.pane.locator('[data-flow]:visible');
@@ -226,6 +226,7 @@ test('the next task waits in the queue; a stop holds it, and the dialog says so 
 test('two tasks have a tab each, with words not sent of their own, and what was said earlier stays over them', async () => {
    const { pane } = work;
    if (!(await tile().count())) await open();
+   await zoomTile(tile());
    await call('flow.most', work.worktreeId, 2);
    await button('Give a task').click();
    await give('KV-3: Sort the orders');
@@ -266,7 +267,7 @@ test('a step that fails is said in the room, which stays on the task, and the PM
 
 test('the shared desk has a room of its own', async () => {
    const { pane } = work;
-   await pane.getByRole('button', { name: 'Shared desk' }).first().click();
+   await pane.locator('[data-desk-tab]').click();
    await open();
    await tile().locator('[data-resting]').waitFor();
    await tile().locator('[data-team-tasks]').getByText('The team of Shared desk').waitFor();

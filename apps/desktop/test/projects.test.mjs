@@ -40,7 +40,7 @@ async function layout(words) {
    await pane().getByRole('combobox', { name: 'Command palette' }).fill(`layout ${words}`);
    await pane().keyboard.press('Enter');
 }
-const journal = (id, worktreeId, text) => JSON.stringify({ chatId: id, worktreeId, agent: 'claude', started: true, queued: [], records: [{ kind: 'user', id: 'u', text, at: 1 }, { kind: 'assistant', id: 'a', text: `About ${text}`, at: 2 }, { kind: 'turn', id: 't', at: 3 }] });
+const journal = (id, worktreeId, text) => JSON.stringify({ chatId: id, worktreeId, agent: 'claude', started: true, queued: [], records: [{ kind: 'user', id: 'u', text, at: 1 }, { kind: 'text', id: 'a', text: `About ${text}`, at: 2 }, { kind: 'turn', id: 't', at: 3 }] });
 
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-projects-'));
@@ -235,21 +235,21 @@ test('after the upgrade each old desk is named once, "Show me" finds its chat, a
    }, [work.worktreeId, region]);
    await work.reopen();
    pane().setDefaultTimeout(15_000);
-   const told = pane().locator('[data-upgraded]');
-   await told.waitFor();
-   assert.match(await told.innerText(), /Your 2 old desks are now 1 project\./);
-   assert.equal(await told.locator('[data-came-from="2"]').count(), 1);
+   const told = () => pane().locator('[data-upgraded]');
+   await told().waitFor();
+   assert.match(await told().innerText(), /Your 2 old desks are now 1 project\./);
+   assert.equal(await told().locator('[data-came-from="2"]').count(), 1);
    await shot('upgraded');
-   await told.getByRole('button', { name: 'Show me' }).click();
-   await told.waitFor({ state: 'detached' });
+   await told().getByRole('button', { name: 'Show me' }).click();
+   await told().waitFor({ state: 'detached' });
    await until('its branch in the filter', async () => (await filter().inputValue()) === 'KV-140-region');
    await list().locator('[data-tab-row][data-glow]', { hasText: 'Fee by region' }).waitFor();
    await work.reopen();
    pane().setDefaultTimeout(15_000);
    await list().waitFor();
    await pane().waitForTimeout(500);
-   assert.equal(await told.count(), 0, 'only once');
+   assert.equal(await told().count(), 0, 'only once');
    await list().getByRole('button', { name: 'Settings' }).click();
    await pane().getByRole('button', { name: 'Where are my old desks?' }).click();
-   await told.waitFor();
+   await told().waitFor();
 });
