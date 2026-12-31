@@ -1,7 +1,7 @@
 // The bar of a terminal's tile (DTD-2151): what it runs and how that ended, where it stands, the branch there, what changed, and its size.
 // VI: Thanh của ô terminal (DTD-2151): nó chạy gì và kết thúc ra sao, đang đứng ở đâu, nhánh ở đó, những gì đã đổi, và cỡ của nó.
 import type { Terminal } from '@xterm/xterm';
-import { SquareTerminal } from 'lucide-react';
+import { Share2, SquareTerminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { openChange } from './Blocks';
@@ -11,12 +11,14 @@ import { useStates } from './Desks';
 import { useHead, worktreeOf } from './git-status';
 import { deskOf, landing } from './desk-of';
 import { openContentTab, placeOf, selectWorktree, showProblem, useApp, useSay } from './store';
+import { shareOutput, useCanShare } from './share';
 import { PaneBar, TabIcon, TileName, TypedMark, useTabName } from './Tile';
-import { cn, StatusGlyph } from './ui';
+import { cn, IconButton, StatusGlyph } from './ui';
 
 export function TerminalHead({ tab, visible, folder, screen }: { tab: Tab; visible: boolean; folder?: string; screen?: Terminal }) {
    const say = useSay();
    const name = useTabName(tab);
+   const canShare = useCanShare();
    const state = useStates()(tab);
    const shell = useShells((shells) => shells[tab.id]);
    const turn = useApp((state) => state.agentStatus[`${tab.id}:main`]?.stateStartedAt);
@@ -70,6 +72,11 @@ export function TerminalHead({ tab, visible, folder, screen }: { tab: Tab; visib
             {!!git?.behind && <span data-head-behind role="img" aria-label={say({ vi: `${git.behind} commit chưa kéo`, en: `${git.behind} to pull` })} title={say({ vi: 'Commit chưa kéo', en: 'Commits to pull' })} className={cn(count, 'text-agent-question')}>↓{git.behind}</span>}
          </div>
          {together && <TypedMark id={tab.id} />}
+         {canShare && !tab.launchAgent && (
+            <span className="contents @max-[380px]/tile:hidden" onMouseDown={(event) => event.preventDefault()}>
+               <IconButton label={say({ vi: 'Gửi kết quả cho đồng nghiệp…', en: 'Send this output to a colleague…' })} className="size-6" onClick={() => shareOutput(tab)}><Share2 /></IconButton>
+            </span>
+         )}
          {size && <span data-head-size role="img" aria-label={say({ vi: `${size.cols} cột, ${size.rows} dòng`, en: `${size.cols} columns, ${size.rows} rows` })} title={say({ vi: 'Cột × dòng', en: 'Columns × rows' })} className="shrink-0 font-mono text-xs @max-[640px]/tile:hidden">{size.cols}×{size.rows}</span>}
       </PaneBar>
    );

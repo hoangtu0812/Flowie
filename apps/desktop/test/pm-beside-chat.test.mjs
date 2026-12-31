@@ -34,7 +34,7 @@ before(async () => {
    fake.say('direct', 'me', 'The bots are on it');
    work = await openWorkspaceApp({
       env: { ...(await claudeOnPath(bin)), FLOWIE_PEOPLE_RETRY_MS: '300', FLOWIE_PEOPLE_BEAT_MS: '1000' },
-      settings: { defaultAgent: 'claude', people: { address: fake.url }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, people: { address: fake.url }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (_repository, git) => void git('commit', '-q', '--allow-empty', '-m', 'first'),
    });
    work.pane.setDefaultTimeout(20_000);

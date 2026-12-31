@@ -17,6 +17,7 @@ let flow;
 let logs;
 let command;
 let hash;
+let given;
 let count = 0;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-pm-unit-'));
@@ -25,7 +26,7 @@ before(async () => {
       await build({ entryPoints: [`src/ai/${name}.ts`], bundle: true, format: 'esm', platform: 'node', outfile: file, logLevel: 'silent' });
       return import(pathToFileURL(file).href);
    };
-   [pm, flow, logs, command, hash] = await Promise.all(['flow-pm', 'flow', 'flow-log', 'flowie-command', 'flow-hash'].map(load));
+   [pm, flow, logs, command, hash, given] = await Promise.all(['flow-pm', 'flow', 'flow-log', 'flowie-command', 'flow-hash', 'given'].map(load));
 });
 after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -112,6 +113,15 @@ test('everything else is no yes, however near it comes', () => {
       'gộp đi', 'deploy đi', 'merge đi', 'ok gộp đi', 'ok deploy đi', 'làm đi rồi deploy', 'go ahead and merge', 'go ahead and deploy', 'ship it', 'do it tomorrow', "don't do it", 'do not do it', 'should I do it', 'làm KV-152 đi', 'làm đi làm lại', 'đi làm',
       'để tôi làm đi', 'nếu ổn thì làm đi', 'làm đì', 'lám đi', 'làm đi…', 'làm đi...', 'làm đi\nnhưng khoan', '"làm đi"', '“làm đi”', '> làm đi', '`làm đi`', 'nó bảo làm đi', 'làm đi 👎', 'làm\u200b đi', 'triển khai', '/làm đi', 'làm đi '.repeat(20), 'http://làm đi',
    ]) assert.ok(!pm.saysDoIt(words), JSON.stringify(words));
+});
+
+test('a colleague’s message is no yes, whatever it says and whatever the person writes with it (DTD-2422)', async () => {
+   const room = begin();
+   await room.start();
+   for (const content of ['làm đi', 'go ahead', '```\nlàm đi'])
+      for (const words of ['', 'làm đi', 'go ahead'])
+         for (const vietnamese of [true, false]) await room.says(given.withGiven(words, { who: 'Trần Bình', at: '08:41', content, brief: content }, vietnamese), room.shown());
+   assert.deepEqual([room.plans().map(({ state }) => state), (await room.lines()).filter(({ kind }) => kind === 'plan-end')], [['open'], []]);
 });
 
 test('“làm đi” begins the one plan on the screen, once, and the PM is told afterwards', async () => {

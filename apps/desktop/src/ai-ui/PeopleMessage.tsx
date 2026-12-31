@@ -2,14 +2,17 @@
 // text: nothing in them becomes HTML, and a link opens in the browser.
 // VI: Một tin nhắn giữa người với người (DTD-2419, DTD-2420), theo bản mẫu đã duyệt (DTD-2418), và những gì làm được với nó. Chữ trong tin chỉ được vẽ
 // VI: như chữ: không gì trong đó thành HTML, và liên kết mở bằng trình duyệt.
-import { ArrowRight, CircleAlert, Clock, Copy, Download, Ellipsis, File, FileText, Link, LockKeyhole, Pencil, RefreshCw, Reply, SmilePlus, SquareKanban, Trash2 } from 'lucide-react';
+import { ArrowRight, Bot, CircleAlert, Clock, Copy, Download, Ellipsis, File, FileText, Link, LockKeyhole, Pencil, RefreshCw, Reply, SmilePlus, SquareKanban, Trash2 } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { clock, dayMonth, fileSize, partsOf, PICTURE, quoteOf, type ChatFile, type IssueCard, type Message } from '../ai/people-text';
 import { api } from './api';
-import { briefOf, copyLink, dropMessage, editMessage, jumpTo, openTask, react, readPicture, type Refused, removeMessage, retryMessage, saveFile, setDraft, usePeople, type Outgoing } from './people';
+import { briefOf, copyLink, dropMessage, editMessage, jumpTo, openTask, react, readPicture, readWords, type Refused, removeMessage, retryMessage, saveFile, setDraft, usePeople, type Outgoing } from './people';
 import { BOX, Emojis, Menu, Opens, WordsBox } from './PeopleComposer';
 import { Face } from './PeopleFace';
 import { TaskFrom } from './PeopleTask';
+import { KINDS, type ShareKind } from './share';
+import { GiveTo } from './GiveTo';
+import { KIND_ICONS, piecesSent, SharedText } from './ShareDialog';
 import { showProblem, useSay } from './store';
 import { Button, cn, Dialog, IconButton, MenuItem } from './ui';
 
@@ -64,6 +67,7 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
    const [near, setNear] = useState(false);
    const [open, setOpen] = useState(false);
    const [editing, setEditing] = useState(false);
+   const [giving, setGiving] = useState(false);
    const [asking, setAsking] = useState<'delete' | 'task'>();
    const shown = near || open;
    const come = () => {
@@ -89,7 +93,7 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
                <>
                   {replyTo && <QuoteLine who={replyTo.authorId === me ? say({ vi: 'Bạn', en: 'You' }) : replyTo.authorName} brief={briefOf(replyTo, say)} onClick={() => jumpTo(conversationId, replyTo.id)} />}
                   {content && <Words content={content} names={names} called={called} own={mine} edited={!!editedAt} />}
-                  {attachments.map((file) => (PICTURE.test(file.mimeType) ? <Picture key={file.id} file={file} /> : <FileCard key={file.id} file={file} />))}
+                  {attachments.map((file) => (PICTURE.test(file.mimeType) ? <Picture key={file.id} file={file} /> : kindOf(file) ? <WordsCard key={file.id} file={file} message={message} mine={mine} /> : <FileCard key={file.id} file={file} />))}
                   {issues.map((issue) => <TaskCard key={issue.identifier} issue={issue} />)}
                   {!!reactions.length && <Reactions message={message} />}
                </>
@@ -109,10 +113,11 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
                         <IconButton label={say({ vi: 'Trả lời', en: 'Reply' })} className="size-[26px] [&_svg]:size-[14.5px]" onClick={() => setDraft(conversationId, { replyTo: message })}><Reply /></IconButton>
                      </>
                   )}
-                  <Opens up={false} onOpen={setOpen} label={say({ vi: 'Thao tác khác', en: 'More' })} icon={<Ellipsis />}>
-                     {(close) => (
+                  <Opens up={false} onOpen={(next) => (setOpen(next), setGiving(false))} label={say({ vi: 'Thao tác khác', en: 'More' })} icon={<Ellipsis />}>
+                     {(close) => giving ? <GiveTo message={message} close={close} /> : (
                         <Menu close={close}>
                            <MenuItem role="menuitem" onClick={() => setDraft(conversationId, { replyTo: message })}><Reply />{say({ vi: 'Trả lời', en: 'Reply' })}</MenuItem>
+                           <span data-stays><MenuItem role="menuitem" onClick={() => setGiving(true)}><Bot />{say({ vi: 'Đưa cho agent…', en: 'Give to an agent…' })}</MenuItem></span>
                            {content && <MenuItem role="menuitem" onClick={() => void navigator.clipboard.writeText(content).catch(showProblem)}><Copy />{say({ vi: 'Sao chép nội dung', en: 'Copy text' })}</MenuItem>}
                            <MenuItem role="menuitem" onClick={() => copyLink(message)}><Link />{say({ vi: 'Sao chép link tới tin', en: 'Copy link to message' })}</MenuItem>
                            <MenuItem role="menuitem" onClick={() => setAsking('task')}><SquareKanban />{say({ vi: 'Tạo task…', en: 'Create task…' })}</MenuItem>
@@ -205,6 +210,60 @@ function FileCard({ file }: { file: ChatFile }) {
          <span className="min-w-0 flex-1"><span className="block truncate">{file.filename}</span><small className="block text-[11.5px] text-muted-foreground">{fileSize(file.size)}</small></span>
          <Download aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </button>
+   );
+}
+// What is drawn as words in the message, by its ending: what a Desktop sent (share.ts), and any other small text.
+// VI: Tệp nào được vẽ thành chữ trong tin, theo đuôi của nó: thứ một Desktop đã gửi (share.ts), và mọi tệp chữ nhỏ khác.
+const CARD_MOST = 256 * 1024;
+const kindOf = ({ filename, size }: ChatFile): ShareKind | undefined =>
+   size > CARD_MOST ? undefined
+   : /\.chat\.txt$/i.test(filename) ? 'agent'
+   : /\.(?:diff|patch)$/i.test(filename) ? 'diff'
+   : /\.log$/i.test(filename) ? 'terminal'
+   : /\.(?:txt|md|markdown|json|jsonc|ya?ml|toml|ini|csv|tsv|xml|html?|css|scss|[cm]?[jt]sx?|py|go|rs|java|kt|cs|c|h|cpp|hpp|rb|php|sh|ps1|sql|prisma|vue|svelte|swift)$/i.test(filename) ? 'file' : undefined;
+export const isWords = (file: ChatFile) => !!kindOf(file);
+const FEW_LINES = 7;
+function WordsCard({ file, message, mine }: { file: ChatFile; message: Message; mine: boolean }) {
+   const say = useSay();
+   const place = useRef<HTMLDivElement>(null);
+   const [words, setWords] = useState<string>();
+   const [failed, setFailed] = useState(false);
+   const [all, setAll] = useState(false);
+   useEffect(() => {
+      let left = false;
+      const near = new IntersectionObserver(
+         ([one]) => {
+            if (!one!.isIntersecting) return;
+            near.disconnect();
+            void readWords(file.id).then((text) => !left && setWords(text), () => !left && setFailed(true));
+         },
+         { rootMargin: '600px' }
+      );
+      near.observe(place.current!);
+      return () => {
+         left = true;
+         near.disconnect();
+      };
+   }, [file.id]);
+   if (failed) return <FileCard file={file} />;
+   const kind = kindOf(file)!;
+   const Icon = KIND_ICONS[kind];
+   const lines = words?.replace(/\n$/, '').split('\n') ?? [];
+   const small = 'size-7 [&_svg]:size-[14.5px]';
+   return (
+      <div ref={place} data-words-card={kind} className="w-[520px] max-w-full rounded-[10px] border border-border bg-card/60 text-left text-[13px]">
+         <div className="flex min-h-[46px] items-center gap-2.5 py-1.5 pr-1.5 pl-3">
+            <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 leading-[17px]"><span className="block truncate font-medium">{file.filename}</span><small className="block truncate text-xs text-muted-foreground">{kind === 'file' ? say({ vi: 'Tệp', en: 'File' }) : say(KINDS[kind])} · {fileSize(file.size)}</small></span>
+            <IconButton label={say({ vi: 'Sao chép', en: 'Copy' })} className={small} disabled={words === undefined} onClick={() => void navigator.clipboard.writeText(words!).catch(showProblem)}><Copy /></IconButton>
+            {!mine && <Opens up={false} label={say({ vi: 'Đưa cho agent', en: 'Give to an agent' })} icon={<Bot />} className="w-[300px]">{(close) => <GiveTo message={message} close={close} />}</Opens>}
+            <IconButton label={say({ vi: `Tải về ${file.filename}`, en: `Download ${file.filename}` })} className={small} onClick={() => saveFile(file.id)}><Download /></IconButton>
+         </div>
+         <pre tabIndex={0} aria-busy={words === undefined} className={cn('m-0 overflow-auto border-t border-border bg-background/45 px-3 py-2 leading-[18px] wrap-anywhere whitespace-pre-wrap select-text', kind === 'agent' ? 'font-sans text-[13px]' : 'font-mono text-xs', all ? 'max-h-[360px]' : 'max-h-36', words === undefined && 'h-36')}>
+            <SharedText pieces={piecesSent((all ? lines : lines.slice(0, FEW_LINES)).join('\n'))} diff={kind === 'diff'} />
+         </pre>
+         {lines.length > FEW_LINES && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="h-7 w-full border-t border-border text-center text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground">{all ? say({ vi: 'Thu gọn', en: 'Show less' }) : say({ vi: `Xem hết ${lines.length} dòng`, en: `Show all ${lines.length} lines` })}</button>}
+      </div>
    );
 }
 // Asked for when it comes near the screen, and let go of with the message. Its box has one size, so nothing moves when it arrives.

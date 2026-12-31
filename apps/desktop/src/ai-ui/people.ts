@@ -6,6 +6,7 @@
 // VI: nên hai nơi đọc và gửi như nhau.
 import { create } from 'zustand';
 import { mentionsIn, mergeMessages, oneLine, titleOf, type ChatFile, type Conversation, type Known, type Message, type MessagePage, type PeopleEvent, type Quote, type SentFile, type TaskPlace, type IssueCard } from '../ai/people-text';
+import type { Given } from '../ai/given';
 import type { PeopleState } from '../ai/types';
 import { api } from './api';
 import { closeTab, openContentTab, placeOf, say as sayNow, showFailure, showProblem, useApp } from './store';
@@ -47,6 +48,9 @@ type Kept = {
    details?: boolean;
 };
 export const usePeople = create<Kept>(() => ({ state: { stage: 'off', address: '', online: false }, outgoing: [], drafts: {}, ...FRESH }));
+// The message the box of an agent's chat holds, by chat (DTD-2422): it goes with what the person sends there next, and never by itself.
+// VI: Tin mà ô soạn của một chat agent đang giữ, theo chat (DTD-2422): nó đi cùng tin người dùng gửi kế tiếp ở đó, và không bao giờ tự đi.
+export const useGiven = create<Record<string, Given | undefined>>(() => ({}));
 const get = usePeople.getState;
 const set = usePeople.setState;
 
@@ -297,6 +301,20 @@ export function detachFile(id: string, key: string) {
    if (done) void ask('takeBack', done.id).catch(() => {});
 }
 export const readPicture = (id: string) => ask<{ bytes: Uint8Array<ArrayBuffer>; type: string }>('picture', id).then(({ data }) => new Blob([data.bytes], { type: data.type }));
+// Words of this computer as a file, with a message (DTD-2422). Called by the button of the review and by nothing else. It is sent only when it is still
+// wanted once it is up; false when not. VI: Nội dung của máy này dưới dạng tệp, kèm lời nhắn (DTD-2422). Chỉ nút của bước xem lại gọi. Tải lên xong mà vẫn
+// VI: cần thì mới gửi; không cần nữa thì trả false.
+export async function sendShared(conversationId: string, { name, text, note }: { name: string; text: string; note: string }, wanted: () => boolean) {
+   const { data } = await ask<ChatFile>('upload', conversationId, { name, type: 'text/plain', bytes: new TextEncoder().encode(text) });
+   if (!wanted()) {
+      void ask('takeBack', data.id).catch(() => {});
+      return false;
+   }
+   set(({ outgoing }) => ({ outgoing: [...outgoing, { clientKey: crypto.randomUUID(), conversationId, content: note.trim(), mentionIds: [], files: [data], createdAt: new Date().toISOString() }] }));
+   void flush();
+   return true;
+}
+export const readWords = (id: string) => ask<string>('words', id).then(({ data }) => data);
 export const saveFile = (id: string) => void ask('save', id).catch(whyNot);
 export const findTasks = (words: string) => ask<{ id: string; identifier: string; title: string }[]>('tasks', words).then(({ data }) => data);
 
@@ -449,6 +467,7 @@ function forget(all: boolean) {
    set({ ...FRESH, ...(all && { outgoing: [], drafts: {}, chosen: undefined }), creating: false });
    if (!all) return;
    owner = undefined;
+   useGiven.setState({}, true);
    peopleTabs().forEach((tab) => closeTab(tab, false));
    useApp.setState(({ closedTabs }) => ({ closedTabs: closedTabs.filter(({ contentType }) => contentType !== 'people') }));
 }

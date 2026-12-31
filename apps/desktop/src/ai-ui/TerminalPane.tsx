@@ -9,7 +9,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, Smartphone, Unplug, X } from 'lucide-react';
+import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, Smartphone, Unplug, X, Share2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Size } from '../ai/pty';
 import type { Tab } from '../ai/types';
@@ -28,6 +28,7 @@ import { Prompts } from './Prompts';
 import { TerminalHead } from './TerminalHead';
 import { Button, cn, Dialog, IconButton, useSteady } from './ui';
 import { moveTerminal } from './tile-actions';
+import { shareOutput, useCanShare } from './share';
 import { addRepo, continueInChat, quoteInChat, receiver, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
 import { relayed } from './together';
@@ -486,6 +487,7 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
    const [copied, setCopied] = useState<Command>();
    const readable = useReadable();
    const raw = useRaw((state) => state[command.at.id]);
+   const canShare = useCanShare();
    if (!commands) return null;
    const result = commands.result(command);
    return (
@@ -512,6 +514,7 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
          <IconButton label={say({ vi: `Đưa lệnh và kết quả cho ${receiver(tab.worktreeId)}`, en: `Give the command and its output to ${receiver(tab.worktreeId)}` })} className="size-5 [&_svg]:size-3.5" onClick={() => sendCommand(tab, commands, command)}>
             <MessageSquareText />
          </IconButton>
+         {canShare && <IconButton label={say({ vi: 'Gửi lệnh và kết quả cho đồng nghiệp…', en: 'Send the command and its output to a colleague…' })} className="size-5 [&_svg]:size-3.5" onClick={() => shareOutput(tab, { command })}><Share2 /></IconButton>}
       </div>
    );
 }

@@ -33,8 +33,11 @@ import { showInPlaceOf } from '../tile-actions';
 import { branchName, prepared, Start, StartHint, useOwn } from './Start';
 import { folders } from '../Blocks';
 import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, isGit, joined, newChatTab, refresh, selectWorktree, showFailure, showProblem, useApp, useSay, withFiles, worktreeById, isOff } from '../store';
+import { givenText, withGiven } from '../../ai/given';
 import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
+import { useGiven } from '../people';
+import { Face } from '../PeopleFace';
 import { pickTask, usePicked, waitFor } from '../task-hands';
 import { AgentLogo, cn, countOf, Leave, MenuItem, MenuLabel, Popover } from '../ui';
 import { shown } from '../UsageBar';
@@ -189,7 +192,9 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       if (files) void attach(files);
    }, [chatId]);
    const notes = useNotes(chatId);
-   const holds = !!(attached.length || notes.length);
+   const given = useGiven((all) => all[chatId]);
+   const vietnamese = useApp((app) => app.lang === 'vi');
+   const holds = !!(attached.length || notes.length || given);
    useEffect(() => void (holds ? withFiles.add(chatId) : withFiles.delete(chatId)), [chatId, holds]);
    const task = usePicked((picked) => picked[chatId]);
    const picker = useRef<HTMLInputElement>(null);
@@ -249,17 +254,18 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
    const git = opening && isGit(tab.worktreeId) && !!label && !label.gone;
    const own = useOwn((all) => !!all[chatId]) && git;
    const [starting, setStarting] = useState(false);
+   const [reading, setReading] = useState(false);
 
    // `now`: into the turn that runs; an agent that cannot take it then finds it in its queue (chat.ts).
    // VI: `now`: vào thẳng lượt đang chạy; agent không nhận được lúc đó thì tin nằm trong hàng đợi của nó (chat.ts).
    const send = (now = false) => {
       const message = text.trim();
-      if (starting || (!message && !attached.length && !notes.length)) return;
+      if (starting || (!message && !attached.length && !notes.length && !given)) return;
       // In its terminal Claude Code answers these with a picker; here the picker is the model menu, and nothing is sent.
       // VI: Trong terminal, Claude Code trả lời các lệnh này bằng bảng chọn; ở đây bảng chọn là menu model, và không gửi gì.
       const asked = /^\/(?:model|effort)$|^\/model (\S+)$/.exec(message);
       const named = asked?.[1] && models.find(({ value }) => value === asked[1]);
-      if (asked && (!asked[1] || named) && !attached.length && !notes.length) {
+      if (asked && (!asked[1] || named) && !attached.length && !notes.length && !given) {
          setText('');
          setCaret(0);
          return named ? configure({ model: named.value }) : setMenu('model');
@@ -271,13 +277,15 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       setCaret(0);
       setAttached([]);
       setNotes(chatId, []);
+      useGiven.setState({ [chatId]: undefined });
       usePicked.setState({ [chatId]: undefined });
-      api.chat.send(chatId, withNotes(message, notes), files, now, task?.identifier).catch((cause) => {
+      api.chat.send(chatId, withNotes(withGiven(message, given, vietnamese), notes), files, now, task?.identifier).catch((cause) => {
          // Not sent, as when the daemon has just died: the words and files go back in the box.
          // VI: Chưa gửi được, như khi daemon vừa chết: chữ và file trở lại ô nhập.
          showProblem(cause);
          setAttached((since) => [...attached, ...since]);
          setNotes(chatId, notes);
+         if (given && !useGiven.getState()[chatId]) useGiven.setState({ [chatId]: given });
          if (task && !usePicked.getState()[chatId]) usePicked.setState({ [chatId]: task });
          if (message) addToBox(chatId, message);
       });
@@ -301,6 +309,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       const there = twin.chatId!;
       if (task) pickTask(task, twin);
       if (own) useOwn.setState({ [there]: true });
+      useGiven.setState({ [there]: given, [chatId]: undefined });
       usePicked.setState({ [chatId]: undefined });
       void api.chat.open(there, place, agent).then(() => api.chat.configure(there, { model, effort, permissionMode })).catch(showProblem);
       closeTab(tab, false);
@@ -326,24 +335,26 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
          await api.chat.open(there, made.id, agent);
          await api.chat.configure(there, { model, effort, permissionMode });
          if (!ready) throw undefined;
-         await api.chat.send(there, withNotes(message, notes), sent, false, task?.identifier);
+         await api.chat.send(there, withNotes(withGiven(message, given, vietnamese), notes), sent, false, task?.identifier);
       } catch (cause) {
          if (cause) showProblem(cause);
          if (!twin) return setStarting(false);
          const there = twin.chatId!;
          setNotes(there, notes);
+         useGiven.setState({ [there]: given });
          if (task) pickTask(task, twin);
          void waitFor(() => boxes.get(there)).then((box) => (box ? box(message, undefined, attached.map(({ file }) => file)) : addToBox(there, message)));
       }
       usePicked.setState({ [chatId]: undefined });
       useOwn.setState({ [chatId]: undefined });
+      useGiven.setState({ [chatId]: undefined });
       setNotes(chatId, []);
       closeTab(tab, false);
    };
 
    // Claude Code's guess at the next message, taken with Tab as in its terminal.
    // VI: Tin nhắn tiếp theo mà Claude Code đoán, nhận bằng Tab như trong terminal của nó.
-   const guess = !text && !attached.length && !notes.length && !state.switchTo ? state.suggestion : undefined;
+   const guess = !text && !attached.length && !notes.length && !given && !state.switchTo ? state.suggestion : undefined;
 
    // The agent the next message goes to, and its models. VI: Agent nhận tin nhắn kế tiếp, và model của nó.
    const next = state.switchTo ?? state.agent;
@@ -421,6 +432,16 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   </button>
                </div>
                {task.warnings.map((one) => <p key={one.en} role="status" className="m-0 px-1 pt-1 text-agent-question">{say(one)}</p>)}
+            </div>
+         )}
+         {given && (
+            <div data-given className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-hot/10 py-1 pr-1 pl-2 text-[12.5px]">
+               <Face name={given.who} size={20} />
+               <span className="min-w-0 flex-1 truncate"><b className="font-medium">{say({ vi: `Tin của ${given.who}`, en: `From ${given.who}` })}</b> <span className="text-muted-foreground">· {given.brief}</span></span>
+               <button type="button" aria-expanded={reading} onClick={() => setReading(!reading)} className="h-6 shrink-0 rounded-md px-1.5 text-xs hover:bg-foreground/8">{reading ? say({ vi: 'Thu gọn', en: 'Hide' }) : say({ vi: 'Xem nội dung sẽ gửi', en: 'See what will be sent' })}</button>
+               <button type="button" aria-label={say({ vi: 'Bỏ tin này', en: 'Take this away' })} title={say({ vi: 'Bỏ tin này', en: 'Take this away' })} onClick={() => useGiven.setState({ [chatId]: undefined })} className="grid size-6 shrink-0 place-items-center rounded-md hover:bg-foreground/8"><X className="size-3.5" /></button>
+               {reading && <pre className="m-0 max-h-[150px] basis-full overflow-auto font-mono text-xs leading-[18px] wrap-anywhere whitespace-pre-wrap select-text">{givenText(given, vietnamese)}</pre>}
+               <span className="basis-full pb-0.5 text-xs leading-4 text-muted-foreground">{say({ vi: 'Do người khác viết, có thể chứa yêu cầu lạ. Agent chỉ nhận khi bạn bấm gửi.', en: 'Written by somebody else, and may ask for things you do not want. The agent gets it only when you press send.' })}</span>
             </div>
          )}
          {!!notes.length && (
@@ -524,7 +545,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   send(event.ctrlKey || event.metaKey);
                }
             }}
-            placeholder={guess ? `${guess}  (Tab)` : say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })}
+            placeholder={given ? say({ vi: 'Nói agent cần làm gì với tin này…', en: 'Say what the agent should do with it…' }) : guess ? `${guess}  (Tab)` : say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })}
             className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
          />
          {git && !folded && <Start tab={tab} own={own} busy={starting} locked={!!(attached.length || notes.length)} onOwn={(on) => useOwn.setState({ [chatId]: on })} onMove={moveTo} />}
@@ -713,7 +734,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   type="button"
                   aria-label={say({ vi: 'Gửi', en: 'Send' })}
                   title={say({ vi: 'Gửi', en: 'Send' })}
-                  disabled={!text.trim() || starting}
+                  disabled={(!text.trim() && !given) || starting}
                   onClick={() => send()}
                   className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
                >

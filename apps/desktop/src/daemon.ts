@@ -571,6 +571,11 @@ function serve(home: string, appKey: string, pipe: string) {
       const previous = records.findLastIndex((record, index) => index < latest && record.kind === 'turn');
       return lastReply(records.slice(previous + 1));
    };
+   // The desk of each repository, as last read from the app's file (savedWorkspace), so that a file that cannot be read for a moment takes no
+   // project its desk. VI: Bàn của từng repository, theo lần đọc gần nhất file của app (savedWorkspace), để file nhất thời không đọc được không làm dự án nào
+   // VI: mất bàn.
+   // Before the first reading, which the automations do as they load. VI: Đặt trước lần đọc đầu tiên, do automation thực hiện khi nạp.
+   let deskOfRepo: Record<string, string> = {};
    const automations: Automations = new Automations(
       join(home, 'automations.json'),
       {
@@ -736,10 +741,6 @@ function serve(home: string, appKey: string, pipe: string) {
       land: landBranch,
    });
    orchestration.flows = flows;
-   // The desk of each repository, as last read from the app's file (savedWorkspace), so that a file that cannot be read for a moment takes no
-   // project its desk. VI: Bàn của từng repository, theo lần đọc gần nhất file của app (savedWorkspace), để file nhất thời không đọc được không làm dự án nào
-   // VI: mất bàn.
-   let deskOfRepo: Record<string, string> = {};
    const deskAt = (place: string) => deskFor({ deskOfRepo }, place);
    // The rooms of the desks (DTD-2329). VI: Phòng của các bàn (DTD-2329).
    const rooms: FlowRooms = new FlowRooms(join(home, 'flow-rooms.json'), sealKey, {

@@ -17,7 +17,7 @@ import { addRepo, draftFiles, drafts, frontTab, allWorktrees, isGit, newChatTab,
 import type { HandedTask } from './task-hands';
 import { showBeside, showInPlaceOf } from './tile-actions';
 import { leaves, MOST_TILES } from './tiles';
-import { showTab } from './workers';
+import { showTab, useWorkers } from './workers';
 
 // `giving` is what the dialog was opened with; `show` the run a Flow tile is asked to show.
 // VI: `giving` là những gì hộp thoại được mở cùng; `show` là lần chạy mà ô Quy trình được yêu cầu hiện.
@@ -121,6 +121,18 @@ export const pmRoomsAt = (desk: string) => (usePm.getState().rooms ?? []).filter
 // The same for a tab, followed; none for a tab that is no room. VI: Cũng vậy cho một tab, có theo dõi; tab không phải phòng thì không có.
 const NO_ROOMS: PmRoom[] = [];
 export const usePmRooms = (tab: Tab) => usePm(useShallow(() => (tab.contentType === 'flow' ? pmRoomsAt(tab.worktreeId) : NO_ROOMS)));
+// The chats of the PMs and of every bot in a job they lead, also a bot whose step went on in another chat: the person speaks to these in the room.
+// VI: Chat của các PM và của mọi bot trong việc do PM dẫn, kể cả bot mà bước của nó đã sang chat khác: người dùng nói với chúng ở trong phòng.
+export function usePmChats() {
+   const rooms = usePm((state) => state.rooms);
+   const runs = useFlows((state) => state.runs);
+   const workers = useWorkers((state) => state.workers);
+   return useMemo(() => {
+      const led = runs.filter((run) => run.led);
+      const pms = new Set([...(rooms ?? []).map(({ pm }) => pm.chatId), ...led.map(({ lead }) => lead)]);
+      return new Set([...pms, ...led.flatMap(({ steps }) => steps.map(({ chatId }) => chatId)), ...workers.filter(({ coordinator }) => pms.has(coordinator.replace(/^chat:/, ''))).map(({ chatId }) => chatId)]);
+   }, [rooms, runs, workers]);
+}
 // Where the project has a PM, the task goes into the box of its room and is not sent: the person sends it, and the PM answers with a plan.
 // VI: Nơi dự án có PM, task được đặt vào ô nhập của phòng và chưa gửi: người dùng tự gửi, rồi PM trả lời bằng một kế hoạch.
 export function giveTask(giving: Giving) {
