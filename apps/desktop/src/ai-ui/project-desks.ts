@@ -2,7 +2,7 @@
 // repository, which every part of Flowie and every older version already takes for a worktree.
 // VI: Mỗi dự án một bàn (DTD-2400), dù chat làm việc ở worktree nào. Bàn mang mã của thư mục chính của repository trong dự án, thứ mà mọi phần
 // VI: của Flowie và mọi bản cũ đều đã hiểu là một worktree.
-import { type Repo, type Tab } from '../ai/types';
+import type { Repo, RepoListing, Tab } from '../ai/types';
 import { deskFor, deskOf, tabsByDesk } from './desk-of';
 import { isEmpty, leaves, without, type Tiles } from './tiles';
 
@@ -19,6 +19,25 @@ export function desksOfRepos(repos: Pick<Repo, 'id' | 'path' | 'project'>[]): Re
          return [repo.id, `${of.id}::${of.path}`];
       })
    );
+}
+
+// The projects in the order their first repository was added, each with its repositories, the one it goes by first. `id` is its desk.
+// The same array for the same listings, so it can be read inside `useApp`.
+// VI: Các dự án theo thứ tự repository đầu tiên được thêm, mỗi dự án kèm các repository của nó, repository đại diện đứng đầu. `id` là bàn của
+// VI: nó. Cùng một danh sách đầu vào thì trả về đúng mảng cũ, nên đọc được ngay trong `useApp`.
+export type Project = { id: string; name: string; repos: RepoListing[] };
+const listed = new WeakMap<RepoListing[], Project[]>();
+export function projectsOf(listings: RepoListing[]): Project[] {
+   let projects = listed.get(listings);
+   if (!projects) {
+      const desks = desksOfRepos(listings.map(({ repo }) => repo));
+      projects = [...new Set(Object.values(desks))].map((id) => {
+         const repos = listings.filter(({ repo }) => desks[repo.id] === id).toSorted((one, other) => Number(id.startsWith(`${other.repo.id}::`)) - Number(id.startsWith(`${one.repo.id}::`)));
+         return { id, name: repos[0]!.repo.displayName, repos };
+      });
+      listed.set(listings, projects);
+   }
+   return projects;
 }
 
 type Saved = {
@@ -83,6 +102,28 @@ export function toProjectDesks(saved: Saved, { again = false, marked = false } =
       activeTabByWorktree[id] = left && !isEmpty(left.active) ? left.active : null;
    }
    return { ...saved, tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId: saved.activeWorktreeId && desk(saved.activeWorktreeId), changed: true };
+}
+
+// What was laid out once repositories left the project they shared, or the one it went by was removed: each takes the tiles of its own tabs
+// along, and what belonged to the desk that is gone goes to the repository that took its place. `before` is `deskOfRepo` as it was.
+// VI: Bố cục sau khi các repository rời dự án chung, hoặc repository đại diện bị gỡ: mỗi dự án mang theo ô của các tab của mình, còn những gì
+// VI: thuộc bàn không còn nữa thì sang repository lên thay. `before` là `deskOfRepo` lúc trước.
+export function leftProject(saved: Saved, before: Record<string, string>): Saved {
+   const left = Object.entries(saved.deskOfRepo).flatMap(([repo, now]) => (before[repo] && before[repo] !== now && !before[repo].startsWith(`${repo}::`) ? [{ old: before[repo], now }] : []));
+   if (!left.length) return saved;
+   const still = new Set(Object.values(saved.deskOfRepo));
+   const heir = Object.fromEntries(left.toReversed().filter(({ old }) => !still.has(old)).map(({ old, now }) => [old, now]));
+   const to = (desk: string) => heir[desk] ?? desk;
+   const shownOn = Object.fromEntries(Object.entries(saved.shownOn).map(([id, desk]) => [id, to(desk)]));
+   const tabs = tabsByDesk({ ...saved, shownOn });
+   const [tiles, activeTabByWorktree] = [{ ...saved.tiles }, { ...saved.activeTabByWorktree }];
+   for (const { old, now } of [...left, ...left.map(({ old }) => ({ old, now: old }))]) {
+      if (now !== old && saved.tiles[now]) continue;
+      const own = saved.tiles[old] && still.has(now) ? without(saved.tiles[old], new Set((tabs[now] ?? []).map(({ id }) => id))) : undefined;
+      if (own && leaves(own.root).some((one) => !isEmpty(one))) [tiles[now], activeTabByWorktree[now]] = [own, isEmpty(own.active) ? null : own.active];
+      else [delete tiles[now], delete activeTabByWorktree[now]];
+   }
+   return { ...saved, shownOn, tiles, activeTabByWorktree, activeWorktreeId: saved.activeWorktreeId && to(saved.activeWorktreeId) };
 }
 
 // `shownOn` for a version that has a desk for each worktree: every tab shown elsewhere than there is named, the latest to come last.

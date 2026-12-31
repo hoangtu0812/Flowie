@@ -38,8 +38,8 @@ import { forgetResults, needsYou, noteStatus } from './inbox';
 import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
 import { linuxOf } from '../ai/wsl';
-import { deskFor, deskOf, landing, shownAt, stillShown, tabsByDesk } from './desk-of';
-import { desksOfRepos, forOlder, toProjectDesks } from './project-desks';
+import { deskFor, deskOf, landing, shownAt, stillShown, tabsByDesk, workedIn } from './desk-of';
+import { desksOfRepos, forOlder, leftProject, toProjectDesks } from './project-desks';
 import { across, GAPS, isEmpty, leaves, readTree, TILE, type Layout, type LayoutNode, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -264,7 +264,8 @@ let { marked, ...keptLayout } = readLayout();
 // The state with one desk for each project. What was there before is kept once, before anything of it changes.
 // VI: Trạng thái với mỗi dự án một bàn. Những gì có trước đó được giữ lại một lần, trước khi bất cứ phần nào đổi.
 type Desks = Pick<State, 'tabsByWorktree' | 'shownOn' | 'tiles' | 'activeTabByWorktree' | 'activeWorktreeId' | 'deskOfRepo'>;
-function joinDesks({ tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo }: Desks): Desks {
+function joinDesks(now: Desks, was: Record<string, string> = {}): Desks {
+   const { tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo } = leftProject(now, was);
    const before = localStorage.getItem(BEFORE_KEY);
    const { changed, ...joined } = toProjectDesks({ tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo }, { again: before !== null, marked });
    if (changed && before === null) {
@@ -493,7 +494,7 @@ export async function refresh() {
       const branches = new Map(get().listings.flatMap(({ worktrees }) => worktrees.map(({ id, branch }) => [id, branch])));
       const deskOfRepo = desksOfRepos(listings.map(({ repo }) => repo));
       // The same object while nothing changed, so nobody draws again. VI: Vẫn là object cũ khi không có gì đổi, để không nơi nào phải vẽ lại.
-      set((state) => (JSON.stringify(deskOfRepo) === JSON.stringify(state.deskOfRepo) ? { listings } : { listings, ...(state.loaded ? joinDesks({ ...state, deskOfRepo }) : { deskOfRepo }) }));
+      set((state) => (JSON.stringify(deskOfRepo) === JSON.stringify(state.deskOfRepo) ? { listings } : { listings, ...(state.loaded ? joinDesks({ ...state, deskOfRepo }, state.deskOfRepo) : { deskOfRepo }) }));
       // On another branch the pull request and the merged mark are another's. VI: Sang nhánh khác thì pull request và dấu đã merge là của nhánh khác.
       const moved = listings.flatMap(({ worktrees }) => worktrees).filter(({ id, branch }) => branches.has(id) && branches.get(id) !== branch);
       for (const { id } of moved) {
@@ -587,8 +588,9 @@ export async function load() {
    useApp.subscribe((state, before) => {
       if (state.tiles !== before.tiles || keys.some((key) => state[key] !== before[key])) send();
    });
-   // A session saved by an older version has no desks yet. One that could not be read is not written over. VI: Phiên do bản cũ lưu chưa có `desks`. Phiên không đọc được thì không ghi đè.
-   if (session && !session.desks) send();
+   // What was read may have been put in order above, and one of an older version has no desks yet. A session that could not be read is not
+   // written over. VI: Những gì đọc được có thể vừa được sắp lại ở trên, và phiên do bản cũ lưu chưa có `desks`. Phiên không đọc được thì không ghi đè.
+   if (session) send();
 }
 
 // The agent Create worktree and the New menu offer first. VI: Agent mà Create worktree và menu Mới đưa ra trước.
@@ -942,6 +944,9 @@ export function moveTab(tab: Tab, worktreeId: string) {
    });
    selectWorktree(worktreeId);
 }
+
+// The tab works in another worktree from now on and stays where it shows (desk-of.ts). VI: Từ giờ tab làm việc ở worktree khác và vẫn hiện ở chỗ cũ (desk-of.ts).
+export const workIn = (tabId: string, worktreeId: string) => set((state) => workedIn(state, tabId, worktreeId));
 
 export function setPtyId(tabId: string, ptyId: string) {
    set((state) => {

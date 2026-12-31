@@ -12,8 +12,8 @@ function load(file) {
    new Function('module', 'exports', 'require', built)(module, module.exports, createRequire(import.meta.url));
    return module.exports;
 }
-const { desksOfRepos, forOlder, toProjectDesks } = load('project-desks.ts');
-const { tabsByDesk } = load('desk-of.ts');
+const { desksOfRepos, forOlder, leftProject, projectsOf, toProjectDesks } = load('project-desks.ts');
+const { deskOf, tabsByDesk, workedIn } = load('desk-of.ts');
 const { grid, leaves } = load('tiles.ts');
 
 const [MAIN, SIDE, GONE, LIB] = ['app::C:\\code\\app', 'app::C:\\code\\app-login', 'app::C:\\code\\app-deleted', 'lib::/home/me/lib'];
@@ -108,4 +108,79 @@ test('repositories go by one, and never in a circle or by one that is gone', () 
    // Two projects become one: the desk in sight keeps its tiles. VI: Hai dự án thành một: bàn đang xem giữ các ô.
    const joined = toProjectDesks(saved({ activeWorktreeId: LIB, tiles: { ...saved().tiles, [LIB]: tiles('helper') }, deskOfRepo: { app: MAIN, lib: MAIN } }));
    assert.deepEqual([shown(joined, MAIN), joined.activeWorktreeId, every(joined)], [['helper'], MAIN, every(saved())]);
+});
+
+// Three repositories in one project, each with a tab in a tile and one on the shelf. VI: Ba repository trong một dự án, mỗi cái có một tab trong ô và một tab trong khay.
+const repos = (...given) => given.map(([id, project]) => ({ id, path: `/${id}`, displayName: id, ...(project && { project }) }));
+const together = () => {
+   const deskOfRepo = desksOfRepos(repos(['a'], ['b', 'a'], ['c', 'a']));
+   const of = (id) => [tab(`${id}1`, `${id}::/${id}`, 1), tab(`${id}2`, `${id}::/${id}`, 2)];
+   return { deskOfRepo, activeWorktreeId: 'a::/a', tabsByWorktree: { 'a::/a': of('a'), 'b::/b': of('b'), 'c::/c': of('c'), 'x::/x': [tab('guest', 'x::/x', 3)] }, shownOn: { guest: 'a::/a' }, tiles: { 'a::/a': { root: grid(['a1', 'b1', 'c1', 'guest']), active: 'b1' } }, activeTabByWorktree: { 'a::/a': 'b1' } };
+};
+
+test('a repository taken out of a project takes the tiles of its own tabs along', () => {
+   const before = together();
+   const now = leftProject({ ...before, deskOfRepo: desksOfRepos(repos(['a'], ['b'], ['c', 'a'])) }, before.deskOfRepo);
+   assert.deepEqual(shown(now, 'a::/a'), ['a1', 'c1', 'guest']);
+   assert.deepEqual([shown(now, 'b::/b'), now.tiles['b::/b'].active, now.activeTabByWorktree['b::/b']], [['b1'], 'b1', 'b1']);
+   assert.equal(now.activeWorktreeId, 'a::/a');
+   assert.deepEqual(every(now), every(before));
+});
+
+test('the repository a project goes by can leave or be removed: the next one has the desk', () => {
+   const before = together();
+   const out = leftProject({ ...before, deskOfRepo: desksOfRepos(repos(['a'], ['b'], ['c', 'b'])) }, before.deskOfRepo);
+   assert.deepEqual([shown(out, 'a::/a'), shown(out, 'b::/b')], [['a1', 'guest'], ['b1', 'c1']]);
+   const removed = leftProject({ ...before, deskOfRepo: desksOfRepos(repos(['b'], ['c', 'b'])) }, before.deskOfRepo);
+   assert.deepEqual(Object.keys(removed.tiles), ['b::/b']);
+   assert.deepEqual([shown(removed, 'b::/b'), removed.activeWorktreeId, removed.shownOn], [['b1', 'c1', 'guest'], 'b::/b', { guest: 'b::/b' }]);
+   assert.equal(leftProject(before, before.deskOfRepo), before, 'nothing changed');
+});
+
+test('a repository that joins a project brings its tabs, on the shelf', () => {
+   const before = { ...together(), deskOfRepo: desksOfRepos(repos(['a'], ['b'], ['c'])), tiles: { 'a::/a': tiles('a1'), 'b::/b': tiles('b1') } };
+   const deskOfRepo = desksOfRepos(repos(['a'], ['b', 'a'], ['c']));
+   const now = toProjectDesks(leftProject({ ...before, deskOfRepo }, before.deskOfRepo), { again: true, marked: true });
+   assert.deepEqual([shown(now, 'a::/a'), now.tiles['b::/b']], [['a1'], undefined]);
+   assert.deepEqual(ids(tabsByDesk(now)['a::/a']), ['a1', 'a2', 'b1', 'b2', 'guest']);
+});
+
+test('projects are listed with the repository they go by first', () => {
+   const listings = repos(['b', 'a'], ['c'], ['a'], ['lost', 'nowhere']).map((repo) => ({ repo, worktrees: [] }));
+   assert.deepEqual(projectsOf(listings).map(({ id, name, repos: all }) => [id, name, all.map(({ repo }) => repo.id)]), [['a::/a', 'a', ['a', 'b']], ['c::/c', 'c', ['c']], ['lost::/lost', 'lost', ['lost']]]);
+   assert.equal(projectsOf(listings), projectsOf(listings));
+});
+
+test('a tab that works elsewhere from now on stays where it shows', () => {
+   const state = saved({ shownOn: { helper: MAIN, login: MAIN } });
+   const at = (now, id, place) => [Object.entries(now.tabsByWorktree).filter(([, tabs]) => tabs.some((one) => one.id === id)).map(([key]) => key), deskOf({ ...state, ...now }, { id, worktreeId: place })];
+   // In the project; into another project; back into the project it shows at; one the person sent to its own desk keeps that mark.
+   // VI: Trong cùng dự án; sang dự án khác; trở lại dự án đang hiện nó; tab người dùng đã đưa về bàn của nó thì giữ dấu đó.
+   assert.deepEqual(at(workedIn(state, 'chat', SIDE), 'chat', SIDE), [[SIDE], MAIN]);
+   assert.deepEqual(workedIn(state, 'chat', SIDE).shownOn, state.shownOn);
+   assert.deepEqual(at(workedIn(state, 'chat', LIB), 'chat', LIB), [[LIB], MAIN]);
+   assert.deepEqual(at(workedIn(state, 'helper', SIDE), 'helper', SIDE), [[SIDE], MAIN]);
+   assert.equal(workedIn(state, 'login', MAIN).shownOn.login, MAIN);
+   assert.deepEqual(every(workedIn(state, 'chat', LIB)), every(state));
+   assert.equal(workedIn(state, 'nothing', SIDE).tabsByWorktree, state.tabsByWorktree);
+});
+
+test('who a repository goes by is kept with it, also when the one it went by is removed', () => {
+   const { Workspaces } = createRequire(import.meta.url)('../dist/ai/workspaces.js');
+   const saved = { repos: repos(['a'], ['b'], ['c'], ['d']) };
+   const workspaces = new Workspaces({ get: () => saved, update: (change) => void change(saved) });
+   const now = () => saved.repos.map(({ id, project }) => (project ? `${id}>${project}` : id)).join(' ');
+   const steps = [
+      [() => workspaces.setProject('b', 'a'), 'a b>a c d'],
+      // Named by one that goes by another itself, it goes by the same one. VI: Nêu một repository vốn đang theo repository khác thì theo đúng repository đó.
+      [() => workspaces.setProject('c', 'b'), 'a b>a c>a d'],
+      [() => workspaces.setProject('a', 'b'), 'a b>a c>a d'],
+      [() => workspaces.setProject('a', 'd'), 'a>d b>d c>d d'],
+      [() => workspaces.setProject('b'), 'a>d b c>d d'],
+      [() => workspaces.setProject('d'), 'a b c>a d'],
+      [() => workspaces.removeRepo('a'), 'b c d'],
+      [() => workspaces.setProject('b'), 'b c d'],
+   ];
+   for (const [step, wanted] of steps) assert.equal((step(), now()), wanted);
+   assert.throws(() => workspaces.setProject('b', 'nobody'));
 });

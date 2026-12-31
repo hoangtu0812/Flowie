@@ -75,6 +75,21 @@ export function shownAt(state: Desks, tabs: Tab[], desk: string, own = false): P
    return { shownOn, tiles, activeTabByWorktree };
 }
 
+// The change that has a tab work in another worktree and keeps it where it shows; its tile does not move. Only the tab: the chat's agent is
+// moved by who asks for this.
+// VI: Thay đổi để một tab làm việc ở worktree khác mà vẫn hiện ở chỗ cũ; ô của nó không dời. Chỉ đổi tab: agent của chat do nơi gọi hàm này
+// VI: chuyển.
+export function workedIn(state: Tabs, tabId: string, worktreeId: string): Pick<Tabs, 'tabsByWorktree' | 'shownOn'> {
+   const { tabsByWorktree, shownOn } = state;
+   const tab = Object.values(tabsByWorktree).flat().find(({ id }) => id === tabId);
+   if (!tab || tab.worktreeId === worktreeId) return { tabsByWorktree, shownOn };
+   const desk = deskOf(state, tab);
+   return {
+      tabsByWorktree: { ...tabsByWorktree, [tab.worktreeId]: tabsByWorktree[tab.worktreeId]!.filter((one) => one !== tab), [worktreeId]: [...(tabsByWorktree[worktreeId] ?? []), { ...tab, worktreeId }] },
+      shownOn: shownOn[tabId] || desk === deskFor(state, worktreeId) ? shownOn : { ...shownOn, [tabId]: desk },
+   };
+}
+
 // `shownOn` as read back, without the tabs and desks that are gone. VI: `shownOn` khi đọc lại, bỏ các tab và bàn không còn.
 export const stillShown = ({ tabsByWorktree, shownOn }: Pick<Tabs, 'tabsByWorktree' | 'shownOn'>, isDesk: (id: string) => boolean) => {
    const open = new Set(Object.values(tabsByWorktree).flat().map(({ id }) => id));

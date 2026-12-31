@@ -111,6 +111,8 @@ export const api = {
       gitName: (folder: string) => call<string | undefined>('repos:git-name', folder),
       add: (folder: string) => call<Repo>('repos:add', folder),
       remove: (repoId: string) => call<void>('repos:remove', repoId),
+      // Into the project of the other repository, or out into one of its own. VI: Vào dự án của repository kia, hoặc tách ra thành dự án riêng.
+      project: (repoId: string, of?: string) => call<void>('repos:project', repoId, of),
       hideFound: (repoId: string) => call<void>('repos:hide-found', repoId),
       reveal: (worktreeId: string) => call<void>('repos:reveal', worktreeId),
       // What new worktrees get (prepare.ts); nothing named turns it off. VI: Worktree mới được chuẩn bị gì (prepare.ts); không nêu gì là tắt.
