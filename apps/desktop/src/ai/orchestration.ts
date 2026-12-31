@@ -1846,7 +1846,8 @@ export class Orchestration {
             clearTimeout(watch.wake);
             watch.wake = undefined;
             this.flows?.broke(worker.id, turn.error || 'The agent failed');
-            void this.report(worker, 'failed', `The worker's turn failed${turn.error ? `:\n\n${turn.error.slice(0, 4000)}` : '.'}`);
+            // Its flow just heard it: told twice, a turn stopped on purpose would count as a failure too. VI: Quy trình của nó vừa được báo: báo hai lần thì lượt bị dừng có chủ ý cũng bị tính là lỗi.
+            if (!worker.led) void this.report(worker, 'failed', `The worker's turn failed${turn.error ? `:\n\n${turn.error.slice(0, 4000)}` : '.'}`);
          } else {
             watch.quiet = setTimeout(() => void this.turnStopped(worker, watch), this.pace.quiet);
             watch.quiet.unref();

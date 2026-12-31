@@ -163,10 +163,7 @@ test('a Codex bot that runs commands by itself is made to ask at once, in the mi
    await call('pm.commands', work.worktreeId, 'ask');
    await until('it goes on with less', async () => (await turns()).length === 2, 30_000);
    assert.deepEqual(await turns(), ['workspaceWrite', 'readOnly']);
-   await until('its step is done', async () => (await now()).steps.find(({ id }) => id === 'c1').state === 'done', 60_000).catch(async (cause) => {
-      const { chatId, worktreeId } = (await call('orch.workers')).find(({ agent }) => agent === 'codex');
-      const { records } = await call('chat.open', chatId, worktreeId, 'codex');
-      throw new Error(JSON.stringify({ step: (await now()).steps[1], asks: (await now()).asks, turns: await turns(), records: records.slice(-8) }).slice(0, 6000), { cause });
-   });
+   await until('its step is done', async () => (await now()).steps.find(({ id }) => id === 'c1').state === 'done', 60_000);
+   assert.equal((await turns()).length, 2, 'it was not told to do the step again');
    assert.equal((await call('orch.workers')).filter(({ agent }) => agent === 'codex').length, 1, 'the same bot');
 });

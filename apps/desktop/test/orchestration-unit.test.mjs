@@ -1137,6 +1137,23 @@ test('mail taken is on disk as read at once, so a restart never hands it again; 
    assert.doesNotMatch(handed, /Taken\./);
 });
 
+test('the flow of a bot hears once that its turn ended badly, and a worker of a chat is told of to that chat as before', async () => {
+   for (const led of [true, undefined]) {
+      const { run, said, turns } = setup();
+      const { worker } = await run.run('worker.start', { task: 'a part', name: 'part' }, { chatId: 'lead' });
+      const one = run.workers().find(({ id }) => id === worker.id);
+      one.led = led;
+      const heard = [];
+      run.flows = { resumed: () => {}, broke: (id, error) => heard.push([id, error]) };
+      run.chatChanged(one.chatId, { status: 'working' });
+      turns[one.chatId] = { reply: '', failed: true, error: 'Interrupted by the user.' };
+      run.chatChanged(one.chatId, { status: 'idle' });
+      await new Promise((next) => setTimeout(next, 50));
+      assert.deepEqual(heard, [[worker.id, 'Interrupted by the user.']]);
+      assert.equal(said.filter(({ chatId, text }) => chatId === 'lead' && /The worker's turn failed/.test(text)).length, led ? 0 : 1);
+   }
+});
+
 test('after a restart a bot goes on in one turn: mail that did not reach it comes with those words, and one already in a turn is left alone', async () => {
    const env = setup();
    const { worker } = await env.run.run('worker.start', { task: 'a part', name: 'part', worktree: 'current' }, { chatId: 'lead', worktreeId: 'r::/idle' });
