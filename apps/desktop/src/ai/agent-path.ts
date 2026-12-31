@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { pathOfPerson } from './agents';
 import { Problem } from './git';
+import { programOn } from './node-path';
 
 const windows = process.platform === 'win32';
 
@@ -15,10 +16,21 @@ const windows = process.platform === 'win32';
 // VI: Trên Windows npm cài shim `claude.cmd`; chương trình nó mở được ghi bên trong dạng
 // VI: `"%dp0%\node_modules\...\claude.exe"`. SDK cần chương trình đó vì không mở được file .cmd.
 // Node's own `npx.cmd` names it in a variable first. VI: `npx.cmd` của Node ghi nó vào một biến trước.
+// The shim of a package that runs on Node, such as Codex, asks for a `node.exe` beside itself before it names its script.
+// VI: Shim của gói chạy bằng Node, như Codex, hỏi xem cạnh nó có `node.exe` không rồi mới ghi tên script của gói.
 export function programInShim(folder: string, shim: string) {
-   const named = /"(?:NPX_CLI_JS=)?%~?dp0%?\\([^"]+\.(?:exe|js|cjs|mjs))"/i.exec(shim)?.[1];
+   const named = /"(?:NPX_CLI_JS=)?%~?dp0%?\\(?!node\.exe")([^"]+\.(?:exe|js|cjs|mjs))"/i.exec(shim)?.[1];
    return named ? join(folder, named) : undefined;
 }
+
+// A script found through a shim runs with the Node of `PATH`; said plainly when there is none, as the agent itself is installed.
+// VI: Script tìm qua shim chạy bằng Node của `PATH`; nói rõ khi không có Node, vì bản thân agent thì đã cài.
+const lacksNode = (program: string, PATH: string) => /\.[cm]?js$/i.test(program) && !programOn('node', PATH);
+const needsNode = (name: string) =>
+   new Problem(
+      `Lệnh \`${name}\` trên máy này cần Node.js, nhưng Flowie không thấy Node.js. Cài Node.js rồi mở lại tab chat.`,
+      `The command \`${name}\` on this computer needs Node.js, which Flowie does not find. Install Node.js, then open the chat again.`
+   );
 
 // The person's own program for an agent, as their terminal would find it: a pinned path first (tests
 // pin a stand-in), then each PATH folder and the agent's usual install folders. On Windows a `.cmd`
@@ -33,8 +45,10 @@ async function findProgram(
    missing: Problem
 ) {
    if (pinned && existsSync(pinned)) return pinned;
-   const folders = ((await pathOfPerson()) ?? '').split(delimiter).filter(Boolean);
+   const PATH = (await pathOfPerson()) ?? '';
+   const folders = PATH.split(delimiter).filter(Boolean);
    folders.push(...extra);
+   let problem = missing;
    for (const folder of folders) {
       if (windows) {
          const program = join(folder, `${name}.exe`);
@@ -42,14 +56,17 @@ async function findProgram(
          const shim = join(folder, `${name}.cmd`);
          if (existsSync(shim)) {
             const target = programInShim(folder, readFileSync(shim, 'utf8'));
-            if (target && existsSync(target)) return target;
+            if (target && existsSync(target)) {
+               if (!lacksNode(target, PATH)) return target;
+               problem = needsNode(name);
+            }
          }
       } else {
          const program = join(folder, name);
          if (existsSync(program)) return realpathSync(program);
       }
    }
-   throw missing;
+   throw problem;
 }
 
 export function findClaude(): Promise<string> {
@@ -122,8 +139,9 @@ export async function findNamed(program: string, agent: string): Promise<string>
       if (!existsSync(program)) throw missing;
       if (!/\.(cmd|bat)$/i.test(program)) return program;
       const target = programInShim(dirname(program), readFileSync(program, 'utf8'));
-      if (target && existsSync(target)) return target;
-      throw missing;
+      if (!target || !existsSync(target)) throw missing;
+      if (lacksNode(target, (await pathOfPerson()) ?? '')) throw needsNode(program);
+      return target;
    }
    if (/[\\/]/.test(program)) throw missing;
    return findProgram(windows ? program.replace(/\.(exe|cmd)$/i, '') : program, undefined, [join(homedir(), '.local', 'bin')], missing);

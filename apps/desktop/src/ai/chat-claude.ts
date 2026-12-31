@@ -21,6 +21,7 @@ import type { ChatChange, ChatRules, Engine, Room } from './chat';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT, TODO_HINT } from './orchestration-guide';
 import { patchText } from './diff';
 import { Problem } from './git';
+import { nodeOn } from './node-path';
 import { refused } from './read-only';
 import { inWorktree, tokensOf, type ChatAnswer, type ChatModel, type ChatRecord, type TokenUse } from './types';
 
@@ -78,6 +79,12 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
 const modelsOf = (models: ModelInfo[]): ChatModel[] =>
    models.map(({ value, displayName, description }) => ({ value, label: displayName, description, efforts: EFFORTS }));
 
+// A script runs with Node by its full path: by its name alone, Windows would look for it in the project first. The SDK starts what stands
+// here as it is, though its type only has the names.
+// VI: Script chạy bằng Node qua đường dẫn đầy đủ: nếu chỉ có tên, Windows sẽ tìm trong dự án trước. SDK mở đúng thứ ghi ở đây, dù kiểu
+// VI: của nó chỉ có các tên.
+const runner = (program: string, PATH?: string) => (/\.[cm]?js$/i.test(program) ? { executable: nodeOn(PATH) as 'node' } : {});
+
 // The models Claude Code offers, read from a session that is started, asked and closed without a prompt, so
 // a list with versions ("Opus 5.5") is there before any chat has run, as in the dialogs that start one.
 // VI: Các model Claude Code đưa ra, đọc từ một phiên được mở, hỏi rồi đóng mà không gửi prompt nào, để có danh
@@ -95,7 +102,7 @@ export async function listClaudeModels(cwd: string): Promise<ChatModel[]> {
    const inbox = new Inbox();
    const probe = query({
       prompt: inbox,
-      options: { cwd, env, pathToClaudeCodeExecutable: program, ...(/\.[cm]?js$/i.test(program) ? { executable: 'node' as const } : {}) },
+      options: { cwd, env, pathToClaudeCodeExecutable: program, ...runner(program, PATH) },
    });
    try {
       claudeCommands = (await probe.supportedCommands().catch(() => [])).map(({ name }) => name);
@@ -225,7 +232,7 @@ export class ClaudeEngine implements Engine {
             cwd,
             env,
             pathToClaudeCodeExecutable: program,
-            ...(/\.[cm]?js$/i.test(program) ? { executable: 'node' as const } : {}),
+            ...runner(program, PATH),
             includePartialMessages: true,
             // Made from the turn's own prompt cache, and left out where the person turned them off in Claude Code.
             // VI: Tạo từ chính prompt cache của lượt, và không có khi người dùng đã tắt trong Claude Code.
