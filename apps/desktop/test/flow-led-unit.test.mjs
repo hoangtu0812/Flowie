@@ -47,21 +47,34 @@ function agree(flow, more = {}) {
    return { plan, consent: { plan: { id: plan.id, rev: plan.rev, hash: plan.hash }, how: 'words', words: 'go', by: 'desktop', at: 2 } };
 }
 
-async function begin(flow, { set = { team: {}, commands: 'ask' }, start = true, agreed = agree(flow) } = {}) {
-   const main = join(folder, `p${(count += 1)}`);
-   mkdirSync(main);
-   git(main, 'init', '-q', '-b', 'main');
-   writeFileSync(join(main, 'readme.md'), 'one\n');
-   git(main, 'add', '-A');
-   git(main, 'commit', '-q', '-m', 'first');
-   const root = `${main}-job`;
-   git(main, 'worktree', 'add', '-q', '-b', 'kv-7', root);
+async function begin(flow, { hosted = false, beside, set = { team: {}, commands: 'ask' }, start = true, agreed = agree(flow) } = {}) {
+   // `beside`: another job of the same project. VI: `beside`: một việc khác của cùng dự án.
+   count += 1;
+   const main = beside?.main ?? join(folder, `p${count}`);
+   if (!beside) {
+      mkdirSync(main);
+      git(main, 'init', '-q', '-b', 'main');
+      writeFileSync(join(main, 'readme.md'), 'one\n');
+      git(main, 'add', '-A');
+      git(main, 'commit', '-q', '-m', 'first');
+      if (hosted) {
+         git(folder, 'init', '-q', '--bare', '-b', 'main', `${main}.git`);
+         git(main, 'remote', 'add', 'origin', `${main}.git`);
+         git(main, 'push', '-q', 'origin', 'main');
+         git(main, 'remote', 'set-head', 'origin', 'main');
+      }
+   }
+   const root = `${main}-job${beside ? '-2' : ''}`;
+   // Worktrees of one project share what comes before `::`. VI: Các worktree của một dự án có chung phần trước `::`.
+   const idOf = (path) => (hosted ? `${main}::${path}` : path);
+   const pathOf = (id) => id.split('::').at(-1);
+   git(main, 'worktree', 'add', '-q', '-b', beside ? 'kv-8' : 'kv-7', root);
    const all = { main, root, workers: new Map(), opened: [], told: [], wentOn: [], halted: [], notes: [], woken: [], lowered: [], leads: [], set, window: true, git: NAMED };
    const host = {
       git: async (at, ...args) => all.stays && args.includes('--merge') ? assert.fail('cannot undo') : execFileSync('git', [...all.git, ...args], { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
       work: (at, ...args) => gits.gitWork(at, [...all.git, ...args], all.limit),
       secret: (path) => /(^|\/)\.env$/.test(path),
-      folderOf: (id) => id,
+      folderOf: pathOf,
       worker: (id) => all.workers.get(id),
       stop: () => {},
       interrupt: (id) => all.halted.push(id),
@@ -74,23 +87,73 @@ async function begin(flow, { set = { team: {}, commands: 'ask' }, start = true, 
          if (all.fails) throw new Error(all.fails);
          const id = prepared.again ?? `w${all.workers.size + 1}`;
          const apart = prepared.options.worktree === 'new-child' && !prepared.again;
-         const where = apart ? `${main}-${id}` : (all.workers.get(id)?.worktreeId ?? root);
+         const where = apart ? `${main}-${id}` : pathOf(all.workers.get(id)?.worktreeId ?? all.it.views().find((one) => one.id === prepared.runId).worktreeId);
          if (apart) git(root, 'worktree', 'add', '-q', '-b', id, where, prepared.commit);
-         all.workers.set(id, { id, chatId: `chat-${id}`, worktreeId: where, agent: prepared.options.agent, status: 'running' });
+         all.workers.set(id, { id, chatId: `chat-${id}`, worktreeId: idOf(where), agent: prepared.options.agent, status: 'running' });
          await all.it.began(prepared, id, brief);
-         all.opened.push({ step: prepared.step.id, id, where, brief, words: prepared.words, ...prepared.options });
+         all.opened.push({ run: prepared.runId, step: prepared.step.id, id, where, brief, words: prepared.words, ...prepared.options });
       },
       goOn: (id, text) => all.wentOn.push([id, text]),
       lower: (id, mode) => all.lowered.push([id, mode]),
       team: () => all.set,
       note: (desk, line_) => all.notes.push(line_),
       wake: (desk, why, text, job) => all.woken.push({ why, text, job }),
+      hosting: async () => (all.none ? 'none' : undefined),
    };
+   if (beside) {
+      // One daemon holds both; the bots of each are kept apart. VI: Một daemon giữ cả hai; bot của mỗi việc được để riêng.
+      const { it, workers, opened, view } = beside;
+      const id = agreed.plan.job;
+      await it.start({ flow, task: { identifier: 'KV-8', title: 'another' }, worktreeId: idOf(root), lead: 'pm', desk: main, queued: id, agreed });
+      const mine = { ...beside, root, id, workers, opened };
+      mine.view = () => it.views().find((one) => one.id === id);
+      mine.at = (one) => mine.view().steps.find((at) => at.id === one);
+      mine.ask = () => mine.view().asks[0];
+      mine.bot = async (one, time = 1) => {
+         const found = () => opened.filter((at) => at.step === one && at.run === id);
+         await until(() => found().length >= time, `${one} of the second job opens ${time} times ${JSON.stringify(mine.view().steps.map((at) => [at.id, at.state, at.note?.en]))}`);
+         return found()[time - 1];
+      };
+      assert.ok(view());
+      return mine;
+   }
+   if (hosted) {
+      Object.assign(all, { landings: [], lands: undefined });
+      Object.assign(host, {
+         hosting: async () => 'github',
+         main: async (at) => {
+            const found = await gits.fetchedDefault(at);
+            return found && { name: found.ref.replace('refs/remotes/origin/', ''), commit: found.commit };
+         },
+         clash: gits.clashesOf,
+         // As the service would: joins the commit into the main branch of origin. VI: Như dịch vụ sẽ làm: gộp commit vào nhánh chính của origin.
+         land: async (at, given) => {
+            all.landings.push(given);
+            const said = await all.lands?.(given);
+            if (said) return said;
+            all.onMain(given.commit);
+            return { state: 'merged', pull: { number: 7, url: 'https://github.com/acme/web/pull/7' } };
+         },
+      });
+      const there = `${main}-there`;
+      all.onMain = (commit, change) => {
+         if (!existsSync(there)) git(main, 'worktree', 'add', '-q', '--detach', there, 'origin/main');
+         git(there, 'fetch', '-q', 'origin');
+         git(there, 'checkout', '-q', '--detach', 'origin/main');
+         if (commit) git(there, 'merge', '-q', '--no-ff', '-m', 'Merge', commit);
+         else {
+            for (const [name, words] of Object.entries(change)) writeFileSync(join(there, name), words);
+            git(there, 'add', '-A');
+            git(there, 'commit', '-q', '-m', 'someone else');
+         }
+         git(there, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+      };
+   }
    const file = join(folder, `led-${count}.json`);
    all.file = file;
    all.open = () => (all.it = new runs.FlowRuns(file, Promise.resolve(KEY), host));
    all.open();
-   all.start = (given = agreed, more = {}) => all.it.start({ flow, task: given.plan.task, worktreeId: root, lead: 'pm', desk: main, queued: given.plan.job, agreed: given, ...more });
+   all.start = (given = agreed, more = {}) => all.it.start({ flow, task: given.plan.task, worktreeId: idOf(root), lead: 'pm', desk: main, queued: given.plan.job, agreed: given, ...more });
    all.id = agreed.plan.job;
    all.view = () => all.it.views().find(({ id }) => id === all.id);
    all.at = (id) => all.view().steps.find((one) => one.id === id);
@@ -445,4 +508,157 @@ test('a run of 0.59.0 with a lead of its own goes on as it was, and its file is 
    git(all.root, 'commit', '-q', '-m', 'x');
    assert.match(await all.it.finished('w1', { summary: 'ok' }), /--step rc/);
    assert.equal(view().steps[1].state, 'done');
+});
+
+/* ---- the merge (DTD-2430) ---- */
+const plain = () => ({ name: 'Plain', use: '', steps: [step('in', 'in'), step('code', 'c1'), step('rc', 'rc')], links: [line('in', 'c1'), line('c1', 'rc'), line('rc', 'c1', 'fail')] });
+const ships = () => ({ name: 'Ships', use: '', steps: [step('in', 'in'), step('code', 'c1'), step('rc', 'rc'), step('gate', 'g'), step('dep', 'dep')], links: [line('in', 'c1'), line('c1', 'rc'), line('rc', 'g'), line('g', 'dep'), line('rc', 'c1', 'fail')] });
+const M = 'flowie:merge';
+const work = async (all, file = 'order.ts', words = 'one\n', time = 1) => {
+   const bot = await all.bot('c1', time);
+   if (file) all.write(bot, file, words);
+   await all.it.finished(bot.id, { summary: 'Wrote it' });
+   await all.it.finished((await all.bot('rc', time)).id, { summary: 'fine', verdict: 'pass' });
+};
+const card = async (all, other) => {
+   await until(() => (all.ask()?.merge && all.ask().commit !== other), `the merge card; now ${JSON.stringify(all.view().steps.map((at) => [at.id, at.state, at.note?.en]))} ${JSON.stringify(all.view().asks.map(({ title, text }) => [title.en, text.en]))}`);
+   return all.ask();
+};
+const press = async (all) => {
+   const ask = all.ask();
+   await all.it.merge(all.id, ask.id, ask.commit);
+   await all.it.tick();
+};
+
+test('where the merge stands: before a deploy and its own gate, or at the end, and it is no yes to the deploy', () => {
+   const order = (flow) => flowOf.withMerge(flow).links.filter(({ kind }) => kind !== 'fail').map(({ a, b }) => `${a}>${b}`).sort();
+   assert.deepEqual(order(plain()), ['c1>rc', 'in>c1', `rc>${M}`].sort());
+   const flow = flowOf.withMerge(ships());
+   assert.deepEqual(order(ships()), ['in>c1', 'c1>rc', `rc>${M}`, `${M}>g`, 'g>dep'].sort());
+   assert.deepEqual(flowOf.gatesFor(flow, 'dep').map((one) => one.id ?? one), flowOf.gatesFor(ships(), 'dep').map((one) => one.id ?? one));
+   const bare = { ...ships(), steps: ships().steps.filter(({ id }) => id !== 'g'), links: [...ships().links.filter(({ a, b }) => a !== 'g' && b !== 'g'), line('rc', 'dep')] };
+   assert.deepEqual(order(bare), ['in>c1', 'c1>rc', `rc>${M}`, `${M}>dep`].sort());
+   assert.ok('problem' in flowOf.checkFlow(flow), 'nobody can draw a flow with this step');
+});
+
+test('only the button merges, for the commit on the card; the deploy is asked about after it', async () => {
+   const all = await begin(ships(), { hosted: true });
+   await work(all);
+   const ask = await card(all);
+   assert.deepEqual([ask.step, ask.merge.into, ask.options.map(({ id }) => id)], [M, 'main', ['back', 'stop']]);
+   assert.ok(ask.facts.some(({ ok, words }) => ok && words.en === 'No conflict with main'), JSON.stringify(ask.facts));
+   assert.ok(ask.facts.some(({ words }) => words.en === '+1 −0 lines'));
+   assert.equal(all.view().rests, true);
+   for (const option of ['yes', 'merge']) await refused(all.it.answer(all.id, ask.id, option, ask.commit), /no such answer/);
+   await refused(all.it.merge(all.id, ask.id, 'a'.repeat(40)), /nothing was merged/);
+   assert.equal(all.landings.length, 0);
+
+   // A commit after the card: the old card merges nothing. VI: Có commit sau khi thẻ hiện: thẻ cũ không gộp gì.
+   writeFileSync(join(all.root, 'late.ts'), 'late');
+   git(all.root, 'add', '-A');
+   git(all.root, 'commit', '-q', '-m', 'late');
+   await refused(all.it.merge(all.id, ask.id, ask.commit), /changed after this card|no longer open/);
+   assert.equal(all.landings.length, 0);
+   await all.it.tick();
+   await all.it.finished((await all.bot('rc', 2)).id, { summary: 'fine', verdict: 'pass' });
+   const next = await card(all, ask.commit);
+   await refused(all.it.merge(all.id, ask.id, ask.commit), /no longer open/);
+   await press(all);
+   await until(() => all.at(M).state === 'done', 'merged');
+   assert.deepEqual(all.landings.map(({ branch, commit, into, title }) => [branch, commit, into, title]), [['kv-7', next.commit, 'main', 'KV-7: cancel an order']]);
+   assert.equal(all.view().pull.state, 'merged');
+   assert.ok(all.notes.some(({ what }) => what === 'merged'));
+   await until(() => all.ask()?.deploy, 'the deploy is asked about by itself');
+   assert.equal(all.opened.some((one) => one.step === 'dep'), false);
+});
+
+test('a conflict with the main branch shows no button: the bot that wrote it settles it, and everything is checked again', async () => {
+   const all = await begin(plain(), { hosted: true });
+   all.onMain(undefined, { 'order.ts': 'theirs\n' });
+   await work(all, 'order.ts', 'ours\n');
+   const again = await all.bot('c1', 2);
+   assert.equal(all.ask(), undefined);
+   assert.match(again.brief, /main changed the same lines[\s\S]*- order\.ts/);
+   assert.match(readFileSync(join(all.root, 'order.ts'), 'utf8'), /<<<<<<<[\s\S]*theirs/);
+   all.write(again, 'order.ts', 'both\n');
+   await all.it.finished(again.id, { summary: 'Settled' });
+   await all.it.finished((await all.bot('rc', 2)).id, { summary: 'fine', verdict: 'pass' });
+   await card(all);
+   assert.equal(git(all.root, 'show', 'HEAD:order.ts'), 'both');
+   assert.equal(git(all.root, 'rev-list', '--count', 'HEAD..origin/main'), '0');
+   await press(all);
+   await until(() => all.view().state === 'done', 'the end');
+   assert.match(all.woken.at(-1).text, /merged into main by pull request #7/);
+});
+
+test('two jobs ready to merge: one at a time, and the other is brought up to date and checked again before it is asked about', async () => {
+   const one = await begin(plain(), { hosted: true });
+   const two = await begin(plain(), { hosted: true, beside: one });
+   await work(one, 'a.ts');
+   await work(two, 'b.ts');
+   await card(one);
+   const before_ = await card(two);
+   let let_;
+   one.lands = () => new Promise((done) => (let_ = done));
+   await press(one);
+   await until(() => let_, 'the first is on its way');
+   await refused(one.it.merge(two.id, before_.id, before_.commit), /one job at a time/);
+   await refused(one.it.pause(one.id, 'person'), /being merged/);
+   one.lands = undefined;
+   one.onMain(one.landings[0].commit);
+   let_({ state: 'merged' });
+   await until(() => one.view().state === 'done', 'the first is in');
+   await refused(one.it.merge(two.id, before_.id, before_.commit), /no longer open|changed after this card/);
+   await one.it.tick();
+   await one.it.finished((await two.bot('rc', 2)).id, { summary: 'fine', verdict: 'pass' });
+   const now = await card(two, before_.commit);
+   assert.equal(git(two.root, 'show', `${now.commit}:a.ts`), 'one');
+   assert.equal(two.opened.filter((at) => at.run === two.id && at.step === 'c1').length, 1, 'nobody writes the code again');
+});
+
+test('a merge that does not go through brings the card back with the reason; Flowie closed in the middle goes on with it', async () => {
+   const all = await begin(plain(), { hosted: true });
+   await work(all);
+   const first = await card(all);
+   all.lands = () => Promise.reject(new Error('The check “Build” fails.'));
+   await press(all);
+   await until(() => all.ask()?.merge && all.ask().id !== first.id, 'the card comes back');
+   assert.ok(all.ask().facts.some(({ ok, words }) => !ok && /check “Build” fails/.test(words.en)));
+   assert.equal(all.at(M).state, 'ask');
+   all.lands = () => new Promise(() => {});
+   await press(all);
+   await until(() => all.landings.length === 2, 'on its way');
+   all.lands = undefined;
+   all.open();
+   await all.it.ready;
+   await all.it.tick();
+   await until(() => all.view().state === 'done', 'it is merged after the restart');
+   assert.equal(new Set(all.landings.map(({ commit }) => commit)).size, 1);
+   assert.equal(all.landings.length, 3);
+});
+
+test('two jobs that change the same lines are told of once, and nobody is stopped', async () => {
+   const one = await begin(plain(), { hosted: true });
+   const two = await begin(plain(), { hosted: true, beside: one });
+   const [a, b] = [await one.bot('c1'), await two.bot('c1')];
+   one.write(a, 'same.ts', 'one\n');
+   one.write(a, 'mine.ts', 'one\n');
+   two.write(b, 'same.ts', 'two\n');
+   await one.it.finished(a.id, { summary: 'x' });
+   await one.it.finished(b.id, { summary: 'x' });
+   await one.it.tick();
+   assert.deepEqual([one.view().overlaps, two.view().overlaps].map((all) => all.map(({ task, files }) => [task.identifier, files])), [[['KV-8', ['same.ts']]], [['KV-7', ['same.ts']]]]);
+   await one.it.tick();
+   assert.equal(one.woken.filter(({ why }) => why === 'overlap').length, 1);
+   assert.ok([one, two].every((all) => all.view().state === 'run'));
+});
+
+test('a project on no service ends with its branch: nothing is merged or deployed, and the PM says so', async () => {
+   const all = await begin(ships(), { start: false });
+   all.none = true;
+   await all.start();
+   await work(all);
+   await until(() => all.view().state === 'done', 'the end');
+   assert.deepEqual([all.at('g').state, all.at('dep').state, all.at(M)], ['skip', 'skip', undefined]);
+   assert.match(all.woken.at(-1).text, /Nothing was merged or deployed/);
 });

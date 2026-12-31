@@ -13,7 +13,7 @@ import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathOfPerson } from './agents';
 import { programInShim } from './agent-path';
-import { git, Problem, silent } from './git';
+import { git, gitWork, Problem, silent } from './git';
 import { linuxOf } from './wsl';
 import { isAsleep } from './wsl-program';
 
@@ -293,7 +293,9 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
 // Pushes the branch, then opens its pull request into the base. VI: Đẩy nhánh lên, rồi mở pull request vào nhánh gốc.
 export async function createPullRequest(
    root: string,
-   options: { title: string; body: string; base: string; draft: boolean }
+   // `pushed`: the branch is there already. A plain `git push` would follow the branch's own settings, which may lead into the main branch.
+   // VI: `pushed`: nhánh đã ở trên đó. `git push` thường đi theo cấu hình của nhánh, có thể dẫn vào nhánh chính.
+   options: { title: string; body: string; base: string; draft: boolean; pushed?: true }
 ) {
    const hosting = await hostingOf(root);
    if (hosting === 'none') {
@@ -302,9 +304,11 @@ export async function createPullRequest(
    const title = options.title.trim().slice(0, 250);
    if (!title) throw new Problem('Hãy đặt tiêu đề cho pull request.', 'Give the pull request a title.');
    const branch = await git(root, 'branch', '--show-current');
-   const upstream = await git(root, 'rev-parse', '--abbrev-ref', '@{upstream}').catch(() => '');
-   if (upstream) await git(root, 'push');
-   else await git(root, 'push', '-u', 'origin', 'HEAD');
+   if (!options.pushed) {
+      const upstream = await git(root, 'rev-parse', '--abbrev-ref', '@{upstream}').catch(() => '');
+      if (upstream) await git(root, 'push');
+      else await git(root, 'push', '-u', 'origin', 'HEAD');
+   }
    const base = options.base.replace(/^origin\//, '');
    if (hosting === 'github') {
       await call('gh', root, [
@@ -379,6 +383,47 @@ export async function mergePullRequest(root: string, branch: string, head: strin
    if (hosting === 'github') await call('gh', root, ['pr', 'merge', String(pr.number), `--${how}`, '--match-head-commit', head]);
    else await call('az', root, ['repos', 'pr', 'update', '--id', String(pr.number), '--status', 'completed', '--squash', String(how === 'squash'), '--output', 'json']);
    return pullRequestOf(root, branch);
+}
+
+// Brings one commit of a branch into another by its pull request (DTD-2430), as far as that goes now: the caller asks again until it is
+// merged. Every part looks first at what is there, so one cut off in the middle is gone on with and nothing is made twice.
+// VI: Đưa một commit của nhánh vào nhánh khác qua pull request (DTD-2430), tới mức làm được lúc này: bên gọi hỏi lại tới khi gộp xong. Phần nào
+// VI: cũng xem hiện trạng trước, nên lần bị cắt giữa chừng thì làm tiếp được và không gì bị tạo hai lần.
+export type Landing = { branch: string; commit: string; into: string; title: string; body: string; since: number };
+export type Landed = { state: 'wait' | 'merged' | 'conflict'; why?: { vi: string; en: string }; pull?: { number: number; url: string } };
+// A service lists the checks of a new commit only after a moment. VI: Dịch vụ chỉ liệt kê check của một commit mới sau một lúc.
+const CHECKS_COME = 60_000;
+export async function landBranch(root: string, { branch, commit, into, title, body, since }: Landing, now = Date.now()): Promise<Landed> {
+   const read = async () => {
+      const { pr, problem } = await pullRequestOf(root, branch);
+      if (problem) throw new Error(problem);
+      return pr;
+   };
+   let pr = await read();
+   if (pr?.state === 'merged' && pr.head === commit) return { state: 'merged', pull: { number: pr.number, url: pr.url } };
+   const open = pr && (pr.state === 'open' || pr.state === 'draft') ? pr : undefined;
+   if (!open || open.head !== commit) {
+      // This very commit, and never over another one. VI: Đúng commit này, và không bao giờ đè lên commit khác.
+      const pushed = await gitWork(root, ['push', 'origin', `${commit}:refs/heads/${branch}`]);
+      if (!pushed.ok) throw new Problem(`Chưa đẩy được nhánh lên: ${pushed.said.slice(-1500)}`, `The branch could not be pushed: ${pushed.said.slice(-1500)}`);
+      pr = open ? await read() : (await createPullRequest(root, { title, body, base: into, draft: false, pushed: true })).pr;
+   }
+   if (!pr) return { state: 'wait', why: { vi: 'Đang mở pull request', en: 'Opens the pull request' } };
+   const pull = { number: pr.number, url: pr.url };
+   if (pr.base && pr.base !== into) throw new Problem(`Pull request #${pr.number} đi vào ${pr.base}, không phải ${into}.`, `Pull request #${pr.number} goes into ${pr.base}, not into ${into}.`);
+   if (pr.state === 'draft') throw new Problem(`Pull request #${pr.number} còn là bản nháp.`, `Pull request #${pr.number} is still a draft.`);
+   if (pr.head !== commit) {
+      if (now - since > 5 * CHECKS_COME) throw new Problem(`Pull request #${pr.number} đang ở commit khác.`, `Pull request #${pr.number} is at another commit.`);
+      return { state: 'wait', pull, why: { vi: 'Chờ pull request nhận commit', en: 'Waits until the pull request has the commit' } };
+   }
+   if (pr.conflict) return { state: 'conflict', pull };
+   const failed = pr.checks.find(({ state }) => state === 'failure');
+   if (failed) throw new Problem(`Check “${failed.name}” của pull request #${pr.number} đang lỗi.`, `The check “${failed.name}” of pull request #${pr.number} fails.`);
+   const pending = pr.checks.find(({ state }) => state === 'pending');
+   if (pending) return { state: 'wait', pull, why: { vi: `Pull request #${pr.number}: chờ “${pending.name}”`, en: `Pull request #${pr.number}: waits for “${pending.name}”` } };
+   if (!pr.checks.length && now - since < CHECKS_COME) return { state: 'wait', pull, why: { vi: `Pull request #${pr.number}: chờ các check xuất hiện`, en: `Pull request #${pr.number}: waits for its checks to appear` } };
+   const after = await mergePullRequest(root, branch, commit, (await mergeWays(root))[0] ?? 'merge', true);
+   return { state: after.pr?.state === 'merged' ? 'merged' : 'wait', pull };
 }
 
 export async function rerunFailed(root: string, branch: string) {

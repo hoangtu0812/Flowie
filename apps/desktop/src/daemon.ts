@@ -37,7 +37,7 @@ import { CallerTokens } from './ai/caller-token';
 import { Chats, type ChatChange, type ChatRules } from './ai/chat';
 import { ChatMoves } from './ai/chat-move';
 import { placesOf as placesOfChats } from './ai/chat-place';
-import { gitWork, defaultBaseRef, git, listWorktrees, needFolder, Problem, samePath } from './ai/git';
+import { clashesOf, fetchedDefault, gitWork, defaultBaseRef, git, listWorktrees, needFolder, Problem, samePath } from './ai/git';
 import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, type AutomationStart } from './ai/automations';
@@ -82,10 +82,10 @@ import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
 import { isSecret, needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePlaces, phoneProcesses, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneRunLog, phoneRuns, phoneRunSteps, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, reposBeside, type TabHost, taskSessions } from './mobile/phone';
-import { readsGuide, runsFlow, unwrapped } from './ai/flowie-command';
+import { mergesItself, readsGuide, runsFlow, unwrapped } from './ai/flowie-command';
 import { isChatAgent, isCustom } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
-import { checkFailure, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
+import { checkFailure, hostingOf, landBranch, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
 import { cliRuntime, cmdShim } from './ai/node-path';
@@ -428,13 +428,16 @@ function serve(home: string, appKey: string, pipe: string) {
          // VI: đọc thì bị từ chối mọi lần sửa file.
          const role = flows.leadBy(state.chatId) ? 'lead' : worker && flows.has(worker.id) ? 'worker' : undefined;
          const readOnly = !!worker && flows.readsOnly(worker.id);
+         const kept = worker && flows.keptFrom(worker.id);
+         const barred = kept && ((toolName: string, input: Record<string, unknown>) => mergesItself(toolName, input, kept.main));
          const allow = (toolName: string, input: Record<string, unknown>) =>
+            (!!barred?.(toolName, input) && 'merge') ||
             (readOnly && ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'].includes(toolName) && 'never') ||
             ((!!role || !worker) && runsFlow(toolName, input, role ?? 'chat')) ||
             readsGuide(toolName, input) ||
             !!browserStep(toolName, unwrapped(String(input.command ?? '').trim())) ||
             (toolName === 'Read' && shots.has(`${state.chatId} ${input.file_path}`));
-         return { allow, noMcp: worker?.noMcp === true, worker: !!worker, readOnly };
+         return { allow, noMcp: worker?.noMcp === true, worker: !!worker, readOnly, barred };
       },
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
       // read of it, nothing while it has no connection to Flowie, and the shared desk's get none (DTD-1823).
@@ -702,6 +705,13 @@ function serve(home: string, appKey: string, pipe: string) {
       team: (desk) => rooms.teamOf(deskAt(desk)),
       note: (desk, line) => pms.note(deskAt(desk), line),
       wake: (desk, why, text, job) => pms.wake(deskAt(desk), why, text, job),
+      hosting: hostingOf,
+      main: async (folder) => {
+         const found = await fetchedDefault(folder);
+         return found && { name: found.ref.replace('refs/remotes/origin/', ''), commit: found.commit };
+      },
+      clash: clashesOf,
+      land: landBranch,
    });
    orchestration.flows = flows;
    // The desk of each repository, as last read from the app's file (savedWorkspace), so that a file that cannot be read for a moment takes no
@@ -1213,6 +1223,12 @@ function serve(home: string, appKey: string, pipe: string) {
       'pm.pause': (desk, job) => onJob(roomAt(desk), String(job), 'pause'),
       'pm.resume': (desk, job) => onJob(roomAt(desk), String(job), 'resume'),
       'pm.first': (desk, job) => onJob(roomAt(desk), String(job), 'first'),
+      'pm.merge': async (desk, job, ask, commit) => {
+         await Promise.all([flows.ready, rooms.ready]);
+         if (!jobsAt(roomAt(desk)).some(({ id }) => id === job)) throw new Problem('Không có việc này.', 'There is no such job.');
+         await flows.merge(String(job), String(ask), String(commit));
+         void flows.tick();
+      },
       'orch.workers': () => orchestration.shown(),
       'orch.prepared': (worktreeId, setup) => orchestration.prepared(String(worktreeId), setup as Setup),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),

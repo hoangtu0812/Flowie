@@ -24,6 +24,14 @@ const deploy: Ask = {
    facts: [{ ok: true, words: w('Review code: đạt ở 4f1c2aa', 'Code review: passed at 4f1c2aa') }, { ok: false, words: w('Quy trình này không có review bảo mật', 'This flow has no security review') }],
    options: [{ id: 'yes', main: true, label: w('Cho deploy', 'Deploy') }, { id: 'pr', label: w('Chỉ mở pull request', 'Only open the pull request') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }],
 };
+// Only `pm.merge` answers it with a yes. VI: Chỉ `pm.merge` trả lời đồng ý được.
+const merge: Ask = {
+   id: 'ask-3', at: ago(2), step: 'merge', why: 'gate', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', merge: { into: 'main' },
+   title: w('Gộp KV-140 vào main?', 'Merge KV-140 into main?'),
+   text: w('Commit 9b2d7c1. Chỉ nút Gộp trong Flowie trên máy tính này gộp được.', 'Commit 9b2d7c1. Only the Merge button in Flowie on this computer merges it.'),
+   facts: [{ ok: true, words: w('Review code: đạt ở 9b2d7c1', 'Code review: passed at 9b2d7c1') }, { ok: true, words: w('7 file đổi từ lúc bắt đầu', '7 files changed since the start') }, { ok: true, words: w('Không xung đột với main', 'No conflict with main') }],
+   options: [{ id: 'back', label: w('Trả lại Code', 'Back to Code') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }],
+};
 const limit: Ask = {
    id: 'ask-2', at: ago(8), step: 'c1', why: 'limit', title: w('Code hết hạn mức. Ai làm tiếp?', 'Code is out of usage. Who goes on?'), text: w('Phần đã làm còn nguyên trong worktree.', 'What was done is still in the worktree.'), facts: [],
    options: [{ id: 'agent:codex', main: true, label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'wait', label: w('Chờ tới 14:00', 'Wait until 14:00') }],

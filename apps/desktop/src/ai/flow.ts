@@ -53,7 +53,11 @@ export const KINDS: Record<StepKind, Kind> = {
    dep: { name: { vi: 'Deploy', en: 'Deploy' }, what: { vi: 'Mở pull request, chờ CI, chạy các bước phát hành của dự án.', en: 'Opens the pull request, waits for CI, runs the release steps of the project.' }, icon: 'rocket', tone: '#d06bd0', access: 'ask', agent: 'claude', tier: 'good' },
    own: { name: { vi: 'Bước tự đặt', en: 'Own step' }, what: { vi: '', en: '' }, icon: 'puzzle', tone: '#7d8794', access: 'ask', agent: 'claude', tier: 'good' },
 };
-export const nameOf = ({ kind, name }: Pick<FlowStep, 'kind' | 'name'>): Words => (name ? { vi: name, en: name } : KINDS[kind].name);
+// The gate Flowie itself puts into a job it leads (`withMerge`). No flow can have this id, as `checkFlow` refuses it.
+// VI: Chốt do chính Flowie đặt vào việc nó dẫn (`withMerge`). Không quy trình nào có được mã này, vì `checkFlow` từ chối.
+export const MERGE = 'flowie:merge';
+const MERGE_NAME: Words = { vi: 'Duyệt gộp', en: 'Approve the merge' };
+export const nameOf = ({ kind, name }: Pick<FlowStep, 'kind' | 'name'>): Words => (name === MERGE_NAME.vi ? MERGE_NAME : name ? { vi: name, en: name } : KINDS[kind].name);
 
 export const step = (kind: StepKind, id: string, lang: keyof Words, more: Partial<FlowStep> = {}): FlowStep => {
    const { agent, tier, access, what } = KINDS[kind];
@@ -154,7 +158,8 @@ function gatesBefore(flow: Flow, id: string, known: Map<string, string[] | undef
    const found = new Set<string>();
    for (const { a } of links) {
       const early = find(flow, a)!;
-      if (early.kind === 'gate') found.add(a);
+      // A yes to the merge is none to a deploy, so that gate is looked through. VI: Đồng ý gộp không phải là đồng ý deploy, nên chốt đó được bỏ qua khi tìm.
+      if (early.kind === 'gate' && a !== MERGE) found.add(a);
       else {
          const more = changes(early) ? undefined : gatesFor(flow, a, known);
          if (!more) return undefined;
@@ -176,6 +181,36 @@ export function columns(flow: Pick<Flow, 'links'> & { steps: { id: string }[] })
    const found: string[][] = [];
    for (const { id } of flow.steps) (found[depth(id)] ??= []).push(id);
    return found;
+}
+
+// What a job does once its change is in the main branch: its first deploys, with the gates that lead to nothing else (`deploying` has what follows them too).
+// VI: Những gì một việc làm khi thay đổi đã vào nhánh chính: các bước deploy đầu tiên, cùng những chốt chỉ dẫn tới chúng (`deploying` gồm cả các bước theo sau).
+const deploys = (flow: Flow) => {
+   const is = (id: string) => find(flow, id)!.kind === 'dep';
+   const first = flow.steps.filter(({ id }) => is(id) && ![...before(flow, id)].some(is)).map(({ id }) => id);
+   const only = (id: string) => find(flow, id)!.kind === 'gate' && from(flow, id).every(({ b }) => first.includes(b));
+   return { first, gates: [...new Set(first.flatMap((id) => into(flow, id).map(({ a }) => a)).filter(only))] };
+};
+export const deploying = (flow: Flow) => {
+   const { first, gates } = deploys(flow);
+   return [...new Set([...gates, ...first, ...first.flatMap((id) => [...after(flow, id)])])];
+};
+// The flow with the gate of the merge: after everything else that is no part of a deploy, and before the deploys.
+// VI: Quy trình có thêm chốt gộp: sau mọi thứ không thuộc phần deploy, và trước các bước deploy.
+export function withMerge(flow: Flow): Flow {
+   const { first, gates } = deploys(flow);
+   const later = new Set(deploying(flow));
+   const heads = [...gates, ...first.filter((id) => !into(flow, id).length || into(flow, id).some(({ a }) => !gates.includes(a)))];
+   const link = (a: string, b: string, kind: FlowLink['kind'] = 'ok', text?: string): FlowLink => ({ id: `${a}-${b}`, a, b, kind, ...(text && { text }) });
+   const moved = flow.links.filter(({ a, b, kind }) => kind !== 'fail' && heads.includes(b) && !gates.includes(a));
+   const ends = flow.steps.filter(({ id }) => !later.has(id) && !from(flow, id).length).map(({ id }) => link(id, MERGE));
+   const incoming = [...moved.map(({ a, kind, text }) => link(a, MERGE, kind, text)), ...ends].filter((one, at, all) => all.findIndex(({ a }) => a === one.a) === at);
+   const at = Math.min(...flow.steps.map(({ id }, index) => (later.has(id) ? index : flow.steps.length)));
+   return {
+      ...flow,
+      steps: flow.steps.toSpliced(at, 0, { ...step('gate', MERGE, 'vi'), name: MERGE_NAME.vi, icon: 'git-merge' }),
+      links: [...flow.links.filter((one) => !moved.includes(one)), ...incoming, ...heads.map((id) => link(MERGE, id))],
+   };
 }
 
 /* ---- the check ---- */

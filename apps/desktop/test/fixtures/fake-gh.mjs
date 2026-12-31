@@ -3,6 +3,8 @@
 // given. VI: Bản giả của GitHub CLI: `gh pr list` trả lời từ file trạng thái (rỗng tới khi có pull request, sau
 // VI: đó là pull request đó cùng các check test chọn), và `gh pr create` ghi lại những gì nó nhận.
 // `gh pr merge` and `gh run rerun` are recorded too. VI: `gh pr merge` và `gh run rerun` cũng được ghi lại.
+// With `real` in its state, a pull request is at the commit its branch has on origin. VI: Khi trạng thái có `real`, pull request nằm ở commit mà nhánh của nó đang có trên origin.
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
@@ -38,7 +40,7 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
                     isDraft: pr.draft,
                     statusCheckRollup: checks,
                     baseRefName: pr.base,
-                    headRefOid: pr.headRefOid ?? 'a'.repeat(40),
+                    headRefOid: state.real ? execFileSync('git', ['ls-remote', 'origin', `refs/heads/${pr.head}`], { encoding: 'utf8' }).slice(0, 40) : (pr.headRefOid ?? 'a'.repeat(40)),
                     mergeable: pr.mergeable ?? 'MERGEABLE',
                     latestReviews: state.reviews,
                     reviewRequests: state.reviewRequests,

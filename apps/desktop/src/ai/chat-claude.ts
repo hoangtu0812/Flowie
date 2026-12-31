@@ -9,6 +9,7 @@ import type {
    ModelInfo,
    PermissionResult,
    PermissionUpdate,
+   PreToolUseHookInput,
    Query,
    SDKMessage,
    SDKUserMessage,
@@ -16,6 +17,7 @@ import type {
 import { findClaude } from './agent-path';
 import { pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
+import { NO_MERGE } from './flowie-command';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT, TODO_HINT } from './orchestration-guide';
 import { patchText } from './diff';
 import { Problem } from './git';
@@ -220,6 +222,14 @@ export class ClaudeEngine implements Engine {
             settingSources: ['user', 'project', 'local'],
             ...(rules.noMcp ? { strictMcpConfig: true } : {}),
             ...(rules.readOnly ? { disallowedTools: ['Edit', 'Write', 'NotebookEdit'] } : {}),
+            ...(rules.barred && {
+               hooks: {
+                  PreToolUse: [{ hooks: [async (asked) => {
+                     const { tool_name, tool_input } = asked as PreToolUseHookInput;
+                     return rules.barred!(tool_name, (tool_input ?? {}) as Record<string, unknown>) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: NO_MERGE } } : {};
+                  }] }],
+               },
+            }),
             permissionMode: state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.
             // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.

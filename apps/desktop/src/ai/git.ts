@@ -141,6 +141,15 @@ export function gitWork(folder: string, args: string[], limit = 10 * 60_000): Pr
    });
 }
 
+// The files that would conflict if two commits were joined, without touching any folder. Undefined when git cannot say, as before 2.38.
+// VI: Các file sẽ xung đột nếu gộp hai commit, mà không đụng tới thư mục nào. Undefined khi git không trả lời được, như bản trước 2.38.
+export async function clashesOf(folder: string, one: string, other: string): Promise<string[] | undefined> {
+   const { ok, said } = await gitWork(folder, ['-c', 'core.quotePath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', one, other], 60_000);
+   const [tree, ...files] = said.split('\n').map((line) => line.trim()).filter(Boolean);
+   if (!/^[0-9a-f]{40,64}$/.test(tree ?? '')) return undefined;
+   return ok ? [] : [...new Set(files)];
+}
+
 // NUL-separated paths keep ignore checks literal and avoid the Windows command-line size limit.
 // VI: Đường dẫn phân cách bằng NUL được kiểm tra ignore nguyên văn và tránh giới hạn độ dài dòng lệnh Windows.
 export async function ignoredGitPaths(folder: string, paths: string[]) {

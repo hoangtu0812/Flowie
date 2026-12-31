@@ -108,6 +108,8 @@ export function roleOf(flow: { steps: Pick<FlowStep, 'id' | 'kind'>[] }, step: P
 
 /* ---- the room as it is shown ---- */
 // Two jobs that change the same files (DTD-2430). VI: Hai việc cùng sửa một số file (DTD-2430).
+export type Pull = { number: number; url: string; state: 'open' | 'merged' };
+// Files that would conflict if both branches were joined now, not every file both changed. VI: Các file sẽ xung đột nếu gộp hai nhánh lúc này, không phải mọi file cả hai cùng đổi.
 export type Overlap = { job: string; task: RoomTask; files: string[] };
 export type Job = {
    // The id of its run; one that waits has the id its run will get. VI: Mã lần chạy của nó; việc đang chờ có sẵn mã mà lần chạy sẽ nhận.
@@ -130,6 +132,8 @@ export type Job = {
    asks: Ask[];
    overlaps?: Overlap[];
    branch?: string;
+   // Its pull request, once the person pressed Merge. VI: Pull request của nó, sau khi người dùng bấm Gộp.
+   pull?: Pull;
    worktreeId?: string;
    // Led by a chat of its own, as before the PM: the PM can stop it and no more. VI: Do một chat riêng dẫn, như trước khi có PM: PM chỉ dừng được nó.
    lead?: string;
@@ -208,6 +212,10 @@ export const PM_CALLS = [
    'pm.pause',
    'pm.resume',
    'pm.first',
+   // The button of the merge card (`Ask.merge`): the job, its question and the commit on the card. Nothing else merges a job: `flow.answer` has no
+   // such answer, so neither a phone, a bot, `flowie` nor words can. VI: Nút trên thẻ gộp (`Ask.merge`): việc, câu hỏi của nó và commit trên thẻ. Không gì khác gộp
+   // VI: được một việc: `flow.answer` không có câu trả lời đó, nên điện thoại, bot, `flowie` hay lời nhắn đều không gộp được.
+   'pm.merge',
 ] as const;
 // What the PM's chat may run without a question, each a plain `flowie` command. None says that the person agreed, answers a question of a
 // job, or sets access. `<job>` is a task's id such as KV-140, or the id of a job.
