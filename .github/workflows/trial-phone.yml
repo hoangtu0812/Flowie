@@ -1,0 +1,74 @@
+name: trial-phone
+
+# Builds the DTD-2415 measuring app for a real phone and uses it once on emulators; lives on its own branch and is never merged. The app, the
+# computer's script and nothing else are the artifact `flowie-do-thu`. No release key and no secret takes part.
+# VI: Dựng app đo DTD-2415 cho điện thoại thật và dùng thử một lần trên máy ảo; nằm ở nhánh riêng và không bao giờ gộp. Artifact `flowie-do-thu` chỉ
+# VI: gồm app và script của máy tính. Không dùng khoá phát hành hay bí mật nào.
+on:
+  push:
+    branches: [claude/dtd-2415-trial]
+    paths: ['trial/phone/**', '.github/workflows/trial-phone.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node trial/phone/check.mjs
+      - run: bash trial/phone/build.sh "$PWD/out"
+      - run: cp trial/phone/may-tinh.mjs out/ && sha256sum out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flowie-do-thu
+          path: out
+          retention-days: 30
+
+  use:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    env:
+      ANDROID_AVD_HOME: ${{ github.workspace }}/avd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: flowie-do-thu
+          path: out
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-${{ matrix.api }};google_apis;x86_64'
+          (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n trial -k "$image" -d pixel_5
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          sleep 5; kill -0 $! || { cat emulator.log; exit 1; }
+      - run: bash trial/phone/emulator.sh "$PWD/out" ${{ matrix.api }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: screen-${{ matrix.api }}
+          path: out/screen-*
+          retention-days: 14

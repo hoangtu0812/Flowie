@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="trial.flowie.dothu">
+   <uses-permission android:name="android.permission.INTERNET"/>
+   <application android:label="Flowie đo thử" android:usesCleartextTraffic="true" android:allowBackup="false">
+      <activity android:name=".Measure" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|keyboardHidden|navigation|locale|layoutDirection|fontScale|touchscreen|mcc|mnc">
+         <intent-filter>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+         </intent-filter>
+      </activity>
+   </application>
+</manifest>
