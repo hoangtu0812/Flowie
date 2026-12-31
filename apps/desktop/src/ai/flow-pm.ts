@@ -238,6 +238,13 @@ export class FlowPm implements PmSide {
       this.save();
       return book;
    }
+   // Only `open` makes a room and its chat. VI: Chỉ `open` mới tạo phòng và chat của phòng.
+   private async opening(desk: string) {
+      await this.unlocked();
+      const book = this.bookOf(desk);
+      if (!book) throw new Problem('Phòng này chưa được mở lần nào. Hãy mở phòng trước.', 'This room was never opened. Open it first.');
+      return book;
+   }
    private line(book: Book, line: NewLine) {
       return this.logs.add(book.log, [line]) ?? 0;
    }
@@ -283,7 +290,7 @@ export class FlowPm implements PmSide {
    // Judged before anything waits, on the message itself and the card that was on the screen with it; the PM gets the message afterwards.
    // VI: Được xét trước khi chờ bất cứ gì, trên chính tin đó và thẻ đang hiện cùng nó; PM nhận tin sau đó.
    async send(desk: string, text: string, files: ChatAttachment[] = [], shown?: unknown, by = 'desktop') {
-      const book = await this.ensure(desk);
+      const book = await this.opening(desk);
       const asks = !files.length && saysDoIt(text);
       const deploy = asks && (await this.maybeDeploy(desk, text));
       // Nothing waits from here on. VI: Từ đây không chờ gì nữa.
@@ -314,14 +321,14 @@ export class FlowPm implements PmSide {
    }
 
    async agree(desk: string, shown: unknown, by = 'desktop') {
-      const book = await this.ensure(desk);
+      const book = await this.opening(desk);
       const kept = this.opened(book).find(({ plan }) => matches(plan, shown));
       if (!kept) throw new Problem('Kế hoạch này vừa đổi hoặc không còn mở. Hãy xem lại thẻ rồi bấm lại.', 'This plan just changed or is no longer open. Look at the card again, then press once more.');
       this.agreed(book, kept, { how: 'button', by });
       this.apart(this.begin(desk, book, kept));
    }
    async drop(desk: string, id: string) {
-      const book = await this.ensure(desk);
+      const book = await this.opening(desk);
       this.dropped(book, id);
    }
    private dropped(book: Book, id: string) {
@@ -334,7 +341,7 @@ export class FlowPm implements PmSide {
    // Another agent takes over with the next turn; one that runs is let go on. VI: Agent khác tiếp quản từ lượt sau; lượt đang chạy vẫn chạy tiếp.
    async choose(desk: string, agent: unknown, model?: unknown) {
       if (!PM_AGENTS.includes(agent as AgentId)) throw new Problem('PM dùng được Claude hoặc Codex.', 'The PM can be Claude or Codex.');
-      const book = await this.ensure(desk);
+      const book = await this.opening(desk);
       for (const key of ['model', 'limit', 'failed'] as const) delete book[key];
       Object.assign(book, { agent }, typeof model === 'string' && model.trim() && { model: model.trim().slice(0, 200) });
       const live = this.live.get(desk);

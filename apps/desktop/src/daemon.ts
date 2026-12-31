@@ -741,7 +741,12 @@ function serve(home: string, appKey: string, pipe: string) {
       close: (chatId) => chats.close(chatId),
       changed: () => event('flow:changed'),
    });
-   const pmDesk = (place: unknown) => (worktreePath(String(place)), deskAt(String(place)));
+   // Only a Git project has a room. VI: Chỉ dự án Git mới có phòng.
+   const pmDesk = (place: unknown) => {
+      const id = projectOf(place);
+      if (savedWorkspace().repos?.find((one) => one.id === id)?.kind === 'folder') throw new Problem('Chỉ dự án Git mới có phòng PM.', 'Only a Git project has a room with a PM.');
+      return deskAt(String(place));
+   };
    // What was asked before this start was told then. VI: Điều đã hỏi trước lần mở này thì đã báo từ lúc đó.
    void flows.ready.then(() => (notices.flows(flows.views(), false), event('flow:changed')), () => {});
    // One tick at a time: git may be slow on a busy machine. VI: Mỗi lúc một nhịp: git có thể chậm khi máy bận.

@@ -76,6 +76,7 @@ function begin() {
       await soon();
    };
    all.says = async (text, shown, files) => {
+      if (all.it.part(DESK).pm.state === 'new') await all.it.open(DESK);
       await all.it.send(DESK, text, files, shown);
       await soon();
    };
@@ -355,6 +356,16 @@ test('out of usage: nothing is lost, another agent goes on from the book, and jo
    assert.deepEqual([room.it.part(DESK).pm.state, room.sent.length], ['failed', 3]);
    await room.says('hai');
    assert.match(room.sent[3].text, /một[^]*hai$/);
+});
+
+test('a room never opened is new and has no chat, and only opening it makes one', async () => {
+   const room = begin();
+   assert.deepEqual(room.it.part(DESK), { pm: { agent: 'claude', state: 'new' }, plans: [] });
+   for (const early of [room.it.send(DESK, 'chào'), room.it.choose(DESK, 'codex'), room.it.agree(DESK, {}), room.it.drop(DESK, 'x')]) await refused(early, /never opened/);
+   room.it.wake(DESK, 'ended', 'x');
+   assert.deepEqual([await room.lines(), room.chats.size], [[], 0]);
+   const { chatId } = await room.it.open(DESK);
+   assert.deepEqual([room.it.part(DESK).pm, room.chats.size], [{ chatId, agent: 'claude', state: 'rest' }, 1]);
 });
 
 test('messages sent while the PM works go together as its next turn', async () => {
