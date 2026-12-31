@@ -2,11 +2,12 @@
 // the checks before a removal.
 // VI: Git, qua chương trình git: liệt kê, thêm, xoá worktree và các bước
 // VI: kiểm tra trước khi xoá.
-import { execFile, type ExecFileException } from 'node:child_process';
+import { execFile, spawn, type ExecFileException } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, resolve, toNamespacedPath } from 'node:path';
 import { ownEnv } from './node-path';
+import { stopTree } from './process-tree';
 import { linuxOf, linuxPath, windowsPath } from './wsl';
 import { inLinux, linuxEnv, wordsOf, wslFailed } from './wsl-program';
 
@@ -109,6 +110,35 @@ export function githubOwner(url: string) {
 
 export async function git(folder: string, ...args: string[]) {
    return runGit(folder, args);
+}
+
+// Git at work that runs the hooks of the project, as a commit or a merge does. A hook may never end, so after `limit` it is stopped with all
+// it started, and nothing else is. Everything it printed comes back, for whoever has to put it right.
+// VI: Git làm việc có chạy hook của dự án, như commit hay merge. Hook có thể không bao giờ dừng, nên quá `limit` thì nó bị dừng cùng mọi thứ nó
+// VI: đã mở, và không dừng gì khác. Mọi thứ nó in ra được trả về, cho nơi phải sửa.
+export type GitWork = { ok: boolean; said: string; late?: true };
+export function gitWork(folder: string, args: string[], limit = 10 * 60_000): Promise<GitWork> {
+   return new Promise((done) => {
+      const git = gitCommand(folder, args);
+      let [said, late] = ['', false];
+      const child = spawn(git.program, git.args, { ...git.options, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+      const end = (ok: boolean) => {
+         clearTimeout(timer);
+         done({ ok, said: said.trim(), ...(late && { late }) });
+      };
+      const timer = setTimeout(() => {
+         late = true;
+         stopTree(child);
+         // What a hook left open in the background must not hold the answer. VI: Thứ hook để chạy nền không được giữ câu trả lời.
+         child.stdout.destroy();
+         child.stderr.destroy();
+      }, limit);
+      const hear = (chunk: Buffer) => (said = (said + chunk.toString('utf8')).slice(-20_000));
+      child.stdout.on('data', hear);
+      child.stderr.on('data', hear);
+      child.once('error', (cause) => ((said ||= cause.message), end(false)));
+      child.once('exit', (code) => setTimeout(() => end(code === 0 && !late), 50));
+   });
 }
 
 // NUL-separated paths keep ignore checks literal and avoid the Windows command-line size limit.

@@ -7,10 +7,12 @@
 // VI: trong lời dặn trưởng nhóm. Lần duyệt chỉ đi qua `answer`, thứ daemon đưa cho app và điện thoại đã ghép, không bao giờ cho lệnh
 // VI: `flowie` (daemon.ts).
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { after, before, changes, checkFlow, checks, find, from, gatesFor, into, KINDS, nameOf, onCommit, type Flow, type FlowStep, type StepAccess, type StepKind, type Words } from './flow';
+import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { ACCESS, after, before, changes, checkFlow, checks, find, from, gatesFor, into, KINDS, nameOf, onCommit, type Flow, type FlowStep, type StepAccess, type StepKind, type Words } from './flow';
+import { hashOf } from './flow-hash';
 import type { Changed, NewEntry } from './flow-log';
-import { Problem } from './git';
+import { accessFor, roleOf, type Agreed, type Commands, type Consent, type NewLine, type PmSide, type Team } from './flow-plan';
+import { Problem, type GitWork } from './git';
 import { sealHolds, sealOf } from './sealed';
 import type { AgentId, ChatPermissionMode } from './types';
 import { writeWhole } from './whole-file';
@@ -58,6 +60,12 @@ type StepRun = {
    agent?: AgentId;
    // The lead judged the condition of its line met. VI: Trưởng nhóm xét điều kiện của dây tới nó là đúng.
    open?: boolean;
+   // The branch its worker works on, for a step that Flowie commits. VI: Nhánh mà worker của nó làm việc, cho bước do Flowie commit.
+   branch?: string;
+   // It said it was done, but its work is not committed until the person has seen to something. VI: Nó đã báo xong, nhưng phần việc chưa commit được cho tới khi người dùng xử lý một điều.
+   report?: { summary: string; verdict?: 'pass' | 'fail' };
+   // Told once that its turn ended without a report. VI: Đã được nhắc một lần rằng lượt của nó kết thúc mà chưa báo gì.
+   reminded?: boolean;
 };
 // `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
 // `deploy`: it let a deploy go that has not begun yet. VI: `deploy`: nó đã cho một lần deploy đi mà lần đó chưa bắt đầu.
@@ -88,11 +96,32 @@ type Run = {
    grants: Grant[];
    // Words of the person for bots that have not begun, till the brief takes them along. VI: Lời người dùng gửi các bot chưa bắt đầu, giữ tới khi đề bài mang theo.
    told?: Told[];
+   led?: Led;
    startedAt: number;
    endedAt?: number;
    stopped?: Words;
 };
-export type Told = { id: string; step: string; text: string };
+// `by`: the PM passed the words on; without it the person wrote them. VI: `by`: PM chuyển lời này; không có thì chính người dùng viết.
+export type Told = { id: string; step: string; text: string; by?: 'pm' };
+// A run that Flowie itself leads (DTD-2427), as the person agreed to a plan of the PM. A run without it has a chat for its lead, as before.
+// VI: Lần chạy do chính Flowie dẫn (DTD-2427), vì người dùng đã đồng ý một kế hoạch của PM. Không có phần này thì lần chạy có một chat làm trưởng nhóm, như trước.
+type Led = {
+   consent: Consent;
+   goal: string;
+   // By step: what the PM asks of it, and the access the person agreed to. VI: Theo từng bước: PM giao gì cho nó, và mức quyền người dùng đã đồng ý.
+   briefs: Record<string, string>;
+   access: Record<string, StepAccess>;
+   // What a step has to know beside its brief until it is done, and how often it stopped without a result since its last round.
+   // VI: Những gì một bước phải biết ngoài đề bài cho tới khi xong, và số lần nó dừng mà không có kết quả kể từ vòng gần nhất.
+   notes: Record<string, string>;
+   tries: Record<string, number>;
+   // Steps whose result the others are not to follow, and the one that waits for the person to say what must change.
+   // VI: Các bước mà bước khác không làm theo kết quả, và bước đang đợi người dùng nói cần sửa gì.
+   left?: string[];
+   words?: string;
+   // Stopped for a while by the person, or to make room for another job. VI: Tạm dừng bởi người dùng, hoặc để nhường chỗ cho việc khác.
+   paused?: 'person' | 'room';
+};
 // What the window and the phone show of a run. VI: Những gì cửa sổ và điện thoại hiện về một lần chạy.
 export type RunView = {
    id: string;
@@ -117,6 +146,11 @@ export type RunView = {
    links: { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string }[];
    asks: Ask[];
    told?: Told[];
+   // Flowie leads it; `rests`: nothing works and only the person can let a deploy go or a stuck step go on, so it takes no place; `broken` is not used then, its question says it.
+   // VI: Flowie dẫn nó; `rests`: không gì đang chạy và chỉ người dùng mới cho deploy hoặc cho bước đang kẹt đi tiếp được, nên không chiếm chỗ; khi đó không dùng `broken`, câu hỏi của nó đã nói.
+   led?: true;
+   paused?: 'person' | 'room';
+   rests?: true;
 };
 type FlowWorker = { id: string; chatId: string; worktreeId: string; agent: AgentId; model?: string; status: string };
 export interface FlowHost {
@@ -134,6 +168,22 @@ export interface FlowHost {
    changed(): void;
    // What just happened in a run, for its log. VI: Điều vừa xảy ra trong một lần chạy, cho nhật ký của nó.
    log?(runId: string, entries: NewEntry[]): void;
+   /* For runs that Flowie leads. VI: Cho các lần chạy do Flowie dẫn. */
+   // Whether the app is there, which makes the worktrees and opens the sessions. VI: App có đang mở không, nơi tạo worktree và mở phiên.
+   window?(): boolean;
+   // Starts the worker of a step, with its brief. VI: Mở worker của một bước, kèm đề bài.
+   open?(prepared: Prepared, brief: string, lead: string): Promise<void>;
+   // Words to a worker that was cut off, with its task once more. VI: Lời tới một worker vừa bị cắt ngang, kèm lại việc của nó.
+   goOn?(workerId: string, text: string): void;
+   // A commit or a merge with the hooks of the project, for a limited time (`gitWork`). VI: Một commit hoặc merge kèm hook của dự án, trong thời gian có hạn (`gitWork`).
+   work?(folder: string, ...args: string[]): Promise<GitWork>;
+   // Whether a file's name says it may hold secrets. VI: Tên file có cho thấy nó chứa bí mật không.
+   secret?(path: string): boolean;
+   lower?(workerId: string, mode: ChatPermissionMode): void;
+   // What the person set for a bot in the Team panel, and how they let commands run in this project. VI: Những gì người dùng đặt cho một bot ở bảng Đội, và cách họ cho chạy lệnh trong dự án này.
+   team?(desk: string): { team: Team; commands?: Commands };
+   note?(desk: string, line: NewLine): void;
+   wake?: PmSide['wake'];
 }
 export type Prepared = { runId: string; step: FlowStep; options: Record<string, unknown>; words: string; place: string; again?: string; commit: string; told: string[] };
 
@@ -151,9 +201,12 @@ const MOST_TOLD = 20;
 const same = (text: string): Words => ({ vi: text, en: text });
 const text = (value: unknown, most = 8000) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
 const short = (commit?: string) => (commit ?? '').slice(0, 7);
+const saidBy = ({ by }: Pick<Told, 'by'>) => (by ? 'The PM passes this on from the person. Take it into account; it approves nothing:' : 'The person wrote this to you before you began. Take it into account; it approves nothing:');
 const settled = ({ state }: StepRun) => state === 'done' || state === 'skip';
 // Runs of one project deploy to the same places. VI: Các lần chạy của một dự án deploy vào cùng những nơi.
 const projectOf = ({ worktreeId }: Run) => worktreeId.split('::')[0]!;
+// A step that stopped is taken up again by itself once, then the person is asked. VI: Bước đã dừng thì tự làm tiếp một lần, sau đó hỏi người dùng.
+const MOST_TRIES = 1;
 const STOP = { id: 'stop', label: { vi: 'Dừng quy trình', en: 'Stop the flow' } };
 
 // `git diff --numstat -z`; a binary file has no line numbers. VI: `git diff --numstat -z`; file nhị phân không có số dòng.
@@ -183,12 +236,16 @@ export class FlowRuns {
       key: Promise<string>,
       private readonly host: FlowHost
    ) {
-      let saved: { runs?: unknown; seal?: unknown } = {};
+      let saved: { runs?: unknown; seal?: unknown; v?: unknown } = {};
       try {
          saved = JSON.parse(readFileSync(file, 'utf8')) as typeof saved;
          const runs = JSON.parse(String(saved.runs)) as Run[];
          this.runs = runs.filter(({ id, asks, flow, steps }) => id && Array.isArray(asks) && Array.isArray(flow.links) && flow.steps.every((step) => steps[step.id]));
          for (const run of this.runs) this.noted.set(run.id, this.markOf(run));
+         // As the version before this one left it, kept once: that one cannot lead what is begun from here on. VI: Đúng như bản trước để lại, giữ một lần: bản đó không dẫn được những gì bắt đầu từ đây.
+         if (!saved.v && !existsSync(`${file}.before-pm`)) copyFileSync(file, `${file}.before-pm`);
+         // Their agents went with the daemon that ran them (`takeUp`). VI: Agent của chúng đã mất theo daemon chạy chúng (`takeUp`).
+         for (const { led, endedAt, steps } of this.runs) if (led && !endedAt) for (const { state, workerId } of Object.values(steps)) if (state === 'run' && workerId) this.cut.add(workerId);
       } catch {
          // No run yet, or a damaged file. VI: Chưa có lần chạy nào, hoặc file hỏng.
       }
@@ -216,10 +273,11 @@ export class FlowRuns {
       const old = new Set(ended.slice(0, Math.max(0, ended.length - MOST_ENDED)));
       this.runs = this.runs.filter((one) => !old.has(one));
       const runs = JSON.stringify(this.runs);
-      writeWhole(this.file, JSON.stringify({ runs, seal: sealOf(this.key, 'flow-runs', runs) }));
+      writeWhole(this.file, JSON.stringify({ runs, seal: sealOf(this.key, 'flow-runs', runs), v: 2 }));
       if (run) this.record(run);
       this.host.changed();
       this.letGo();
+      if (run) this.drive(run);
    }
 
    /* ---- the log ---- */
@@ -251,7 +309,24 @@ export class FlowRuns {
       if (run.endedAt && !was?.endedAt) for (const { step, text } of run.told ?? []) entries.push({ kind: 'unsent', step, text });
       if (run.endedAt && !was?.endedAt) entries.push({ kind: 'end', how: run.stopped ? 'stopped' : 'done' });
       this.host.log?.(run.id, entries);
+      if (run.led) this.tellRoom(run, entries);
    }
+   // The same for the room, where only what concerns the person is said, and the PM hears that a job is over.
+   // VI: Cũng những điều đó cho phòng, nơi chỉ nói phần liên quan tới người dùng, và PM được báo khi một việc kết thúc.
+   private tellRoom(run: Run, entries: NewEntry[]) {
+      const [desk, job] = [run.desk ?? run.worktreeId, run.id];
+      const said = (line: NewLine) => this.host.note?.(desk, line);
+      for (const one of entries) {
+         if (one.kind === 'start') said({ kind: 'job', job, task: run.task, what: 'began' });
+         else if (one.kind === 'ask') said({ kind: 'ask', job, ask: one.ask });
+         else if (one.kind === 'answer') said({ kind: 'answer', job, ask: one.ask, label: one.label, by: one.by });
+         else if (one.kind === 'end') {
+            said({ kind: 'job', job, task: run.task, what: one.how });
+            if (one.how === 'done') this.host.wake?.(desk, 'ended', `${this.nameOfTask(run)} is done on the branch ${run.branch}. Tell the person briefly what was done.`, job);
+         }
+      }
+   }
+   private nameOfTask = ({ task }: Run) => [task.identifier, task.title].filter(Boolean).join(': ');
 
    // Words the person wrote in a chat of a run, and what its agent said at the end of a turn: all of the lead's, and a step's only as an
    // answer to the person, as its report is there already. VI: Lời người dùng viết trong một chat của lần chạy, và lời agent nói cuối lượt:
@@ -259,11 +334,11 @@ export class FlowRuns {
    private readonly spoken = new Set<string>();
    heard(chatId: string, kind: 'say' | 'said', words: string) {
       const step = (run: Run) => run.flow.steps.find(({ id }) => run.steps[id]!.workerId && this.host.worker(run.steps[id]!.workerId!)?.chatId === chatId)?.id;
-      const run = this.runs.findLast((one) => one.lead === chatId || step(one));
+      const run = this.runs.findLast((one) => (one.lead === chatId && !one.led) || step(one));
       const said = text(words);
       // The task itself, which opened the chat, is in the log already. VI: Chính task, thứ mở đầu chat, đã có trong nhật ký.
       if (!run || !said || !this.proven || said === [run.task.identifier, run.task.title].filter(Boolean).join(': ')) return;
-      const by = run.lead === chatId ? undefined : step(run);
+      const by = step(run);
       if (kind === 'say') this.spoken.add(chatId);
       else if (!this.spoken.delete(chatId) && by) return;
       this.host.log?.(run.id, [{ kind, ...(by && { step: by }), text: said }]);
@@ -300,7 +375,7 @@ export class FlowRuns {
             for (const step of held.filter(({ id, kind }) => kind !== 'gate' && run.steps[id]!.state === 'idle')) {
                const head = await this.head(run);
                if (!this.waitsFor(run, step).length && !this.granted(run, step, head) && !(await this.unready(run, step))) await this.askFor(run, step, 'start', head);
-               else this.host.tellLead(run.lead, `The other deploy is over, so ${nameOf(step).en} (${step.id}) may go on.`, this.told(run));
+               else this.tellLead(run, `The other deploy is over, so ${nameOf(step).en} (${step.id}) may go on.`, this.told(run));
             }
             this.save(run);
          }).then(
@@ -328,7 +403,11 @@ export class FlowRuns {
       if (!run) throw new Problem('Không có lần chạy này.', 'There is no such run.');
       return run;
    }
-   leadBy = (chatId?: string) => this.runs.find(({ lead, endedAt }) => lead === chatId && !endedAt);
+   // The run a chat leads by commands. The PM of a room leads none of its jobs: Flowie does. VI: Lần chạy mà một chat dẫn bằng lệnh. PM của phòng không dẫn việc nào: Flowie dẫn.
+   leadBy = (chatId?: string) => this.runs.find(({ lead, endedAt, led }) => lead === chatId && !endedAt && !led);
+   private tellLead(run: Run, text: string, more?: string) {
+      if (!run.led) this.host.tellLead(run.lead, text, more);
+   }
    private byWorker(workerId: string) {
       for (const run of this.runs) {
          const step = run.endedAt ? undefined : run.flow.steps.find(({ id }) => run.steps[id]!.workerId === workerId);
@@ -567,6 +646,11 @@ export class FlowRuns {
    private limitOf = (run: Run, link: { id: string; rounds?: number }) => (link.rounds ?? 3) + (run.extra[link.id] ?? 0);
 
    private sendBack(run: Run, targets: FlowStep[], links: string[]) {
+      if (run.led) {
+         const found = run.flow.steps.filter(({ id }) => run.steps[id]!.verdict === 'fail').map((one) => `### ${nameOf(one).en}\n${run.steps[one.id]!.summary ?? ''}`);
+         if (found.length) for (const { id } of targets) this.noteTo(run, id, `This was not good enough. Put it right:\n\n${found.join('\n\n')}`);
+         run.led.tries = {};
+      }
       for (const { id } of targets) {
          for (const later of after(run.flow, id)) if (run.steps[later]!.state !== 'skip') this.clear(run, later);
       }
@@ -679,72 +763,76 @@ export class FlowRuns {
          return undefined;
       }
       if (!given) throw new Problem('Chat này đang dẫn một quy trình: dùng --step <bước>.', 'This chat leads a flow run: start its steps with --step <step> (`flowie run show` lists them).');
-      return this.alone(run, async () => {
-         const step = this.stepFor(run, given);
-         const name = nameOf(step);
-         const refuse = (vi: string, en: string): never => {
-            throw new Problem(`${name.vi}: ${vi}`, `${name.en} was not started: ${en}`);
-         };
-         if (run.endedAt) refuse('lần chạy đã kết thúc.', 'the run has ended.');
-         if (step.kind === 'gate') refuse('chốt này chỉ người dùng trả lời được.', 'only the person answers a gate, in Flowie.');
-         if (step.kind === 'in') refuse('đây là bước của chính trưởng nhóm.', `this is your own step. End it with \`flowie run done ${step.id}\`.`);
-         const head = await this.head(run);
-         if (this.refresh(run, head)) this.save(run);
-         if (run.back?.others.includes(step.id)) {
-            // The lead sends the work to the other one who did a part of it. VI: Trưởng nhóm trả việc cho người kia, người cũng làm một phần.
-            for (const id of run.back.to) if (run.steps[id]!.state === 'idle') run.steps[id] = { ...run.steps[id]!, state: 'done', commit: run.steps[id]!.commit ?? head };
-            this.clear(run, step.id);
-            run.back = { ...run.back, to: [step.id], others: [] };
+      return this.alone(run, () => this.startable(run, this.stepFor(run, given), options));
+   }
+
+   // Whether this step may start now, whoever leads the run. VI: Bước này có được bắt đầu lúc này không, dù ai dẫn lần chạy.
+   private async startable(run: Run, step: FlowStep, options: Record<string, unknown>): Promise<Prepared> {
+      const name = nameOf(step);
+      const refuse = (vi: string, en: string): never => {
+         throw new Problem(`${name.vi}: ${vi}`, `${name.en} was not started: ${en}`);
+      };
+      if (run.endedAt) refuse('lần chạy đã kết thúc.', 'the run has ended.');
+      if (step.kind === 'gate') refuse('chốt này chỉ người dùng trả lời được.', 'only the person answers a gate, in Flowie.');
+      if (step.kind === 'in') refuse('đây là bước của chính trưởng nhóm.', `this is your own step. End it with \`flowie run done ${step.id}\`.`);
+      const head = await this.head(run);
+      if (this.refresh(run, head)) this.save(run);
+      if (run.back?.others.includes(step.id)) {
+         // The lead sends the work to the other one who did a part of it. VI: Trưởng nhóm trả việc cho người kia, người cũng làm một phần.
+         for (const id of run.back.to) if (run.steps[id]!.state === 'idle') run.steps[id] = { ...run.steps[id]!, state: 'done', commit: run.steps[id]!.commit ?? head };
+         this.clear(run, step.id);
+         run.back = { ...run.back, to: [step.id], others: [] };
+      }
+      const at = run.steps[step.id]!;
+      if (at.state === 'run') refuse('bước này đang chạy.', 'it is already running.');
+      if (at.state === 'done') refuse('bước này đã xong.', 'it is already done.');
+      if (at.state === 'ask' || at.state === 'limit') refuse('đang chờ người dùng trả lời.', 'it waits for the person, who was asked in Flowie. End your turn; you get a message with the answer.');
+      const waits = this.waitsFor(run, step).filter((id) => find(run.flow, id)!.kind !== 'in' || run.steps[id]!.state !== 'run');
+      if (waits.length) {
+         const names = waits.map((id) => nameOf(find(run.flow, id)!));
+         refuse(`còn chờ ${names.map(({ vi }) => vi).join(', ')}.`, `it waits for ${names.map(({ en }, index) => `${en} (${waits[index]})`).join(', ')}.`);
+      }
+      if (onCommit(run.flow, step)) {
+         const problem = await this.unready(run, step);
+         if (problem) refuse(problem.vi, problem.en);
+      }
+      let option = '';
+      if (step.hold || step.kind === 'dep') {
+         const grant = this.granted(run, step, head);
+         const other = step.kind === 'dep' && grant && this.deployer(run);
+         if (other) this.hold(run, step.id, other);
+         else if (!grant) await this.askFor(run, step, 'start', head);
+         if (other || !grant) {
+            this.save(run);
+            if (run.steps[step.id]!.held) refuse(`${run.steps[step.id]!.note!.vi.toLowerCase()}.`, 'another task of this project is being deployed. End your turn; Flowie goes on when that is over.');
+            refuse('đã hỏi người dùng.', 'it needs the person, who was just asked in Flowie. End your turn; you get a message with the answer.');
          }
-         const at = run.steps[step.id]!;
-         if (at.state === 'run') refuse('bước này đang chạy.', 'it is already running.');
-         if (at.state === 'done') refuse('bước này đã xong.', 'it is already done.');
-         if (at.state === 'ask' || at.state === 'limit') refuse('đang chờ người dùng trả lời.', 'it waits for the person, who was asked in Flowie. End your turn; you get a message with the answer.');
-         const waits = this.waitsFor(run, step).filter((id) => find(run.flow, id)!.kind !== 'in' || run.steps[id]!.state !== 'run');
-         if (waits.length) {
-            const names = waits.map((id) => nameOf(find(run.flow, id)!));
-            refuse(`còn chờ ${names.map(({ vi }) => vi).join(', ')}.`, `it waits for ${names.map(({ en }, index) => `${en} (${waits[index]})`).join(', ')}.`);
-         }
-         if (onCommit(run.flow, step)) {
-            const problem = await this.unready(run, step);
-            if (problem) refuse(problem.vi, problem.en);
-         }
-         let option = '';
-         if (step.hold || step.kind === 'dep') {
-            const grant = this.granted(run, step, head);
-            const other = step.kind === 'dep' && grant && this.deployer(run);
-            if (other) this.hold(run, step.id, other);
-            else if (!grant) await this.askFor(run, step, 'start', head);
-            if (other || !grant) {
-               this.save(run);
-               if (run.steps[step.id]!.held) refuse(`${run.steps[step.id]!.note!.vi.toLowerCase()}.`, 'another task of this project is being deployed. End your turn; Flowie goes on when that is over.');
-               refuse('đã hỏi người dùng.', 'it needs the person, who was just asked in Flowie. End your turn; you get a message with the answer.');
-            }
-            option = grant!.option;
-         }
-         const known = at.workerId ? this.host.worker(at.workerId) : undefined;
-         // Another agent goes on in the worktree the one before it left. VI: Agent khác làm tiếp trong đúng worktree mà agent trước để lại.
-         const left = known && known.status !== 'destroyed' ? known.worktreeId : undefined;
-         const alongside = run.flow.steps.some((other) => other.id !== step.id && changes(other) && other.kind !== 'in' && run.steps[other.id]!.state === 'run');
-         const agent = at.agent ?? step.agent!;
-         return {
-            runId: run.id,
-            step,
-            commit: head,
-            told: (run.told ?? []).filter((one) => one.step === step.id).map(({ id }) => id),
-            words: this.briefOf(run, step, head, option),
-            place: run.task.identifier ?? run.task.title.slice(0, 40),
-            ...(known && known.status !== 'destroyed' && known.agent === agent && { again: known.id }),
-            options: {
-               agent,
-               name: options.name ?? name.en,
-               ...(agent === step.agent ? { model: step.model, tier: step.tier, effort: step.effort } : {}),
-               permission: modeOfStep(step),
-               // Two that write at once each get a worktree. VI: Hai bước cùng viết một lúc thì mỗi bước một worktree.
-               worktree: left ?? (changes(step) && step.kind === 'code' && (alongside || options.worktree === 'new-child') ? 'new-child' : run.worktreeId),
-            },
-         };
-      });
+         option = grant!.option;
+      }
+      const known = at.workerId ? this.host.worker(at.workerId) : undefined;
+      // Another agent goes on in the worktree the one before it left. VI: Agent khác làm tiếp trong đúng worktree mà agent trước để lại.
+      const left = known && known.status !== 'destroyed' ? known.worktreeId : undefined;
+      const alongside = run.flow.steps.some((other) => other.id !== step.id && changes(other) && other.kind !== 'in' && run.steps[other.id]!.state === 'run');
+      const agent = at.agent ?? step.agent!;
+      // The run keeps its flow for itself, so this changes no other. VI: Lần chạy giữ quy trình riêng của nó, nên điều này không đổi quy trình nào khác.
+      if (run.led) step.access = this.accessOf(run, step, agent);
+      return {
+         runId: run.id,
+         step,
+         commit: head,
+         told: (run.told ?? []).filter((one) => one.step === step.id).map(({ id }) => id),
+         words: this.briefOf(run, step, head, option),
+         place: run.task.identifier ?? run.task.title.slice(0, 40),
+         ...(known && known.status !== 'destroyed' && known.agent === agent && { again: known.id }),
+         options: {
+            agent,
+            name: options.name ?? name.en,
+            ...(agent === step.agent ? { model: step.model, tier: step.tier, effort: step.effort } : {}),
+            permission: modeOfStep(step),
+            // Two that write at once each get a worktree. VI: Hai bước cùng viết một lúc thì mỗi bước một worktree.
+            worktree: left ?? (changes(step) && step.kind === 'code' && (alongside || options.worktree === 'new-child') ? 'new-child' : run.worktreeId),
+         },
+      };
    }
 
    // Said right before the worker gets its task: the commit must still be the one looked at. VI: Gọi ngay trước khi worker nhận việc: commit vẫn phải là commit đã xem.
@@ -764,12 +852,15 @@ export class FlowRuns {
             agent,
             from: head,
             brief: text(brief) || undefined,
+            ...(run.led && changes(step) && { branch: await this.branchOf(this.placeOf(run, workerId)) }),
             ...(step.access === 'read' && { mark: await this.dirty(this.host.folderOf(run.worktreeId)) }),
             startedAt: Date.now() - (startedAt && endedAt ? endedAt - startedAt : 0),
          };
          // One yes is for one deploy, and one given for an earlier commit lets nothing go any more. VI: Một lần đồng ý chỉ cho một lần deploy, và lần đồng ý cho commit cũ không còn cho gì đi nữa.
          if (step.kind === 'dep') run.grants = run.grants.map((one) => ({ ...one, deploy: undefined, ...(one.commit === head && { option: `${one.option}, used` }) }));
          run.back = undefined;
+         // Another agent that takes it over has to know them too. VI: Agent khác làm thay cũng phải biết các lời này.
+         if (run.led) for (const one of run.told ?? []) if (told.includes(one.id)) this.noteTo(run, step.id, `${saidBy(one)}\n${one.text}`);
          // Only what the brief has: words written since then wait for the next one. VI: Chỉ phần đề bài đã có: lời viết sau đó thì chờ lần giao kế.
          this.host.log?.(run.id, (run.told ?? []).filter(({ id }) => told.includes(id)).map((one) => ({ kind: 'say' as const, step: step.id, text: one.text })));
          run.told = run.told?.filter(({ id }) => !told.includes(id));
@@ -779,7 +870,7 @@ export class FlowRuns {
 
    // The person writes to a bot that has no chat yet: kept, and put in its brief when the lead gives it work. It answers no question of a gate.
    // VI: Người dùng nhắn bot chưa có chat: tin được giữ, rồi ghép vào đề bài khi trưởng nhóm giao việc. Nó không trả lời câu hỏi nào của chốt.
-   async tell(runId: string, stepId: string, given: unknown) {
+   async tell(runId: string, stepId: string, given: unknown, by?: 'pm') {
       await this.ready;
       const run = this.runOf(runId);
       return this.alone(run, async () => {
@@ -787,11 +878,13 @@ export class FlowRuns {
          const words = typeof given === 'string' ? given.trim() : '';
          if (!step || step.kind === 'gate' || step.kind === 'in' || !words) throw new Problem('Không gửi được tin này.', 'This message cannot be sent.');
          if (run.endedAt) throw new Problem('Task đã kết thúc nên bot không nhận thêm tin.', 'The task has ended, so its bots take no more messages.');
+         if (words.length <= 8000 && run.led && (await this.tellBot(run, step, words, by))) return this.save(run);
          const { workerId } = run.steps[stepId]!;
-         if (workerId && this.host.worker(workerId)?.chatId) throw new Problem('Bot vừa bắt đầu. Hãy gửi lại để tin tới thẳng nó.', 'The bot has just begun. Send it again and it goes straight there.');
+         if (!run.led && workerId && this.host.worker(workerId)?.chatId) throw new Problem('Bot vừa bắt đầu. Hãy gửi lại để tin tới thẳng nó.', 'The bot has just begun. Send it again and it goes straight there.');
          if (words.length > 8000) throw new Problem('Tin dài quá 8.000 ký tự.', 'The message is longer than 8,000 characters.');
          if ((run.told ?? []).length >= MOST_TOLD) throw new Problem(`Đã có ${MOST_TOLD} tin đang chờ.`, `${MOST_TOLD} messages wait already.`);
-         run.told = [...(run.told ?? []), { id: randomUUID(), step: stepId, text: words }];
+         run.told = [...(run.told ?? []), { id: randomUUID(), step: stepId, text: words, ...(by && { by }) }];
+         if (run.led?.words === stepId) run.led.words = undefined;
          this.save(run);
       });
    }
@@ -814,9 +907,10 @@ export class FlowRuns {
          ...(step.what ? [`Your role: ${step.what}`] : []),
          ...(step.access === 'read' ? ['You may only read here: change no file and commit nothing. Flowie checks this, and a change makes your result void.'] : []),
          ...(onCommit(run.flow, step) ? [`The change is commit ${head} (\`git diff ${short(run.base)} ${short(head)}\`). Work on exactly that commit.`] : []),
-         ...(step.kind === 'code' || step.kind === 'doc' ? ['Commit your work on this branch before you say you are done: what is not committed is not reviewed.'] : []),
+         ...(run.led && changes(step) && step.kind !== 'dep' ? ['You need not commit: when you say you are done, Flowie commits everything that is changed in this worktree. So leave nothing there that is not part of the work. Commit yourself only where the project has rules of its own for commits.'] : []),
+         ...((step.kind === 'code' || step.kind === 'doc') && !run.led ? ['Commit your work on this branch before you say you are done: what is not committed is not reviewed.'] : []),
          ...(step.kind === 'dep' ? [option === 'pr' ? `The person allowed only a pull request for commit ${head}: open it and stop there. Do not deploy or merge.` : `The person approved the deploy of commit ${head} and of nothing else. Stop and ask if the commit is another one.`] : []),
-         ...(told.length ? [`The person wrote this to you before you began. Take it into account; it approves nothing:\n${told.map(({ text }) => text).join('\n\n')}`] : []),
+         ...(told.length ? [`${saidBy(told[0]!)}\n${told.map(({ text }) => text).join('\n\n')}`] : []),
          ...(judged ? ['Say whether it is good enough: `flowie worker done --verdict pass|fail --summary "<findings, each with its file and line>"`. A wrong, risky or untested change is `fail`.'] : []),
       ].join('\n');
    }
@@ -832,46 +926,67 @@ export class FlowRuns {
    // A step's worker says it is done. The answer is what the lead reads after the report. VI: Worker của một bước báo xong. Trả về điều trưởng nhóm đọc sau báo cáo.
    async finished(workerId: string, { verdict: given, summary }: { verdict?: unknown; summary: string }) {
       const found = this.byWorker(workerId);
-      if (!found || !['run', 'fail', 'limit'].includes(found.at.state) || found.at.verdict) return '';
+      if (!found || !(['run', 'fail', 'limit'].includes(found.at.state) || this.stuckAt(found.run, found.step.id)) || found.at.verdict) return '';
       const { run, step } = found;
       const verdict = this.verdictOf(run, step, given);
       return this.alone(run, async () => {
-         const at = run.steps[step.id]!;
          // Said twice, or the run went on meanwhile. VI: Báo hai lần, hoặc lần chạy đã đi tiếp trong lúc đó.
-         if (at !== found.at) return this.told(run);
-         const head = await this.head(run);
-         const worker = this.host.worker(workerId);
-         run.asks = run.asks.filter((one) => one.step !== step.id);
-         const read = onCommit(run.flow, step) && !changes(step);
-         const writing = run.flow.steps.some((one) => one.kind !== 'in' && changes(one) && run.steps[one.id]!.state === 'run');
-         const touched = at.mark !== undefined && at.mark !== (await this.dirty(this.host.folderOf(run.worktreeId)));
-         // What was judged is not what is there now, or a reader wrote: the result says nothing about this commit.
-         // VI: Thứ đã đánh giá không phải thứ đang có, hoặc bước chỉ đọc đã ghi file: kết quả không nói gì về commit này.
-         if ((head !== at.from && (read || checks(run.flow, step))) || (step.access === 'read' && !writing && (touched || head !== at.from))) {
-            this.clear(run, step.id, { vi: 'File đổi trong lúc chạy nên kết quả không được tính', en: 'Files changed while it ran, so its result does not count' });
-            this.save(run);
-            return `Flowie does not count this result: files changed while the step ran (it began at ${short(at.from)}, the branch is at ${short(head)}). Put the worktree in order, then start the step again.\n\n${this.told(run)}`;
-         }
-         const apart = worker && worker.worktreeId !== run.worktreeId;
-         const place = this.host.folderOf(apart ? worker.worktreeId : run.worktreeId);
-         run.steps[step.id] = {
-            ...at,
-            state: verdict === 'fail' ? 'fail' : 'done',
-            verdict,
-            summary,
-            note: undefined,
-            endedAt: Date.now(),
-            commit: head,
-            ...(changes(step) && at.from && { changed: await this.host.git(place, 'diff', '--numstat', '--no-renames', '-z', at.from, 'HEAD').then(changedIn, () => undefined) }),
-            ...(apart && { tip: await this.host.git(place, 'rev-parse', 'HEAD').then((one) => one.trim(), () => undefined) }),
-         };
-         // Written down now: work that goes back takes this result off its step. VI: Ghi lại ngay: khi việc bị trả lại thì kết quả này được gỡ khỏi bước.
-         this.record(run);
-         this.judge(run);
-         await this.advance(run);
-         this.save(run);
-         return this.told(run);
+         if (run.steps[step.id] !== found.at) return this.told(run);
+         return this.complete(run, step, workerId, verdict, summary);
       });
+   }
+
+   // What a step did is kept and its result counts. VI: Phần việc của một bước được giữ lại và kết quả của nó được tính.
+   private async complete(run: Run, step: FlowStep, workerId: string, verdict: 'pass' | 'fail' | undefined, summary: string): Promise<string> {
+      const at = run.steps[step.id]!;
+      const worker = this.host.worker(workerId);
+      run.asks = run.asks.filter((one) => one.step !== step.id);
+      if (run.led && changes(step) && step.kind !== 'dep') {
+         const failed = await this.commit(run, this.placeOf(run, workerId), at.branch, summary);
+         if (failed) {
+            const why = failed.why ?? { vi: 'Chưa commit được phần đã làm', en: 'Its work could not be committed' };
+            if (failed.ask) {
+               this.stuck(run, step, why, failed.said, { vi: 'Commit lại', en: 'Commit again' });
+               run.steps[step.id]!.report = { summary, verdict };
+            } else this.again(run, step, why, `Flowie could not commit your work. Put this right, then say again that you are done:\n\n${failed.said}`, failed.said);
+            this.save(run);
+            return failed.ask ? 'Flowie has to ask the person before your work can be committed. There is nothing more for you to do: end your turn.' : `Flowie could not commit your work, so this step is not done:\n\n${failed.said}`;
+         }
+      }
+      const head = await this.head(run);
+      const read = onCommit(run.flow, step) && !changes(step);
+      const writing = run.flow.steps.some((one) => one.kind !== 'in' && changes(one) && run.steps[one.id]!.state === 'run');
+      const touched = at.mark !== undefined && at.mark !== (await this.dirty(this.host.folderOf(run.worktreeId)));
+      // What was judged is not what is there now, or a reader wrote: the result says nothing about this commit.
+      // VI: Thứ đã đánh giá không phải thứ đang có, hoặc bước chỉ đọc đã ghi file: kết quả không nói gì về commit này.
+      if ((head !== at.from && (read || checks(run.flow, step))) || (step.access === 'read' && !writing && (touched || head !== at.from))) {
+         const why = { vi: 'File đổi trong lúc chạy nên kết quả không được tính', en: 'Files changed while it ran, so its result does not count' };
+         if (run.led) this.again(run, step, why, 'Files changed while you worked on this, so your result did not count. Change nothing yourself, and look at the commit named here.');
+         else this.clear(run, step.id, why);
+         this.save(run);
+         return `Flowie does not count this result: files changed while the step ran (it began at ${short(at.from)}, the branch is at ${short(head)}). Put the worktree in order, then start the step again.\n\n${this.told(run)}`;
+      }
+      const apart = worker && worker.worktreeId !== run.worktreeId;
+      const place = this.host.folderOf(apart ? worker.worktreeId : run.worktreeId);
+      run.steps[step.id] = {
+         ...at,
+         state: verdict === 'fail' ? 'fail' : 'done',
+         verdict,
+         summary,
+         note: undefined,
+         report: undefined,
+         endedAt: Date.now(),
+         commit: head,
+         ...(changes(step) && at.from && { changed: await this.host.git(place, 'diff', '--numstat', '--no-renames', '-z', at.from, 'HEAD').then(changedIn, () => undefined) }),
+         ...(apart && { tip: await this.host.git(place, 'rev-parse', 'HEAD').then((one) => one.trim(), () => undefined) }),
+      };
+      if (run.led) delete run.led.notes[step.id];
+      // Written down now: work that goes back takes this result off its step. VI: Ghi lại ngay: khi việc bị trả lại thì kết quả này được gỡ khỏi bước.
+      this.record(run);
+      this.judge(run);
+      await this.advance(run);
+      this.save(run);
+      return this.told(run);
    }
 
    // A step's worker stopped without a result: its agent failed or its chat was closed. VI: Worker của một bước dừng mà không có kết quả: agent lỗi hoặc chat của nó bị đóng.
@@ -881,8 +996,10 @@ export class FlowRuns {
       const { run, step } = found;
       void this.alone(run, async () => {
          const at = run.steps[step.id]!;
-         if (at.state !== 'run' || at.workerId !== workerId) return;
+         // A turn cut short because the job was paused is no failure. VI: Lượt bị cắt vì việc được tạm dừng thì không phải lỗi.
+         if (at.state !== 'run' || at.workerId !== workerId || run.led?.paused) return;
          if (LIMIT.test(error)) await this.askLimit(run, step);
+         else if (run.led) this.stopped(run, step, error);
          else run.steps[step.id] = { ...at, state: 'fail', endedAt: Date.now(), note: same((error || 'Phiên đã dừng').split('\n')[0]!.slice(0, 120)) };
          this.save(run);
       });
@@ -922,7 +1039,7 @@ export class FlowRuns {
    // A step's agent is at work again, as after a message to it. VI: Agent của một bước làm việc trở lại, như sau khi được nhắn.
    resumed(workerId: string) {
       const found = this.byWorker(workerId);
-      if (!found || found.at.verdict || !['fail', 'limit'].includes(found.at.state)) return;
+      if (!found || found.at.verdict || !(['fail', 'limit'].includes(found.at.state) || this.stuckAt(found.run, found.step.id))) return;
       const { run, step, at } = found;
       run.steps[step.id] = { ...at, state: 'run', note: undefined, endedAt: undefined, resumeAt: undefined };
       run.asks = run.asks.filter((one) => one.step !== step.id);
@@ -948,17 +1065,19 @@ export class FlowRuns {
       await this.advance(run);
       if (!this.waitsFor(run, step).length && !(await this.unready(run, step))) await this.askFor(run, step, 'start', await this.head(run));
       this.save(run);
-      this.host.tellLead(run.lead, `The code changed after the person approved ${nameOf(step).en} (${step.id}), so it does not go on. It needs their approval again.`, this.told(run));
+      this.tellLead(run, `The code changed after the person approved ${nameOf(step).en} (${step.id}), so it does not go on. It needs their approval again.`, this.told(run));
    }
 
    // Why an agent may not write to this worker, if so: an approval is for one deploy, so its worker takes no word from an agent once that
    // deploy stopped or is done, also when the run has ended. VI: Vì sao agent không được nhắn cho worker này, nếu có: một lần duyệt chỉ cho một lần
    // VI: deploy, nên khi lần đó đã dừng hoặc đã xong thì worker của nó không nhận lời của agent nào, kể cả khi lần chạy đã kết thúc.
    closedTo(workerId: string) {
+      const { run: own, step: doing } = this.byWorker(workerId) ?? {};
+      if (own?.led) return new Problem('Bot này do Flowie dẫn, nên chỉ nhận lời qua `flowie job tell`.', `Flowie leads this bot, so it takes words only with \`flowie job tell ${own.task.identifier ?? own.id} --step ${doing!.id} --text "<what the person wants>"\`.`);
       for (const run of this.runs) {
          const step = run.flow.steps.find(({ id, kind }) => kind === 'dep' && run.steps[id]!.workerId === workerId);
          if (!step || run.steps[step.id]!.state === 'run') continue;
-         const again = !run.endedAt && !settled(run.steps[step.id]!);
+         const again = !run.endedAt && !run.led && !settled(run.steps[step.id]!);
          const name = nameOf(step);
          return new Problem(
             `${name.vi} không đang chạy, và mỗi lần duyệt chỉ cho một lần deploy, nên agent không nhắn được cho worker của nó.`,
@@ -970,13 +1089,14 @@ export class FlowRuns {
 
    /* ---- the person ---- */
    // Starts a run in a worktree, led by a chat. VI: Bắt đầu một lần chạy trong một worktree, do một chat dẫn.
-   async start(given: { flow?: unknown; task?: { identifier?: unknown; title?: unknown }; worktreeId: string; lead: string; agent?: AgentId; desk?: string; queued?: string }) {
+   async start(given: { flow?: unknown; task?: { identifier?: unknown; title?: unknown }; worktreeId: string; lead: string; agent?: AgentId; desk?: string; queued?: string; agreed?: Pick<Agreed, 'plan' | 'consent'> }) {
       await this.ready;
       const checked = checkFlow(given.flow);
       if ('problem' in checked) throw new Problem(checked.problem.vi, checked.problem.en);
       const title = text(given.task?.title, 300);
       if (!title) throw new Problem('Chưa nói task cần làm.', 'Say what is to be done.');
-      if (this.leadBy(given.lead)) throw new Problem('Chat này đang dẫn một lần chạy khác.', 'This chat already leads another run.');
+      const led = given.agreed && this.agreedTo(given.agreed, given.flow as Flow, checked.flow, given.desk ?? given.worktreeId);
+      if (!led && this.leadBy(given.lead)) throw new Problem('Chat này đang dẫn một lần chạy khác.', 'This chat already leads another run.');
       if (this.runs.some(({ worktreeId, endedAt }) => worktreeId === given.worktreeId && !endedAt)) throw new Problem('Worktree này đang có một lần chạy khác.', 'Another run is at work in this worktree.');
       const { flow } = checked;
       const folder = this.host.folderOf(given.worktreeId);
@@ -988,8 +1108,9 @@ export class FlowRuns {
          // One that waited keeps its id, so a phone that shows it goes on with the same task. VI: Task đã chờ giữ mã của nó, để điện thoại đang hiện nó đi tiếp với đúng task đó.
          id: given.queued ?? randomUUID(), rev: 0, flow, task: { ...(identifier && { identifier }), title }, lead: given.lead, agent: given.agent, worktreeId: given.worktreeId, desk: given.desk, queued: given.queued, base, branch,
          steps: Object.fromEntries(flow.steps.map(({ id }) => [id, { state: 'idle' }])),
-         returns: {}, extra: {}, asks: [], grants: [], startedAt: Date.now(),
+         returns: {}, extra: {}, asks: [], grants: [], ...(led && { led }), startedAt: Date.now(),
       };
+      for (const { id, skip } of given.agreed?.plan.steps ?? []) if (skip) run.steps[id] = { state: 'skip', note: same(skip), commit: base };
       this.runs.push(run);
       await this.alone(run, () => this.advance(run));
       this.save(run);
@@ -1036,9 +1157,11 @@ export class FlowRuns {
          if (phone && ask.deploy && option === 'yes' && !phone.mayDeploy()) throw new Problem('Máy tính này không cho điện thoại duyệt deploy. Hãy duyệt trên máy tính, hoặc bật lại ở trang Mobile của Flowie Desktop.', 'This computer does not let phones approve a deploy. Approve it on the computer, or turn this on in the Mobile page of Flowie Desktop.');
          run.asks = run.asks.filter((one) => one !== ask);
          const said = this.take(run, step, ask, option, phone);
+         if (run.led && ask.why === 'stuck' && option === 'again') await this.onceMore(run, step);
+         else if (run.led) this.after(run, step, option, said);
          await this.advance(run);
          this.save(run);
-         this.host.tellLead(run.lead, said, this.told(run));
+         this.tellLead(run, said, this.told(run));
          return this.view(run);
       });
    }
@@ -1057,7 +1180,7 @@ export class FlowRuns {
    // VI: trả lời, nên được báo khi câu hỏi mất đi mà không có câu trả lời.
    private tellTaken(run: Run, before: Ask[]) {
       const gone = before.filter(({ step }) => !this.asked(run, step)).map(({ step }) => `"${nameOf(find(run.flow, step)!).en}"`);
-      if (gone.length && !run.endedAt) this.host.tellLead(run.lead, `The code changed, so the person's question about ${gone.join(' and ')} was taken back.`, this.told(run));
+      if (gone.length && !run.endedAt) this.tellLead(run, `The code changed, so the person's question about ${gone.join(' and ')} was taken back.`, this.told(run));
    }
 
    private take(run: Run, step: FlowStep, ask: Ask, option: string, phone?: Answering) {
@@ -1079,6 +1202,9 @@ export class FlowRuns {
       if (option === 'wait') {
          run.steps[step.id] = { ...at, resumeAt: at.resetsAt };
          return `${name} waits until its agent has usage again; Flowie starts it then. Nothing to do now.`;
+      }
+      if (ask.why === 'stuck' && (option === 'again' || option === 'ready')) {
+         return '';
       }
       if (option === 'again') {
          run.steps[step.id] = { ...at, resumeAt: 1 };
@@ -1126,7 +1252,7 @@ export class FlowRuns {
       for (const at of Object.values(run.steps)) if (['run', 'ask', 'limit'].includes(at.state)) Object.assign(at, { state: 'fail', endedAt: Date.now(), note: run.stopped });
       this.save(run);
       for (const { workerId } of working) if (workerId) this.host.stop(workerId);
-      this.host.tellLead(run.lead, 'The person stopped this flow run. Start nothing more for it; what was done stays in the worktree.');
+      this.tellLead(run, 'The person stopped this flow run. Start nothing more for it; what was done stays in the worktree.');
       return this.view(run);
    }
    async stop(runId: string) {
@@ -1142,9 +1268,9 @@ export class FlowRuns {
       this.save();
    }
 
-   // Called again and again by the daemon: agents whose usage is back go on, and a gate whose commit moved is asked anew. It never
-   // starts a step. VI: Daemon gọi đều đặn: agent có lại hạn mức thì làm tiếp, và chốt có commit đã đổi được hỏi lại. Nó không bao giờ
-   // VI: bắt đầu một bước.
+   // Called again and again by the daemon: agents whose usage is back go on, and a gate whose commit moved is asked anew. It
+   // starts no step but those of a run that Flowie leads. VI: Daemon gọi đều đặn: agent có lại hạn mức thì làm tiếp, và chốt có commit đã đổi được hỏi lại. Nó không
+   // VI: bắt đầu bước nào, trừ bước của lần chạy do Flowie dẫn.
    async tick(now = Date.now()) {
       if (!this.proven) return;
       this.letGo();
@@ -1152,7 +1278,7 @@ export class FlowRuns {
          await this.alone(run, async () => {
             for (const step of run.flow.steps) {
                const at = run.steps[step.id]!;
-               if (at.state !== 'limit' || !at.resumeAt || at.resumeAt > now || !at.workerId) continue;
+               if (at.state !== 'limit' || !at.resumeAt || at.resumeAt > now || !at.workerId || run.led?.paused) continue;
                if (await this.outdated(run, step)) {
                   await this.approveAnew(run, step);
                   continue;
@@ -1169,40 +1295,471 @@ export class FlowRuns {
             }
             if (was !== JSON.stringify([run.asks.map(({ id }) => id), run.steps])) this.save(run);
          }).catch((cause: unknown) => console.error('[daemon] flow run:', cause));
+         this.drive(run);
       }
    }
 
+   /* ---- Flowie leads (DTD-2427) ---- */
+   // The person's yes, looked at once more against what is about to run. Everything that begins an agent rests on this.
+   // VI: Lời đồng ý của người dùng, được đối chiếu lần nữa với thứ sắp chạy. Mọi việc mở agent đều dựa vào đây.
+   private teamAt = (desk: string) => this.host.team?.(desk) ?? { team: {} as Team, commands: undefined };
+   mayLead(given: Agreed, desk: string) {
+      const checked = checkFlow(given.flow);
+      if ('problem' in checked) throw new Problem(checked.problem.vi, checked.problem.en);
+      this.agreedTo(given, given.flow, checked.flow, desk);
+   }
+   private agreedTo({ plan, consent }: Pick<Agreed, 'plan' | 'consent'>, given: Flow, flow: Flow, desk: string): Led {
+      const { id, rev, hash } = consent.plan;
+      if (id !== plan.id || rev !== plan.rev || hash !== plan.hash || hash !== hashOf(plan, given)) throw new Problem('Kế hoạch đã đổi sau khi bạn đồng ý, nên chưa có gì chạy. Hãy xem lại kế hoạch.', 'The plan changed after you agreed to it, so nothing was started. Look at the plan again.');
+      if (this.runs.some(({ led }) => led?.consent.plan.id === id)) throw new Problem('Kế hoạch này đã chạy rồi.', 'This plan was started already.');
+      const steps = flow.steps.filter(({ kind }) => kind !== 'in');
+      const shown = (step: FlowStep) => plan.steps.find((one) => one.id === step.id && one.kind === step.kind && one.agent === step.agent && one.access === step.access);
+      if (plan.steps.length !== steps.length || !steps.every(shown)) throw new Problem('Kế hoạch không khớp với quy trình.', 'The plan does not match its flow.');
+      const forced = steps.find((step) => shown(step)!.skip && step.when !== 'lead' && !into(flow, step.id).some(({ kind }) => kind === 'if'));
+      if (forced) throw new Problem(`Không được bỏ qua ${nameOf(forced).vi}.`, `${nameOf(forced).en} cannot be passed over.`);
+      if (!this.teamAt(desk).commands && plan.steps.some(({ kind, skip }) => kind === 'code' && !skip)) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh trước, rồi mới bắt đầu sửa code.', 'Choose first whether the bots run commands by themselves or ask each time; then the code may be changed.');
+      const by = <T>(value: (step: (typeof plan.steps)[number]) => T) => Object.fromEntries(plan.steps.map((step) => [step.id, value(step)]));
+      return { consent, goal: plan.goal, briefs: by(({ brief }) => brief), access: by(({ access }) => access), notes: {}, tries: {} };
+   }
+
+   // What the person agreed to, and never more than the Team panel lets this bot have now. VI: Mức người dùng đã đồng ý, và không bao giờ hơn mức bảng Đội cho bot này lúc này.
+   private accessOf(run: Run, step: FlowStep, agent?: AgentId): StepAccess {
+      const { team, commands } = this.teamAt(run.desk ?? run.worktreeId);
+      const most = accessFor(step.kind, agent, team[roleOf(run.flow, step)], commands);
+      const access = ACCESS[Math.min(ACCESS.indexOf(most), ACCESS.indexOf(run.led!.access[step.id] ?? step.access))]!;
+      return access === 'auto' && agent !== 'claude' ? 'edit' : access;
+   }
+   // The person lowered a bot: those at work go down with it at once. VI: Người dùng hạ quyền một bot: bot đang làm việc bị hạ ngay.
+   lowered(desk: string, deskOf = (place: string) => place) {
+      for (const run of this.runs) {
+         if (!run.led || run.endedAt || deskOf(run.desk ?? run.worktreeId) !== desk) continue;
+         for (const step of run.flow.steps) {
+            const { state, workerId, agent = step.agent } = run.steps[step.id]!;
+            if (workerId && ['run', 'limit', 'ask'].includes(state)) this.host.lower?.(workerId, MODE[this.accessOf(run, step, agent)]);
+         }
+      }
+   }
+
+   private noteTo(run: Run, id: string, words: string) {
+      const { notes } = run.led!;
+      notes[id] = [notes[id], words].filter(Boolean).join('\n\n').slice(-12_000);
+   }
+   private stuckAt = (run: Run, id: string) => run.asks.find(({ step, why, options }) => step === id && why === 'stuck' && options.some((one) => one.id === 'again'));
+
+   // A step has to be done again. Once Flowie does that by itself, then the person decides. VI: Một bước phải làm lại. Lần đầu Flowie tự làm, sau đó người dùng quyết định.
+   private again(run: Run, step: FlowStep, why: Words, words: string, said?: string) {
+      const { tries } = run.led!;
+      tries[step.id] = (tries[step.id] ?? 0) + 1;
+      this.noteTo(run, step.id, words);
+      if (tries[step.id]! > MOST_TRIES) return this.stuck(run, step, why, said);
+      this.clear(run, step.id, why);
+      const name = nameOf(step);
+      this.host.note?.(run.desk ?? run.worktreeId, { kind: 'note', job: run.id, words: { vi: `${name.vi} làm lại: ${why.vi}`, en: `${name.en} goes again: ${why.en}` } });
+   }
+
+   // A step that is stuck goes on: only its commit when the work itself was done. VI: Một bước đang kẹt đi tiếp: chỉ phần commit nếu việc của nó đã xong.
+   private async onceMore(run: Run, step: FlowStep) {
+      const { report, workerId } = run.steps[step.id]!;
+      if (report && workerId) await this.complete(run, step, workerId, report.verdict, report.summary);
+      else this.clear(run, step.id);
+   }
+
+   // `retry`: the work is done and only its commit is missing. VI: `retry`: việc đã xong, chỉ còn thiếu commit.
+   private stuck(run: Run, step: FlowStep, why: Words, said?: string, retry?: Words) {
+      const [name, now] = [nameOf(step), run.steps[step.id]!.agent ?? step.agent];
+      const spare = step.kind === 'gate' ? undefined : run.flow.steps.map((one) => one.agent).find((one) => one && one !== now);
+      run.led!.tries = { ...run.led!.tries, [step.id]: 0 };
+      run.asks = [
+         ...run.asks.filter((one) => one.step !== step.id),
+         {
+            id: randomUUID(), at: Date.now(), step: step.id, why: 'stuck', facts: [], ...(said && { said: said.slice(0, 6000) }),
+            title: { vi: `${name.vi} không đi tiếp được. Làm gì tiếp?`, en: `${name.en} cannot go on. What next?` },
+            text: { vi: `${why.vi}. Phần đã làm còn nguyên trong worktree.`, en: `${why.en}. What was done is still in the worktree.` },
+            options: [
+               { id: 'again', main: true, label: retry ?? { vi: 'Thử lại', en: 'Try again' } },
+               ...(spare && !retry ? [{ id: `agent:${spare}`, label: { vi: `${AGENT[spare] ?? spare} làm tiếp`, en: `${AGENT[spare] ?? spare} goes on` } }] : []),
+               ...(changes(step) && step.kind !== 'dep' && !retry ? [{ id: 'me', label: { vi: 'Tôi tự xử lý', en: 'I will deal with it' } }] : []),
+               STOP,
+            ],
+         },
+      ];
+      run.steps[step.id] = { ...run.steps[step.id]!, state: 'ask', note: why, endedAt: Date.now() };
+   }
+
+   // A worker stopped without a result; without `error` its session was closed, which only a person does. VI: Worker dừng mà không có kết quả; không có `error` nghĩa là phiên bị đóng, điều chỉ người dùng làm.
+   private stopped(run: Run, step: FlowStep, error: string) {
+      const line = error.split('\n')[0]!.slice(0, 160);
+      const why = line ? { vi: `Dừng vì lỗi: ${line}`, en: `Stopped by an error: ${line}` } : { vi: 'Phiên đã bị đóng', en: 'Its session was closed' };
+      // A new deploy needs a new yes, so nothing of it goes on by itself. VI: Deploy lại thì cần đồng ý lại, nên không phần nào của nó tự đi tiếp.
+      if (step.kind === 'dep') this.clear(run, step.id, why);
+      else if (line) this.again(run, step, why, `You stopped before this was done (${line}). See what is there already (\`git status\`, \`git log\`), then go on from there.`, error);
+      else this.stuck(run, step, why);
+   }
+   // Its turn ended without a report: it is reminded once. VI: Lượt của nó kết thúc mà không báo gì: được nhắc một lần.
+   quiet(workerId: string, said: string) {
+      const found = this.byWorker(workerId);
+      if (!found?.run.led || found.at.state !== 'run') return;
+      const { run, step } = found;
+      void this.alone(run, async () => {
+         const at = run.steps[step.id]!;
+         if (at.state !== 'run' || at.workerId !== workerId || run.led!.paused) return;
+         if (at.reminded) this.stuck(run, step, { vi: 'Đã dừng mà không báo xong', en: 'It stopped without saying it was done' }, said);
+         else {
+            at.reminded = true;
+            this.host.tellWorker(workerId, 'Your turn ended without a report. If the task is done, run `flowie worker done --summary "<what you did>"`. If you need an answer, ask with `flowie send --to coordinator --type question "<question>"`. Otherwise carry on.');
+         }
+         this.save(run);
+      });
+   }
+   // Something the person should see on a step while it goes on or waits; with `why`, it does not go on. VI: Điều người dùng nên thấy ở một bước khi nó vẫn chạy hoặc đang chờ; có `why` thì nó không đi tiếp.
+   remark(workerId: string, note: Words, why?: 'stuck') {
+      const found = this.byWorker(workerId);
+      if (!found?.run.led || found.at.state !== 'run') return;
+      void this.alone(found.run, async () => {
+         const at = found.run.steps[found.step.id]!;
+         if (at.state !== 'run' || at.workerId !== workerId) return;
+         if (why) this.stuck(found.run, found.step, note);
+         else at.note = note;
+         this.save(found.run);
+      });
+   }
+   // A bot asks its coordinator, which is the PM of the room. VI: Một bot hỏi coordinator của nó, tức là PM của phòng.
+   asksPm(workerId: string, question: string) {
+      const { run, step } = this.byWorker(workerId) ?? {};
+      if (!run?.led) return false;
+      this.remark(workerId, { vi: 'Đang chờ PM trả lời', en: 'Waits for the PM to answer' });
+      this.host.wake?.(run.desk ?? run.worktreeId, 'question', `${nameOf(step!).en} (${step!.id}) of ${this.nameOfTask(run)} asks:\n\n${question}\n\nAnswer from the plan if it says, else ask the person. Then: \`flowie job tell ${run.task.identifier ?? run.id} --step ${step!.id} --text "<answer>"\`.`, run.id);
+      return true;
+   }
+
+   // What the person's answer means when no lead is there to act on it. VI: Câu trả lời của người dùng nghĩa là gì khi không có trưởng nhóm để làm theo.
+   private after(run: Run, step: FlowStep, option: string, said: string) {
+      const led = run.led!;
+      const name = nameOf(step);
+      if (option === 'original') led.left = [...(led.left ?? []), ...into(run.flow, step.id).map(({ a }) => a)];
+      if (option === 'back') {
+         const target = find(run.flow, run.back!.to[0]!)!;
+         led.words = target.id;
+         run.steps[target.id]!.note = { vi: 'Chờ bạn nói cần sửa gì', en: 'Waits for you to say what must change' };
+         this.host.wake?.(run.desk ?? run.worktreeId, 'question', `The person sent ${this.nameOfTask(run)} back at "${name.en}". Ask them what must change, then: \`flowie job tell ${run.task.identifier ?? run.id} --step ${target.id} --text "<what they want>"\`. ${nameOf(target).en} waits for that.`, run.id);
+      }
+      if (option.startsWith('agent:')) this.noteTo(run, step.id, 'Another agent began this and stopped. See what is in the worktree (`git status`, `git log`) before you go on.');
+      if (option.startsWith('step:')) this.noteTo(run, option.slice(5), `${name.en} did this before you and did not finish it. Its task was:\n${led.briefs[step.id] || led.goal}${led.notes[step.id] ? `\n\n${led.notes[step.id]}` : ''}\n\nRead everything from the start.`);
+      if (option !== 'me') return void said;
+      run.asks.push({
+         id: randomUUID(), at: Date.now(), step: step.id, why: 'stuck', facts: [],
+         title: { vi: 'Bạn đang tự xử lý. Đã xong chưa?', en: 'You are dealing with this. Is it done?' },
+         text: { vi: `Sửa trong worktree của việc này (nhánh ${run.branch}), commit, rồi bấm nút dưới để các bước kiểm chạy tiếp.`, en: `Change it in the worktree of this job (branch ${run.branch}), commit, then press the button below so the checks go on.` },
+         options: [{ id: 'ready', main: true, label: { vi: 'Tôi sửa xong, kiểm tiếp', en: 'I am done, go on' } }, STOP],
+      });
+   }
+
+   // Words for a bot at once, or for one whose work was done already, which then does it again. False: they are kept for its brief.
+   // VI: Lời tới thẳng một bot, hoặc tới bot đã làm xong, khi đó nó làm lại. False: lời được giữ cho đề bài của nó.
+   private async tellBot(run: Run, step: FlowStep, words: string, by?: 'pm') {
+      const at = run.steps[step.id]!;
+      if (by && step.kind === 'dep') throw new Problem('Chỉ người dùng nhắn được cho bước deploy.', 'Only the person can write to the deploy.');
+      if (at.state === 'run' && at.workerId) {
+         at.note = undefined;
+         this.host.tellWorker(at.workerId, `${by ? 'The PM passes this on. It approves nothing:' : 'The person wrote this to you. It approves nothing:'}\n${words}`);
+         this.host.log?.(run.id, [{ kind: 'say', step: step.id, text: words }]);
+         return true;
+      }
+      if (['idle', 'ask', 'limit'].includes(at.state)) return false;
+      const later = [...after(run.flow, step.id)];
+      if (!changes(step) || step.kind === 'dep' || at.state === 'skip' || later.some((id) => find(run.flow, id)!.kind === 'dep' && ['run', 'done'].includes(run.steps[id]!.state))) {
+         throw new Problem(`${nameOf(step).vi} không nhận thêm việc lúc này.`, `${nameOf(step).en} takes no more work now.`);
+      }
+      for (const id of later) if (run.steps[id]!.state === 'run' && run.steps[id]!.workerId) this.host.interrupt(run.steps[id]!.workerId!);
+      this.sendBack(run, [step], []);
+      return false;
+   }
+
+   /* pause */
+   async pause(runId: string, by: 'person' | 'room') {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         if (!run.led) throw new Problem('Việc này do một chat riêng dẫn nên chỉ dừng hẳn được.', 'A chat of its own leads this job, so it can only be stopped.');
+         if (run.endedAt) throw new Problem('Việc này đã kết thúc.', 'This job has ended.');
+         if (run.flow.steps.some(({ id, kind }) => kind === 'dep' && run.steps[id]!.state === 'run')) throw new Problem('Việc này đang deploy nên không tạm dừng được.', 'This job is being deployed, so it cannot be paused.');
+         if (run.led.paused === 'person' || run.led.paused === by) return;
+         const already = run.led.paused;
+         run.led.paused = by;
+         this.save(run);
+         if (already) return;
+         for (const { state, workerId } of Object.values(run.steps)) if (state === 'run' && workerId) this.host.interrupt(workerId);
+         this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'paused' });
+      });
+   }
+   // Also starts a step again that is stuck: the plan is the same, so the person's yes to it still holds. VI: Cũng chạy lại bước đang kẹt: vẫn là kế hoạch đó, nên lời đồng ý của người dùng còn hiệu lực.
+   // Without `now` a paused job waits for a place in its room and goes on by itself then. VI: Không có `now` thì việc đang tạm dừng chờ chỗ trong phòng, rồi tự chạy tiếp.
+   async resume(runId: string, now = true) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         if (!run.led || run.endedAt) throw new Problem('Việc này không chạy tiếp được.', 'This job cannot go on.');
+         if (!now) {
+            if (run.led.paused) run.led.paused = 'room';
+            return this.save(run);
+         }
+         for (const step of run.flow.steps) if (this.stuckAt(run, step.id)) await this.onceMore(run, step);
+         if (run.led.paused) {
+            run.led.paused = undefined;
+            for (const { state, workerId } of Object.values(run.steps)) {
+               if (state !== 'run' || !workerId) continue;
+               this.cut.delete(workerId);
+               this.host.goOn?.(workerId, 'This job was paused and goes on now. See what is done already, then carry on from there.');
+            }
+            this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'on' });
+         }
+         await this.advance(run);
+         this.save(run);
+      });
+   }
+
+   // Starts every step that may start, one after the other, for as long as there is one. One such loop for each run: what changes meanwhile
+   // makes it look once more. VI: Mở mọi bước được phép mở, lần lượt, chừng nào còn. Mỗi lần chạy một vòng như vậy: có gì đổi trong lúc đó thì nó xem lại lần nữa.
+   private readonly driving = new Map<string, boolean>();
+   private readonly cut = new Set<string>();
+   private drive(run: Run) {
+      if (!run.led || run.endedAt || !this.host.open) return;
+      if (this.driving.has(run.id)) return void this.driving.set(run.id, true);
+      this.driving.set(run.id, true);
+      void (async () => {
+         while (this.driving.get(run.id)) {
+            this.driving.set(run.id, false);
+            for (let next; (next = await this.alone(run, () => this.pick(run))); ) {
+               const { prepared, brief, at } = next;
+               const { step } = prepared;
+               await this.host.open!(prepared, brief, run.lead).catch((cause: unknown) =>
+                  this.alone(run, async () => {
+                     // Once it was written down as begun, `broke` tells of it. VI: Khi đã được ghi là đã bắt đầu thì `broke` báo về nó.
+                     if (run.endedAt || run.steps[step.id] !== at) return;
+                     const why = cause instanceof Problem ? { vi: cause.vi, en: cause.en } : same(cause instanceof Error ? cause.message : String(cause));
+                     this.again(run, step, { vi: `Không mở được: ${why.vi}`, en: `It could not be started: ${why.en}` }, '');
+                     this.save(run);
+                  })
+               );
+            }
+         }
+      })().catch((cause: unknown) => console.error('[daemon] flow run:', cause)).finally(() => this.driving.delete(run.id));
+   }
+
+   private async pick(run: Run): Promise<{ prepared: Prepared; brief: string; at: StepRun } | undefined> {
+      if (run.endedAt || run.led!.paused || !this.host.window?.()) return undefined;
+      const state = () => JSON.stringify([run.steps, run.asks, run.led]);
+      const was = state();
+      const next = await this.nextStep(run);
+      if (was !== state()) this.save(run);
+      return next;
+   }
+
+   private async nextStep(run: Run) {
+      const led = run.led!;
+      this.takeUp(run);
+      for (const step of run.flow.steps) {
+         const at = run.steps[step.id]!;
+         // The PM did the lead's own steps with the plan, and judged there what depends on a condition. VI: PM đã làm phần của trưởng nhóm khi lập kế hoạch, và đã xét ở đó những gì phụ thuộc điều kiện.
+         if (step.kind === 'in' && at.state === 'run') Object.assign(at, { state: 'done', endedAt: Date.now(), summary: led.goal });
+         if (step.kind === 'gate' && into(run.flow, step.id).some(({ kind }) => kind === 'if')) at.open = true;
+      }
+      await this.advance(run);
+      if (run.endedAt || run.asks.some(({ options }) => options.some(({ id }) => id === 'ready'))) return undefined;
+      for (const step of run.flow.steps) {
+         const at = run.steps[step.id]!;
+         if (step.kind === 'in' || at.state !== 'idle' || at.held || led.words === step.id || this.waitsFor(run, step).length) continue;
+         if (!(await this.tidy(run, step))) continue;
+         if (step.kind === 'gate') {
+            await this.advance(run);
+            continue;
+         }
+         try {
+            return { prepared: await this.startable(run, step, {}), brief: this.briefFrom(run, step), at: run.steps[step.id]! };
+         } catch (cause) {
+            // The person was asked, or it waits for another deploy; both are on the step already. VI: Người dùng đã được hỏi, hoặc nó đợi lần deploy khác; cả hai đã hiện ở bước.
+            if (!(cause instanceof Problem)) throw cause;
+            const now = run.steps[step.id]!;
+            if (now.state === 'idle' && !now.held) now.note = { vi: cause.vi, en: cause.en };
+         }
+      }
+      return undefined;
+   }
+
+   // After Flowie was closed: a bot goes on in the session it had, so no step is done twice. A deploy needs a new yes.
+   // VI: Sau khi Flowie bị đóng: bot làm tiếp trong đúng phiên cũ, nên không bước nào làm hai lần. Deploy thì cần đồng ý lại.
+   private takeUp(run: Run) {
+      for (const step of run.flow.steps) {
+         const { state, workerId } = run.steps[step.id]!;
+         if (!workerId || !this.cut.delete(workerId) || state !== 'run') continue;
+         if (step.kind === 'dep') this.clear(run, step.id, { vi: 'Flowie đóng lúc đang deploy, cần duyệt lại', en: 'Flowie was closed during the deploy, it needs your yes again' });
+         else if (this.host.worker(workerId)) this.host.goOn?.(workerId, 'Flowie was closed while you worked on this. See what is done already, then carry on from there.');
+         else this.again(run, step, { vi: 'Phiên cũ không còn', en: 'Its session is gone' }, 'Another agent began this and stopped. See what is in the worktree (`git status`, `git log`) before you go on.');
+      }
+   }
+
+   // Puts the work of the steps before this one together: what is not committed goes back to who left it, and branches of their own are
+   // merged into the branch of the run. A merge that does not fit is undone and goes back too. True once the step can read it all.
+   // VI: Gom phần việc của các bước trước: phần chưa commit trả về đúng nơi đã để lại, và nhánh riêng được gộp vào nhánh của lần chạy. Gộp
+   // VI: không vừa thì được huỷ và cũng trả lại. True khi bước này đọc được trọn vẹn.
+   private async tidy(run: Run, step: FlowStep): Promise<boolean> {
+      const { flow, steps } = run;
+      const early = [...before(flow, step.id)].map((id) => find(flow, id)!).filter((one) => steps[one.id]!.state === 'done' && steps[one.id]!.workerId && changes(one));
+      const placeOf = ({ id }: FlowStep) => this.host.worker(steps[id]!.workerId!)?.worktreeId;
+      const apart = early.filter((one) => steps[one.id]!.tip && placeOf(one) && placeOf(one) !== run.worktreeId);
+      if (!apart.length && !onCommit(flow, step)) return true;
+      if (flow.steps.some((one) => one.id !== step.id && one.kind !== 'in' && changes(one) && steps[one.id]!.state === 'run')) return false;
+      const tips = new Map<string, string>();
+      for (const one of apart) {
+         const folder = this.host.folderOf(placeOf(one)!);
+         const left = await this.dirty(folder).catch(() => '');
+         if (left) return this.leave(run, one, left);
+         tips.set(one.id, await this.host.git(folder, 'rev-parse', 'HEAD').then((head) => head.trim(), () => steps[one.id]!.tip!));
+      }
+      // One Flowie was closed in the middle of. VI: Lần gộp mà Flowie bị đóng giữa chừng.
+      const half = apart.length ? (await this.git(run, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').catch(() => '')).trim() : '';
+      if (half && [...tips.values()].includes(half)) await this.git(run, 'merge', '--abort');
+      const left = await this.dirty(this.host.folderOf(run.worktreeId));
+      if (left) {
+         const by = early.filter((one) => !apart.includes(one)).toSorted((one, other) => (steps[other.id]!.endedAt ?? 0) - (steps[one.id]!.endedAt ?? 0))[0];
+         if (by) return this.leave(run, by, left);
+         this.stuck(run, step, { vi: 'Còn thay đổi chưa commit trong worktree của việc này', en: 'The worktree of this job has changes that are not committed' }, left);
+         return false;
+      }
+      const waiting = [];
+      for (const one of apart) if (!(await this.git(run, 'merge-base', '--is-ancestor', tips.get(one.id)!, 'HEAD').then(() => true, () => false))) waiting.push(one);
+      const barred = waiting.length ? await this.barred(this.host.folderOf(run.worktreeId), run.branch) : undefined;
+      if (barred) {
+         this.stuck(run, step, barred.why, barred.said);
+         return false;
+      }
+      for (const one of waiting) {
+         const [name, tip] = [nameOf(one), tips.get(one.id)!];
+         const failed = await this.failed(this.host.folderOf(run.worktreeId), await this.host.work!(this.host.folderOf(run.worktreeId), 'merge', '--no-ff', '-m', `Merge ${name.en}`, tip));
+         if (!failed) continue;
+         const clash = (await this.unmerged(this.host.folderOf(run.worktreeId))).length > 0;
+         await this.git(run, 'merge', '--abort').catch(() => {});
+         // The same merge the other way round, left open in the worktree of the step, which then settles it. VI: Chính lần gộp đó theo chiều ngược lại, để mở trong worktree của bước để nó giải quyết.
+         const folder = this.host.folderOf(placeOf(one)!);
+         if (clash) await this.host.git(folder, 'merge', '--no-ff', '--no-commit', await this.head(run)).catch(() => {});
+         const files = clash ? await this.unmerged(folder) : [];
+         if (!files.length) this.stuck(run, step, failed.why ?? { vi: `Chưa gộp được nhánh của ${name.vi}`, en: `The branch of ${name.en} could not be merged` }, failed.said);
+         else {
+            const some = files.slice(0, 3).join(', ');
+            this.again(run, one, { vi: `Vướng khi gộp ${some}`, en: `Its branch does not merge: ${some}` }, `Your branch does not merge into the branch of this task. Flowie began the merge in your worktree. Settle these files so that what both sides meant is kept, take the conflict marks out, run the tests concerned, then say you are done:\n${files.join('\n')}`);
+         }
+         return false;
+      }
+      return true;
+   }
+   private unmerged = async (folder: string) => (await this.host.git(folder, 'diff', '--name-only', '--diff-filter=U').catch(() => '')).split('\n').map((file) => file.trim()).filter(Boolean);
+   // Commits what a step left, so no agent stops to ask whether it may: in a linked worktree a commit writes outside its folder. The hooks of
+   // the project run as for anyone. The words of what went wrong, or nothing.
+   // VI: Commit những gì một bước để lại, để không agent nào phải dừng xin phép: trong worktree liên kết, commit ghi ra ngoài thư mục của nó.
+   // VI: Hook của dự án chạy như với mọi người. Trả về lời báo lỗi, hoặc không có gì.
+   // `ask`: only the person can put it right, so no bot does the step again for it. VI: `ask`: chỉ người dùng xử lý được, nên không bot nào phải làm lại bước vì nó.
+   private async commit(run: Run, folder: string, branch: string | undefined, summary: string): Promise<{ said: string; why?: Words; ask?: true } | undefined> {
+      const git = (...args: string[]) => this.host.git(folder, ...args);
+      try {
+         const files = await this.unmerged(folder);
+         const marked = files.length ? await git('--literal-pathspecs', 'grep', '-l', '-E', '^(<{7}|>{7}) ', '--', ...files).catch(() => '') : '';
+         if (marked.trim()) return { said: `These files still have conflict marks:\n${marked.trim()}` };
+         const merging = (await git('rev-parse', '-q', '--verify', 'MERGE_HEAD').catch(() => '')).trim();
+         if (!merging && !(await this.dirty(folder))) return undefined;
+         const secrets = (await git('ls-files', '--others', '--exclude-standard', '-z')).split('\0').filter((file) => file && this.host.secret?.(file));
+         if (secrets.length) {
+            const some = secrets.slice(0, 5).join(', ');
+            return { ask: true, said: secrets.join('\n'), why: { vi: `Có file mới trông như chứa bí mật nên chưa commit: ${some}. Hãy xoá, thêm vào .gitignore, hoặc tự commit`, en: `New files look like they hold secrets, so nothing was committed: ${some}. Delete them, add them to .gitignore, or commit them yourself` } };
+         }
+         const barred = await this.barred(folder, branch);
+         if (barred) return barred;
+         await git('add', '-A');
+         return this.failed(folder, await this.host.work!(folder, 'commit', '-m', this.nameOfTask(run), '-m', summary.slice(0, 4000)));
+      } catch (cause) {
+         return { said: (cause instanceof Problem ? cause.en : String((cause as Error)?.message ?? cause)).slice(0, 4000) || 'git commit failed.' };
+      }
+   }
+   private branchOf = async (folder: string) => (await this.host.git(folder, 'rev-parse', '--abbrev-ref', 'HEAD')).trim();
+   private placeOf = (run: Run, workerId?: string) => this.host.folderOf((workerId && this.host.worker(workerId)?.worktreeId) || run.worktreeId);
+   // Why Flowie may write no commit in this folder: it is no worktree made for the job, it is on another branch by now, or this computer has
+   // no name for whoever commits. VI: Vì sao Flowie không được ghi commit ở thư mục này: nó không phải worktree tạo cho việc này, nó đã sang
+   // VI: nhánh khác, hoặc máy chưa có tên người commit.
+   private async barred(folder: string, branch?: string): Promise<{ said: string; why: Words; ask: true } | undefined> {
+      const [own, shared] = (await this.host.git(folder, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir')).split('\n').map((line) => line.trim());
+      const now = await this.branchOf(folder);
+      if (own === shared || !branch || now !== branch) {
+         return { ask: true, said: now, why: { vi: `Worktree của việc này đang ở nhánh ${now} thay vì ${branch ?? 'nhánh của việc'}, nên chưa commit`, en: `The worktree of this job is on ${now} and not on ${branch ?? 'the branch of the job'}, so nothing was committed` } };
+      }
+      // Git would else make a name up from the computer's. VI: Nếu không thì Git tự đặt tên theo tên máy.
+      const named = await this.host.git(folder, '-c', 'user.useConfigOnly=true', 'var', 'GIT_AUTHOR_IDENT').then(() => true, () => false);
+      return named ? undefined : { ask: true, said: '', why: { vi: 'Git trên máy này chưa có tên và email người commit. Hãy đặt user.name và user.email', en: 'Git on this computer has no name and email for commits. Set user.name and user.email' } };
+   }
+   private async failed(folder: string, { ok, said, late }: GitWork): Promise<{ said: string; why?: Words; ask?: true } | undefined> {
+      if (ok) return undefined;
+      const signs = (await this.host.git(folder, 'config', '--type=bool', 'commit.gpgsign').catch(() => '')).trim() === 'true';
+      if (signs && (late || /gpg|sign/i.test(said))) return { ask: true, said, why: { vi: 'Commit cần chữ ký nhưng chưa ký được', en: 'The commit has to be signed, and that did not work' } };
+      const words = `${late ? 'It took too long and was stopped. ' : ''}${said || 'Git gave no reason.'}`.slice(-4000);
+      return { said: words, ...(late && { why: { vi: 'Hook của dự án chạy quá lâu nên đã bị dừng', en: 'A hook of the project took too long and was stopped' } }) };
+   }
+   private leave(run: Run, step: FlowStep, left: string): false {
+      this.again(run, step, { vi: 'Còn thay đổi chưa commit', en: 'It left changes that are not committed' }, `You said this was done, but these changes are not committed. Commit what belongs to the task and take the rest away:\n${left.slice(0, 1500)}`, left);
+      return false;
+   }
+
+   // The brief of a step: what the PM asks, what the steps before it brought, and what it has to know from its last time.
+   // VI: Đề bài của một bước: PM giao gì, các bước trước đã ra gì, và những gì nó phải biết từ lần trước.
+   private briefFrom(run: Run, step: FlowStep) {
+      const { briefs, goal, left, notes } = run.led!;
+      const early = before(run.flow, step.id);
+      const done = run.flow.steps.filter(({ id, kind }) => early.has(id) && kind !== 'in' && run.steps[id]!.state === 'done' && run.steps[id]!.summary && !left?.includes(id));
+      return [
+         briefs[step.id] || goal,
+         ...(left?.length ? ['The person wants the task followed as it was written.'] : []),
+         ...(done.length ? [`Done before you:\n\n${done.map((one) => `### ${nameOf(one).en}\n${run.steps[one.id]!.summary!.slice(0, 3000)}`).join('\n\n')}`] : []),
+         ...(notes[step.id] ? [notes[step.id]!] : []),
+      ].join('\n\n');
+   }
+
    /* ---- what is shown ---- */
+   private label = (step: FlowStep) => `${nameOf(step).en} (${step.id})`;
    // Where the run stands, for the lead. VI: Lần chạy đang ở đâu, cho trưởng nhóm.
    private told(run: Run) {
       if (run.stopped) return 'The flow run was stopped by the person. Start nothing more for it.';
       if (run.endedAt) return 'The flow run is complete. Tell the person briefly what was done.';
+      return [
+         `Flow run "${run.flow.name}", round ${this.round(run)}:`,
+         ...run.flow.steps.map((step) => {
+            const { state, note, commit } = run.steps[step.id]!;
+            return `- ${this.label(step)}: ${state === 'ask' ? 'waits for the person' : state}${commit && checks(run.flow, step) && state === 'done' ? ` at ${short(commit)}` : ''}${note ? `. ${note.en}` : ''}`;
+         }),
+         ...(run.led ? [] : this.toDo(run)),
+      ].join('\n');
+   }
+   // What the lead of a run may do now; a run that Flowie leads has none. VI: Những gì trưởng nhóm làm được lúc này; lần chạy do Flowie dẫn thì không có.
+   private toDo(run: Run) {
       const open = run.flow.steps.filter(({ id, kind }) => kind !== 'gate' && kind !== 'in' && ['idle', 'fail'].includes(run.steps[id]!.state) && !run.steps[id]!.verdict);
       const free = open.filter((step) => !run.steps[step.id]!.held && this.waitsFor(run, step).every((id) => find(run.flow, id)!.kind === 'in' && run.steps[id]!.state === 'run'));
-      const label = (step: FlowStep) => `${nameOf(step).en} (${step.id})`;
       const conditions = (step: FlowStep) => into(run.flow, step.id).filter(({ kind }) => kind === 'if').map((link) => link.text);
       // Its own step ends as it starts the next one; before a gate, or at the end, it must say so. VI: Bước của chính nó kết thúc khi nó mở bước kế; trước một chốt, hoặc ở cuối, thì nó phải nói.
       const own = run.flow.steps.filter(({ id, kind }) => kind === 'in' && run.steps[id]!.state === 'run' && from(run.flow, id).every(({ b }) => find(run.flow, b)!.kind === 'gate'));
       const gates = run.flow.steps.filter((step) => step.kind === 'gate' && run.steps[step.id]!.state === 'idle' && !this.waitsFor(run, step).length);
       return [
-         `Flow run "${run.flow.name}", round ${this.round(run)}:`,
-         ...run.flow.steps.map((step) => {
-            const { state, note, commit } = run.steps[step.id]!;
-            return `- ${label(step)}: ${state === 'ask' ? 'waits for the person' : state}${commit && checks(run.flow, step) && state === 'done' ? ` at ${short(commit)}` : ''}${note ? `. ${note.en}` : ''}`;
-         }),
          ...free.map((step) => {
             const only = conditions(step);
             return `Can start now: \`flowie worker start --step ${step.id} --task "<brief>"\`${only.length ? ` only if: ${only.join('; ')}` : ''}${step.when === 'lead' || only.length ? `, or \`flowie run skip ${step.id} --why "<reason>"\`` : ''}`;
          }),
          ...gates.map((step) => {
             const only = conditions(step);
-            return run.steps[step.id]!.note ? `The gate ${label(step)} opens when this is settled: ${run.steps[step.id]!.note!.en} Then run \`flowie run show\`.` : `Ask the person at ${label(step)} with \`flowie run open ${step.id}\` only if: ${only.join('; ')}, or \`flowie run skip ${step.id} --why "<reason>"\``;
+            return run.steps[step.id]!.note ? `The gate ${this.label(step)} opens when this is settled: ${run.steps[step.id]!.note!.en} Then run \`flowie run show\`.` : `Ask the person at ${this.label(step)} with \`flowie run open ${step.id}\` only if: ${only.join('; ')}, or \`flowie run skip ${step.id} --why "<reason>"\``;
          }),
          ...(run.back?.others.length ? [`The work goes back to ${run.back.to.join(', ')}. When the fault lies in another part, start ${run.back.others.join(' or ')} instead.`] : []),
          ...own.map((step) => `End your own step with \`flowie run done ${step.id} --summary "<what you decided>"\` once it is settled, so the person can be asked.`),
          ...(free.length || gates.length || own.length ? [] : ['Nothing for you to start now: end your turn, Flowie wakes you.']),
-      ].join('\n');
+      ];
    }
+
+   // Where a run stands, in words for an agent. VI: Một lần chạy đang ở đâu, bằng lời cho agent.
+   words = (runId: string) => this.told(this.runOf(runId));
 
    // What the lead is told at the start. VI: Điều trưởng nhóm được dặn lúc đầu.
    leadWords(runId: string) {
@@ -1259,6 +1816,8 @@ export class FlowRuns {
          })),
          asks: run.asks,
          ...(!run.endedAt && run.told?.length && { told: run.told }),
+         ...(run.led && { led: true, ...(!run.endedAt && run.led.paused && { paused: run.led.paused }) }),
+         ...(run.led && !run.endedAt && run.asks.length && run.asks.every((one) => one.deploy || (one.why === 'stuck' && one.options.some(({ id }) => id === 'again'))) && !run.flow.steps.some(({ id }) => ['run', 'limit'].includes(run.steps[id]!.state)) && { rests: true }),
       };
    }
    // Whether the work a check sent back is still being put right. VI: Phần việc bị bước kiểm trả lại có còn đang được sửa không.

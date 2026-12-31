@@ -1,0 +1,73 @@
+// The jobs and the team of a room (flow-plan.ts), made from what the runs, the queue and the saved flows say. Nothing is kept here.
+// VI: Các việc và đội của một phòng (flow-plan.ts), dựng từ các lần chạy, hàng chờ và quy trình đã lưu. Không giữ gì ở đây.
+import { KINDS, nameOf, type Flow } from './flow';
+import { accessFor, asksStill, roleOf, type Commands, type Job, type Role, type Team } from './flow-plan';
+import type { Waiting } from './flow-rooms';
+import type { RunView } from './flow-runs';
+import { Problem } from './git';
+
+const ENDED = 20;
+const ORDER: Job['state'][] = ['ask', 'broken', 'run', 'paused', 'queue', 'done', 'stopped'];
+
+function ofRun(run: RunView): Job {
+   const at = run.steps.find(({ state }) => state === 'run' || state === 'limit') ?? run.steps.find(({ state }) => state === 'ask');
+   const stuck = run.broken || (run.asks.length > 0 && run.asks.every(({ why, options }) => why === 'stuck' && options.some(({ id }) => id === 'again')));
+   const state = run.endedAt ? (run.state === 'stopped' ? 'stopped' : 'done') : run.paused ? 'paused' : stuck ? 'broken' : run.asks.length || run.steps.some((step) => step.state === 'ask') ? 'ask' : 'run';
+   const own = run.asks.find(({ step }) => step === at?.id);
+   return {
+      id: run.id, task: run.task, state, flow: run.flow.name,
+      ...(run.paused && { paused: run.paused }),
+      steps: run.steps.map((step) => ({ id: step.id, role: roleOf(run, step), kind: step.kind, name: step.name, state: step.state })),
+      ...(at && !run.endedAt && { now: { step: at.id, role: roleOf(run, at), words: own?.title ?? at.note ?? { vi: `${at.name.vi} đang làm`, en: `${at.name.en} is at work` }, since: at.startedAt ?? run.startedAt } }),
+      asks: run.asks, branch: run.branch, worktreeId: run.worktreeId,
+      ...(!run.led && { lead: run.lead }),
+      startedAt: run.startedAt, ...(run.endedAt && { endedAt: run.endedAt }),
+   };
+}
+
+function ofWaiting({ id, given, problem }: Waiting, index: number): Job {
+   const [flow, task] = [given.flow as Flow, given.task as Job['task']];
+   const after = given.agreed?.plan.after;
+   return {
+      id, task, state: 'queue', place: index + 1, flow: flow.name,
+      ...(after && { after }), ...(problem && { problem }),
+      steps: flow.steps.map((step) => ({ id: step.id, role: roleOf(flow, step), kind: step.kind, name: nameOf(step), state: 'idle' as const })),
+      asks: [],
+   };
+}
+
+// What needs the person first, then what goes on, the queue, and the newest that ended. VI: Việc cần người dùng đứng đầu, rồi tới việc đang chạy, hàng chờ, và những việc vừa kết thúc.
+export function jobsOf(runs: RunView[], waiting: Waiting[]): Job[] {
+   const all = runs.map(ofRun);
+   const open = all.filter(({ endedAt }) => !endedAt).toSorted((one, other) => ORDER.indexOf(one.state) - ORDER.indexOf(other.state) || one.startedAt! - other.startedAt!);
+   return [...open, ...waiting.map(ofWaiting), ...all.filter(({ endedAt }) => endedAt).toSorted((one, other) => other.endedAt! - one.endedAt!).slice(0, ENDED)];
+}
+
+// Every bot the flows of the project know, once each, as it would work now. VI: Mọi bot mà các quy trình của dự án có, mỗi bot một lần, đúng như nó sẽ làm việc lúc này.
+export function teamOf(flows: Flow[], jobs: Job[], { team, commands }: { team: Team; commands?: Commands }): Role[] {
+   const roles = new Map<string, Role>();
+   for (const flow of flows.toSorted((one, other) => Number(!!other.main) - Number(!!one.main))) {
+      for (const step of flow.steps) {
+         const id = roleOf(flow, step);
+         if (step.kind === 'in' || step.kind === 'gate' || roles.has(id)) continue;
+         const set = Object.hasOwn(team, id) ? team[id] : undefined;
+         const agent = set?.agent ?? step.agent;
+         // A model belongs to its agent. VI: Model đi theo agent của nó.
+         const model = set?.model ?? (agent === step.agent ? step.model : undefined);
+         roles.set(id, {
+            id, kind: step.kind, name: nameOf(step), icon: step.icon ?? KINDS[step.kind].icon, what: step.what, agent, ...(model && { model }),
+            access: accessFor(step.kind, agent, set, commands), ...(asksStill(step.kind, agent, set, commands) && { asks: true as const }),
+            jobs: jobs.filter((job) => !job.endedAt && job.steps.some((one) => one.role === id && ['run', 'limit', 'ask'].includes(one.state))).map((job) => job.id),
+         });
+      }
+   }
+   return [...roles.values()];
+}
+
+// The job a PM names: by the id of its task, where one that goes on comes before one that ended, or by its own id. VI: Việc mà PM gọi tên: theo mã task, việc đang dở đứng trước việc đã xong, hoặc theo mã của chính nó.
+export function jobNamed(jobs: Job[], named: unknown): Job {
+   const name = String(named ?? '').trim().toLowerCase();
+   const job = name && (jobs.find(({ id }) => id === name) ?? jobs.find(({ task }) => task.identifier?.toLowerCase() === name));
+   if (!job) throw new Problem('Không có việc này trong phòng.', `There is no such job in this room${jobs.length ? `. There are: ${jobs.slice(0, 20).map(({ id, task }) => task.identifier ?? id).join(', ')}` : ', and no other either'}.`);
+   return job;
+}

@@ -93,7 +93,7 @@ export const asksStill = (kind: StepKind, agent: AgentId | undefined, set?: Role
 // `jobs`: the ids of the jobs it works in now. `asks`: see `asksStill`. VI: `jobs`: mã các việc mà nó đang làm. `asks`: xem `asksStill`.
 export type Role = { id: RoleId; kind: StepKind; name: Words; icon: string; what: string; agent?: AgentId; model?: string; access: StepAccess; asks?: true; jobs: string[] };
 
-export function roleOf(flow: Pick<Flow, 'steps'>, step: Pick<FlowStep, 'id' | 'kind'>): RoleId {
+export function roleOf(flow: { steps: Pick<FlowStep, 'id' | 'kind'>[] }, step: Pick<FlowStep, 'id' | 'kind'>): RoleId {
    const at = flow.steps.filter(({ kind }) => kind === step.kind).findIndex(({ id }) => id === step.id);
    return at > 0 ? `${step.kind}-${at + 1}` : step.kind;
 }
