@@ -97,6 +97,8 @@ test('a bot asks, the PM answers it, and a job closed in the middle goes on with
    });
    // The file still names the one that is gone until the new one is up. VI: File vẫn ghi daemon đã mất cho tới khi daemon mới lên.
    await until('a new daemon', async () => (await daemonInfo(work.profile)).pid !== pid, 60_000);
+   // Its first answer already knows the room, also while its books are being read. VI: Câu trả lời đầu tiên đã biết phòng, kể cả khi sổ còn đang được đọc.
+   assert.deepEqual([(await room()).pm.state === 'new', (await room()).jobs.map((one) => one.id)], [false, [id]]);
    // Paused only once it goes on again. VI: Chỉ tạm dừng khi nó đã làm tiếp.
    const bot = async () => (await call('orch.workers'))[0];
    await until('the bot goes on', async () => (await call('chat.open', (await bot()).chatId, worktreeId, 'claude')).records.some(({ text }) => /Flowie was closed while you worked/.test(text ?? '')), 60_000);

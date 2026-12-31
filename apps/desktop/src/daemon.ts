@@ -1278,7 +1278,11 @@ function serve(home: string, appKey: string, pipe: string) {
       // The room of a project's PM: only the window calls these (PM_CALLS in ai/flow-plan.ts). VI: Phòng PM của một dự án: chỉ cửa sổ gọi được (PM_CALLS trong ai/flow-plan.ts).
       'pm.rooms': async () => {
          const desks = [...new Set((savedWorkspace(), gitRepos()).map(({ id }) => deskOfRepo[id]).filter((desk) => desk !== undefined))];
-         return Promise.all(desks.map(async (desk) => ({ desk, ...pm.part(desk), ...(await jobSide.facts(desk)) })));
+         return Promise.all(desks.map(async (desk) => {
+            // First, as it waits for the key that opens the books: before that, `part` would call every room new. VI: Đọc trước, vì nó chờ khoá mở các sổ: trước lúc đó `part` sẽ coi phòng nào cũng là mới.
+            const facts = await jobSide.facts(desk);
+            return { desk, ...pm.part(desk), ...facts };
+         }));
       },
       'pm.team': async (desk, role, set) => {
          await rooms.setRole(roomAt(desk), String(role), set);
