@@ -1,9 +1,9 @@
-// The PM's room on the real daemon (DTD-2429), nothing answered by the test: the person writes, presses the plan's button, and the job runs to the
-// merge that waits for them. Only the agent and GitHub are played.
-// VI: Phòng PM trên daemon thật (DTD-2429), bài test không tự trả lời gì: người dùng viết, bấm nút trên kế hoạch, và việc chạy tới chỗ chờ họ
-// VI: gộp. Chỉ có agent và GitHub là đóng giả.
+// The PM's room on the real daemon (DTD-2429, DTD-2430), nothing answered by the test: the person writes, presses the plan's button, the job runs to
+// the merge that waits for them, and they press that too. Only the agent and GitHub are played.
+// VI: Phòng PM trên daemon thật (DTD-2429, DTD-2430), bài test không tự trả lời gì: người dùng viết, bấm nút trên kế hoạch, và việc chạy tới chỗ chờ họ
+// VI: gộp, rồi họ bấm gộp. Chỉ có agent và GitHub là đóng giả.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -64,7 +64,7 @@ const give = async (app) => {
    return yes;
 };
 
-test('a message, a plan, one press, and a job that runs until the merge waits for the person', async () => {
+test('a message, a plan, one press, and a job that runs until the merge, which the person presses', async () => {
    const yes = await give(work);
    await jobs().first().waitFor();
    await until('it waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 for you', 90_000);
@@ -72,7 +72,25 @@ test('a message, a plan, one press, and a job that runs until the merge waits fo
    await room().getByText('Given out · Write the notes').waitFor();
    assert.equal(await room().getByText('no longer holds').count(), 0, 'the choice of how commands run came with the yes');
    const [run] = await callDaemon(work.profile, work.app, 'flow.runs');
+   const [ask] = run.asks;
    assert.deepEqual(run.asks.map(({ merge }) => merge?.into), ['main']);
+   // The real press, with GitHub refusing once: its words are on the new card, and the next press merges the commit on it.
+   // VI: Lần bấm thật, GitHub từ chối một lần: lời của nó nằm trên thẻ mới, và lần bấm sau gộp đúng commit trên thẻ đó.
+   const pulls = join(bin, 'gh.json');
+   const refuse = async (refuses) => writeFile(pulls, JSON.stringify({ ...JSON.parse(await readFile(pulls, 'utf8')), refuses }));
+   await refuse('The base branch policy prohibits the merge.');
+   const press = (id) => room().locator(`[data-card="${id}"]`).getByRole('button', { name: 'Merge', exact: true }).click();
+   await press(ask.id);
+   const again = await until('it asks again', async () => (await callDaemon(work.profile, work.app, 'flow.runs'))[0].asks.find(({ id }) => id !== ask.id), 90_000);
+   await room().locator(`[data-card="${again.id}"]`).getByText(/The last try did not go through: .*prohibits the merge/).waitFor();
+   assert.equal(again.commit, ask.commit);
+   await refuse();
+   await press(again.id);
+   await room().getByText('Write the notes was merged · see the thread').click({ timeout: 90_000 });
+   await work.pane.locator('[data-pm-side]:visible').getByText('Pull request #7 · merged').waitFor();
+   const { merged } = JSON.parse(await readFile(pulls, 'utf8'));
+   assert.ok(merged.includes(ask.commit), 'GitHub was given the commit on the card');
+   await work.pane.locator('[data-pm-side]:visible').getByRole('button', { name: 'Close' }).click();
 });
 
 test('in a project on neither GitHub nor Azure DevOps the job ends with its branch, and the room says so', async () => {

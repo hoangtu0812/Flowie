@@ -13,7 +13,7 @@ import { build } from 'esbuild';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 import { contentSize, openMenu, tabRows, until, zoomTile } from './wait.mjs';
 
-let work, bin, ROOMS, JOURNAL, plan;
+let work, bin, ROOMS, JOURNAL, plan, merge;
 const room = () => work.pane.locator('[data-pm-room]:visible');
 const jobs = () => room().locator('[data-job]');
 const side = () => room().locator('[data-pm-side]');
@@ -57,7 +57,7 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-pm-app-'));
    const sample = join(bin, 'sample.mjs');
    await build({ entryPoints: ['test/pm-room-sample.ts'], bundle: true, format: 'esm', platform: 'node', outfile: sample, logLevel: 'silent' });
-   ({ ROOMS, JOURNAL, plan } = await import(pathToFileURL(sample).href));
+   ({ ROOMS, JOURNAL, plan, merge } = await import(pathToFileURL(sample).href));
    work = await openWorkspaceApp({
       env: await claudeOnPath(bin),
       settings: { defaultAgent: 'claude', agents: { each: { antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
@@ -221,6 +221,88 @@ test('a deploy is let go by its button only, with the commit that was shown', as
    await card('ask-1').getByText('Only you can press this', { exact: true }).waitFor();
    await button('Deploy', card('ask-1')).click();
    assert.deepEqual(await told('flow.answer'), ['job-131', 'ask-1', 'yes', first.asks[0].commit]);
+});
+
+// KV-140 at its merge: asked, on its way, and in the main branch. VI: KV-140 ở bước gộp: đang hỏi, đang gộp, và đã vào nhánh chính.
+const PULL = { number: 12, url: 'https://github.com/acme/shop/pull/12', state: 'open' };
+const merging = (state, more) => {
+   const [job, other] = ROOMS.working.jobs;
+   const steps = [...job.steps.slice(0, 2).map((step) => ({ ...step, state: 'done' })), { id: 'flowie:merge', role: 'gate', kind: 'gate', name: w('Gộp', 'Merge'), state }, { ...job.steps[3], state: 'idle' }];
+   const one = { ...job, state: state === 'ask' ? 'ask' : 'run', now: undefined, steps, asks: state === 'ask' ? [{ ...merge, step: 'flowie:merge' }] : [], ...more };
+   return [{ ...ROOMS.working, jobs: [one, other] }, [...JOURNAL.slice(0, 2), { n: 3, at: JOURNAL[1].at, kind: 'ask', job: job.id, ask: { ...merge, step: 'flowie:merge' } }], { runs: [runOf(one)], logs: { [job.id]: logOf(job) } }];
+};
+const overlapping = () => ({ overlaps: [{ job: 'job-131', task: ROOMS.working.jobs[1].task, files: ['src/orders/total.ts'] }] });
+const note = w('Pull request #12: chờ “build”', 'Pull request #12: waits for “build”');
+const onItsWay = () => {
+   const [at, lines, more] = merging('run', { pull: PULL, now: { step: 'flowie:merge', role: 'gate', words: note, since: 1 } });
+   return [at, [...lines, { n: 4, at: JOURNAL[1].at, kind: 'answer', job: 'job-140', ask: merge.id, label: w('Gộp', 'Merge'), by: 'desktop' }], more];
+};
+
+test('a merge is let go by its own button only; why it was refused stays on the card, to press again', async () => {
+   const [answers, sent] = [(await asked('flow.answer')).length, (await asked('pm.send')).length];
+   await put(...merging('ask', overlapping()));
+   const go = button('Merge', card(merge.id));
+   await go.waitFor();
+   assert.match(await jobs().first().innerText(), /waits for your merge/);
+   assert.equal(await room().locator('[data-ask-job="job-140"]').innerText(), 'KV-140 waits for your merge.');
+   await card(merge.id).getByText('Only you can press this', { exact: true }).waitFor();
+   // Typed words are for the PM. VI: Lời gõ là gửi cho PM.
+   await input().click();
+   await work.pane.keyboard.type('merge it');
+   await work.pane.keyboard.press('Enter');
+   await told('pm.send', sent + 1);
+   assert.equal((await asked('pm.merge')).length, 0);
+   await work.app.evaluate(() => void (globalThis.pm.fail = 'pm.merge'));
+   await go.click();
+   await card(merge.id).getByRole('alert').getByText('It could not be sent.', { exact: true }).waitFor();
+   assert.equal(await work.pane.getByText('It could not be sent.', { exact: true }).count(), 1, 'said on the card only');
+   await until('it can be pressed again', async () => (await go.getAttribute('aria-disabled')) !== 'true');
+   await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
+   await go.focus();
+   await work.pane.keyboard.press('Enter');
+   assert.deepEqual(await told('pm.merge', 2), [work.worktreeId, 'job-140', merge.id, merge.commit]);
+   await until('the reason is gone', async () => (await card(merge.id).getByRole('alert').count()) === 0);
+   // The thread has the same card. VI: Luồng việc có cùng thẻ đó.
+   await jobs().first().getByRole('button').first().click();
+   await side().locator('[data-pm-links] [data-meets]').getByText('meets KV-131 in 1 file: src/orders/total.ts').waitFor();
+   const inThread = side().locator(`[data-ask-card="${merge.id}"]`);
+   await button('Merge', inThread).click();
+   assert.deepEqual(await told('pm.merge', 3), [work.worktreeId, 'job-140', merge.id, merge.commit]);
+   assert.equal((await asked('flow.answer')).length, answers, 'a merge is no answer among others');
+   await button('Back to Code', inThread).click();
+   assert.deepEqual(await told('flow.answer', answers + 1), ['job-140', merge.id, 'back', merge.commit]);
+   await side().getByRole('button', { name: 'Close' }).click();
+});
+
+test('a press that finds the card closed says why in a notice', async () => {
+   await put(...merging('ask'));
+   await button('Merge', card(merge.id)).waitFor();
+   const [next] = merging('run');
+   // The window is not told; it finds out by reading again. VI: Cửa sổ không được báo; nó biết khi đọc lại.
+   await work.app.evaluate((_, [at, desk]) => Object.assign(globalThis.pm, { fail: 'pm.merge', room: { ...at, desk } }), [JSON.parse(JSON.stringify(next)), work.worktreeId]);
+   await button('Merge', card(merge.id)).click();
+   await work.pane.getByText('It could not be sent.').first().waitFor();
+   assert.equal(await card(merge.id).count(), 0);
+   await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
+});
+
+test('while it merges the room says what is waited for, and the thread has the pull request', async () => {
+   await put(...onItsWay());
+   await jobs().first().getByText('merging · pull request #12: waits for “build”').waitFor();
+   await room().getByText('You pressed “Merge” · see the thread').click();
+   const link = side().locator('[data-pull="open"]');
+   assert.equal(await link.innerText(), 'Pull request #12 · open');
+   await work.app.evaluate(({ shell }) => { shell.openExternal = async (url) => void globalThis.pm.asked.push(['opened', url]); });
+   await link.click();
+   assert.deepEqual(await told('opened'), [PULL.url]);
+   await side().locator('[data-pm-now]').getByText('merging · pull request #12: waits for “build”').waitFor();
+   await side().getByRole('tab', { name: 'Chart' }).click();
+   await side().locator('[data-step="flowie:merge"][data-state="run"]').getByText('pull request #12: waits for “build”').waitFor();
+   const [at, lines, more] = merging('done', { pull: { ...PULL, state: 'merged' } });
+   await put(at, [...lines, { n: 5, at: Date.now(), kind: 'job', job: 'job-140', task: at.jobs[0].task, what: 'merged' }], more);
+   await side().locator('[data-pull="merged"]').getByText('Pull request #12 · merged').waitFor();
+   await room().getByText('KV-140 was merged · see the thread').waitFor();
+   await side().getByRole('button', { name: 'Close' }).click();
 });
 
 test('the thread has what the bots said and the chart, and Escape gives the keyboard back', async () => {
@@ -566,6 +648,21 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await take('5-hep');
       await contentSize(work.app, pane, 1440, 900);
       await take('7-chot-duyet');
+      // The merge: asked, refused, narrow, and on its way. VI: Lúc gộp: đang hỏi, bị từ chối, cửa sổ hẹp, và đang gộp.
+      await put(...merging('ask', overlapping()));
+      await take('7-gop');
+      await work.app.evaluate(() => void (globalThis.pm.fail = 'pm.merge'));
+      await card(merge.id).locator('button').first().click();
+      await card(merge.id).getByRole('alert').waitFor();
+      await take('7-gop-loi');
+      await contentSize(work.app, pane, 620, 900);
+      await take('7-gop-hep');
+      await contentSize(work.app, pane, 1440, 900);
+      await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
+      await put(...onItsWay());
+      await jobs().first().getByRole('button').first().click();
+      await take('7-dang-gop');
+      await pane.keyboard.press('Escape');
       await work.app.evaluate((_, request) => void (globalThis.pm.request = request), REQUEST);
       await put(bot.at, JOURNAL, bot.more);
       await jobs().filter({ hasText: 'npm test' }).getByRole('button').last().click();

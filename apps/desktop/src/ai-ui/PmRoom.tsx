@@ -15,11 +15,12 @@ import { AttachmentChip, useAttached } from './chat/Attachment';
 import { Markdown, OpenFile, OpenJob } from './chat/Markdown';
 import { deskOf } from './desk-of';
 import { ACCESS_WORDS } from './flow-words';
+import { wordsOf } from './flow-setup';
 import { act, roomOf, useFlows } from './flows';
 import { still } from './motion';
 import { useBots } from './pm-bots';
 import { PmSide, type Open } from './PmSide';
-import { cardInSight, countsOf, enter, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, opened, readLines, roleIn, setWords, shownFor, standingOf, usePm, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
+import { cardInSight, countsOf, enter, itemsOf, linkJobs, liveIn, meetsOf, nameOfTask, needsYou, opened, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, usePm, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
 import { agentWord, openSettings, showProblem, useApp, useSay, useUsableAgents, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
@@ -248,7 +249,7 @@ function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: RoomNow; 
             const words = say(standingOf(job, room));
             const name = nameOfTask(job.task);
             const gate = job.asks[0] ? job.asks[0].why === 'gate' : !job.waits;
-            const meets = job.overlaps?.map(({ task, files }) => say({ vi: `đụng ${nameOfTask(task)} ở ${files.length} file`, en: `meets ${nameOfTask(task)} in ${files.length} ${files.length === 1 ? 'file' : 'files'}` })).join(', ');
+            const meets = meetsOf(job).map(say).join(', ');
             return (
                <li key={job.id} data-job={job.id} data-state={job.state} className={cn('flex min-h-[38px] min-w-0 items-center gap-2.5 rounded-[9px] pr-1.5 pl-2', asks ? 'bg-agent-question/10 hover:bg-agent-question/15' : typeof open === 'object' && open.job === job.id ? 'bg-foreground/8' : 'hover:bg-foreground/5')}>
                   <button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(job.id)} className="flex h-[38px] min-w-0 flex-1 items-center gap-3 rounded-[7px] text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
@@ -330,6 +331,7 @@ const WAITS: Record<Extract<Item, { kind: 'ask' }>['ask']['why'], Words> = {
    gate: { vi: 'chờ bạn duyệt.', en: 'waits for your approval.' }, start: { vi: 'chờ bạn duyệt.', en: 'waits for your approval.' },
    rounds: { vi: 'cần bạn quyết.', en: 'needs a decision from you.' }, stuck: { vi: 'cần bạn quyết.', en: 'needs a decision from you.' },
 };
+const MERGES: Words = { vi: 'chờ bạn cho gộp.', en: 'waits for your merge.' };
 function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; steps: Member[]; goes: boolean; onOpen: (job: string) => void }) {
    const say = useSay();
    const time = !!item.at && <time dateTime={new Date(item.at).toISOString()} className="self-end text-[11.5px] text-muted-foreground tabular-nums opacity-0 group-hover:opacity-100">{timeOf(item.at)}</time>;
@@ -364,8 +366,8 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
                : item.kind === 'plan' ? <PlanCard item={item} room={room} steps={steps} onOpen={onOpen} />
                : item.kind === 'ask' ? (
                   <>
-                     {task && <p data-ask-job={item.job} className="m-0 max-w-full [overflow-wrap:anywhere]">{!asks && say({ vi: 'Về ', en: 'About ' })}<button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(item.job)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(task)}</button>{asks ? ` ${say(WAITS[item.ask.why])}` : '.'}</p>}
-                     <AskCard item={item} name={task && nameOfTask(task)} onOpen={() => onOpen(item.job)} />
+                     {task && <p data-ask-job={item.job} className="m-0 max-w-full [overflow-wrap:anywhere]">{!asks && say({ vi: 'Về ', en: 'About ' })}<button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(item.job)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(task)}</button>{asks ? ` ${say(item.ask.merge ? MERGES : WAITS[item.ask.why])}` : '.'}</p>}
+                     <AskCard desk={room.desk} item={item} name={task && nameOfTask(task)} onOpen={() => onOpen(item.job)} />
                   </>
                )
                : item.kind === 'job' ? <ToThread ok={done} icon={item.line.what === 'paused' ? <Pause /> : item.line.what === 'merged' ? <GitMerge /> : undefined} onOpen={() => onOpen(item.line.job)}>{nameOfTask(item.line.task)} {say(JOB_WORDS[item.line.what])}{onBranch && ` ${say({ vi: 'trên nhánh', en: 'on the branch' })} ${onBranch}`} · {say({ vi: 'xem luồng việc', en: 'see the thread' })}</ToThread>
@@ -468,10 +470,23 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
 // A question of a job. Only a press answers it, and the answer carries the commit that was shown. `mark` is left out in the thread, so
 // the button of the strip finds the one in the talk. VI: Câu hỏi của một việc. Chỉ bấm nút mới trả lời được, và câu trả lời mang theo commit đã
 // VI: hiện. Trong luồng việc thì không có `mark`, để nút trên dải việc tìm đúng thẻ trong cuộc trò chuyện.
-export function AskCard({ item: { ask, job, open, answer }, mark = true, name, onOpen }: { item: Extract<Item, { kind: 'ask' }>; mark?: boolean; name?: string; onOpen?: () => void }) {
+// A merge is let go by its own button and by nothing else: `options` holds no yes to it (flow-runs.ts), and the call names the commit on the card. Why it
+// was refused stays on the card, whose button can be pressed again; when that press closed the card, a notice says it instead.
+// VI: Việc gộp chỉ được cho phép bằng nút riêng: `options` không có lời đồng ý nào cho nó (flow-runs.ts), và lệnh gọi nêu đúng commit trên thẻ. Lý do bị từ
+// VI: chối nằm lại trên thẻ và nút vẫn bấm lại được; nếu chính lần bấm đó làm thẻ đóng lại thì một thông báo nói thay.
+export function AskCard({ desk, item: { ask, job, open, answer }, mark = true, name, onOpen }: { desk: string; item: Extract<Item, { kind: 'ask' }>; mark?: boolean; name?: string; onOpen?: () => void }) {
    const say = useSay();
    const { busy, run } = useBusy();
+   const [refused, setRefused] = useState<Words>();
    const gate = ask.why === 'gate';
+   const merge = () => {
+      setRefused(undefined);
+      run(api.pm.merge(desk, job, ask.id, ask.commit!).catch(async (cause: unknown) => {
+         await refreshRooms();
+         if (!usePm.getState().rooms?.some(({ jobs }) => jobs.some((one) => one.id === job && one.asks.some(({ id }) => id === ask.id)))) throw cause;
+         setRefused(wordsOf(cause));
+      }));
+   };
    if (!open) {
       if (!answer) return <Hint icon={<Undo2 aria-hidden />}>{say({ vi: `“${ask.title.vi}” không còn hiệu lực.`, en: `“${ask.title.en}” no longer holds.` })}</Hint>;
       const said = answer.label ? say(answer.label) : say({ vi: 'đã trả lời', en: 'answered' });
@@ -483,7 +498,9 @@ export function AskCard({ item: { ask, job, open, answer }, mark = true, name, o
          {ask.facts.map(({ ok, words }) => <div key={words.en} data-fact={ok ? 'ok' : 'note'} className="flex items-start gap-2">{ok ? <CircleCheck aria-hidden className="mt-[3px] size-[15px] shrink-0 text-agent-done" /> : <TriangleAlert aria-hidden className="mt-[3px] size-[15px] shrink-0 text-agent-question" />}<span>{say(words)}</span></div>)}
          <div className="[overflow-wrap:anywhere] text-muted-foreground">{say(ask.text)}</div>
          {ask.said && <details><summary className="w-max cursor-pointer text-muted-foreground hover:text-foreground">{say({ vi: 'Đọc lời của agent', en: 'Read what the agent wrote' })}</summary><div className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere] [scrollbar-width:thin]">{ask.said}</div></details>}
+         {refused && <div role="alert" data-refused className="flex items-start gap-2"><TriangleAlert aria-hidden className="mt-[3px] size-[15px] shrink-0 text-agent-question" /><span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{say(refused)}</span></div>}
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
+            {ask.merge && <Press disabled={busy} look="ask" onClick={merge}><GitMerge aria-hidden />{say({ vi: 'Gộp', en: 'Merge' })}</Press>}
             {ask.options.map(({ id, label, main }) => <Press key={id} disabled={busy} look={main ? (gate ? 'ask' : 'main') : 'usual'} onClick={() => run(api.flows.answer(job, ask.id, id, ask.commit))}>{main && ask.deploy && <Rocket aria-hidden />}{say(label)}</Press>)}
             {gate && <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Lock aria-hidden className="size-[13px]" />{say({ vi: 'Chỉ bạn bấm được', en: 'Only you can press this' })}</span>}
          </div>

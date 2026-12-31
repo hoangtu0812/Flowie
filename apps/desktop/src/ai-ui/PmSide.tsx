@@ -1,6 +1,6 @@
 // What opens at the right of a PM's room (DTD-2429): the thread of one job with its chart, the team, or the jobs that are over.
 // VI: Phần mở bên phải phòng PM (DTD-2429): luồng của một việc kèm sơ đồ, đội, hoặc các việc đã qua.
-import { ChevronDown, ChevronRight, Workflow, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, TriangleAlert, Workflow, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { KINDS, type StepAccess } from '../ai/flow';
 import type { Job, RoleSet } from '../ai/flow-plan';
@@ -11,7 +11,7 @@ import { ACCESS_WORDS } from './flow-words';
 import { readLog, useFlows, useLogs, useRoom } from './flows';
 import { AskCard, BotCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useFlash, useTail } from './PmRoom';
 import { PmChart } from './PmChart';
-import { liveIn, nameOfTask, opened, standingOf, type RoomNow } from './pm-room';
+import { liveIn, meetsOf, nameOfTask, opened, standingOf, type RoomNow } from './pm-room';
 import { agentWord, useApp, useSay, useUsableAgents } from './store';
 import { Bot, Dots } from './TeamBot';
 import { TeamComposer } from './TeamComposer';
@@ -90,7 +90,13 @@ function Thread({ tab, room, flash, job: id, visible, small, onClose }: Props & 
       <>
          <Top
             title={<><Code>{task?.identifier}</Code>{task?.title ?? say({ vi: 'Việc này không còn', en: 'This job is gone' })}</>} onClose={onClose}
-            under={
+            under={<>
+               {job && (job.pull || !!job.overlaps?.length) && (
+                  <div data-pm-links className="grid justify-items-start gap-1 text-[12.5px] text-muted-foreground">
+                     {job.pull && <button type="button" data-pull={job.pull.state} title={job.pull.url} onClick={() => api.app.openLink(job.pull!.url)} className="inline-flex items-center gap-1.5 rounded-sm hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">{job.pull.state === 'merged' ? <GitMerge aria-hidden className="size-[13px] text-agent-done" /> : <GitPullRequest aria-hidden className="size-[13px]" />}Pull request #{job.pull.number} · {job.pull.state === 'merged' ? say({ vi: 'đã gộp', en: 'merged' }) : say({ vi: 'đang mở', en: 'open' })}</button>}
+                     {meetsOf(job).map((words, at) => <Hint key={job.overlaps![at]!.job} icon={<TriangleAlert aria-hidden className="text-agent-question" />}><span data-meets>{say(words)}: {job.overlaps![at]!.files.slice(0, 3).join(', ')}{job.overlaps![at]!.files.length > 3 && '…'}</span></Hint>)}
+                  </div>
+               )}
                <div role="tablist" aria-label={say({ vi: 'Xem', en: 'View' })} className="-ml-2 flex gap-0.5" onKeyDown={(event) => {
                   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
                   setView(view === 'log' ? 'chart' : 'log');
@@ -100,7 +106,7 @@ function Thread({ tab, room, flash, job: id, visible, small, onClose }: Props & 
                      <button key={one} type="button" role="tab" aria-selected={view === one} tabIndex={view === one ? 0 : -1} onClick={() => setView(one)} className={cn('relative h-8 rounded-md px-[9px] text-[13px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', view === one ? 'font-medium text-foreground after:absolute after:inset-x-[9px] after:-bottom-px after:h-0.5 after:rounded-sm after:bg-foreground' : 'text-muted-foreground hover:text-foreground')}>{say(label)}</button>
                   ))}
                </div>
-            }
+            </>}
          >
             {job && !over && !lead && (job.state === 'paused' ? <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Làm tiếp', en: 'Go on' })}</Press>
                : waits ? <Press small disabled={busy} onClick={() => go(api.pm.first(room.desk, id))}>{say({ vi: 'Cho chạy trước', en: 'Put it first' })}</Press>
@@ -121,7 +127,7 @@ function Thread({ tab, room, flash, job: id, visible, small, onClose }: Props & 
                   const role = room.team.find((one) => one.id === job.steps.find((step) => step.id === ask.step)?.role);
                   return <BotCard key={ask.approval.id} ask={ask} steps={membersOf(room)} role={role?.id} name={role ? say(role.name) : agentWord(ask.agent)} />;
                })}
-               {job?.asks.map((ask) => <AskCard key={ask.id} mark={false} item={{ kind: 'ask', key: ask.id, job: id, ask, open: true }} />)}
+               {job?.asks.map((ask) => <AskCard key={ask.id} desk={room.desk} mark={false} item={{ kind: 'ask', key: ask.id, job: id, ask, open: true }} />)}
                {/* One the app leads has a question of its own then. VI: Việc do app dẫn thì khi đó có câu hỏi riêng. */}
                {job?.state === 'broken' && !job.asks.length && lead && run && <Broken run={ledRun(run)} />}
             </div>
