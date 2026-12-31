@@ -43,6 +43,12 @@ export function MobilePage() {
          about: say({ vi: 'Bật thì trang Processes trên điện thoại dừng được chương trình mà agent và terminal đã mở, sau khi hỏi lại. Các phần của Flowie không bao giờ dừng được từ đó.', en: 'On, the Processes page of a phone can stop what agents and terminals have started, after asking. The parts of Flowie can never be stopped from there.' }),
          change: api.mobile.allowStop,
       },
+      {
+         on: status?.pages,
+         name: say({ vi: 'Cho điện thoại xem trang web của máy này', en: 'Let phones see web pages of this computer' }),
+         about: say({ vi: 'Trang đang chạy trên localhost, như một server phát triển. Điện thoại hỏi bạn trước với từng cổng. Tắt thì mọi cổng đã cho phép bị xoá.', en: 'Pages that run on localhost, such as a development server. The phone asks you first for each port. Off, every port you allowed is forgotten.' }),
+         change: api.mobile.allowPages,
+      },
    ];
    return (
       <div
@@ -99,6 +105,20 @@ export function MobilePage() {
                   />
                </div>
             ))}
+            {devices.flatMap((device) => (device.ports ?? []).map((port) => (
+               <div key={`${device.id}:${port}`} data-page-port={port} className="flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                     <b>localhost:{port}</b>
+                     <span className="truncate text-xs text-muted-foreground">{say({ vi: `${device.name} được xem`, en: `${device.name} may see it` })}</span>
+                  </span>
+                  <IconButton
+                     label={say({ vi: `Không cho ${device.name} xem localhost:${port} nữa`, en: `Stop ${device.name} from seeing localhost:${port}` })}
+                     onClick={() => void api.mobile.forbidPage(device.id, port).then(setStatus, showProblem)}
+                  >
+                     <Trash2 />
+                  </IconButton>
+               </div>
+            )))}
             <div className="flex items-center gap-2">
                <button
                   type="button"

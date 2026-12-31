@@ -17,6 +17,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { Answering } from '../ai/flow-runs';
 import { Problem } from '../ai/git';
 import { writeWhole } from '../ai/whole-file';
+import { PageAccess, pagePort } from './page';
 import {
    Channel,
    deriveKeys,
@@ -28,13 +29,15 @@ import {
    newKeyPair,
    PAIRING_LIFETIME,
    PROTOCOL_VERSION,
+   type PhonePages,
    randomBytes,
    toBase64,
 } from './protocol';
 
 // Not 6768: the phone server of another agent app takes it, and both may run on one computer.
 // VI: Không dùng 6768: server điện thoại của một app agent khác chiếm cổng đó, và hai app có thể cùng chạy trên một máy.
-export const MOBILE_PORT = Number(process.env.FLOWIE_MOBILE_PORT) || 6780;
+const USUAL_PORT = 6780;
+export const MOBILE_PORT = Number(process.env.FLOWIE_MOBILE_PORT) || USUAL_PORT;
 // A handshake that is not done by then is cut. VI: Bắt tay chưa xong sau chừng này thì bị cắt.
 const HANDSHAKE_TIME = 10_000;
 // The port listens on every network, so handshakes are limited: so many a minute from one address,
@@ -69,7 +72,8 @@ export type Device = { id: string; name: string; key: string; pairedAt: number; 
 // `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
 // wrote. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ do bản cũ ghi.
 // `noPush`: phones may not push or merge; `noDeploy`: nor approve a deploy. VI: `noPush`: điện thoại không được push hay merge; `noDeploy`: không được duyệt deploy.
-type Saved = { enabled: boolean; noPush?: boolean; noDeploy?: boolean; mayStop?: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
+// `noPages`: they may see no web page of this computer. VI: `noPages`: không được xem trang web nào của máy này.
+type Saved = { enabled: boolean; noPush?: boolean; noDeploy?: boolean; noPages?: boolean; mayStop?: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
 // What a phone looks at: only those terminals and chats send it their stream. A phone that never said
 // (an older app) gets everything, as before. VI: Điện thoại đang xem gì: chỉ các terminal và chat đó gửi luồng dữ liệu
 // VI: cho nó. Điện thoại chưa từng báo (app cũ) nhận tất cả, như trước.
@@ -170,7 +174,11 @@ const ALLOWED = new Set([
    'mobile.saveFlows',
    'mobile.buildFlow',
    'mobile.stopFlowBuild',
+   'mobile.pages',
+   'mobile.allowPage',
+   'mobile.forbidPage',
 ]);
+const PAGES = new Set(['mobile.pages', 'mobile.allowPage', 'mobile.forbidPage']);
 
 // Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
 const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
@@ -219,6 +227,8 @@ export function audited(arg: unknown, depth = 0): unknown {
 }
 export const logged = (method: string, args: unknown[]) => {
    if (method === 'chat.attach') return [args[0], lengthOf(args[3])];
+   // Of a page only its port is written down, so an address sent by mistake is not. VI: Về một trang chỉ ghi số cổng, nên địa chỉ gửi nhầm không bị ghi lại.
+   if (PAGES.has(method)) return method === 'mobile.pages' ? [] : [pagePort(args[0]) ?? 'not a port'];
    if (method === 'pty.attach') return [args[0], lengthOf(args[2])];
    // The steps of a flow hold the person's words all through: how many flows, and which agent is asked, is what the log says.
    // VI: Các bước của một quy trình chỗ nào cũng có chữ của người dùng: nhật ký chỉ ghi bao nhiêu quy trình, và nhờ agent nào.
@@ -238,6 +248,8 @@ export type MobileHost = {
    tail?(ptyId: string): string[];
    // Shows a terminal at the phone's size; with no size the phone gives it back. VI: Hiện terminal ở cỡ của điện thoại; không có cỡ là điện thoại trả lại.
    fit?(ptyId: string, by: { id: string; name: string }, size?: { cols: unknown; rows: unknown }): boolean;
+   // The ports Flowie listens on besides the phones' own. VI: Các cổng Flowie đang nghe, ngoài cổng dành cho điện thoại.
+   ownPorts?(): number[];
 };
 
 // The addresses a phone can reach: Tailscale first, then the local network, and last a network inside this computer (Hyper-V, WSL), known by
@@ -271,6 +283,7 @@ export class MobileServer {
    private secret = '';
    private unlocking?: Promise<void>;
    private paused?: Problem;
+   private readonly pages = new PageAccess(() => [USUAL_PORT, MOBILE_PORT, ...(this.host.ownPorts?.() ?? [])]);
    // The keychain has not answered yet. VI: Kho khoá chưa trả lời.
    asking = false;
    // The newest calls that must not be done twice, by phone and id (`doOnce`). VI: Các lệnh gần nhất không được làm hai lần, theo điện thoại và id (`doOnce`).
@@ -330,7 +343,7 @@ export class MobileServer {
       }
       const pair = newKeyPair();
       const made = toBase64(pair.secret);
-      this.saved = { enabled: false, noPush: this.saved.noPush, noDeploy: this.saved.noDeploy, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
+      this.saved = { enabled: false, noPush: this.saved.noPush, noDeploy: this.saved.noDeploy, noPages: this.saved.noPages, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
       this.secret = made;
       this.save();
    }
@@ -363,10 +376,12 @@ export class MobileServer {
          push: this.mayPush,
          deploy: this.mayDeploy,
          stop: this.mayStop,
+         pages: this.mayPages,
          endpoints: endpoints(),
          devices: this.saved.devices.map(({ key: _key, ...device }) => ({
             ...device,
             online: [...this.sessions].some((session) => session.device.id === device.id),
+            ports: this.pages.ports(device.id),
          })),
       };
    }
@@ -404,6 +419,50 @@ export class MobileServer {
       this.save();
       this.audit(undefined, 'stop', { allowed: on });
       return this.status();
+   }
+
+   get mayPages() {
+      return !this.saved.noPages;
+   }
+
+   // Turned off, every port is forgotten: on again, each is asked for anew. VI: Tắt thì quên mọi cổng: bật lại thì từng cổng được hỏi lại từ đầu.
+   allowPages(on: boolean) {
+      this.saved.noPages = on ? undefined : true;
+      if (!on) this.pages.forget();
+      this.save();
+      this.audit(undefined, 'pages', { allowed: on });
+      return this.status();
+   }
+
+   // Taken back at the computer. Nothing here allows a port: only the person does, on a paired phone.
+   // VI: Tắt từ máy tính. Ở đây không có cách cho phép một cổng: chỉ người dùng làm được, trên điện thoại đã ghép.
+   forbidPage(deviceId: string, port: unknown) {
+      this.pages.forbid(deviceId, port);
+      this.audit(this.saved.devices.find(({ id }) => id === deviceId), 'page', { port: pagePort(port), allowed: false });
+      return this.status();
+   }
+
+   // Asked anew each time a phone opens a connection to a page. VI: Được hỏi lại mỗi lần điện thoại mở một kết nối tới trang.
+   mayOpenPage(deviceId: string, port: number) {
+      return this.saved.enabled && this.mayPages && this.saved.devices.some(({ id }) => id === deviceId) && this.pages.ports(deviceId).includes(port);
+   }
+
+   private page(device: Device, method: string, value: unknown): PhonePages {
+      const port = pagePort(value);
+      if (method === 'mobile.allowPage') {
+         try {
+            if (!this.mayPages) throw new Problem('Máy tính này không cho điện thoại xem trang web của nó. Bật lại ở trang Mobile của Flowie Desktop.', 'This computer does not let phones see its web pages. Turn it on in the Mobile page of Flowie Desktop.');
+            this.pages.allow(device.id, value);
+         } catch (cause) {
+            this.audit(device, 'refused', { method, port, why: (cause as Error).message });
+            throw cause;
+         }
+         this.audit(device, 'page', { port, allowed: true });
+      } else if (method === 'mobile.forbidPage') {
+         this.pages.forbid(device.id, value);
+         this.audit(device, 'page', { port, allowed: false });
+      }
+      return { may: this.mayPages, ports: this.pages.ports(device.id) };
    }
 
    // Answers once the port is listening, so a code is never shown for a closed port.
@@ -466,6 +525,7 @@ export class MobileServer {
    revoke(deviceId: string) {
       const device = this.saved.devices.find(({ id }) => id === deviceId);
       this.saved.devices = this.saved.devices.filter(({ id }) => id !== deviceId);
+      this.pages.forget(deviceId);
       this.save();
       for (const session of this.sessions) {
          if (session.device.id === deviceId) this.end(session, 4001, 'revoked');
@@ -593,6 +653,7 @@ export class MobileServer {
 
    private shut() {
       for (const session of this.sessions) this.end(session, 4002, 'mobile turned off');
+      this.pages.forget();
       this.tickets.clear();
       this.server?.close();
       this.server = undefined;
@@ -792,6 +853,7 @@ export class MobileServer {
       }
       const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: UNSAID.has(method) ? 'not done' : failed.slice(0, 500) } : { done: true }) });
       try {
+         if (PAGES.has(method)) return reply({ type: 'result', value: this.page(device, method, args[0]) });
          const run = () => this.host.call(method, args, { id: device.id, name: device.name, paired: () => this.saved.devices.some((one) => one.id === device.id), mayDeploy: () => this.mayDeploy });
          let value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, BOUND.has(method) ? createHash('sha256').update(JSON.stringify([method, args])).digest('base64') : undefined, run) : run());
          settled();

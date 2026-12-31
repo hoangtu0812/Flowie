@@ -114,7 +114,8 @@ const SLOW_ASK_MS = 10 * 60_000;
 // The app sees events and answers the daemon's questions; the `flowie` CLI may only run commands.
 // VI: App nhận sự kiện và trả lời câu hỏi của daemon; CLI `flowie` chỉ được chạy lệnh.
 // `behind`: events were left out because it reads too slowly. VI: `behind`: đã bỏ bớt sự kiện vì nó đọc quá chậm.
-type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli'; behind?: boolean };
+// `debugPort`: where the app lets a debugger in, only when it was started that way. VI: `debugPort`: cổng app cho trình gỡ lỗi vào, chỉ có khi app được mở theo cách đó.
+type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli'; behind?: boolean; debugPort?: number };
 
 const ORCHESTRATION: Settings['orchestration'] = {
    enabled: true,
@@ -1073,6 +1074,16 @@ function serve(home: string, appKey: string, pipe: string) {
          return status;
       },
       'mobile.allowStop': (on) => mobile!.allowStop(on === true),
+      'mobile.allowPages': (on) => {
+         const status = mobile!.allowPages(on === true);
+         mobile!.event('mobile:changed', []);
+         return status;
+      },
+      'mobile.forbidPage': (deviceId, port) => {
+         const status = mobile!.forbidPage(String(deviceId), port);
+         mobile!.event('mobile:changed', []);
+         return status;
+      },
       // The person in the app acts for a chat or terminal: the same commands its agent would run with `flowie`, so the limits on
       // depth and access hold. Only the app can call this; an agent proves who it is (`verified`).
       // VI: Người dùng trong app làm thay một chat hay terminal: đúng các lệnh mà agent của nó chạy bằng `flowie`, nên giới hạn độ
@@ -1657,6 +1668,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (!role) return client.socket.destroy();
          client.ok = true;
          client.role = role;
+         if (role === 'app') client.debugPort = Number(message.debugPort) || undefined;
          clearTimeout(leaving);
          // The CLI is not told what runs. VI: CLI không được biết những gì đang chạy.
          return write(client, {
@@ -1995,6 +2007,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return methods[method](...args);
       },
       fit: (ptyId, by, size) => ptys.lend(ptyId, by, size),
+      ownPorts: () => [...clients].flatMap(({ debugPort }) => debugPort ?? []),
       tail: (ptyId) => lastLines(ptys.history(ptyId).replay, ptys.rowsOf(ptyId)),
    }, {
       // The private key is sealed with the system's keychain. VI: Khoá riêng được niêm bằng kho khoá của hệ thống.

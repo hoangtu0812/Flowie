@@ -825,6 +825,8 @@ export function answerPane(
    handle('mobile:allow-push', (on) => mobile.allowPush(on === true));
    handle('mobile:allow-deploy', (on) => mobile.allowDeploy(on === true));
    handle('mobile:allow-stop', (on) => mobile.allowStop(on === true));
+   handle('mobile:allow-pages', (on) => mobile.allowPages(on === true));
+   handle('mobile:forbid-page', (deviceId, port) => mobile.forbidPage(text(deviceId, 64), Number(port)));
    // Plan usage starts being read when the pane first asks for it. VI: Usage bắt đầu được đọc khi pane hỏi lần đầu.
    let usageStarted = false;
    handle('usage:get', () => {

@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { fakeFlowie } from './fake-flowie.mjs';
 import { flowieServer } from './flowie-server.mjs';
+import { connect as pipeConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -24,7 +25,7 @@ import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
 import { P, phone as connect } from './phone.mjs';
-import { callDaemon, goToDesk, newWorktree, until } from './wait.mjs';
+import { callDaemon, daemonInfo, goToDesk, newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -555,6 +556,55 @@ test('a terminal has the size of the phone that shows it, says so on the compute
       await note.waitFor({ state: 'detached' });
       await until(`every row, turn ${turn}`, async () => (await now()).rows === own.rows, 4000);
    }
+});
+
+// An agent holds the token `flowie` uses, which is in daemon.json. VI: Agent có token mà `flowie` dùng, nằm trong daemon.json.
+async function asAgent(method, ...args) {
+   const { pipe, token } = await daemonInfo(profile);
+   return new Promise((resolve, reject) => {
+      const socket = pipeConnect(pipe);
+      let rest = '';
+      socket.on('error', reject);
+      socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'app' })}\n${JSON.stringify({ type: 'call', id: 1, method, args })}\n`));
+      socket.on('data', (chunk) => {
+         rest += chunk;
+         const answer = rest.split('\n').slice(0, -1).map((line) => JSON.parse(line)).find(({ id }) => id === 1);
+         if (!answer) return;
+         socket.destroy();
+         resolve(answer.error?.message ?? answer.value);
+      });
+   });
+}
+
+test('a web page of the computer is allowed on the phone and taken back on the Mobile page, never by an agent', async () => {
+   const { device } = paired.welcome;
+   // The app of these tests is started with a port for the debugger. VI: App của các test này được mở kèm cổng cho trình gỡ lỗi.
+   const debug = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]);
+   assert.ok(debug > 1023);
+   for (const own of [debug, PORT, 6780]) await assert.rejects(paired.call('mobile.allowPage', own), /Flowie’s own/, String(own));
+
+   for (const [method, ...args] of [['mobile.allowPage', 3000], ['mobile.allowPage', device, 3000], ['mobile.allowPages', true], ['mobile.forbidPage', device, 3000]]) {
+      assert.equal(await asAgent(method, ...args), 'Unknown method.', method);
+      assert.equal(typeof (await asAgent('orch.run', method, { id: device, port: 3000 }, {})), 'string', `flowie ${method} is refused`);
+   }
+   await assert.rejects(daemonCall('mobile.allowPage', device, 3000), /Unknown method/, 'not even the app allows a port');
+   assert.deepEqual(await paired.call('mobile.pages'), { may: true, ports: [] });
+
+   await paired.call('mobile.allowPage', 3000);
+   await paired.call('mobile.allowPage', 8000);
+   await pane.getByRole('button', { name: 'Mobile', exact: true }).click();
+   const page = pane.locator('[data-mobile-page]');
+   await page.locator('[data-page-port="3000"]').getByRole('button', { name: /from seeing localhost:3000/ }).click();
+   await until('the port to be taken back', async () => (await paired.call('mobile.pages')).ports.join() === '8000');
+   assert.equal(await page.locator('[data-page-port="3000"]').count(), 0);
+   const allow = page.getByRole('switch', { name: 'Let phones see web pages of this computer' });
+   assert.equal(await allow.getAttribute('aria-checked'), 'true');
+   await allow.click();
+   await until('the switch to be off', async () => !(await paired.call('mobile.pages')).may);
+   await assert.rejects(paired.call('mobile.allowPage', 8000), /does not let phones see its web pages/);
+   await allow.click();
+   await until('the switch to be on', async () => (await paired.call('mobile.pages')).may);
+   assert.deepEqual((await paired.call('mobile.pages')).ports, []);
 });
 
 // The phone reads the theme in use here and hears when it changes; it cannot change it, and the picture and fonts stay here (DTD-2166).

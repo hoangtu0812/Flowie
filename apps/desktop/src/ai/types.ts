@@ -767,8 +767,10 @@ export type MobileStatus = {
    deploy?: boolean;
    // Whether phones may stop a program, off until the person allows it. VI: Điện thoại có được dừng chương trình không, tắt cho tới khi người dùng cho phép.
    stop?: boolean;
+   // Whether phones may see web pages of this computer, and the ports each one was allowed (`ports`). VI: Điện thoại có được xem trang web của máy này không, và các cổng từng máy đã được cho phép (`ports`).
+   pages?: boolean;
    endpoints: { url: string; tailscale: boolean }[];
-   devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];
+   devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean; ports?: number[] }[];
 };
 
 // What the app window shows about a Flowie update: the download with its share, or the version ready to

@@ -29,6 +29,21 @@ function orderOf(value: unknown): ChatOrder | undefined {
    const order = value as Partial<ChatOrder> | undefined;
    return typeof order?.epoch === 'string' && typeof order.seq === 'number' ? { epoch: order.epoch, seq: order.seq } : undefined;
 }
+// The port a debugger may enter by, when the app was started with one: a page there would control the app, so the daemon keeps phones from it.
+// With 0 the system picks the port, and Chromium writes it to a file of the profile.
+// VI: Cổng mà trình gỡ lỗi vào được, khi app được mở kèm cổng đó: ai vào được là điều khiển được app, nên daemon không cho điện thoại tới. Giá trị 0
+// VI: là để hệ thống chọn cổng, và Chromium ghi số đó vào một file của profile.
+function debugPort() {
+   if (!app.commandLine.hasSwitch('remote-debugging-port')) return undefined;
+   const given = Number(app.commandLine.getSwitchValue('remote-debugging-port'));
+   if (given) return given;
+   try {
+      return Number(readFileSync(join(home(), 'DevToolsActivePort'), 'utf8').split('\n')[0]) || undefined;
+   } catch {
+      return undefined;
+   }
+}
+
 type Waiting = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 const home = () => app.getPath('userData');
@@ -205,7 +220,7 @@ export class Daemon {
                const token = (file.protocol ?? 1) < 2 ? file.token : await this.readKey();
                if (socket.destroyed) return;
                timer = setTimeout(() => socket.destroy(), 3000);
-               socket.write(`${JSON.stringify({ type: 'hello', token: token ?? '', role: 'app' })}\n`);
+               socket.write(`${JSON.stringify({ type: 'hello', token: token ?? '', role: 'app', debugPort: debugPort() })}\n`);
             });
             socket.on('error', () => socket.destroy());
             socket.on('close', () => {
@@ -646,6 +661,8 @@ export function mobileOf(daemon: Daemon) {
       allowPush: (on: boolean) => daemon.call<MobileStatus>('mobile.allowPush', on),
       allowDeploy: (on: boolean) => daemon.call<MobileStatus>('mobile.allowDeploy', on),
       allowStop: (on: boolean) => daemon.call<MobileStatus>('mobile.allowStop', on),
+      allowPages: (on: boolean) => daemon.call<MobileStatus>('mobile.allowPages', on),
+      forbidPage: (deviceId: string, port: number) => daemon.call<MobileStatus>('mobile.forbidPage', deviceId, port),
    };
 }
 
