@@ -185,3 +185,13 @@ test('a setup command that is stopped is ended in Linux as well, by a mark only 
    assert.match(started.env.FLOWIE_SETUP, /^[0-9a-f-]{36}$/);
    assert.equal(ended.args.at(-1), `FLOWIE_SETUP=${started.env.FLOWIE_SETUP}`);
 });
+
+test('a repository whose git files are elsewhere in Linux opens in its own folder', async () => {
+   const { workspaces, saved } = project();
+   gitIn('nhà của tôi', 'init', '-q', '-b', 'main', '--separate-git-dir', join(linux, 'nhà của tôi', 'file của git'), 'tách riêng');
+   gitIn(join('nhà của tôi', 'tách riêng'), '-c', 'user.name=M', '-c', 'user.email=m@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'first');
+   saved.repos = [];
+   const repo = await workspaces.addRepo(`${HOST}/nhà của tôi/tách riêng`);
+   assert.equal(repo.path, `${HOST}/nhà của tôi/tách riêng`);
+   assert.deepEqual((await workspaces.list())[0].worktrees.map(({ path, isMainWorktree }) => [path, isMainWorktree]), [[repo.path, true]]);
+});
