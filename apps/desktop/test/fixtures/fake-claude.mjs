@@ -256,10 +256,11 @@ async function ranFlowie(command) {
    out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id, name: 'Bash', input }] } });
    const answer = await ask('Bash', input, id);
    const words = command.match(/"[^"]*"|\S+/g).slice(1).map((word) => word.replaceAll('"', ''));
-   const { failed, content } = answer?.behavior !== 'allow'
+   const { failed, content, ...ended } = answer?.behavior !== 'allow'
       ? { failed: true, content: 'Denied' }
-      : await new Promise((done) => execFile('node', [process.env.FLOWIE_CLI, ...words], { encoding: 'utf8', env: process.env }, (error, stdout, stderr) => done({ failed: !!error, content: (stdout + stderr).trim() })));
-   log(`ran ${JSON.stringify({ command, failed, content })}`);
+      : await new Promise((done) => execFile('node', [process.env.FLOWIE_CLI, ...words], { encoding: 'utf8', env: process.env }, (error, stdout, stderr) => done({ failed: !!error, content: (stdout + stderr).trim(), ...(error && { code: error.code, signal: error.signal, stderr }) })));
+   // How it ended goes to the log only: a command that died without a word is told by its exit code. VI: Lệnh kết thúc ra sao chỉ ghi vào log: lệnh chết mà không in gì thì nhận ra bằng mã thoát.
+   log(`ran ${JSON.stringify({ command, failed, content, ...ended })}`);
    out({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: failed, content }] } });
 }
 

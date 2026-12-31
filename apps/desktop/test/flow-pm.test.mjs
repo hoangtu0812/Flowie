@@ -46,7 +46,7 @@ test('the PM answers from the state Flowie gives it, runs only its own commands,
    const { chatId } = await call('pm.open', work.worktreeId);
    assert.equal(await write('KV-1 tới đâu rồi?', ['flowie room show', 'flowie worker start --agent claude --task "Do it"', 'flowie run start --task "Do it"', 'flowie automations list', 'Write']), 'PM: You are the PM; state given.');
    const [shown, ...others] = await ran();
-   assert.ok(!shown.failed && /State of the room at/.test(shown.content), shown.content);
+   assert.ok(!shown.failed && /State of the room at/.test(shown.content), JSON.stringify(shown));
    assert.deepEqual(others.map(({ failed }) => failed), [true, true, true], JSON.stringify(others));
    assert.ok(!existsSync(join(work.repository, 'pm.md')));
    assert.deepEqual([await call('orch.workers'), await call('flow.runs')], [[], []]);
@@ -60,7 +60,7 @@ test('a plan the person agrees to runs step by step to its end, without its PM',
    const room = async () => (await call('pm.rooms')).find(({ pm }) => pm.chatId);
    await write('làm giúp mình phần ghi chú', ['flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"']);
    const [proposed] = (await ran()).slice(-1);
-   assert.ok(!proposed.failed, proposed.content);
+   assert.ok(!proposed.failed, JSON.stringify(proposed));
    const { plans: [plan] } = await room();
    const shown = { id: plan.id, rev: plan.rev, hash: plan.hash };
    assert.deepEqual([plan.steps[0].access, plan.steps[0].alone], ['edit', 'auto']);
@@ -115,7 +115,7 @@ test('a job that waits in the queue begins after Flowie and its daemon were clos
    await until('the first job runs', async () => (await jobOf('Task A')).state === 'run', 60_000);
    assert.equal((await agreed('Task B', [`flowie job show ${first.id}`])).state, 'queue');
    const shown = (await ran()).findLast(({ command }) => command.startsWith('flowie job show'));
-   assert.ok(!shown.failed, shown.content);
+   assert.ok(!shown.failed, JSON.stringify(shown));
    // As in flow.test.mjs: the system key has to be on the disk before the daemon is ended. VI: Như trong flow.test.mjs: khoá hệ thống phải nằm trên đĩa trước khi tắt daemon.
    if (process.platform === 'win32') await until('the system key is on the disk', async () => /os_crypt/.test(await readFile(join(work.profile, 'daemon', 'Local State'), 'utf8').catch(() => '')), 60_000);
    await work.reopen(async () => {

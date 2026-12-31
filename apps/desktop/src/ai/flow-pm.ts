@@ -14,7 +14,7 @@ import { bare, ID, IDS, plain, QUOTED } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
 import { accessFor, asksStill, needsChoice, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine, type Commands, type Team } from './flow-plan';
-import { LIMIT } from './flow-runs';
+import { LIMIT, type Answering } from './flow-runs';
 import type { SavedFlows } from './flow-saved';
 import { Problem } from './git';
 import { sealHolds, sealOf } from './sealed';
@@ -204,6 +204,13 @@ const wordsOf = (cause: unknown): Words => {
 const CUT_OFF: Words = { vi: 'Flowie đóng lại đúng lúc đang bắt đầu việc này, nên việc chưa chạy. Hãy đồng ý lại nếu bạn vẫn muốn làm.', en: 'Flowie closed just as this job was beginning, so it did not run. Agree again if you still want it.' };
 const NO_KEY = () => new Problem('Hệ thống chưa cho Flowie đọc khoá của nó (Flowie Safe Storage), nên phòng PM tạm dừng. Hãy thoát rồi mở lại Flowie và cho phép.', 'The system did not let Flowie read its key (Flowie Safe Storage), so the room of the PM is on hold. Quit Flowie, open it again and allow it.');
 
+// Who said it, as the answers to a job's questions name them (flow-runs.ts). VI: Ai đã nói, gọi tên như ở các câu trả lời cho câu hỏi của một việc (flow-runs.ts).
+const nameOfGiver = (phone?: Answering) => (phone ? `phone: ${phone.name}` : 'desktop');
+// Looked at after the last wait: a phone taken off the list meanwhile says nothing more. VI: Xem sau lần chờ cuối cùng: điện thoại vừa bị gỡ khỏi danh sách thì không nói thêm được gì.
+const stillPaired = (phone?: Answering) => {
+   if (phone && !phone.paired()) throw new Problem('Điện thoại này không còn được ghép với máy tính, nên tin của nó không được tính.', 'This phone is no longer paired with the computer, so what it sent does not count.');
+};
+
 export class FlowPm implements PmSide {
    private books: Record<string, Book> = {};
    private key = '';
@@ -321,10 +328,12 @@ export class FlowPm implements PmSide {
 
    // Judged before anything waits, on the message itself and the card that was on the screen with it; the PM gets the message afterwards.
    // VI: Được xét trước khi chờ bất cứ gì, trên chính tin đó và thẻ đang hiện cùng nó; PM nhận tin sau đó.
-   async send(desk: string, text: string, files: ChatAttachment[] = [], shown?: unknown, by = 'desktop') {
+   async send(desk: string, text: string, files: ChatAttachment[] = [], shown?: unknown, phone?: Answering) {
       const book = await this.opening(desk);
       const asks = !files.length && saysDoIt(text);
       const { jobs, commands } = asks ? await this.factsOf(desk) : {};
+      stillPaired(phone);
+      const by = nameOfGiver(phone);
       // Nothing waits from here on. VI: Từ đây không chờ gì nữa.
       if (!text.trim() && !files.length) return;
       if (book.waiting.filter(({ why }) => !why).length >= MOST_WAITING) throw new Problem('PM còn quá nhiều tin chưa trả lời. Hãy chờ hoặc đổi agent cho PM.', 'Too many messages still wait for the PM. Wait, or give the PM another agent.');
@@ -334,14 +343,14 @@ export class FlowPm implements PmSide {
       const unchosen = !!jobs && open.length === 1 && needsChoice(open[0]!.plan.steps, commands);
       const yes = asks && jobs && !deploy && !unchosen && open.length === 1 && matches(open[0]!.plan, shown) ? open[0] : undefined;
       const n = this.line(book, { kind: 'say', text, ...(files.length && { files: files.length }), by });
-      const about = !asks || yes ? undefined : open.length > 1 ? 'Flowie did not take this as a yes, as more than one plan waits. The person has to press the button on the card they mean.' : unchosen ? 'Flowie did not take this as a yes, as the person has not chosen yet how the bots that write code run commands in this project. The card has two buttons, and either one chooses and agrees at once. Point to them and recommend neither.' : open.length ? 'Flowie did not take this as a yes, as the plan had changed, was not on the screen with it, the room could not be read, or the words may be about a deploy. The card is still open: the person can press its button.' : 'No plan waits, so this started nothing.';
+      const about = !asks || yes ? undefined : open.length > 1 ? 'Flowie did not take this as a yes, as more than one plan waits. The person has to press the button on the card they mean.' : unchosen ? 'Flowie did not take this as a yes, as the person has not chosen yet how the bots that write code run commands in this project. The card has two buttons, and either one chooses and agrees at once. Point to them and recommend neither.' + (phone ? ' They wrote from a phone, where the card has no such buttons: tell them to choose on the computer.' : '') : open.length ? 'Flowie did not take this as a yes, as the plan had changed, was not on the screen with it, the room could not be read, or the words may be about a deploy. The card is still open: the person can press its button.' : 'No plan waits, so this started nothing.';
       if (files.length) book.files = [...(book.files ?? []), ...files].slice(-MOST_FILES.kept);
       const unread = book.agent === 'codex' ? files.filter((one) => !isImage(one) && textOf(one.path) === undefined).map(({ name }) => name).join(', ') : '';
       if (unread) this.line(book, { kind: 'note', words: { vi: `PM đang chạy Codex nên không đọc được: ${unread}. Hãy dán phần chữ vào tin, hoặc đổi PM sang Claude.`, en: `The PM runs on Codex and cannot read: ${unread}. Paste its text into a message, or let Claude be the PM.` } });
       delete book.failed;
       // When it is not known until when, the person's message is the time to try. VI: Không biết hết hạn mức tới khi nào thì tin của người dùng là lúc để thử lại.
       if (!book.limit?.resetsAt) delete book.limit;
-      const begun = yes && this.agreed(book, yes, { how: 'words', words: text.trim(), by });
+      const begun = yes && this.agreed(book, yes, { how: 'words', words: text.trim(), by }, phone);
       book.waiting.push({ n, text, ...(files.length && { files }), ...(about && { about }) });
       this.save();
       if (begun) this.apart(this.begin(desk, book, yes!).then(() => this.wakeUp(desk)));
@@ -350,7 +359,11 @@ export class FlowPm implements PmSide {
 
    // `commands`: the choice made on the card with this press. It makes the plan anew, which is agreed to only when nothing else in it differs from the card.
    // VI: `commands`: lựa chọn trên thẻ đi kèm lần bấm này. Kế hoạch được tính lại theo đó, và chỉ được đồng ý khi không có gì khác so với thẻ.
-   async agree(desk: string, shown: unknown, commands?: unknown, by = 'desktop') {
+   // Only the window chooses how commands run, so a phone brings no choice, and a plan that still needs one is agreed to at the computer.
+   // VI: Chỉ cửa sổ chọn được cách chạy lệnh, nên điện thoại không gửi kèm lựa chọn nào, và kế hoạch còn thiếu lựa chọn thì phải đồng ý ở máy tính.
+   async agree(desk: string, shown: unknown, commands?: unknown, phone?: Answering) {
+      const here = () => new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh trên thẻ này ở máy tính, một lần cho cả dự án.', 'Choose on this card on the computer whether the bots run commands by themselves or ask before each, once for the project.');
+      if (phone && commands !== undefined) throw here();
       if (commands !== undefined && commands !== 'ask' && commands !== 'alone') throw new Problem('Lựa chọn cách chạy lệnh không hợp lệ.', 'This choice of how commands run is not valid.');
       const book = await this.opening(desk);
       const kept = this.opened(book).find(({ plan }) => matches(plan, shown));
@@ -362,10 +375,11 @@ export class FlowPm implements PmSide {
          // The choice it was made anew with has to be the one pressed. VI: Lựa chọn dùng để tính lại phải đúng là lựa chọn vừa bấm.
          if ((await this.fitAgain(desk)) !== commands || kept.plan.state !== 'open' || butCommands(kept.plan, kept.flow) !== seen) throw changed();
       } else if (needsChoice(kept.plan.steps)) {
-         if (!(await this.host.facts(desk)).commands) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh, bằng một trong hai nút trên thẻ.', 'Choose whether the bots run commands by themselves or ask before each, with one of the two buttons on the card.');
+         if (!(await this.host.facts(desk)).commands) throw phone ? here() : new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh, bằng một trong hai nút trên thẻ.', 'Choose whether the bots run commands by themselves or ask before each, with one of the two buttons on the card.');
          if (kept.plan.state !== 'open' || !matches(kept.plan, shown)) throw changed();
       }
-      this.agreed(book, kept, { how: 'button', by });
+      stillPaired(phone);
+      this.agreed(book, kept, { how: 'button', by: nameOfGiver(phone) }, phone);
       this.apart(this.begin(desk, book, kept));
    }
    async drop(desk: string, id: string) {
@@ -393,10 +407,10 @@ export class FlowPm implements PmSide {
 
    /* ---- a yes, used once ---- */
    // On disk before anything begins; when that fails, nobody agreed. VI: Đã nằm trên đĩa trước khi bất cứ gì bắt đầu; ghi không được thì coi như chưa ai đồng ý.
-   private agreed(book: Book, kept: Kept, given: Pick<Consent, 'how' | 'words' | 'by'>): true {
+   private agreed(book: Book, kept: Kept, given: Pick<Consent, 'how' | 'words' | 'by'>, phone?: Answering): true {
       const before = { ...kept };
       const { id, rev, hash } = kept.plan;
-      const consent: Consent = { plan: { id, rev, hash }, ...given, at: Date.now() };
+      const consent: Consent = { plan: { id, rev, hash }, ...given, ...(phone && { device: phone.id }), at: Date.now() };
       Object.assign(kept, { plan: { ...kept.plan, state: 'agreed', job: randomUUID() }, consent, begins: true });
       this.beginning.add(kept.plan.job!);
       try {

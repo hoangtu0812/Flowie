@@ -418,11 +418,73 @@ export type PhoneFlowRun = {
    asks: PhoneFlowAsk[];
 };
 
+// The room of a project's PM (DTD-2431), for a phone that asked for home with `{ rooms: true }`. A computer from before the PM sends no
+// `rooms`, and the phone keeps the screen of runs. `mobile.room(desk, after)` returns the lines of its journal after that number, the newest 200
+// for 0. `mobile.tellPm(desk, text, shown)` writes to the PM: "go ahead" counts only with `shown`, the one plan on the screen. The buttons are
+// `mobile.agreePlan(desk, shown)`, `mobile.dropPlan(desk, plan)`, `mobile.pauseJob(desk, job)` and `mobile.resumeJob(desk, job)`; a job's questions
+// are answered with `mobile.answerFlow`. Merging (`merge` on a question), how commands run (`choose` on a plan), and the agent and access of a
+// bot are for the computer only.
+// VI: Phòng của PM dự án (DTD-2431), cho điện thoại hỏi màn đầu kèm `{ rooms: true }`. Máy tính bản trước khi có PM không gửi `rooms`, và điện thoại
+// VI: giữ màn các lần chạy. `mobile.room(desk, after)` trả các dòng nhật ký sau số đó, với 0 là 200 dòng mới nhất. `mobile.tellPm(desk, text,
+// VI: shown)` nhắn cho PM: "làm đi" chỉ được tính khi kèm `shown`, kế hoạch duy nhất đang hiện. Các nút là `mobile.agreePlan(desk, shown)`,
+// VI: `mobile.dropPlan(desk, plan)`, `mobile.pauseJob(desk, job)` và `mobile.resumeJob(desk, job)`; câu hỏi của một việc trả lời bằng
+// VI: `mobile.answerFlow`. Gộp (`merge` trên câu hỏi), cách chạy lệnh (`choose` trên kế hoạch), agent và quyền của bot chỉ làm được trên máy tính.
+export type PhonePlanShown = { id: string; rev: number; hash: string };
+export type PhonePlan = PhonePlanShown & {
+   at: number;
+   task: PhoneFlowRun['task'];
+   goal: string;
+   flow: string;
+   steps: { id: string; kind: string; name: Both; agent?: string; access: string; brief: string; skip?: boolean }[];
+   after?: string;
+   choose?: true;
+};
+export type PhoneRoomAsk = PhoneFlowAsk & { merge?: { into: string } };
+export type PhoneJob = {
+   id: string;
+   task: PhoneFlowRun['task'];
+   state: 'queue' | 'run' | 'ask' | 'paused' | 'broken' | 'done' | 'stopped';
+   paused?: 'person' | 'room';
+   place?: number;
+   after?: string;
+   problem?: Both;
+   steps: { id: string; role: string; kind: string; name: Both; state: PhoneFlowState }[];
+   now?: { step: string; role: string; words: Both; since: number };
+   asks: PhoneRoomAsk[];
+   overlaps?: { job: string; task: PhoneFlowRun['task']; files: string[] }[];
+   branch?: string;
+   pull?: { number: number; url: string; state: 'open' | 'merged' };
+   worktreeId?: string;
+   // Led by a chat of its own: a phone does not pause it. VI: Do một chat riêng dẫn: điện thoại không tạm dừng nó.
+   lead?: string;
+   startedAt?: number;
+   endedAt?: number;
+};
+export type PhoneRoom = {
+   desk: string;
+   pm: { agent: string; model?: string; state: 'new' | 'rest' | 'work' | 'limit' | 'failed'; resetsAt?: number };
+   most: number;
+   team: { id: string; kind: string; name: Both; icon: string; what: string; agent?: string; model?: string; access: string; asks?: true; jobs: string[] }[];
+   plans: PhonePlan[];
+   jobs: PhoneJob[];
+};
+export type PhoneRoomLine = { n: number; at: number } & (
+   | { kind: 'say'; text: string; files?: number; by?: string }
+   | { kind: 'said'; text: string }
+   | { kind: 'plan'; plan: PhonePlan }
+   | { kind: 'plan-end'; plan: string; how: 'agreed' | 'dropped' | 'changed'; consent?: { how: 'words' | 'button'; words?: string; by: string } }
+   | { kind: 'job'; job: string; task: PhoneFlowRun['task']; what: 'began' | 'waits' | 'paused' | 'on' | 'done' | 'stopped' | 'merged' }
+   | { kind: 'ask'; job: string; ask: PhoneRoomAsk }
+   | { kind: 'answer'; job: string; ask: string; label?: Both; by: string }
+   | { kind: 'note'; words: Both; job?: string }
+);
+
 export type HomeView = {
    // For a phone that asked with `{ flows: true }`: the runs that go on and the newest of those that ended. A computer without flows sends none.
    // VI: Dành cho điện thoại đã hỏi kèm `{ flows: true }`: các lần chạy còn đang đi và những lần kết thúc gần nhất. Máy tính chưa có quy trình thì không gửi.
    // `deploy` is false while the person at the computer lets no phone approve a deploy. VI: `deploy` là false khi người ở máy tính không cho điện thoại duyệt deploy.
    flows?: { runs: PhoneFlowRun[]; deploy?: boolean };
+   rooms?: PhoneRoom[];
    // For a phone that asked with `{ desks: true }`: the desk on the computer's screen, while its window is open; the computer also answers
    // the calls about sessions, `mobile.front` and `mobile.watch({ tails })`.
    // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời

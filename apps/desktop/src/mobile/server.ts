@@ -175,6 +175,12 @@ const ALLOWED = new Set([
    'mobile.saveFlows',
    'mobile.buildFlow',
    'mobile.stopFlowBuild',
+   'mobile.room',
+   'mobile.tellPm',
+   'mobile.agreePlan',
+   'mobile.dropPlan',
+   'mobile.pauseJob',
+   'mobile.resumeJob',
 ]);
 
 // Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
@@ -182,9 +188,9 @@ const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
 // Calls whose id stands for exactly this answer or task: with other words it is refused, not taken for the first. A message sent again may
 // name its images anew. VI: Các lệnh mà id chỉ ứng với đúng câu trả lời hay task đó: nội dung khác thì bị từ chối, không bị coi là lệnh đầu. Tin nhắn
 // VI: gửi lại thì có thể mang id ảnh mới.
-const BOUND = new Set(['mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
+const BOUND = new Set(['mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow', 'mobile.tellPm', 'mobile.agreePlan', 'mobile.dropPlan', 'mobile.pauseJob', 'mobile.resumeJob']);
 // How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
-const SETTLED = new Set(['chat.move', 'chat.moveUndo', 'mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.stopProcess', 'mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
+const SETTLED = new Set(['chat.move', 'chat.moveUndo', 'mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.stopProcess', 'mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow', 'mobile.tellPm', 'mobile.agreePlan', 'mobile.dropPlan', 'mobile.pauseJob', 'mobile.resumeJob']);
 
 // Why these were refused may name a step or a flow in the person's own words, so the log says only that they were. VI: Lý do từ chối các lời gọi này có thể nêu tên bước
 // VI: hay quy trình do người dùng gõ, nên nhật ký chỉ ghi là không thành công.
@@ -198,7 +204,7 @@ const UNSAID = new Set(['mobile.saveFlows', 'mobile.buildFlow']);
 // VI: của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa lời riêng tư hay thông tin bí mật mà agent hỏi. TYPED cho biết đó là
 // VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
 // VI: gõ thì phải thêm vào đây.
-const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1, 'mobile.renameTab': 2 };
+const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1, 'mobile.renameTab': 2, 'mobile.tellPm': 1 };
 const WORDS = new Set(['prompt', 'name', 'message', 'answer', 'title']);
 const lengthOf = (value: unknown) => (value == null || typeof value === 'string' ? `${value?.length ?? 0} chars` : 'not text');
 // What went wrong, in words that may leave this computer: of each full path only its last name stays, and the home folder, whose name is
