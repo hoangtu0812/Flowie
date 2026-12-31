@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- The app test of the project's PM in Flowie Desktop waits for what the PM says when a job ends, and no longer takes it for the answer to the next message. On a quick computer it looked before the PM had done anything. (DTD-2428)
+  VI: Bài thử PM dự án của Flowie Desktop chờ câu PM nói khi một việc kết thúc, và không còn nhầm câu đó là câu trả lời cho tin kế tiếp. Trên máy nhanh, bài thử đã xem kết quả trước khi PM kịp làm gì. (DTD-2428)
+
 ## [0.51.0] — 2027-01-01 05:30 +07
 
 ### Changed

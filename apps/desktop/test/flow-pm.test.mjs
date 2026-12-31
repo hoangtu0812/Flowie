@@ -20,8 +20,11 @@ let turns = 0;
 const write = async (words, does = [], shown, files = []) => {
    await writeFile(wish, does.join('\n'));
    await call('pm.send', work.worktreeId, words, files, shown);
+   const { n } = (await lines('say')).at(-1);
    turns += 1;
-   return until(`answer ${turns} of the PM`, async () => (await lines('said'))[turns - 1]?.text, 60_000);
+   const said = await until(`answer ${turns} of the PM`, async () => (await lines('said'))[turns - 1], 60_000);
+   assert.ok(said.n > n, `the PM said this before it was asked "${words}": ${said.text}`);
+   return said.text;
 };
 
 before(async () => {
@@ -75,6 +78,9 @@ test('a plan the person agrees to runs step by step to its end, without its PM',
    assert.deepEqual(job.steps.filter(({ kind }) => kind === 'code' || kind === 'rc').map(({ state }) => state), ['done', 'done']);
    assert.deepEqual([(await room()).commands, (await room()).plans, (await call('flow.runs')).length], ['alone', [], 1]);
    assert.equal((await lines('plan-end')).at(-1).how, 'agreed');
+   // The end of a job wakes the PM, which answers in a turn of its own: no answer to the next message. VI: Việc kết thúc thì PM được gọi và trả lời trong một lượt riêng: đó không phải câu trả lời cho tin kế tiếp.
+   assert.equal(await until('the PM tells of the end', async () => (await lines('said'))[turns]?.text, 60_000), 'PM: You are the PM; the conversation so far; state given.');
+   turns += 1;
 });
 
 test('the chat of the PM only reads, and one that was closed is made again from the book', async () => {
