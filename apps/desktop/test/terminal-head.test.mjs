@@ -173,7 +173,7 @@ test('the name, the folder, the branch and the numbers look as approved, and fol
    await until('two files changed', async () => (await part('tab-0', 'changed').count()) === 1 && (await part('tab-0', 'changed').innerText()) === '±2', 10_000);
    assert.equal((await css(part('tab-0', 'changed'), 'color')).color, await colour('--agent-working'));
    const tag = part('tab-0', 'branch');
-   assert.deepEqual(await css(tag, 'height', 'borderRadius', 'fontSize', 'paddingLeft'), { height: '22px', borderRadius: '7px', fontSize: '12px', paddingLeft: '8px' });
+   assert.deepEqual(await css(tag, 'height', 'borderRadius', 'fontSize', 'paddingLeft'), { height: '24px', borderRadius: '7px', fontSize: '12px', paddingLeft: '8px' });
    await tile('tab-0').locator('.xterm-screen').hover();
    const before = (await css(tag, 'backgroundColor')).backgroundColor;
    await tag.hover();
@@ -240,7 +240,7 @@ test('a narrow tile leaves the parts out one by one, by its own width, and keeps
    }
 });
 
-test('the branch opens Git and the number of files opens Diff, at the desk of the worktree the terminal is in', async () => {
+test('the menu of the branch opens Git and the number of files opens Diff, at the desk of the worktree the terminal is in', async () => {
    await part('tab-0', 'changed').click();
    await pane.locator('[data-tile][data-tab-kind="diff"]:visible').waitFor();
    await until('the terminal beside it', async () => (await tile('tab-0').count()) === 1);
@@ -249,6 +249,7 @@ test('the branch opens Git and the number of files opens Diff, at the desk of th
    assert.equal(await part('tab-0', 'ahead').count(), 0);
    await pressTile(tile('tab-0'), 'Zoom tile');
    await part('tab-0', 'branch').click();
+   await pane.locator('[data-branch-menu]').getByRole('button', { name: 'See the changes' }).click();
    await until('the desk of the other project', async () => /stock|Warehouse|second/.test(await pane.locator('[role=tab][aria-selected=true]').first().innerText()));
    await pane.locator('[data-tile][data-tab-kind="git"]:visible').getByText('the second project').first().waitFor();
    await shot(pane, 'two-projects');

@@ -10,6 +10,8 @@ import {
    History,
    ListChecks,
    PanelRight,
+   Pin,
+   TriangleAlert,
    X,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
@@ -58,7 +60,8 @@ import {
    toggleSidebar,
    useApp,
    useSay,
-   workOf,
+   frontTab,
+   lookOf,
    worktreeById,
 } from './store';
 import { Button, cn, Dialog, IconButton, Leave } from './ui';
@@ -77,7 +80,9 @@ import { ProjectDialogs } from './ProjectDialogs';
 import { projectsOf } from './project-desks';
 import { Upgraded } from './Upgraded';
 import { move } from './motion';
-import { Where } from './Tile';
+import { TabIcon, tabTitle, Where } from './Tile';
+import { labelOf } from './branch-label';
+import { MovedNotice, MoveDialog } from './ChatMove';
 import { ChatFeeds } from './chat/ChatFeeds';
 
 // Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the list and the right column are
@@ -206,10 +211,10 @@ export function App() {
    useEffect(startPrepared, [listings]);
 
    const showWork = view === 'workspace';
-   const work = useApp(workOf);
-   const worktree = useApp(() => worktreeById(work));
+   const look = useApp(lookOf);
+   const looking = useApp((state) => !!labelOf(state.listings, look) || !!worktreeById(look));
    const listBeside = sidebarOpen && !floating && view !== 'settings';
-   const right = showWork && rightShown && (!!worktree || work === DESK);
+   const right = showWork && rightShown && (looking || look === DESK);
    // The corner of the tiles that the window's own buttons lie in: none while a column stands there. VI: Góc của các ô mà nút cửa sổ nằm vào: không có khi một cột đang đứng ở đó.
    const caption = docked && (MAC ? !listBeside && 'left' : !(right && !rightFloats) && 'right');
    return (
@@ -259,7 +264,7 @@ export function App() {
             </main>
             <ReplyCard under={!showWork} docked={docked} />
             </div>
-            {right && <RightSidebar follows={work} floating={rightFloats} />}
+            {right && <RightSidebar follows={look} floating={rightFloats} />}
          </div>
          {docked && <Dock />}
          <ProjectDialogs />
@@ -278,6 +283,8 @@ export function App() {
          <Upgraded />
          <MobileDialog />
          <ChatFeeds />
+         <MoveDialog />
+         <MovedNotice />
          <UnsavedChanges />
          <Problem />
          <Shortcuts />
@@ -288,14 +295,14 @@ export function App() {
 
 // The right sidebar's icon row, one icon for each panel.
 // VI: Hàng icon của cột phải, mỗi panel một icon.
-// `follows`: the worktree of the tile in front. While a question asked here is open the column stays with the worktree it was asked about.
-// VI: `follows`: worktree của ô đang ở trước. Khi một câu hỏi mở từ đây còn hiện, cột ở lại với worktree mà câu hỏi đó nói tới.
+// `follows`: the worktree of the tile in front, or the one it is kept at. While a question asked here is open the column stays with the worktree it was asked about.
+// VI: `follows`: worktree của ô đang ở trước, hoặc nơi cột được ghim. Khi một câu hỏi mở từ đây còn hiện, cột ở lại với worktree mà câu hỏi đó nói tới.
 function RightSidebar({ follows, floating }: { follows: string; floating: boolean }) {
    const say = useSay();
    const [asking, hold] = useReducer((open: number, more: number) => open + more, 0);
    const [worktreeId, setWorktreeId] = useState(follows);
    if (!asking && worktreeId !== follows) setWorktreeId(follows);
-   const away = useApp((state) => worktreeId !== placeOf(state));
+   const label = useApp((state) => labelOf(state.listings, worktreeId));
    const panel = useApp((state) => state.rightPanel);
    const pinned = useApp((state) => state.columns.right.pinned);
    const layout = useApp((state) => state.layout);
@@ -344,17 +351,41 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
                </IconButton>
             )}
          </div>
-         {away && worktree && <div data-column-where className="flex shrink-0 border-b border-border bg-hot/10 px-3 py-1.5"><Where worktreeId={worktreeId} /></div>}
+         {worktreeId !== DESK && <ColumnWhere key={worktreeId} worktreeId={worktreeId} />}
          <HoldColumn.Provider value={hold}>
+         {label?.gone && panel !== 'agents' && <p className="m-0 p-3.5 text-muted-foreground">{say({ vi: 'Worktree này không còn, nên không có file hay thay đổi để xem.', en: 'This worktree is gone, so there are no files or changes to show.' })}</p>}
          {panel === 'scm' && worktree?.branch !== undefined && (
             <SourceControl key={worktreeId} worktreeId={worktreeId} />
          )}
-         {panel === 'search' && <SearchPanel worktreeId={worktreeId} />}
-         {panel === 'files' && <Explorer worktreeId={worktreeId} />}
-         {panel === 'checks' && <Checks key={worktreeId} worktreeId={worktreeId} />}
+         {panel === 'search' && worktree && <SearchPanel worktreeId={worktreeId} />}
+         {panel === 'files' && worktree && <Explorer worktreeId={worktreeId} />}
+         {panel === 'checks' && worktree && <Checks key={worktreeId} worktreeId={worktreeId} />}
          {panel === 'agents' && <SessionHistory worktreeId={worktreeId} />}
          </HoldColumn.Provider>
       </aside>
+   );
+}
+
+// Which branch the column is about and why: it follows the tile in front, or is kept here by the person. It lights up as that changes.
+// VI: Cột đang nói về nhánh nào và vì sao: nó theo ô đang ở trước, hoặc được người dùng ghim ở đây. Dòng này sáng lên khi điều đó thay đổi.
+function ColumnWhere({ worktreeId }: { worktreeId: string }) {
+   const say = useSay();
+   const desk = useApp(placeOf);
+   const kept = useApp((state) => state.held[desk]);
+   const label = useApp((state) => labelOf(state.listings, worktreeId));
+   const front = useApp((state) => (kept ? undefined : frontTab(state)));
+   const keep = kept ? say({ vi: 'Bỏ ghim, theo ô đang chọn', en: 'Unpin, follow the tile in front' }) : say({ vi: 'Ghim ở nhánh này', en: 'Keep this branch' });
+   return (
+      <div data-column-where className={cn('column-where shrink-0 border-b border-border py-1.5 pr-2 pl-3', kept ? 'bg-foreground/5' : 'bg-hot/7')}>
+         <div className="flex items-center gap-1.5">
+            {label?.gone ? <TriangleAlert aria-hidden className="size-[14px] shrink-0 text-destructive" /> : <GitBranch aria-hidden className="size-[14px] shrink-0 text-muted-foreground" />}
+            <b data-where={worktreeId} title={label?.text} className="min-w-0 flex-1 truncate text-[13px] font-semibold">{label?.text ?? worktreeById(worktreeId)?.name}</b>
+            <IconButton label={keep} active={!!kept} className="size-6" onClick={() => useApp.setState(({ held }) => ({ held: { ...held, [desk]: kept ? undefined : worktreeId } }))}><Pin /></IconButton>
+         </div>
+         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">
+            {kept ? say({ vi: 'Đã ghim. Đổi chat thì cột này vẫn ở đây.', en: 'Kept here when you go to another chat.' }) : front ? <><span className="shrink-0">{say({ vi: 'Theo', en: 'Follows' })}</span><TabIcon tab={front} /><span className="min-w-0 truncate">{tabTitle(front)}</span></> : say({ vi: 'Theo ô đang chọn', en: 'Follows the tile in front' })}
+         </div>
+      </div>
    );
 }
 
