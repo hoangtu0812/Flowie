@@ -19,7 +19,7 @@ import { act, roomOf, useFlows } from './flows';
 import { still } from './motion';
 import { useBots } from './pm-bots';
 import { PmSide, type Open } from './PmSide';
-import { cardInSight, countsOf, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, opened, readLines, roleIn, setWords, shownFor, standingOf, usePm, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
+import { cardInSight, countsOf, enter, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, opened, readLines, roleIn, setWords, shownFor, standingOf, usePm, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
 import { agentWord, showProblem, useApp, useSay, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
@@ -96,6 +96,7 @@ export function useFlash(box: RefObject<HTMLElement | null>, stuck: RefObject<bo
 export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: PmRoom[]; visible: boolean; onSetup: () => void }) {
    const say = useSay();
    const call = usePm((state) => state.call);
+   const link = useApp((state) => state.link);
    const show = useFlows((state) => state.show);
    const runs = useFlows((state) => state.runs);
    const [chosen, setChosen] = useState('');
@@ -145,10 +146,10 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
       useFlows.setState({ show: undefined });
    });
    useEffect(() => {
-      // Asked again on the next visit, or by what is sent, when it failed; the room shows its journal without it.
-      // VI: Lỗi thì lần vào sau, hoặc lần gửi sau, hỏi lại; không có nó phòng vẫn hiện nhật ký.
-      if (visible && !room.pm.chatId) void opened(desk).catch(showProblem);
-   }, [visible, desk, room.pm.chatId]);
+      // Each visit, and again under another daemon. When it failed the next visit or what is sent asks again; the room shows its journal
+      // without it. VI: Mỗi lần vào phòng, và lần nữa khi có daemon khác. Lỗi thì lần vào sau hoặc lần gửi sau hỏi lại; không có nó phòng vẫn hiện nhật ký.
+      if (visible) void enter(desk).catch(showProblem);
+   }, [visible, desk, link]);
    const openJob = (job: string) => (setFlash(undefined), setOpen({ job }));
    // A card that is gone once answered leaves the keyboard in the room. VI: Thẻ biến mất sau khi trả lời thì bàn phím vẫn ở lại trong phòng.
    const last = useRef<Element>(undefined);

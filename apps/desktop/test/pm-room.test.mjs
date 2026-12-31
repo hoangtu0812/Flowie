@@ -434,16 +434,18 @@ test('the line of the room in the list is the PM, with its dots and what waits',
    assert.equal(await other.locator('[data-bot-picture]').count(), 0);
    await other.hover();
    await other.getByRole('button', { name: 'Close Team' }).click();
+   const opens = (await asked('pm.open')).length;
    await row.getByRole('button').first().click();
    await room().waitFor();
+   await told('pm.open', opens + 1);
 });
 
 test('after the daemon started again nothing is sent before the PM is open, and the words stay', async () => {
-   const at = { ...ROOMS.working, pm: { agent: 'claude', state: 'rest' } };
+   // Its chat is known all the while. VI: Chat của phòng lúc nào cũng đã biết.
    await put(ROOMS.working, JOURNAL.slice(0, 2));
    const [opens, sent] = [(await asked('pm.open')).length, (await asked('pm.send')).length];
    await work.app.evaluate(() => void (globalThis.pm.hold = true));
-   await put(at, JOURNAL.slice(0, 2));
+   await say('ai:resync', true);
    await told('pm.open', opens + 1);
    await input().click();
    await work.pane.keyboard.type('still there?');
@@ -454,7 +456,6 @@ test('after the daemon started again nothing is sent before the PM is open, and 
    assert.equal((await asked('pm.open')).length, opens + 1, 'one opening is enough');
    await work.app.evaluate(() => {
       globalThis.pm.hold = false;
-      globalThis.pm.room.pm.chatId = 'pm-chat';
       globalThis.pm.release();
    });
    assert.equal((await told('pm.send', sent + 1))[1], 'still there?');

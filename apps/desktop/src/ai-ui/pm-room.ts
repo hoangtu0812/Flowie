@@ -28,16 +28,20 @@ export function refreshRooms(): Promise<void> {
    );
 }
 
-// The PM takes nothing before its chat is there: one never opened has none, and neither has one from before the daemon started again. So what is
-// sent to it waits for this, and an opening under way is shared. VI: PM chưa nhận gì khi chat của nó chưa có: phòng chưa từng mở thì chưa có, phòng
-// VI: đã mở từ trước khi daemon khởi động lại cũng vậy. Nên những gì gửi cho PM phải chờ hàm này, và lần mở đang dở được dùng chung.
-const opening = new Map<string, Promise<void>>();
-export function opened(desk: string): Promise<void> {
-   if (usePm.getState().rooms?.find((room) => room.desk === desk)?.pm.chatId) return Promise.resolve();
-   const at = opening.get(desk) ?? api.pm.open(desk).then(refreshRooms).finally(() => opening.delete(desk));
-   opening.set(desk, at);
+// The PM takes nothing before its room was opened in the daemon that runs now; that it has a chat says nothing of it, since the chat outlives the
+// daemon. Each visit opens it, and what is sent waits for the newest opening, or makes one when there is none.
+// VI: PM chưa nhận gì khi phòng chưa được mở trong daemon đang chạy; việc nó có chat không nói lên điều đó, vì chat còn lại sau khi daemon tắt. Mỗi
+// VI: lần vào phòng là một lần mở, và những gì gửi đi chờ lần mở mới nhất, hoặc tự mở khi chưa có lần nào.
+const openings = new Map<string, Promise<void>>();
+export function enter(desk: string): Promise<void> {
+   const at = api.pm.open(desk).then(refreshRooms);
+   openings.set(desk, at);
+   at.catch(() => openings.get(desk) === at && openings.delete(desk));
    return at;
 }
+export const opened = (desk: string) => openings.get(desk) ?? enter(desk);
+// Another daemon runs now. VI: Một daemon khác đang chạy.
+export const forgetOpened = () => openings.clear();
 
 // Read on from the last line known, one reading at a time, so no line is there twice. VI: Đọc tiếp từ dòng cuối đã biết, mỗi lúc một lần đọc, để không dòng nào có hai lần.
 const reading = new Map<string, Promise<void>>();
