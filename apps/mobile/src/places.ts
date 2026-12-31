@@ -272,6 +272,11 @@ export const isWhole = (tool: string, detail: string) => isCommand(tool) && !!de
 export const canAnswerInList = (need: NeedItem) => need.kind === 'approval' && isWhole(need.tool, need.detail) && need.detail.length <= 120 && need.detail.split('\n').length <= 3;
 export const canAnswerFromNotification = (need: NeedItem, locked: boolean) => need.kind === 'approval' && !locked && isWhole(need.tool, need.detail);
 
+// The buttons of a question, which do nothing once the app is locked: a question stands over the lock screen, and whoever holds the phone could
+// press them. VI: Các nút của một hộp thoại hỏi, không làm gì khi app đã khoá: hộp thoại đứng trên màn khoá, nên ai cầm máy cũng bấm được.
+export const unlessLocked = <B extends { onPress?: () => void }>(buttons: B[], locked: () => boolean): B[] =>
+   buttons.map((button) => ({ ...button, onPress: () => void (locked() || button.onPress?.()) }));
+
 // All of what a permission request would do, in the parts the card shows: what is taken out, what is put in, and the rest.
 // A tool with no form of its own shows its whole input. VI: Toàn bộ việc mà một yêu cầu cấp quyền sẽ làm, theo các phần thẻ
 // VI: hiện: phần bị bỏ, phần thêm vào, và phần còn lại. Tool không có dạng riêng thì hiện toàn bộ input.

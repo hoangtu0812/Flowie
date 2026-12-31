@@ -10,6 +10,7 @@ import { useEffect } from 'react';
 import { AppState, Modal, PixelRatio, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Cover, Mark, useAway } from './cover';
+import { closeSystemScreens } from './keyboard';
 import { getState, setLocked, setSettings, toast, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
@@ -47,7 +48,11 @@ function lockIfLate() {
    const { settings, locked } = getState();
    if (!settings.lock.on || locked || left === undefined || proved) return;
    // A clock set back counts as a long time. VI: Đồng hồ bị chỉnh lùi được tính là đã lâu.
-   if (away() < 0 || away() >= settings.lock.after * 60_000) setLocked(true);
+   if (away() >= 0 && away() < settings.lock.after * 60_000) return;
+   // First, while the panels are still there: a panel that goes with something over it stays on, clear, and takes every touch.
+   // VI: Gọi trước, khi các bảng còn đó: bảng bị gỡ lúc có thứ khác đứng trên nó sẽ ở lại, trong suốt, và nhận hết cú chạm.
+   closeSystemScreens();
+   setLocked(true);
 }
 
 // Called as the app is drawn, before anything of it shows: a screen drawn anew must not show a chat before the lock does.

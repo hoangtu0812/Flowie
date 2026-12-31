@@ -43,7 +43,8 @@ const STAND_INS = {
    './words': 'export const t = (words) => words;',
    'expo-image-manipulator': "export const ImageManipulator = globalThis.standIn; export const SaveFormat = { JPEG: 'jpeg' };",
    'expo-image-picker': 'export const launchImageLibraryAsync = async () => (globalThis.standIn.opened++, { assets: globalThis.standIn.picked.map((uri) => ({ uri })) });',
-   'react-native': 'export const Alert = {}; export const Linking = {};',
+   './question': 'export const question = () => {};',
+   'react-native': 'export const Linking = {};',
 };
 registerHooks({
    resolve: (name, context, next) => (STAND_INS[name] ? { url: `data:text/javascript,${encodeURIComponent(STAND_INS[name])}`, shortCircuit: true } : next(name, context)),

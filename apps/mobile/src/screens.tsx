@@ -2,7 +2,7 @@
 // VI: Các màn của app điện thoại: ghép đôi máy tính, một chat, một terminal, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Platform, ScrollView, View } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, View } from 'react-native';
 import { expo } from '../app.json';
 import { Chat } from './chat';
 import { useSpot } from './desks';
@@ -19,6 +19,7 @@ import { Text, TextInput } from './text';
 import { themeOf } from './palette';
 import { MONO, STATE, useColors } from './theme';
 import { AddWorker, Crew } from './crew';
+import { question } from './question';
 import { ago, Button, Chip, Connection, Disclosure, Dot, Empty, Group, Icon, IconButton, OptionRow, Screen, Section, Segments, Sheet, SheetRow, Toggle } from './ui';
 import { language, locale, t } from './words';
 
@@ -147,7 +148,7 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
    const remove = () => {
       close();
       if (!host) return;
-      Alert.alert(t('Forget {0}?', hostName(host)), t('This removes the pairing key. Scan a new code to reconnect.'), [
+      question(t('Forget {0}?', hostName(host)), t('This removes the pairing key. Scan a new code to reconnect.'), [
          { text: t('Cancel'), style: 'cancel' },
          {
             text: t('Forget'),
@@ -340,7 +341,7 @@ function Problems() {
                   variant="secondary"
                   label={t('Delete')}
                   onPress={() =>
-                     Alert.alert(t('Delete recorded errors?'), t('They cannot be brought back.'), [
+                     question(t('Delete recorded errors?'), t('They cannot be brought back.'), [
                         { text: t('Cancel'), style: 'cancel' },
                         {
                            text: t('Delete'),

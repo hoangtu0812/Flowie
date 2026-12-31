@@ -3,7 +3,7 @@
 // VI: Thiết lập các quy trình của dự án từ điện thoại (DTD-2284): sơ đồ, các bảng để sửa một bước, một dây hoặc cả quy trình, agent đề xuất quy trình, và
 // VI: chạy thử. Thứ đang trên bảng do chính phần sửa quy trình của Desktop giữ (flow-setup.generated.ts); chỉ Lưu mới gửi về máy tính.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Alert, ScrollView, useWindowDimensions, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { CLAUDE_EFFORTS, effortLabel } from './chat-options';
 import { Problem } from './crew';
 import { FlowBoard, useModelName } from './flow-board';
@@ -21,6 +21,7 @@ import { mix } from './palette';
 import { AGENT_NAMES, DESK, onePerProject, placeName, problemText } from './places';
 import { Pressable } from './press';
 import type { PhoneOpenOptions } from './protocol';
+import { question } from './question';
 import { call, getState, loadUsage, toast, useSide, useStore } from './store';
 import { Text, TextInput } from './text';
 import { useColors } from './theme';
@@ -191,7 +192,7 @@ export function FlowSetup({ hostId, worktreeId, pills, modes }: { hostId: string
                   ['SlidersHorizontal', t('Name, and when to use it'), !live, () => setPanel('flow')],
                   [
                      'RotateCcw', t('Discard what is not saved'), !dirty || !online, () =>
-                        Alert.alert(t('Discard what is not saved?'), t('The flows go back to what is saved on the computer.'), [
+                        question(t('Discard what is not saved?'), t('The flows go back to what is saved on the computer.'), [
                            { text: t('Cancel'), style: 'cancel' },
                            { text: t('Discard'), style: 'destructive', onPress: () => void load(project, spot, true).catch((cause) => toast(problemText(cause))) },
                         ]),

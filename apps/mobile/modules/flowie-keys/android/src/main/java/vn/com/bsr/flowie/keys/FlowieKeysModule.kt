@@ -15,8 +15,10 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import androidx.fragment.app.FragmentActivity
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
+import com.facebook.react.modules.dialog.AlertFragment
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.events.Event
 import expo.modules.kotlin.AppContext
@@ -110,6 +112,10 @@ class FlowieKeysModule : Module() {
 
     Function("keyboard") {
       keyboardNow()
+    }
+    // Only questions of the app stand over its lock here; one closed this way counts as cancelled. VI: Ở đây chỉ hộp thoại hỏi của app đứng trên màn khoá; hộp bị đóng kiểu này được tính là Huỷ.
+    Function("closeSystemScreens") {
+      main.post { (appContext.currentActivity as? FragmentActivity)?.supportFragmentManager?.fragments?.filterIsInstance<AlertFragment>()?.forEach { it.dismissAllowingStateLoss() } }
     }
     Function("leave") { main.post { root?.requestFocus() } }
     Function("settled") { caret: String, tag: Int, of: Double -> main.post { settled(caret, tag, of) } }

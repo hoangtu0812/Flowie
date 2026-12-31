@@ -2,8 +2,9 @@
 // where one stands. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): màn đầu tiên liệt kê gì,
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { setLanguage } from '../src/words.ts';
-import { isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge, flowChoice } from '../src/places.ts';
+import { isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge, flowChoice, unlessLocked } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -321,5 +322,25 @@ assert.equal(new Set(treeLines(held, ['src', 'docs']).map(({ key }) => key)).siz
    const seen = (before, now, left = (one) => one) => merge(list(before), list(now), left).map(({ key }) => key).join('');
    assert.deepEqual([seen('abcd', 'ad'), seen('abc', 'bc'), seen('abc', ''), seen('abcd', 'dca'), seen('ab', 'xab'), seen('abc', 'abc')], ['abcd', 'abc', 'abc', 'dcab', 'xab', 'abc']);
    assert.equal(seen('abc', 'c', (one) => (one.key === 'b' ? undefined : one)), 'ac');
+}
+
+// A question left open answers nothing while the app is locked, and answers again once it is not; every question of the app is such a one.
+// VI: Hộp thoại còn mở không trả lời gì khi app đang khoá, và trả lời lại khi đã mở khoá; mọi hộp thoại hỏi của app đều như vậy.
+{
+   let locked = false;
+   const did = [];
+   const [cancel, go] = unlessLocked([{ text: 'Cancel', style: 'cancel' }, { text: 'Go', onPress: () => did.push('go') }], () => locked);
+   assert.deepEqual([cancel.text, cancel.style, go.text], ['Cancel', 'cancel', 'Go']);
+   locked = true;
+   cancel.onPress();
+   go.onPress();
+   assert.deepEqual(did, []);
+   locked = false;
+   cancel.onPress();
+   go.onPress();
+   assert.deepEqual(did, ['go']);
+   const src = new URL('../src/', import.meta.url);
+   const open = readdirSync(src).filter((name) => /^(?!.*generated).*\.tsx?$/.test(name) && /\bAlert\b(?=[^\n]*from 'react-native')|\bAlert\.\w+\(/.test(readFileSync(new URL(name, src), 'utf8')));
+   assert.deepEqual(open, ['question.ts']);
 }
 console.log('ok: places');
