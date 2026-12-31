@@ -254,9 +254,12 @@ export function toTell(before: NeedItem[], after: NeedItem[], held: ReadonlySet<
 export const safeLink = (link?: string) => (link && /^(https?:\/\/|mailto:)[^\s]+$/i.test(link) ? link : undefined);
 
 // What a terminal's output shows as tappable: a web address, or a path to a file (with a folder, and `:line:column`
-// if printed). VI: Những gì trong output terminal chạm được: địa chỉ web, hoặc đường dẫn file (có thư mục, kèm
-// VI: `:dòng:cột` nếu có in).
-export const TERM_LINK = /https?:\/\/[^\s<>"'`|]*[^\s<>"'`|.,;:!?)\]}]|(?:[A-Za-z]:\\|\.{0,2}[\/\\])?(?:[\w.@-]+[\/\\])+[\w.@-]*\.[A-Za-z]\w{0,7}(?::\d+(?::\d+)?)?/;
+// or `:line-line` if printed). VI: Những gì trong output terminal chạm được: địa chỉ web, hoặc đường dẫn file (có thư mục, kèm
+// VI: `:dòng:cột` hoặc `:dòng-dòng` nếu có in).
+const WEB = /https?:\/\/[^\s<>"'`|]*[^\s<>"'`|.,;:!?)\]}]/.source;
+const FOLDER = /(?:[\w.@-]+[\/\\])/.source;
+const NAME = /[\w.@-]*\.[A-Za-z]\w{0,7}(?::\d+(?:[:-]\d+)?)?/.source;
+export const TERM_LINK = new RegExp(`${WEB}|${/(?:[A-Za-z]:[\/\\]|\.{0,2}[\/\\])?/.source}${FOLDER}+${NAME}`);
 // An address of the computer itself, which the phone cannot open. VI: Địa chỉ của chính máy tính, điện thoại không mở được.
 export const isLocalAddress = (link: string) => /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\])(?=[:\/?#]|$)/i.test(link);
 
@@ -681,10 +684,45 @@ export function filePlace(view?: HomeView, desks: Desk[] = []): { id: string; na
 
 // A path a terminal printed, as the computer takes it: relative to the worktree, whose folder is the end of its id.
 // VI: Đường dẫn terminal đã in, theo dạng máy tính nhận: tương đối với worktree, mà thư mục của nó là phần cuối của id.
+const rootOf = (worktreeId: string) => worktreeId.slice(worktreeId.indexOf('::') + 2).replaceAll('\\', '/').replace(/\/$/, '') + '/';
 export function underRoot(worktreeId: string, path: string) {
-   const root = worktreeId.slice(worktreeId.indexOf('::') + 2).replaceAll('\\', '/').replace(/\/$/, '') + '/';
+   const root = rootOf(worktreeId);
    const given = path.replaceAll('\\', '/');
    return given.toLowerCase().startsWith(root.toLowerCase()) ? given.slice(root.length) : path;
+}
+
+// The file and line that words such as `src/a.ts:42:7`, `a.ts:42-50` or `a.ts#L42` name; undefined for an address with a scheme (`mailto:`) and for
+// a place in the same page (`#top`). Whether the file may be read is for the computer to say.
+// VI: File và dòng mà những chữ như `src/a.ts:42:7`, `a.ts:42-50` hay `a.ts#L42` nêu; undefined với địa chỉ có scheme (`mailto:`) và với một chỗ
+// VI: trong cùng trang (`#top`). File có được đọc hay không là do máy tính trả lời.
+export function fileAt(worktreeId: string, link: string): { path: string; line?: number } | undefined {
+   if (/^#|^[a-z][\w+.-]+:(?!\d+(?:[:-]\d+)?$)/i.test(link)) return undefined;
+   const at = /(?::(\d+)(?:[:-]\d+)?|#L(\d+).*)$/.exec(link);
+   const path = (at ? link.slice(0, at.index) : link).replaceAll('%20', ' ');
+   return { path: underRoot(worktreeId, path), line: Number(at?.[1] ?? at?.[2]) || undefined };
+}
+
+// Words an agent wrote, cut where an address or a path starts and ends, by the rule of the terminal. Prose holds more that looks like a path, so
+// one counts only when it is not part of a longer word (`~/a/b.ts`, `application/vnd.ms-excel`) or a range of Git (`main...HEAD`). A path under the
+// worktree's own folder is known by that folder, which may have spaces. Without a worktree only addresses are cut out.
+// VI: Chữ do agent viết, cắt tại chỗ một địa chỉ hay đường dẫn bắt đầu và kết thúc, theo quy tắc của terminal. Văn xuôi có nhiều chữ trông giống
+// VI: đường dẫn hơn, nên chỉ tính khi nó không phải một phần của từ dài hơn (`~/a/b.ts`, `application/vnd.ms-excel`) hay một khoảng của Git
+// VI: (`main...HEAD`). Đường dẫn trong thư mục của chính worktree được nhận ra nhờ thư mục đó, vốn có thể có dấu cách. Không có worktree thì chỉ
+// VI: cắt ra các địa chỉ.
+export function linkPieces(words: string, worktreeId?: string): { text: string; isLink: boolean }[] {
+   const root = worktreeId && rootOf(worktreeId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('/', '[\\\\/]');
+   const pieces: { text: string; isLink: boolean }[] = [];
+   let from = 0;
+   for (const { 0: text, index } of words.matchAll(new RegExp(root ? `${root}${FOLDER}*${NAME}|${TERM_LINK.source}` : WEB, 'gi'))) {
+      const end = index + text.length;
+      const isPart = /[\w\u00c0-\u1ef9~:/\\)\]}$%#]$/.test(words.slice(0, index)) || /^[\w\u00c0-\u1ef9/\\-]/.test(words.slice(end)) || /[^/\\]\.\./.test(text);
+      if (isPart && !/^https?:/i.test(text)) continue;
+      if (index > from) pieces.push({ text: words.slice(from, index), isLink: false });
+      pieces.push({ text, isLink: true });
+      from = end;
+   }
+   if (from < words.length) pieces.push({ text: words.slice(from), isLink: false });
+   return pieces;
 }
 
 // The lines of a file tree: each folder that is open is followed by what it holds. `held` has the folders the computer sent, or
