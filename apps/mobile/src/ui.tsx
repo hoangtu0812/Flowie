@@ -547,7 +547,7 @@ export function useBottom() {
 export const Here = createContext<{ route: Route; below?: Route; beside?: boolean }>({ route: { name: 'pair' } });
 // The tile of a tablet a page is drawn in; none on a phone. `page` when its page takes the room of all tiles.
 // VI: Ô của máy tính bảng mà một trang được vẽ trong đó; điện thoại thì không có. `page` khi trang của nó dùng chỗ của mọi ô.
-export const InTile = createContext<{ index: number; count: number; zoomed: boolean; page: boolean; active: boolean } | undefined>(undefined);
+export const InTile = createContext<{ index: number; count: number; zoomed: boolean; page: boolean; active: boolean; tight: 0 | 1 | 2 } | undefined>(undefined);
 // Whether the page lies on top of the pages of its tile. VI: Trang có nằm trên cùng trong các trang của ô chứa nó không.
 export function useTop() {
    const { route } = useContext(Here);
@@ -647,7 +647,7 @@ export function Screen({
                {title}
             </Text>
             {/* The bar over the tiles names the place, so a tile says only how its tab stands. VI: Thanh phía trên các ô đã nêu nơi chốn, nên ô chỉ nói tab của nó ra sao. */}
-            {inTile && isTab ? !!spot && !!standing(spot.row) && <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[state!] }}>{worksFor ? t('Worker of {0}', worksFor) : standing(spot.row)}</Text> : !!about && (
+            {inTile && isTab ? !!spot && !(tile.tight && state === 'idle' && spot.row.state !== 'ended') && !!standing(spot.row) && <Text numberOfLines={1} style={{ flexShrink: 100, fontSize: 13, lineHeight: 18, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[state!] }}>{worksFor ? t('Worker of {0}', worksFor) : standing(spot.row)}</Text> : !!about && (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                        {state && state !== 'idle' && <Dot color={stateColor(spot.row.state)} live={state === 'working'} />}
                        {typeof about === 'string' ? (
@@ -659,8 +659,8 @@ export function Screen({
                        )}
                     </View>
                  )}
-            {/* In a narrow tile the branch gives way before the name does. VI: Ở ô hẹp thì nhãn nhánh co lại trước, tên giữ chỗ. */}
-            {inTile && (!!subtitle || !!branch) && <View style={{ flexShrink: 8, minWidth: 76 }}>{subtitle ?? <BranchLine branch={branch} />}</View>}
+            {/* The branch gives way before the name does. In a narrow tile its button is an icon (chat-move.tsx), and one that is no button goes. VI: Nhãn nhánh co lại trước, tên giữ chỗ. Ở ô hẹp, nút nhánh chỉ còn icon (chat-move.tsx), còn nhãn không phải nút thì bỏ. */}
+            {inTile && (!!subtitle || (!!branch && tile.tight < 2)) && <View style={{ flexShrink: tile.tight < 2 ? 100 : 0, minWidth: tile.tight < 2 ? 76 : undefined }}>{subtitle ?? <BranchLine branch={branch} />}</View>}
          </View>
       </>
    );

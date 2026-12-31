@@ -3,11 +3,39 @@
 // VI: Kiểm tra src/board.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): các ô của bàn nằm ở đâu trên máy tính bảng, ô nào nhường chỗ cho
 // VI: bàn phím, trang nào dùng hết chỗ và những gì được đọc lại từ thiết bị.
 import assert from 'node:assert/strict';
-import { barsOf, boxesOf, EVEN, fills, GAP, hasBeside, isColumn, isTablet, keptFrom, keptOf, listIn, newestKept, overKeyboard, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
+import { barsOf, BESIDE_FROM, boxesOf, EVEN, fills, GAP, hasBeside, isColumn, isSide, isTablet, keptFrom, keptOf, LEAST_TILE, listIn, listWidth, newestKept, overKeyboard, PAD, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
 
 assert.equal(isTablet({ width: 900, height: 411 }), false, 'a phone on its side is no tablet');
-assert.equal(isTablet({ width: 820, height: 1180 }) && !hasBeside({ width: 820, height: 1180 }), true, 'upright the list is a drawer');
-assert.equal(hasBeside({ width: 1180, height: 820 }), true);
+const tiles = [{ name: 'home' }, { name: 'session' }];
+const withList = [{ name: 'home' }, { name: 'session' }, { name: 'changes' }, { name: 'diff' }];
+assert.equal(isTablet({ width: 820, height: 1180 }) && !hasBeside({ width: 820, height: 1180 }, tiles, 1), true, 'upright the list is a drawer');
+assert.equal([1, 2, 3, 4].every((count) => hasBeside({ width: 1180, height: 820 }, tiles, count) && hasBeside({ width: 1180, height: 820 }, withList, count)), true);
+// The inner screen of a phone that folds, by the size of its letters and of its kind. VI: Màn trong của điện thoại gập, theo mức thu phóng và theo loại máy.
+for (const [width, height] of [[932, 696], [816, 609], [832, 750], [970, 875]]) {
+   assert.equal(hasBeside({ width, height }, tiles, 1) && hasBeside({ width, height }, tiles, 2), true, `${width} on its side: the list beside the tiles`);
+   assert.equal(hasBeside({ width, height }, withList, 1), false, `${width}: the list makes way for Git beside its diff`);
+   assert.ok(width - 16 >= BESIDE_FROM, 'which then has room');
+   assert.equal(hasBeside({ width: height, height: width }, tiles, 1), height >= 840, `${height} upright: a drawer unless as wide as before`);
+}
+// Both halves of a split fold use a phone's layout; only a real phone on its side puts the header in one row.
+// VI: Cả hai nửa khi chia đôi màn hình máy gập dùng bố cục điện thoại; chỉ điện thoại thật nằm ngang mới dồn đầu trang vào một hàng.
+for (const [width, height] of [[609, 400], [400, 609]]) assert.ok(!isSide({ width, height }) && !isTablet({ width, height }));
+for (const [width, height] of [[640, 360], [740, 360], [915, 412]]) assert.ok(isSide({ width, height }));
+
+// Three tiles or more, with two side by side: the list stays only while those keep the room for the keys of a terminal, as the tiles really lie.
+// VI: Từ ba ô, có hai ô nằm cạnh nhau: danh sách chỉ ở lại khi hai ô đó còn đủ chỗ cho hàng phím terminal, tính theo cách các ô thật sự nằm.
+for (const [width, height, stays] of [[932, 696, true], [816, 609, false], [832, 750, false], [970, 875, true]]) {
+   for (const count of [3, 4]) {
+      const narrowest = Math.min(...boxesOf(count, { width: width - listWidth({ width, height }) - 2 * PAD, height: height - 100 }, EVEN).map((box) => box.width));
+      assert.equal(hasBeside({ width, height }, tiles, count), stays, `${width}, ${count} tiles`);
+      assert.equal(narrowest >= LEAST_TILE, stays, `${width}: ${narrowest} each`);
+   }
+}
+assert.deepEqual([[816, 609], [932, 696], [1024, 768], [820, 1180]].map(([width, height]) => listWidth({ width, height })), [340, 340, 360, 360]);
+for (const size of [{ width: 416, height: 657 }, { width: 475, height: 751 }]) assert.equal(isTablet(size), false, 'the outer screen is a phone');
+assert.equal(isTablet({ width: 725, height: 542 }) && !hasBeside({ width: 725, height: 542 }, tiles, 1), true, 'with everything drawn larger the list has no room beside');
+// Part of an iPad on its side, as wide but higher, and one that is wider: as before. VI: Một phần của iPad nằm ngang, rộng bằng nhưng cao hơn, và máy rộng hơn: như trước.
+assert.deepEqual([[795, 834], [748, 744], [981, 1024], [1024, 768]].map(([width, height]) => hasBeside({ width, height }, withList, 4)), [false, false, true, true]);
 
 // The tiles and the gaps fill the room exactly and never lie over one another, however many and whichever way.
 // VI: Các ô và khe hở lấp vừa khít chỗ và không bao giờ đè lên nhau, dù bao nhiêu ô và theo chiều nào.

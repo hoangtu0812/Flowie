@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BESIDE_FROM, fills, listIn } from './board';
+import { BESIDE_FROM, fills, listIn, listWidth } from './board';
 import { Commit, Diff, Git } from './changes';
 import { useDesks, useSpot } from './desks';
 import { FilesScreen } from './files';
@@ -196,6 +196,13 @@ function Screens({ stack, left, width, shown, active }: { stack: Route[]; left: 
       const kept = new Set([...stack, ...(leaving ? [leaving.route] : [])].map(keyOf));
       for (const key of moves.keys()) if (!kept.has(key)) moves.delete(key);
    }, [stack, leaving, list]);
+   // A swipe may choose another tile, and leaves this one's page where the finger had it. VI: Cú vuốt có thể chọn ô khác, để lại trang của ô này ở chỗ ngón tay đã kéo tới.
+   useEffect(() => {
+      if (active) return;
+      dragged.current = 0;
+      setSwiping(false);
+      movesOf(top).side.setValue(0);
+   }, [active]);
    const now = useRef({ stack, width, left, spot, tablet, list });
    now.current = { stack, width, left, spot, tablet, list };
    const [pan] = useState(() => {
@@ -355,7 +362,7 @@ function Shell() {
    const isHome = root.name === 'home';
    const known = useDesks(isHome ? root.hostId : '');
    const wide = useListed() && isHome;
-   const left = wide ? BESIDE + insets.left : 0;
+   const left = wide ? listWidth(window) + insets.left : 0;
    // The first desk is the one on the computer's screen; what is open already goes there with its own. VI: Bàn đầu tiên là bàn đang hiện trên máy tính; thứ đang mở sẵn thì đi cùng bàn của nó.
    useEffect(() => {
       if (tablet && isHome && !desk && known.length) startDesk(root.hostId, (known.find(({ shown }) => shown) ?? known[0]).id);

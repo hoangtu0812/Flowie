@@ -13,8 +13,10 @@
 // VI: Ô bên dưới là chỗ gõ duy nhất: chữ được gửi khi Enter, hoặc từng chữ ngay khi bật Trực tiếp (DTD-2140).
 import * as Clipboard from 'expo-clipboard';
 import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { PanResponder, PixelRatio, Platform, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
+import { PanResponder, PixelRatio, Platform, ScrollView, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
+import { LEAST_TILE } from './board';
+import { useRemade } from './remade';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
 import { follow, press, retyped, typedChar, type Held } from './keys';
@@ -230,6 +232,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    // On its side the computer's columns are all in view, whatever size the letters have upright; larger letters are for this visit only.
    // VI: Khi nằm ngang thì thấy đủ số cột của máy tính, bất kể cỡ chữ khi dựng đứng; chữ to hơn chỉ có tác dụng trong lần xem này.
    const side = useSide();
+   const [across, setAcross] = useState(0);
    const whole = asComputer && side;
    const [bigger, setBigger] = useState(0);
    const widen = () => run(`window.whole(${whole}, ${bigger})`);
@@ -238,13 +241,15 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       if (whole) setRoom(undefined);
    }, [whole, bigger]);
    const [app, setApp] = useState(false);
-   const [text, setText] = useState('');
    const [more, setMore] = useState(false);
    const box = useRef<ComponentRef<typeof PlainInput>>(null);
    const atOnce = useStore((state) => state.settings.terminalLive);
    const live = atOnce || bare;
    // What the box last held, which two quick changes may both need before the next drawing. VI: Nội dung gần nhất của ô; hai thay đổi nhanh liền nhau có thể cùng cần nó trước lần vẽ sau.
-   const was = useRef('');
+   // Words not sent yet outlive the making anew of a screen that folds; those sent at once do not come back. VI: Chữ chưa gửi còn nguyên khi màn hình được tạo lại lúc gập máy; chữ đã gửi ngay thì không hiện lại.
+   const kept: string = useRemade(`terminal:${hostId}:${ptyId}`, () => (live ? undefined : was.current)) ?? '';
+   const was = useRef(kept);
+   const [text, setText] = useState(kept);
    const fill = (words: string) => setText((was.current = words));
 
    const later = (script: string) => void (ready.current ? run(script) : waiting.current.push(script));
@@ -409,7 +414,10 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       if (next.send && open) typed(next.send);
    };
    // What waits in the box as a keyboard is connected goes along, as with Live. VI: Chữ đang chờ trong ô lúc bàn phím được nối thì gửi theo, như khi bật Trực tiếp.
+   const wasBare = useRef(false);
    useEffect(() => {
+      if (bare === wasBare.current) return;
+      wasBare.current = bare;
       if (bare && !atOnce && was.current) typed(was.current);
       fill('');
    }, [bare]);
@@ -418,8 +426,23 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    const keyOf = ([label, key, name, more, up]: (typeof KEYS)[number]) => (
       <Key key={label} label={label} name={name} disabled={!open} slide={up && { ...up, send: () => row(up.key) }} onPress={() => row(key, more)} onLongPress={key === 'Up' ? () => setHistory(true) : undefined} />
    );
+   // In a narrow tile the keys move sideways under the finger, and this switch is among them, so the box has room for a command.
+   // VI: Ở ô hẹp, hàng phím trượt ngang theo ngón tay và nút này nằm trong đó, để ô nhập đủ chỗ cho một lệnh.
+   const tight = !side && across > 0 && across < LEAST_TILE;
+   const liveSwitch = (
+      <Pressable
+         accessibilityRole="switch"
+         accessibilityLabel={t('Send every letter at once')}
+         accessibilityState={{ checked: live, disabled: !open }}
+         disabled={!open}
+         onPress={switchLive}
+         style={{ minHeight: 44, paddingHorizontal: 10, borderRadius: 8, justifyContent: 'center', backgroundColor: live ? colors.primary : colors.subtle, opacity: open ? 1 : 0.5 }}
+      >
+         <Text maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '500', color: live ? colors.onPrimary : colors.text }}>{t('Live')}</Text>
+      </Pressable>
+   );
    return (
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} onLayout={({ nativeEvent }) => setAcross(nativeEvent.layout.width)}>
          <View style={{ flex: 1 }}>
             {settled && (
                <WebView
@@ -530,22 +553,18 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                {/* The same views either way, so turning the phone keeps what is typed. VI: Dù chiều nào cũng cùng các view, nên xoay máy vẫn giữ chữ đang gõ. */}
                <View style={{ flexDirection: side ? 'row' : 'column' }}>
                <View style={{ width: side ? '52%' : undefined, flexDirection: 'row', gap: 4, padding: 4 }}>
-                  {KEYS.map(keyOf)}
+                  {tight ? (
+                     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" style={{ flexGrow: 4, flexBasis: 0 }} contentContainerStyle={{ gap: 4 }}>
+                        <View style={{ flexDirection: 'row', gap: 4, width: KEYS.length * 44 }}>{KEYS.map(keyOf)}</View>
+                        {liveSwitch}
+                     </ScrollView>
+                  ) : KEYS.map(keyOf)}
                   <Key icon="Image" name={w('Send images')} disabled={!open} onPress={() => setChoosing(canSendImages(hostId, ptyId))} />
                   {/* Lit while Ctrl or Alt is down too, as they are behind it. VI: Cũng sáng khi Ctrl hoặc Alt đang giữ, vì chúng nằm sau nút này. */}
                   <Key label="⋯" name={w('More keys')} on={more || !!held.ctrl || !!held.alt} onPress={() => setMore(!more)} />
                </View>
                <View style={side ? { flex: 1, flexDirection: 'row', gap: 4, padding: 4, paddingLeft: 0 } : { flexDirection: 'row', gap: 8, paddingHorizontal: 8, paddingBottom: 8 }}>
-               <Pressable
-                  accessibilityRole="switch"
-                  accessibilityLabel={t('Send every letter at once')}
-                  accessibilityState={{ checked: live, disabled: !open }}
-                  disabled={!open}
-                  onPress={switchLive}
-                  style={{ minHeight: 44, paddingHorizontal: 10, borderRadius: 8, justifyContent: 'center', backgroundColor: live ? colors.primary : colors.subtle, opacity: open ? 1 : 0.5 }}
-               >
-                  <Text maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '500', color: live ? colors.onPrimary : colors.text }}>{t('Live')}</Text>
-               </Pressable>
+               {!tight && liveSwitch}
                <TextInput
                   key={bare ? 'bare' : 'box'}
                   ref={box}

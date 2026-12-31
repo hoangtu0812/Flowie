@@ -23,7 +23,24 @@ const MOST_KEPT = 30;
 // A phone on its side is wide enough but too low; a tablet keeps about 550 beside its system bars.
 // VI: Điện thoại nằm ngang đủ rộng nhưng quá thấp; máy tính bảng vẫn còn chừng 550 sau khi trừ các thanh hệ thống.
 export const isTablet = ({ width, height }: { width: number; height: number }) => width >= 600 && height >= 540;
-export const hasBeside = (size: { width: number; height: number }) => isTablet(size) && size.width >= 840;
+// A phone on its side, the smallest being 640 wide. Half of a folding phone's upright screen is less, and has no room for all of it in one row.
+// VI: Điện thoại nằm ngang, máy nhỏ nhất rộng 640. Nửa màn hình dựng dọc của điện thoại gập hẹp hơn thế, không đủ chỗ xếp mọi thứ trên một hàng.
+export const isSide = ({ width, height }: { width: number; height: number }) => width >= 640 && width > height && height < 540;
+// The inner screen of a phone that folds, on its side, is about 780 to 970 wide and less high; a tablet upright may be as wide, and keeps its drawer.
+// VI: Màn trong của điện thoại gập, khi nằm ngang, rộng chừng 780 tới 970 và thấp hơn thế; máy tính bảng dựng dọc có thể rộng bằng, và vẫn dùng ngăn kéo.
+const isBook = ({ width, height }: { width: number; height: number }) => width >= 780 && width < 1000 && width > height;
+// A tile less wide than this has no room for the keys of a terminal. VI: Ô hẹp hơn chừng này thì không đủ chỗ cho hàng phím của terminal.
+export const LEAST_TILE = 270;
+// Around the tiles, on each side. VI: Khoảng trống hai bên các ô.
+export const PAD = 8;
+// Whether the first screen stands beside the tiles. On that inner screen it makes way for a page with a list of its own, and for three tiles or
+// more, of which two lie side by side, when it would leave those too narrow.
+// VI: Màn đầu tiên có đứng cạnh các ô không. Ở màn trong đó, nó nhường chỗ cho trang có danh sách riêng, và khi chia từ ba ô, có hai ô nằm cạnh
+// VI: nhau, mà nó sẽ làm hai ô đó quá hẹp.
+export const hasBeside = (size: { width: number; height: number }, stack: Route[], tiles: number) =>
+   isTablet(size) && (isBook(size) ? listIn(stack) < 0 && (tiles < 3 || (size.width - listWidth(size) - 2 * PAD - GAP) / 2 >= LEAST_TILE) : size.width >= 840);
+// How wide it is there: a little less where the tiles have little room. VI: Chiều rộng của nó ở đó: hẹp hơn một chút khi các ô có ít chỗ.
+export const listWidth = (size: { width: number; height: number }) => (isBook(size) ? 340 : 360);
 
 type Room = { width: number; height: number };
 const upright = ({ width, height }: Room) => height > width;
