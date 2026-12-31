@@ -439,10 +439,10 @@ async function turn(prompt) {
       }
       await say(`Approve: ${out.trim()}`);
    } else if (/^start a held worker/.test(prompt)) {
-      // `start a held worker [in a child] [named <name>]`. VI: `start a held worker [in a child] [named <tên>]`.
+      // `start a held worker [in a child] [named <name>] [with codex]`. VI: `start a held worker [in a child] [named <tên>] [with codex]`.
       const child = /in a child/.test(prompt);
       const name = prompt.match(/named (\S+)/)?.[1] ?? (child ? 'held-child' : 'held-part');
-      flowie('worker', 'start', '--agent', 'claude', '--name', name, '--worktree', child ? 'new-child' : 'current', '--task', 'hold for approval', '--json');
+      flowie('worker', 'start', '--agent', /with codex/.test(prompt) ? 'codex' : 'claude', '--name', name, '--worktree', child ? 'new-child' : 'current', '--task', 'hold for approval', '--json');
       await say(`Held ${name} started.`);
    } else if (/^remove the worktree of /.test(prompt)) {
       // The coordinator removes the worktree of one of its workers. VI: Coordinator xoá worktree của một worker của nó.

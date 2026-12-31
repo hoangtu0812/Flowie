@@ -9,9 +9,9 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { CodexEngine } = require('../dist/ai/chat-codex.js');
+const { CodexEngine, codexPolicy } = require('../dist/ai/chat-codex.js');
 
-function ask(questions) {
+function ask(questions, method = 'item/tool/requestUserInput', params = { questions }) {
    const added = [];
    const settled = [];
    const replies = [];
@@ -22,9 +22,9 @@ function ask(questions) {
       find: () => undefined,
    };
    const engine = new CodexEngine(room);
-   engine.connection = { reply: (rpcId, result) => replies.push([rpcId, result]) };
-   engine.request(7, 'item/tool/requestUserInput', { questions });
-   return { engine, id: added[0].id, record: added[0], settled, replies };
+   engine.connection = { reply: (rpcId, result) => replies.push([rpcId, result]), refuse: (rpcId) => replies.push([rpcId, 'refused']) };
+   engine.request(7, method, params);
+   return { engine, id: added[0]?.id, record: added[0], settled, replies };
 }
 
 const questions = [
@@ -60,4 +60,32 @@ test('the answers never reach the chat records, and Skip sends none', () => {
    const skipped = ask(questions);
    skipped.engine.answer(skipped.id, { decision: 'deny' });
    assert.deepEqual(skipped.replies, [[7, { answers: {} }]]);
+});
+
+// DTD-2406: left out, some versions of Codex answer their own requests. VI: DTD-2406: không gửi thì có bản Codex tự trả lời yêu cầu của mình.
+test('every mode that asks says the person answers, and Full access asks nobody', () => {
+   const who = (mode) => codexPolicy(mode, '/work').approvalsReviewer;
+   assert.deepEqual(['default', 'acceptEdits', 'plan'].map(who), ['user', 'user', 'user']);
+   assert.deepEqual([codexPolicy('bypassPermissions', '/work').approvalPolicy, who('bypassPermissions')], ['never', undefined]);
+});
+
+test('leave to call an MCP tool is asked of the person, and the answer goes back the way Codex takes it', async () => {
+   const elicit = (_meta) => ask([], 'mcpServer/elicitation/request', { serverName: 'files', mode: 'form', message: 'Allow the files MCP server to run tool "save"?', requestedSchema: { type: 'object', properties: {} }, _meta });
+   const save = { codex_approval_kind: 'mcp_tool_call', tool_name: 'save', tool_params: { path: 'a.txt' } };
+   const { record } = elicit(save);
+   assert.deepEqual([record.toolName, record.input, record.description, record.state], ['mcp__files__save', { path: 'a.txt' }, 'Allow the files MCP server to run tool "save"?', 'pending']);
+   const said = (decision) => {
+      const { engine, id, replies } = elicit(save);
+      engine.answer(id, { decision });
+      return replies;
+   };
+   assert.deepEqual(said('allow'), [[7, { action: 'accept', content: null, _meta: null }]]);
+   assert.deepEqual(said('allow-session'), [[7, { action: 'accept', content: null, _meta: { persist: 'session' } }]]);
+   assert.deepEqual(said('deny'), [[7, { action: 'decline', content: null, _meta: null }]]);
+   const stopped = elicit(save);
+   stopped.engine.room.cancel = () => {};
+   await stopped.engine.stop();
+   assert.deepEqual(stopped.replies, [[7, { action: 'cancel', content: null, _meta: null }]]);
+   // A form of the server's own has no place in the chat. VI: Biểu mẫu của riêng server không có chỗ trong chat.
+   assert.deepEqual(elicit(null).replies, [[7, 'refused']]);
 });

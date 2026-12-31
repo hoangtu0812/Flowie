@@ -40,6 +40,12 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: khi thư mục của một worktree đã bị xoá ngoài app, chat và terminal ở đó báo rõ thay vì mở agent ở thư mục không còn. Chat và những gì terminal hiện lần cuối vẫn đọc được. (DTD-2400)
 - Flowie Desktop: a worker opened the moment it appears comes beside the chat that gave it work, and what was in the tile in front keeps its place. (DTD-2400)
   VI: Flowie Desktop: worker được mở ngay lúc vừa xuất hiện sẽ nằm cạnh chat đã giao việc cho nó, và thứ đang ở ô phía trước giữ nguyên chỗ. (DTD-2400)
+## [0.48.1] — 2026-12-31 17:58 +07
+
+### Security
+
+- Flowie Desktop: a Codex chat asks you again before it goes beyond its folder. With some versions of Codex, among them 0.180.0, a chat on "Auto" let Codex approve such requests by itself; now every request comes to you on Ask for approval, Auto and Plan mode, in chats, workers and the steps of a flow. Codex may ask more often than before, and a Codex worker that needs leave waits under Needs you. Full access still asks nothing. Codex also asks you before it uses a tool of an MCP server that needs leave; such a request used to be refused without a word. Needs the new Flowie Desktop; nothing changes on the server. (DTD-2406, #784, 6c759922)
+  VI: Flowie Desktop: chat Codex hỏi lại bạn trước khi làm gì ngoài thư mục của nó. Với vài bản Codex, trong đó có 0.180.0, chat ở mức "Auto" để Codex tự duyệt những yêu cầu đó; nay mọi yêu cầu đều tới bạn ở các mức Ask for approval, Auto và Plan mode, trong chat, worker và các bước quy trình. Codex có thể hỏi nhiều hơn trước, và worker Codex cần quyền sẽ chờ ở "Cần bạn". Full access vẫn không hỏi gì. Codex cũng hỏi bạn trước khi dùng công cụ của MCP server cần được cho phép; trước đây yêu cầu này bị từ chối mà không báo. Cần bản Flowie Desktop mới; máy chủ không đổi gì.
 
 ## [0.48.0] — 2026-12-31 14:26 +07
 
