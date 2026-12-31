@@ -123,6 +123,7 @@ try {
    await ended;
    stopDaemon(profile);
    await until('the daemon to end', () => { try { process.kill(pid, 0); return false; } catch { return true; } });
+   await rm(join(profile, 'daemon.json'), { force: true });
    for (const id of old) {
       const file = join(profile, 'ai-chats', `${id}.json`);
       const text = await readFile(file, 'utf8');
