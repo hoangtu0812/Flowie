@@ -437,6 +437,22 @@ test('a worktree being removed ends only the working workers in it', async () =>
    assert.deepEqual(closed, [one.chatId]);
 });
 
+test('a worker whose chat went to another worktree ends with that one, not with the one it left', async () => {
+   const { run, closed } = setup();
+   await run.run('worker.start', { task: 'one' }, { chatId: 'lead' });
+   const [one] = run.workers();
+   one.status = 'settled';
+   const old = one.worktreeId;
+   run.placed(one.chatId, 'r::/new home');
+   run.endWorktree(old);
+   run.forgetWorktree(old);
+   assert.deepEqual([one.status, closed], ['settled', []]);
+   run.endWorktree('r::/new home');
+   assert.deepEqual([one.status, closed], ['ended', [one.chatId]]);
+   run.forgetWorktree('r::/new home');
+   assert.equal(one.status, 'destroyed');
+});
+
 test('a worker tab closed by hand ends the worker, and mail opens it again', async () => {
    const { run, open, notified, emitted } = setup();
    const { worker } = await run.run('worker.start', { task: 'waits' }, { chatId: 'lead' });

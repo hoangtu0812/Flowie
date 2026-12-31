@@ -1,38 +1,50 @@
-// The list on the left (DTD-2109), after the approved plan: what needs the person, the shared
-// desk and each worktree with its open tabs, then the projects with the worktrees nothing is open in. Pinned it stands
-// beside the tiles; otherwise it is a drawer over them. The order is the one the person chose and never follows what the
-// agents do, and what needs the person has a place of its own above it, so nothing moves under the pointer.
-// VI: Danh sách bên trái (DTD-2109), theo kế hoạch đã chọn: việc cần người dùng, Bàn chung
-// VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
-// VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
-// VI: ở phía trên, nên không gì tự dời dưới con trỏ.
-import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, MessagesSquare, Pencil, Pin, Plus, Smartphone, Workflow, X } from 'lucide-react';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+// The list on the left (DTD-2109, by project since DTD-2401), after the approved mockups: what needs the person, what they look for, the
+// shared desk, then each project with its chats and terminals, whatever branch those work on. Pinned it stands beside the tiles; otherwise
+// it is a drawer over them. The order never follows what the agents do, and what needs the person has a place of its own above it, so
+// nothing moves under the pointer.
+// VI: Danh sách bên trái (DTD-2109, theo dự án từ DTD-2401), theo các bản mẫu đã duyệt: việc cần người dùng, ô lọc, Bàn chung, rồi từng dự án
+// VI: với các chat và terminal của nó, dù chúng làm ở nhánh nào. Được ghim thì đứng cạnh các ô, không thì là ngăn kéo nổi trên các ô. Thứ tự
+// VI: không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng ở phía trên, nên không gì tự dời dưới con trỏ.
+import { Bell, CalendarClock, CheckCheck, ChevronRight, Folder, FolderPlus, GitBranch, GitMerge, ListFilter, MessagesSquare, Pencil, Pin, Plus, Smartphone, SquareKanban, TriangleAlert, Users, Workflow, X } from 'lucide-react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
-import { cleanTitle, DESK, SETUP, type RepoListing, type Tab, type Worktree } from '../ai/types';
+import { cleanTitle, DESK, SETUP, type Tab } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
 import { took } from './chat/activity';
-import { goTo, useDeskStates, useStates } from './Desks';
+import { labelOf } from './branch-label';
+import { goTo, useDeskStates, useTabState } from './Desks';
 import { Doing } from './Doing';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
 import { MAC } from './keys';
+import { useFinished } from './finished';
+import { crowded, matches, setFilter, useFilter } from './list-filter';
 import { glide, move } from './motion';
-import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
-import { isAway, tabsByDesk } from './desk-of';
-import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, toggleFolded, togglePin, useApp, useSay, worktreeById } from './store';
-import { RENAME, RenameBox, TabIcon, useTabName } from './Tile';
+import { chatIn } from './NewChat';
+import { projectsOf, type Project } from './project-desks';
+import { addProject, ProjectMenu, SharedMenu } from './Sidebar';
+import { deskFor, isAway, tabsByDesk } from './desk-of';
+import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, SLIM, toggleFolded, togglePin, useApp, useSay, worktreeById } from './store';
+import { RENAME, RenameBox, TabIcon, tabTitle, useTabName } from './Tile';
+import { useTabTasks } from './task-hands';
+import { useTasks } from './tasks';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
-import { SETUP_WORDS, stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
+import { SETUP_WORDS, stuckOn, waitsFor, waitsUnder, workerState, type nestedTabs } from './worker-tree';
 import { useFlowAsks } from './flows';
 import { usePeople } from './people';
 import { useNest, useReports, useWorkers } from './workers';
 
 const NO_TABS: Tab[] = [];
-// The tabs of workers, under the tab that gave them work. VI: Tab của các worker, nằm dưới tab đã giao việc cho chúng.
-const Nest = createContext<ReturnType<typeof nestedTabs>>({ under: new Map(), nested: new Set() });
+// What every row has to know, worked out once for the whole list. `hits`: the tabs that match what is looked for, when something is.
+// VI: Những gì mọi dòng cần biết, tính một lần cho cả danh sách. `hits`: các tab khớp với thứ đang tìm, khi có tìm.
+type Facts = ReturnType<typeof nestedTabs> & { crowded: Set<string>; tasks: Record<string, string[]>; hits?: Set<string> };
+const Facts = createContext<Facts>({ under: new Map(), nested: new Set(), crowded: new Set(), tasks: {} });
+// Whether a tab or a worker under it, however deep, matches. VI: Một tab, hoặc worker nằm dưới nó dù sâu bao nhiêu, có khớp không.
+const hit = ({ hits, under }: Facts, id: string): boolean => !hits || hits.has(id) || !!under.get(id)?.some(({ tab }) => hit({ hits, under } as Facts, tab.id));
 const ROW = 'relative flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px]';
+const SUB = `${ROW} text-[12.5px]! text-muted-foreground hover:bg-foreground/5 hover:text-foreground`;
+const CHEVRON = 'size-[13px] shrink-0 text-muted-foreground transition-transform duration-300 ease-out motion-reduce:transition-none';
 const ROW_BUTTON = 'absolute z-10 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5';
 
 export function PinButton({ side, pinned, floating }: { side: 'left' | 'right'; pinned: boolean; floating: boolean }) {
@@ -48,22 +60,24 @@ export function DeskList({ floating }: { floating: boolean }) {
    const say = useSay();
    const view = useApp((state) => state.view);
    const place = useApp(placeOf);
-   const listings = useApp((state) => state.listings);
+   const projects = useApp((state) => projectsOf(state.listings));
    const open = useApp(tabsByDesk);
-   const works = useApp((state) => state.tabsByWorktree);
-   const listing = useApp((state) => state.listing);
    const front = useApp((state) => state.tiles[placeOf(state)]?.active);
    const pinned = useApp((state) => state.columns.left.pinned);
    const needs = useNeeds();
-   const nest = useNest();
-   const folded = listing.folded.includes('projects');
-   const isOpen = ({ id }: Worktree) => id === place || !!open[id]?.length || !!works[id]?.length;
+   const facts = useFacts();
+   const looking = !!facts.hits;
+   const [showIdle, setShowIdle] = useState(false);
+   // Folded away beside those in use, not when there is nothing else to see. VI: Chỉ gấp lại khi đứng cạnh các dự án đang dùng, không gấp khi chẳng còn gì khác để xem.
+   const unused = projects.filter(({ id }) => id !== place && !open[id]?.length);
+   const idle = unused.length < projects.length ? unused : [];
    const box = useRef<HTMLElement>(null);
    const list = useRef<HTMLDivElement>(null);
    const [pointed, setPointed] = useState(false);
    const usageInBar = useApp((state) => state.usageInBar);
    const layout = useApp((state) => state.layout);
    const pill = useRef(new Map<string, { x: number; y: number }>());
+   const glow = useFilter((state) => state.glow);
    useEffect(() => void (floating && move(box.current, [{ transform: 'translateX(-40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 420)), []);
    // Read from `pointerover`, not from React's enter: that one is lost when the pointer comes from something just taken away,
    // like the message box of an agent that starts to answer.
@@ -100,9 +114,9 @@ export function DeskList({ floating }: { floating: boolean }) {
    // front the desk's own line comes in sight.
    // VI: Chỉ dấu nền của dòng đang ở trước trượt đi; các dòng đứng yên. Khi ô ở trước để trống thì dòng của chính bàn đó được đưa vào tầm nhìn.
    useLayoutEffect(() => {
-      (list.current!.querySelector('[data-row-on]') ?? list.current!.querySelector('[aria-current]'))?.scrollIntoView({ block: 'nearest' });
+      (list.current!.querySelector('[data-glow]') ?? list.current!.querySelector('[data-row-on]') ?? list.current!.querySelector('[aria-current]'))?.scrollIntoView({ block: 'nearest' });
       pill.current = glide(list.current!, pill.current);
-   }, [front, place, view]);
+   }, [front, place, view, glow]);
    const unread = usePeople((state) => state.unread);
    // What waits on the person is told apart from messages by the colour. VI: Việc đang chờ người dùng khác tin nhắn ở màu.
    const page = (label: string, icon: ReactNode, name: 'activity' | 'automations' | 'mobile' | 'people', badge = 0) => (
@@ -116,30 +130,28 @@ export function DeskList({ floating }: { floating: boolean }) {
       // The gap beside it is for the edge of a tile that asks or gets what is typed, which lies outside the tile.
       // VI: Nằm trên các ô, vì khi vừa ghim các ô trượt ra từ bên dưới nó: nếu nằm đè lên, chúng sẽ nhận mất cú bấm vào một dòng.
       // VI: Khoảng hở bên cạnh dành cho viền của ô đang hỏi hoặc đang nhận chữ gõ, viền này nằm ngoài ô.
-      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col', layout !== 'dock' ? 'room' : floating ? 'glass' : 'surface', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : layout === 'dock' ? 'mr-2 w-[258px] overflow-clip rounded-xl border border-border' : 'mr-0.5 w-[266px]')}>
+      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col', layout !== 'dock' ? 'room' : floating ? 'glass' : 'surface', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : layout === 'dock' ? 'mr-2 w-[266px] overflow-clip rounded-xl border border-border' : 'mr-0.5 w-[266px]')}>
          {/* Room for the window's own buttons, which lie here on macOS. VI: Chỗ cho các nút cửa sổ, trên macOS chúng nằm ở đây. */}
          {layout === 'dock' && MAC && <div data-drag className="h-11 shrink-0" />}
-         <NeedsYou still={pointed} />
+         {!looking && <NeedsYou still={pointed} />}
+         <FilterBox found={facts.hits?.size} tasks={facts.tasks} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
-            <Nest.Provider value={nest}>
-            <Desk id={DESK} name={say({ vi: 'Bàn chung', en: 'Shared desk' })} />
-            {listings.flatMap(({ repo, worktrees }) =>
-               family(inOrder(worktrees, { ...listing, hideMain: false }))
-                  .filter(({ id }) => id === place || open[id]?.some((tab) => !nest.nested.has(tab.id)))
-                  .map((one) => <Desk key={one.id} id={one.id} worktree={one} project={repo.displayName} name={nameOf(one, repo.displayName)} />)
-            )}
-            </Nest.Provider>
-            <div className="mt-4 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
-               <Fold id="projects" folded={folded}>{say({ vi: 'Dự án', en: 'Projects' })}</Fold>
-               <ListingOptions />
-               <IconButton label={say({ vi: 'Thêm dự án', en: 'Add project' })} onClick={() => void addProject()}><FolderPlus /></IconButton>
-               <IconButton label={say({ vi: 'Tạo worktree (Ctrl N)', en: 'New worktree (Ctrl N)' })} onClick={() => useApp.setState({ create: { open: true } })}><Plus /></IconButton>
-            </div>
-            {!folded && listings.map((one) => <Rest key={one.repo.id} {...one} isOpen={isOpen} />)}
-            {!folded && !listings.length && (
-               <button type="button" onClick={() => void addProject()} className={cn(ROW, 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}>
+            <Facts.Provider value={facts}>
+               <Section id={DESK} />
+               {projects.filter((one) => !idle.includes(one)).map((one) => <Section key={one.id} id={one.id} project={one} />)}
+               {!looking && !!idle.length && (
+                  <button type="button" data-idle={idle.length} aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)} className={cn(SUB, 'mt-2.5')}>
+                     <Folder className="size-[15px] shrink-0" />
+                     <span className="min-w-0 flex-1 truncate">{say({ vi: `${idle.length} dự án không mở gì`, en: `${idle.length} project${idle.length === 1 ? '' : 's'} with nothing open` })}</span>
+                     <ChevronRight className={cn(CHEVRON, showIdle && 'rotate-90')} />
+                  </button>
+               )}
+               {!looking && showIdle && idle.map((one) => <Section key={one.id} id={one.id} project={one} />)}
+            </Facts.Provider>
+            {!looking && (
+               <button type="button" onClick={() => void addProject()} className={cn(SUB, 'mt-3')}>
                   <FolderPlus className="size-[15px] shrink-0" />
-                  {say({ vi: 'Thêm một dự án trên máy', en: 'Add a project from this computer' })}
+                  {projects.length ? say({ vi: 'Thêm dự án', en: 'Add project' }) : say({ vi: 'Thêm một dự án trên máy', en: 'Add a project from this computer' })}
                </button>
             )}
          </div>
@@ -157,21 +169,87 @@ export function DeskList({ floating }: { floating: boolean }) {
    );
 }
 
-// Each worktree followed by those made from it. VI: Mỗi worktree rồi tới những worktree tạo từ nó.
-function family(worktrees: Worktree[]): Worktree[] {
-   const known = new Set(worktrees.map(({ id }) => id));
-   const under = (parent?: string): Worktree[] =>
-      worktrees.filter(({ parentWorktreeId }) => (parent ? parentWorktreeId === parent : !parentWorktreeId || !known.has(parentWorktreeId))).flatMap((one) => [one, ...under(one.id)]);
-   // Two that name each other as the parent belong to no root; they still show. VI: Hai worktree nhận nhau làm cha thì không thuộc gốc nào; chúng vẫn hiện.
-   const all = under();
-   return [...all, ...worktrees.filter((one) => !all.includes(one))];
+// Everything the rows share. The names are read when something is looked for, not followed: a chat that renames itself meanwhile is found by
+// the next letter typed. VI: Mọi thứ các dòng dùng chung. Tên được đọc khi có tìm kiếm chứ không theo dõi: chat tự đổi tên giữa chừng thì được tìm
+// VI: thấy ở chữ gõ tiếp theo.
+function useFacts(): Facts {
+   const nest = useNest();
+   const tasks = useTabTasks();
+   const words = useFilter((state) => state.words);
+   const tabsByWorktree = useApp((state) => state.tabsByWorktree);
+   const listings = useApp((state) => state.listings);
+   const busy = useApp((state) =>
+      Object.values(state.tabsByWorktree).flat().filter(({ id, worktreeId, chatId, launchAgent }) => worktreeId !== DESK && (chatId || launchAgent) && ['working', 'waiting', 'blocked'].includes(state.agentStatus[`${id}:main`]?.state ?? '')).map(({ id }) => id).join()
+   );
+   return useMemo(() => {
+      const tabs = Object.values(tabsByWorktree).flat();
+      const atWork = new Set(busy.split(','));
+      const titles = new Map(Object.values(useTasks.getState().boards).flatMap((board) => board.tasks.map(({ identifier, title }) => [identifier, title])));
+      const found = words.trim() && tabs.filter((tab) => matches(words, { name: tabTitle(tab), label: labelOf(listings, tab.worktreeId), tasks: (tasks[tab.id] ?? []).map((id) => ({ id, title: titles.get(id) })) }));
+      return { ...nest, tasks, crowded: crowded(tabs.filter(({ id }) => atWork.has(id)), nest.under), hits: found ? new Set(found.map(({ id }) => id)) : undefined };
+   }, [nest, tasks, words, tabsByWorktree, listings, busy]);
 }
-// A main worktree is named after its folder, which is mostly the project's name again, so its branch says more.
-// VI: Worktree chính mang tên thư mục, phần lớn lại là tên dự án, nên nhánh của nó cho biết nhiều hơn.
-const nameOf = (one: Worktree, project: string) => one.displayName && one.displayName !== project ? one.displayName : (one.isMainWorktree && one.branch) || one.name;
 
-// A worktree on no branch shows its commit, in short. VI: Worktree không ở nhánh nào thì hiện commit của nó, dạng rút gọn.
-const Commit = ({ of }: { of?: Worktree }) => of && !of.branch && of.head ? <span data-commit className="shrink-0 font-mono text-2xs text-muted-foreground">{of.head.slice(0, 8)}</span> : null;
+// What the list is narrowed to. While the box has the keys it offers the branches and tasks that are open, so none has to be typed.
+// VI: Danh sách đang được lọc theo gì. Khi ô nhập đang nhận phím, nó đưa ra các nhánh và task đang mở để không phải gõ.
+function FilterBox({ found, tasks }: { found?: number; tasks: Record<string, string[]> }) {
+   const say = useSay();
+   const words = useFilter((state) => state.words);
+   const [inside, setInside] = useState(false);
+   // A press on a line below takes the focus first. The branches offered go only once it is let go: the list would otherwise move up under the
+   // pointer, and the press would land on nothing.
+   // VI: Bấm vào một dòng bên dưới thì ô lọc mất focus trước. Các nhánh gợi ý chỉ ẩn khi đã nhả chuột: nếu không, danh sách sẽ dời lên dưới con
+   // VI: trỏ và cú bấm rơi vào chỗ trống.
+   const leave = () => {
+      if (!document.querySelector(':active')) return setInside(false);
+      const done = new AbortController();
+      for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => (done.abort(), setTimeout(() => setInside(false))), { signal: done.signal });
+   };
+   const wanted = words.trim().toLowerCase();
+   const offered = useApp((state) => inside || wanted ? JSON.stringify([...new Set(Object.values(state.tabsByWorktree).flat().flatMap((tab) => {
+      const label = tab.chatId && labelOf(state.listings, tab.worktreeId);
+      return label && !label.main && !label.gone ? [label.branch] : [];
+   }))]) : '[]');
+   const ids = [...new Set(Object.values(tasks).flat())];
+   const chips = [...(JSON.parse(offered) as string[]).map((word) => ({ word, task: false })), ...ids.map((word) => ({ word, task: true }))].filter(({ word }) => word.toLowerCase().includes(wanted)).slice(0, 9);
+   return (
+      <div role="search" className="shrink-0 pt-2 pb-0.5" onFocus={() => setInside(true)} onBlur={({ currentTarget, relatedTarget }) => currentTarget.contains(relatedTarget as Node) || leave()}>
+         <div className="mx-2 mt-0.5 flex h-[30px] items-center gap-1.5 rounded-lg border border-border bg-background/60 pr-1 pl-[9px] focus-within:border-ring">
+            <ListFilter aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+               data-list-filter
+               value={words}
+               onChange={({ target }) => setFilter(target.value)}
+               onKeyDown={(event) => {
+                  if (event.key !== 'Escape' || !words) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setFilter('');
+               }}
+               placeholder={say({ vi: 'Lọc: nhánh, task, tên', en: 'Filter: branch, task, name' })}
+               aria-label={say({ vi: 'Lọc danh sách', en: 'Filter the list' })}
+               className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+            />
+            {words && <IconButton label={say({ vi: 'Bỏ lọc', en: 'Clear' })} className="size-6 [&_svg]:size-3.5" onClick={() => setFilter('')}><X /></IconButton>}
+         </div>
+         {(inside || wanted) && !!chips.length && (
+            // The press leaves the keys in the box. VI: Cú bấm để bàn phím ở lại ô nhập.
+            <div data-filter-chips className="mx-2 mt-1.5 flex flex-wrap gap-1" onMouseDown={(event) => event.preventDefault()}>
+               {chips.map(({ word, task }) => {
+                  const on = word.toLowerCase() === wanted;
+                  return (
+                     <button key={word} type="button" aria-pressed={on} onClick={() => setFilter(on ? '' : word)} className={cn('inline-flex h-[22px] max-w-full items-center gap-1 rounded-md border border-border px-[7px] text-xs [&_svg]:size-3 [&_svg]:shrink-0', on ? 'bg-foreground text-background' : 'text-foreground hover:bg-foreground/6')}>
+                        {task ? <SquareKanban /> : <GitBranch />}
+                        <span className="min-w-0 truncate">{word}</span>
+                     </button>
+                  );
+               })}
+            </div>
+         )}
+         {found !== undefined && <p role="status" data-found={found} className="mx-2.5 mt-1.5 mb-0 text-xs text-muted-foreground">{say({ vi: `${found} mục khớp, gồm cả chat đã xong`, en: `${found} match${found === 1 ? 'es' : ''}, finished ones too` })}</p>}
+      </div>
+   );
+}
 
 const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 flex h-7 items-center px-2.5 text-xs text-muted-foreground">{children}</div>;
 
@@ -195,7 +273,10 @@ function NeedsYou({ still }: { still: boolean }) {
       observer.observe(inner.current!);
       return () => observer.disconnect();
    }, []);
-   const row = (key: string, icon: ReactNode, name: string, chip: string, act: () => void, more?: string) => (
+   // Which project it is in: the branch does not matter for an answer. VI: Nó thuộc dự án nào: để trả lời thì không cần biết nhánh.
+   const projects = useApp((state) => projectsOf(state.listings));
+   const project = (worktreeId: string) => projects.find(({ id }) => id === deskFor(useApp.getState(), worktreeId))?.name;
+   const row = (key: string, icon: ReactNode, name: string, chip: string, act: () => void, more?: string, of?: string) => (
       <button
          key={key}
          type="button"
@@ -208,7 +289,7 @@ function NeedsYou({ still }: { still: boolean }) {
          className={cn(ROW, 'mb-0.5 bg-agent-question/9 hover:bg-agent-question/15')}
       >
          {icon}
-         <span className="min-w-0 flex-1 truncate">{name}</span>
+         <span className="min-w-0 flex-1 truncate">{name}{of && <span className="text-xs text-muted-foreground"> {of}</span>}</span>
          {/* Darker than the mark's own colour: small text needs more contrast on this tint. VI: Đậm hơn màu của dấu: chữ nhỏ trên nền này cần tương phản cao hơn. */}
          <span className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{chip}</span>
       </button>
@@ -216,7 +297,7 @@ function NeedsYou({ still }: { still: boolean }) {
    const shown = (!!todo.length || !!reports.length || !!asks.length) && (
       <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="px-2">
          <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
-         {asks.map(({ run, ask, open }) => row(`flow:${ask.id}`, <Workflow className="size-4 shrink-0 text-hot" />, run.task.identifier ? `${run.task.identifier} · ${say(ask.title)}` : say(ask.title), ask.why === 'gate' || ask.why === 'start' ? say({ vi: 'chờ duyệt', en: 'to approve' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, run.task.title))}
+         {asks.map(({ run, ask, open }) => row(`flow:${ask.id}`, <Workflow className="size-4 shrink-0 text-hot" />, run.task.identifier ? `${run.task.identifier} · ${say(ask.title)}` : say(ask.title), ask.why === 'gate' || ask.why === 'start' ? say({ vi: 'chờ duyệt', en: 'to approve' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, run.task.title, project(run.desk)))}
          {todo.map((status) =>
             row(
                status.paneKey,
@@ -224,10 +305,11 @@ function NeedsYou({ still }: { still: boolean }) {
                tabs[status.worktreeId]?.find(({ id }) => id === status.tabId)?.customLabel || cleanTitle(status.title) || (status.agent ? AGENT_NAMES[status.agent] : 'Agent'),
                status.state === 'blocked' ? say({ vi: 'chờ duyệt', en: 'to approve' }) : say({ vi: 'hỏi bạn', en: 'asks you' }),
                () => openStatus(status.worktreeId, status.tabId),
-               status.detail
+               status.detail,
+               project(status.worktreeId)
             )
          )}
-         {reports.map(({ worker, said, words, open }) => row(`report:${worker.id}`, <AgentLogo agent={worker.agent} />, worker.name, said.type === 'question' ? say({ vi: 'hỏi bạn', en: 'asks you' }) : said.type === 'done' ? say({ vi: 'đã báo xong', en: 'reported' }) : say({ vi: 'có tin', en: 'has news' }), open, words))}
+         {reports.map(({ worker, said, words, open }) => row(`report:${worker.id}`, <AgentLogo agent={worker.agent} />, worker.name, said.type === 'question' ? say({ vi: 'hỏi bạn', en: 'asks you' }) : said.type === 'done' ? say({ vi: 'đã báo xong', en: 'reported' }) : say({ vi: 'có tin', en: 'has news' }), open, words, project(worker.worktreeId)))}
       </section>
    );
    return (
@@ -237,63 +319,95 @@ function NeedsYou({ still }: { still: boolean }) {
    );
 }
 
-// A desk's line and its open tabs. VI: Dòng của một bàn và các tab đang mở ở đó.
-function Desk({ id, name, project, worktree }: { id: string; name: string; project?: string; worktree?: Worktree }) {
+// A desk's line and its open tabs: a project, or the shared desk. The arrow folds it and the name goes there; they are two buttons, since a
+// project with nothing open can only be reached from here where the top bar leaves the desks to this list.
+// VI: Dòng của một bàn và các tab đang mở ở đó: một dự án, hoặc Bàn chung. Mũi tên để thu gọn, còn tên thì đi tới đó; đây là hai nút, vì khi
+// VI: thanh trên nhường các bàn cho danh sách này thì dự án chưa mở gì chỉ tới được từ đây.
+const Section = memo(function Section({ id, project }: { id: string; project?: Project }) {
    const say = useSay();
+   const facts = useContext(Facts);
    const tabs = useApp((state) => tabsByDesk(state)[id]) ?? NO_TABS;
    const here = useApp((state) => state.view === 'workspace' && placeOf(state) === id);
-   const { nested } = useContext(Nest);
-   const state = useDeskStates()(id);
-   const side = useApp((state) => state.layout === 'side');
-   const go = () => {
-      goTo(id);
-      closeDrawer();
-   };
+   const shut = useApp((state) => state.listing.folded.includes(id)) && !facts.hits;
+   const done = useFinished((state) => state.ids);
+   const [showDone, setShowDone] = useState(false);
+   const mergedCount = useApp((state) => (project ? project.repos.flatMap(({ worktrees }) => worktrees).filter((one) => state.merged.includes(one.id)).length : 0));
+   const name = project?.name ?? say({ vi: 'Bàn chung', en: 'Shared desk' });
+   const all = tabs.filter((tab) => !facts.nested.has(tab.id) && hit(facts, tab.id));
+   const old = facts.hits ? [] : all.filter((tab) => done.has(tab.id));
+   if (facts.hits && !all.length) return null;
+   const row = (tab: Tab) => <TabRow key={tab.id} tab={tab} />;
    return (
-      <section data-desk-section={id} aria-label={project ? `${project} · ${name}` : name}>
-         <div className={cn('group/desk flex items-center gap-1 rounded-lg pr-0.5 pl-2.5', side ? 'mt-2 h-8 text-[12.5px]' : 'mt-3 h-7 text-xs')}>
-            <button type="button" aria-current={here || undefined} onClick={go} title={worktree && [worktree.branch, worktree.path].filter(Boolean).join('\n')} className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 text-left hover:text-foreground', here ? 'text-foreground' : 'text-muted-foreground')}>
-               {worktree?.parentWorktreeId && <GitFork aria-label={say({ vi: 'Worktree con', en: 'Child worktree' })} className="size-3 shrink-0" />}
-               {side ? (
-                  <>
-                     {worktree ? <FolderGit2 className="size-[15px] shrink-0" /> : <LayoutGrid className="size-[15px] shrink-0" />}
-                     <span className="shrink-0 font-medium text-foreground">{project ?? name}</span>
-                     {project && <span data-desk-branch className="min-w-0 truncate text-muted-foreground">{worktree?.displayName && worktree.displayName !== project ? worktree.displayName : worktree?.branch || name}</span>}
-                  </>
-               ) : (
-                  <span className="min-w-0 truncate">{project ? `${project} · ` : ''}<span className={cn(here && 'font-medium')}>{name}</span></span>
-               )}
-               <Commit of={worktree} />
-               {state && state !== 'working' && <StatusGlyph state={state} />}
+      <section data-desk-section={id} aria-label={name} className="mt-2.5">
+         <div className="group/desk flex h-[30px] items-center rounded-lg pr-0.5 pl-0">
+            <button
+               type="button"
+               data-fold={id}
+               aria-expanded={!shut}
+               aria-label={shut ? say({ vi: `Mở ${name}`, en: `Unfold ${name}` }) : say({ vi: `Thu gọn ${name}`, en: `Fold ${name}` })}
+               title={shut ? say({ vi: 'Mở phần bên dưới', en: 'Unfold what is under it' }) : say({ vi: 'Thu gọn phần bên dưới', en: 'Fold what is under it' })}
+               onClick={() => toggleFolded(id)}
+               className="flex h-full w-6 shrink-0 items-center rounded-lg pl-1 hover:[&>svg]:text-foreground"
+            >
+               <ChevronRight className={cn(CHEVRON, !shut && 'rotate-90')} />
             </button>
-            {worktree && <PullBadge worktreeId={id} />}
-            {worktree && <Merged worktreeId={id} />}
-            <span className="relative flex shrink-0 opacity-0 group-hover/desk:opacity-100 focus-within:opacity-100">
-               <IconButton
-                  label={say({ vi: `Mở thêm ở ${name}`, en: `Open something at ${name}` })}
-                  className="size-6"
-                  onClick={() => {
-                     go();
-                     useApp.setState({ palette: 'block' });
-                  }}
-               >
-                  <Plus />
-               </IconButton>
-               {(worktree || !!tabs.length) && <DeskMenu id={id} name={project ? `${project} · ${name}` : name} worktree={worktree} />}
+            <button
+               type="button"
+               data-go-desk={id}
+               aria-current={here || undefined}
+               title={say({ vi: `Tới bàn ${name}`, en: `Go to ${name}` })}
+               onClick={() => {
+                  goTo(id);
+                  closeDrawer();
+               }}
+               className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-semibold text-foreground"
+            >
+               <span className="min-w-0 truncate">{name}</span>
+               {project && project.repos.length > 1 && <span className="shrink-0 text-xs font-normal text-muted-foreground">{project.repos.length} {say({ vi: 'repo', en: 'repos' })}</span>}
+               {shut && <FoldedState id={id} />}
+            </button>
+            <span className="relative flex shrink-0 opacity-55 group-hover/desk:opacity-100 focus-within:opacity-100">
+               <IconButton label={say({ vi: `Chat mới ở ${name}`, en: `New chat in ${name}` })} className="size-6 [&_svg]:size-3.5" onClick={() => (chatIn(id), closeDrawer())}><Plus /></IconButton>
+               {project ? <ProjectMenu project={project} /> : <SharedMenu />}
             </span>
          </div>
-         {tabs.filter((tab) => !nested.has(tab.id)).map((tab) => <TabRow key={tab.id} tab={tab} />)}
+         {project?.repos.map(({ repo, error, errorVi }) => error && <p key={repo.id} className="m-0 px-2.5 pb-1 text-xs [overflow-wrap:anywhere] text-destructive select-text">{say({ vi: errorVi ?? error, en: error })}</p>)}
+         {!shut && all.filter((tab) => !old.includes(tab)).map(row)}
+         {!shut && !!old.length && (
+            <button type="button" data-finished={old.length} aria-expanded={showDone} onClick={() => setShowDone(!showDone)} className={SUB}>
+               <CheckCheck className="size-[15px] shrink-0" />
+               <span className="min-w-0 flex-1 truncate">{say({ vi: `${old.length} chat đã xong`, en: `${old.length} finished chat${old.length === 1 ? '' : 's'}` })}</span>
+               <ChevronRight className={cn(CHEVRON, showDone && 'rotate-90')} />
+            </button>
+         )}
+         {!shut && showDone && old.map(row)}
+         {!shut && !facts.hits && !!mergedCount && (
+            <button type="button" data-tidy={mergedCount} onClick={() => useApp.setState({ cleaning: id })} className={SUB}>
+               <GitMerge className="size-[15px] shrink-0" />
+               <span className="min-w-0 flex-1 truncate">{say({ vi: `${mergedCount} nhánh đã gộp`, en: `${mergedCount} merged branch${mergedCount === 1 ? '' : 'es'}` })}</span>
+               <span className="shrink-0 text-hot">{say({ vi: 'Dọn', en: 'Tidy' })}</span>
+            </button>
+         )}
       </section>
    );
+});
+
+// What a folded desk must still tell. VI: Điều mà một bàn đang thu gọn vẫn phải cho biết.
+function FoldedState({ id }: { id: string }) {
+   const state = useDeskStates()(id);
+   return state && state !== 'done' ? <StatusGlyph state={state} /> : null;
 }
 
 // A tab's line, then those of the workers it gave work to, wherever their worktree is; they fold away under it.
 // VI: Dòng của một tab, rồi tới dòng của các worker mà nó đã giao việc, dù worktree của chúng ở đâu; chúng thu gọn được dưới nó.
-function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
+const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const say = useSay();
    const on = useApp((state) => state.view === 'workspace' && state.tiles[placeOf(state)]?.active === tab.id);
-   const { under } = useContext(Nest);
+   const facts = useContext(Facts);
+   const { under } = facts;
    const kids = under.get(tab.id);
+   const label = useApp((state) => labelOf(state.listings, tab.worktreeId));
+   const glows = useFilter((state) => state.glow.includes(tab.id));
    // What was opened from a worker shown here says whose it is; the worker itself has its name. VI: Thứ mở từ một worker đang hiện ở đây thì ghi là của ai; chính worker thì đã có tên.
    const of = useApp((state) => (!depth && isAway(state, tab) ? worktreeById(tab.worktreeId)?.name : undefined));
    const workers = useWorkers((state) => state.workers);
@@ -305,8 +419,14 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const name = useTabName(tab);
    const whose = of && !name.includes(of) ? of : undefined;
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
-   const stateOf = useStates();
-   const state = folded && waitsUnder(tab.id, under, stateOf) ? 'waiting' : stateOf(tab);
+   const own = useTabState(tab);
+   const below = useApp((state) => folded && waitsUnder(tab.id, under, (one) => {
+      const live = state.agentStatus[`${one.id}:main`]?.state;
+      const worker = workers.find(({ chatId }) => chatId === one.chatId);
+      const now = worker ? workerState(worker, live, workers) : live;
+      return now === 'blocked' ? 'waiting' : now;
+   }));
+   const state = below ? 'waiting' : own;
    const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const [naming, setNaming] = useState(false);
    const line = useRef<HTMLDivElement>(null);
@@ -319,10 +439,25 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const side = useApp((state) => state.layout === 'side');
    const waiting = stuck ? say({ vi: 'Chưa bắt đầu được', en: 'Cannot start' }) : waits?.length ? `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.map((one) => (one === SETUP ? say(SETUP_WORDS) : one)).join(', ')}` : '';
    const now = Date.now();
-   const time = side ? '' : !status || waits?.length ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
+   const rest = useFinished((state) => (status ? undefined : state.rests[tab.chatId ?? '']));
+   const time = side || waits?.length ? '' : !status ? (rest ? shortTimeAgo(rest) : '') : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
+   const cutOff = status?.detail === CUT.en && <span className="min-w-0 truncate text-2xs text-destructive" title={say(CUT)}>{say(CUT).split(':')[0]}</span>;
+   const task = facts.tasks[tab.id]?.at(-1);
+   const near = facts.crowded.has(tab.id);
+   const Mark = label?.gone ? TriangleAlert : near ? Users : GitBranch;
+   // In a project a chat says on its second line where it works; anything else only when that is not the main folder.
+   // VI: Trong dự án, chat cho biết ở dòng thứ hai nó làm ở đâu; thứ khác chỉ nói khi đó không phải thư mục chính.
+   const two = !side && !!label && !!tab.chatId;
+   const place = label && (tab.chatId || tab.contentType === 'terminal' || !label.main) && (
+      <span data-branch={label.text} title={near ? say({ vi: `Một agent khác cũng đang làm ở ${label.text}`, en: `Another agent is at work on ${label.text} too` }) : label.text} className={cn('flex min-w-0 items-center gap-1.5 text-[11.5px] leading-4 [&_svg]:size-[11px] [&_svg]:shrink-0', near ? 'text-agent-question' : 'text-muted-foreground')}>
+         <Mark aria-hidden className={cn(label.gone && 'text-destructive')} />
+         <span className="min-w-0 truncate">{label.gone ? say({ vi: 'worktree không còn', en: 'worktree gone' }) : label.text}</span>
+         {task && !label.text.toLowerCase().includes(task.toLowerCase()) && <span className="shrink-0 text-muted-foreground">· {task}</span>}
+      </span>
+   );
    return (
       <>
-      <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, side && 'h-[50px]! rounded-[9px]!', on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
+      <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-glow={glows || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, 'pr-2', side && 'h-[50px]! rounded-[9px]!', two && 'h-[46px]!', glows && 'row-glow', on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
          {/* It slides over the rows, so it lets presses through: the second of a double click must reach its row. VI: Nó trượt trên các dòng nên cho cú bấm đi qua: cú thứ hai của bấm đúp phải tới được dòng của nó. */}
          {on && <span aria-hidden data-flip="row" className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
          <TabIcon tab={tab} />
@@ -339,7 +474,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
                type="button"
                data-row-open={!kids || undefined}
                aria-current={on || undefined}
-               title={say({ vi: `${name}\nBấm đúp hoặc F2 để đổi tên`, en: `${name}\nDouble-click or F2 to rename` })}
+               title={[name, working && status.detail, say({ vi: 'Bấm đúp hoặc F2 để đổi tên', en: 'Double-click or F2 to rename' })].filter(Boolean).join('\n')}
                onClick={(event) => {
                   // A press with the mouse may be the first of the two that rename it. VI: Cú bấm chuột có thể là cú đầu trong hai cú để đổi tên.
                   closeDrawer(event.detail > 0);
@@ -347,19 +482,20 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
                }}
                onDoubleClick={rename}
                onKeyDown={(event) => event.key === 'F2' && rename()}
-               className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', !kids && 'group-hover/row:pr-11', side ? 'flex-col justify-center' : 'items-center gap-2')}
+               className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', !kids && 'group-hover/row:pr-11', side || two ? 'flex-col justify-center' : 'items-center gap-1.5')}
             >
                <span className={cn('max-w-full shrink-0 truncate', side && 'font-medium')}>{name}</span>
-               {side && <span data-doing className="max-w-full truncate text-xs text-muted-foreground">{whose && `${whose} · `}{waiting || <Doing tab={tab} />}</span>}
-               {!side && whose && <span data-row-of className="min-w-0 truncate text-2xs text-muted-foreground">{whose}</span>}
-               {!side && working && status.detail && <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{status.detail}</span>}
-               {!side && waiting && <span className="min-w-0 truncate text-2xs text-muted-foreground">{waiting}</span>}
-               {!side && status?.detail === CUT.en && <span className="min-w-0 truncate text-2xs text-destructive" title={say(CUT)}>{say(CUT).split(':')[0]}</span>}
+               {side && <span data-doing className="flex max-w-full min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">{place}{place && '·'}{whose && !label ? `${whose} · ` : ''}<span className="min-w-0 flex-1 truncate">{waiting || <Doing tab={tab} />}</span></span>}
+               {two && <span className="flex max-w-full min-w-0 items-center gap-1.5">{place}{(waiting || (working && status.detail)) && <span className="min-w-0 truncate text-[11.5px] leading-4 text-muted-foreground">· {waiting || status!.detail}</span>}{cutOff}</span>}
+               {!side && !two && place}
+               {!side && !label && whose && <span data-row-of className="min-w-0 truncate text-2xs text-muted-foreground">{whose}</span>}
+               {!side && !two && waiting && <span className="min-w-0 truncate text-2xs text-muted-foreground">{waiting}</span>}
+               {!side && !two && cutOff}
             </button>
          )}
          {unsaved && <span role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />}
          {kids && (
-            <button type="button" data-workers-fold aria-expanded={!folded} aria-label={say({ vi: `${kids.length} worker của ${name}`, en: `${kids.length} worker${kids.length === 1 ? '' : 's'} of ${name}` })} onClick={() => toggleFolded(foldId)} className="relative z-10 inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-2xs tabular-nums text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
+            <button type="button" data-workers-fold aria-expanded={!folded || !!facts.hits} aria-label={say({ vi: `${kids.length} worker của ${name}`, en: `${kids.length} worker${kids.length === 1 ? '' : 's'} of ${name}` })} onClick={() => toggleFolded(foldId)} className="relative z-10 inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-2xs tabular-nums text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
                {kids.length}
                <ChevronRight className={cn('size-3 transition-transform motion-reduce:transition-none', !folded && 'rotate-90')} />
             </button>
@@ -383,66 +519,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
             </>
          )}
       </div>
-      {!folded && kids?.map(({ tab: one }) => <TabRow key={one.id} tab={one} depth={depth + 1} />)}
+      {(!folded || !!facts.hits) && kids?.filter(({ tab: one }) => hit(facts, one.id)).map(({ tab: one }) => <TabRow key={one.id} tab={one} depth={depth + 1} />)}
       </>
    );
-}
-
-// A project and its worktrees with nothing open; one that is open has its place above. Two or more made from other worktrees,
-// mostly by agents that are done, fold into one line.
-// VI: Một dự án và các worktree chưa mở gì; worktree đang mở có chỗ ở trên. Từ hai worktree tạo từ worktree khác trở lên, phần lớn do
-// VI: các agent đã xong việc, thì gộp thành một dòng.
-function Rest({ repo, worktrees, error, errorVi, githubOwner, isOpen }: RepoListing & { isOpen: (one: Worktree) => boolean }) {
-   const say = useSay();
-   const listing = useApp((state) => state.listing);
-   const [unfolded, setUnfolded] = useState(false);
-   const folded = listing.folded.includes(repo.id);
-   const [showIdle, setShowIdle] = useState(false);
-   const found = worktrees.filter(({ discovered }) => discovered);
-   const rest = family(inOrder(worktrees.filter(({ discovered }) => !discovered), listing)).filter((one) => !isOpen(one));
-   const idle = rest.filter(({ parentWorktreeId }) => worktrees.some(({ id }) => id === parentWorktreeId));
-   const folds = idle.length > 1;
-   const row = (one: Worktree) => (
-      <div key={one.id} data-worktree-row={one.id} className={cn('group/desk', ROW, 'pr-1 text-foreground/80 hover:bg-foreground/5 hover:text-foreground')}>
-         <button
-            type="button"
-            onClick={() => {
-               selectWorktree(one.id);
-               closeDrawer();
-            }}
-            title={[one.branch, one.path].filter(Boolean).join('\n')}
-            className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left after:absolute after:inset-0"
-         >
-            {one.parentWorktreeId && <GitFork aria-label={say({ vi: 'Worktree con', en: 'Child worktree' })} className="size-3 shrink-0" />}
-            <span className="min-w-0 truncate">{nameOf(one, repo.displayName)}</span>
-            <Commit of={one} />
-         </button>
-         <PullBadge worktreeId={one.id} />
-         <Merged worktreeId={one.id} />
-         <span className="relative z-10 flex shrink-0 opacity-0 group-hover/desk:opacity-100 focus-within:opacity-100"><DeskMenu id={one.id} name={nameOf(one, repo.displayName)} worktree={one} /></span>
-      </div>
-   );
-   return (
-      <div>
-         <ProjectHead repo={repo} worktrees={worktrees} githubOwner={githubOwner} folded={folded} />
-         {error && <p className="px-2.5 text-xs [overflow-wrap:anywhere] text-destructive select-text">{say({ vi: errorVi ?? error, en: error })}</p>}
-         {!folded && rest.filter((one) => !folds || !idle.includes(one)).map(row)}
-         {!folded && folds && (
-            <button type="button" data-idle={idle.length} aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)} className={cn(ROW, 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}>
-               <GitFork className="size-3 shrink-0" />
-               {say({ vi: `${idle.length} worktree con đang nghỉ`, en: `${idle.length} idle child worktrees` })}
-               <ChevronRight className={cn('size-3 shrink-0', showIdle && 'rotate-90')} />
-            </button>
-         )}
-         {!folded && folds && showIdle && idle.map(row)}
-         {!folded && !!found.length && <Found repoId={repo.id} count={found.length} open={unfolded} onToggle={() => setUnfolded(!unfolded)} />}
-         {!folded && unfolded && found.filter((one) => !isOpen(one)).map(row)}
-      </div>
-   );
-}
-
-function Merged({ worktreeId }: { worktreeId: string }) {
-   const safe = useApp((state) => state.merged.includes(worktreeId));
-   const merged = useApp((state) => state.pullRequests[worktreeId]?.pr?.state === 'merged');
-   return safe || merged ? <MergedMark worktreeId={worktreeId} safe={safe} /> : null;
-}
+});

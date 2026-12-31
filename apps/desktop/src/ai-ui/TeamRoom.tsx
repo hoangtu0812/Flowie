@@ -16,7 +16,7 @@ import { runningStep } from './chat/activity';
 import { doing } from './chat/ChatPane';
 import { Markdown } from './chat/Markdown';
 import { describeTool } from './chat/tools';
-import { deskOf } from './desk-of';
+import { deskOf, isAway } from './desk-of';
 import { Chart, Question } from './FlowChart';
 import { act, giveTask, readLog, runsAt, sessionTab, setGuest, shellTab, tabOf, toggleFollow, useFlows, useFollowing, useLogs, useRoom } from './flows';
 import { still } from './motion';
@@ -232,7 +232,7 @@ function useTeam(desk: string, run: RunView | undefined, visible: boolean): Memb
 }
 
 function WorksHere({ tab }: { tab: Tab }) {
-   const away = useApp((state) => deskOf(state, tab) !== tab.worktreeId);
+   const away = useApp((state) => isAway(state, tab));
    return away ? <WorksIn tab={tab} /> : null;
 }
 

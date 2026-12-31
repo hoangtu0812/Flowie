@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { freePort } from './free-port.mjs';
 import { P, phone as pair } from './phone.mjs';
-import { callDaemon, goToDesk, openMenu, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, showTab, until, zoomTile } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
 let work, bin, phone, main;
@@ -108,6 +108,7 @@ test('a phone saves the flows of a project and has one proposed, by the same rul
    const { pane } = work;
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await zoomTile(pane.locator('[data-flow]:visible'));
    await pane.getByRole('button', { name: 'Set up the team and the flows', exact: true }).click();
    await pane.locator('[data-flow-tab]').first().click();
    await pane.locator('[data-flow-tab]').getByText('Short', { exact: true }).waitFor();
@@ -175,6 +176,8 @@ test('a task a phone gives waits in the queue of its desk, says why, and goes on
    const room = pane.locator('[data-flow]:visible');
    await goToDesk(pane, 'Checkout');
    // The tile stands where the test before left it, at the drawing board. VI: Ô đang ở bảng vẽ, nơi test trước để lại.
+   await showTab(pane, 'flow');
+   await zoomTile(room);
    await room.getByRole('button', { name: 'Back to the room', exact: true }).click();
    await room.getByRole('button', { name: 'Stop Round the tax' }).waitFor();
    if (!(await room.locator('[data-room-side]').count())) await room.getByRole('button', { name: 'Members and details', exact: true }).click();

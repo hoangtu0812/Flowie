@@ -154,6 +154,7 @@ test('it goes to any corner, stays over Settings and after a restart, and leaves
    await corner().waitFor();
    const [box, shelf] = [await corner().boundingBox(), await pane.locator('[data-shelf]:visible').boundingBox()];
    assert.ok(box.y + box.height <= shelf.y || box.y > shelf.y + shelf.height);
+   await pane.locator('[data-shelf]:visible [data-shelved]', { hasText: 'Weekly report' }).hover();
    await pane.locator('[data-shelf]:visible').getByRole('button', { name: 'Close Weekly report' }).click();
    await corner().waitFor({ state: 'detached' });
 });

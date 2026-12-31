@@ -36,6 +36,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type R
 import { isCustom } from '../../ai/custom-agent';
 import { CUT } from '../../ai/turn';
 import { DESK, type AgentId, type AgentState, type ChatModel, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
+import { deskFor } from '../desk-of';
+import { projectsOf } from '../project-desks';
 import { api } from '../api';
 import { onBeat } from '../beat';
 import {
@@ -78,6 +80,7 @@ import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
 import { EffectsLayer, useThemeEffects } from '../effects';
 import { isQuiet, runsBehind } from '../../ai/turn';
 import { Composer, effortLabel } from './Composer';
+import { BranchTag, MovedLine, MoveStrip } from '../ChatMove';
 import { Opening } from './Opening';
 import { Plan } from './Plan';
 import { SentMarks } from './SentMarks';
@@ -293,6 +296,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    const chat = useChats((chats) => chats[chatId]);
    const pending = useApp((state) => state.pendingStartupByTabId[tab.id]);
    const root = useApp(() => worktreeById(tab.worktreeId)?.path);
+   const projectName = useApp((state) => projectsOf(state.listings).find(({ id }) => id === deskFor(state, tab.worktreeId))?.name);
    const [failed, setFailed] = useState('');
    const scroller = useRef<HTMLDivElement>(null);
    const stuck = useRef(true);
@@ -452,6 +456,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
             <TileName tab={tab}>
                <strong className={cn('text-sm font-medium text-foreground', named ? 'min-w-10 truncate' : 'shrink-0')} title={tab.customLabel ?? tab.label}>{named || agentWord(agent)}</strong>
             </TileName>
+            {!opening && <BranchTag tab={tab} />}
             <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
             <StatusChip state={status?.state ?? 'idle'} cut={wasCut(chat?.records)} />
             {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}
@@ -581,7 +586,8 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                       VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. Trước, trong và sau yêu cầu
                       VI: vẫn là đúng ô nhập đó: thay ô mới sẽ làm mất chữ đang được gõ vào lúc ấy. */}
                   <div ref={dock} className={cn('@container', opening && 'is-opening')}>
-                     <Opening agent={agent} on={opening} visible={visible} />
+                     <Opening agent={agent} project={projectName ?? say({ vi: 'Bàn chung', en: 'Shared desk' })} on={opening} visible={visible} />
+                     {!opening && !(low && approval) && <MoveStrip tab={tab} state={state} records={records ?? []} />}
                      <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
                   </div>
                </>
@@ -1031,6 +1037,7 @@ function Item({ record, root, fresh, denied }: { record: ChatRecord } & Shown) {
       case 'orchestration':
          return <OrchestrationCard record={record} />;
       case 'note':
+         if (record.moved) return <MovedLine record={record} />;
          return (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-note={record.event}>
                <Sparkles className="size-[15px]" />

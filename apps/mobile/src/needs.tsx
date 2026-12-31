@@ -4,12 +4,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { Ring } from './effects';
 import { buzz } from './haptics';
-import { askTitle, canAnswerInList, desksOf, groupOf, isCut, isWhole, needLine, rowsOf, runningOf } from './places';
+import { askTitle, canAnswerInList, desksOf, groupOf, isCut, isWhole, needLine, rowsOf, runningOf, whereOf, whereWords } from './places';
 import { Pressable } from './press';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { Rows, useHold } from './rows';
 import { ask, call, endAsking, hostName, hostOf, navigate, openPlace, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
-import { ListRow, TabRow } from './tab-row';
+import { BranchLine, ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, Sheet, useCalm } from './ui';
@@ -22,6 +22,7 @@ const isInChat = ({ tool, choose }: NeedItem & { kind: 'approval' }) => !!choose
 export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedItem; place?: string }) {
    const view = useStore((state) => state.homes[hostId]);
    const { title, text } = needLine(need, view);
+   const where = whereOf(view, need);
    const { colors } = useColors();
    const open = () => {
       if (need.kind === 'flow') {
@@ -36,7 +37,7 @@ export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedIte
       <ListRow
          icon={need.kind === 'flow' ? <Icon name="Workflow" size={22} color={colors.attention} /> : <AgentIcon agent={need.agent} size={22} />}
          title={title}
-         about={place ? `${place} · ${text}` : text}
+         about={where ? <View><Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 19, color: colors.muted }}>{text}</Text><BranchLine {...where} before={[place, where.before].filter(Boolean).join(' · ')} /></View> : place ? `${place} · ${text}` : text}
          right={<Text style={{ fontSize: 13, color: colors.muted }}>{ago(need.at)}</Text>}
          onPress={open}
       />
@@ -113,6 +114,7 @@ function NeedCard({ hostId, need, place }: { hostId: string; need: NeedItem & { 
    const { busy, problem, send } = useSend(hostId);
    const view = useStore((state) => state.homes[hostId]);
    const { title } = needLine(need, view);
+   const where = whereOf(view, need);
    const hold = useHold();
    const [verdict, setVerdict] = useState<Verdict>();
    // The request may be off the list before the answer's own reply is here. VI: Yêu cầu có thể rời danh sách trước khi có phản hồi của chính câu trả lời.
@@ -131,6 +133,7 @@ function NeedCard({ hostId, need, place }: { hostId: string; need: NeedItem & { 
             </Text>
             <Text style={{ fontSize: 13, color: colors.muted }}>{ago(need.at)}</Text>
          </Pressable>
+         {where && <View style={{ paddingBottom: 6 }}><BranchLine {...where} /></View>}
          <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text, backgroundColor: colors.subtle, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }}>{need.detail}</Text>
          {!!problem && <Text accessibilityLiveRegion="polite" style={{ paddingTop: 6, color: colors.error, fontSize: 13, lineHeight: 18 }}>{problem}</Text>}
          <View style={{ flexDirection: 'row', gap: 8, paddingTop: 8 }}>
@@ -253,6 +256,7 @@ function Everything() {
 function Answer({ hostId, computer, need }: { hostId: string; computer: string; need: Exclude<NeedItem, { kind: 'flow' }> }) {
    const { colors } = useColors();
    const calm = useCalm();
+   const where = whereWords(whereOf(useStore((state) => state.homes[hostId]), need), need.worktree);
    const { busy, problem, send } = useSend(hostId, stopAsking);
    const leave = (go: () => void) => {
       endAsking();
@@ -288,7 +292,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
    const open = () => leave(() => openPlace(hostId, need.worktreeId, need.chatId));
    return (
       <View style={body} {...calm}>
-         {about(`${AGENT_NAMES[need.agent] ?? need.agent} · ${need.worktree} · ${computer}`)}
+         {about(`${AGENT_NAMES[need.agent] ?? need.agent} · ${where} · ${computer}`)}
          <Text style={heading}>
             {need.tool === 'AskUserQuestion' ? t('Agent question') : need.tool === 'ExitPlanMode' ? t('Review plan') : need.choose ? t('Choose a project for the flow') : askTitle(need.tool, need.detail)}
          </Text>

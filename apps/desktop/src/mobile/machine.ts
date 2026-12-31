@@ -74,6 +74,24 @@ export class WorktreePulls {
       this.changed();
    }
 
+   // An agent may have switched the branch in its turn, so it is read again without waiting; another branch has another pull request, read next.
+   // VI: Agent có thể đã đổi nhánh trong lượt của nó, nên nhánh được đọc lại ngay; nhánh khác thì có pull request khác, đọc ở lần kế.
+   async again(worktreeId: string) {
+      const path = this.wanted.find(({ id }) => id === worktreeId)?.path;
+      if (!path || (await isAsleep(path))) return;
+      const branch = await this.readBranch(path).catch(() => undefined);
+      const known = this.known.get(worktreeId);
+      if (branch === undefined || !known || known.branch === branch) return;
+      this.known.set(worktreeId, { branch, pr: undefined, at: 0 });
+      this.changed();
+   }
+
+   // The person pulled the list down on the phone: the branch of each is read again, one after the other.
+   // VI: Người dùng kéo danh sách trên điện thoại: nhánh của từng worktree được đọc lại, lần lượt từng cái.
+   async refresh() {
+      for (const { id } of this.wanted) await this.again(id);
+   }
+
    update(worktrees: { id: string; path: string }[]) {
       this.wanted = worktrees;
       if (this.running) return;

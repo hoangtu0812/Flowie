@@ -5,7 +5,7 @@
 // VI: chính các lần chạy (flow-runs.ts). File được niêm: mỗi mục trong hàng chờ mở agent với quyền người dùng đã chọn, nên mục do agent tự
 // VI: ghi vào đó không bao giờ được chạy.
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { checkFlow, type Words } from './flow';
 import type { RunView } from './flow-runs';
 import { Problem } from './git';
@@ -28,7 +28,9 @@ export type RoomView = {
    done: DoneTask[];
 };
 export interface RoomHost {
+   // Each with the desk of its project now, whatever desk it was given at. VI: Mỗi lần chạy kèm bàn hiện nay của dự án nó, dù trước đây được giao ở bàn nào.
    runs(): RunView[];
+   deskOf(desk: string): string;
    // Whether this entry of a queue became a run. VI: Mục này của hàng chờ đã thành lần chạy chưa.
    cameFrom(id: string): boolean;
    start(given: Record<string, unknown>): Promise<RunView>;
@@ -86,6 +88,27 @@ export class FlowRooms {
       const room = this.room(desk);
       work(room);
       this.rooms[desk] = room;
+      this.save();
+   }
+
+   // Rooms of desks that are one now (DTD-2400) become one: what waits goes on in the order it was given, with what went wrong kept, so
+   // nothing begins again by itself, and as many run at once as the room that was there for the project says. The file as it was is kept once.
+   // VI: Phòng của các bàn nay đã là một (DTD-2400) thì gộp thành một: việc đang chờ đi tiếp theo thứ tự đã giao, lỗi đã ghi vẫn giữ nên không gì
+   // VI: tự chạy lại, và số task cùng lúc theo phòng sẵn có của dự án. File trước khi gộp được giữ lại một lần.
+   private join() {
+      const old = Object.keys(this.rooms).filter((desk) => this.host.deskOf(desk) !== desk);
+      if (!old.length || this.starting.size) return;
+      const kept = `${this.file}.before-projects`;
+      if (!existsSync(kept)) copyFileSync(this.file, kept);
+      for (const desk of old) {
+         const [{ queue, seen, done }, to] = [this.rooms[desk]!, this.host.deskOf(desk)];
+         const room = this.room(to);
+         room.queue = [...room.queue, ...queue].toSorted((one, other) => one.at - other.at);
+         room.seen = [...room.seen, ...seen];
+         room.done = [...room.done, ...done].toSorted((one, other) => other.endedAt - one.endedAt);
+         this.rooms[to] = room;
+         delete this.rooms[desk];
+      }
       this.save();
    }
 
@@ -156,6 +179,7 @@ export class FlowRooms {
       if (!this.key || this.looking) return;
       this.looking = true;
       try {
+         this.join();
          this.settle();
          for (const [desk, room] of Object.entries(this.rooms)) {
             for (let next; (next = room.queue.find(({ id }) => !this.starting.has(id))) && this.host.open() && !this.heldBy(desk) && this.free(desk) > 0; ) {

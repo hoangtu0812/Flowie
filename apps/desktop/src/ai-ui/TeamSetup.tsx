@@ -44,7 +44,7 @@ function standsOf(flows: Setup['flows']) {
 
 export function TeamSetup({ project, desk, setup, onAdd }: { project: string; desk: string; setup: Setup; onAdd: () => void }) {
    const say = useSay();
-   const { most } = useRoom(desk);
+   const { most, rooms } = useRoom(desk);
    const stands = standsOf(setup.flows);
    const pm = setup.pm ?? usualPm();
    // A name given in one flow is the bot's. VI: Tên đặt ở một quy trình là tên của bot.
@@ -58,7 +58,7 @@ export function TeamSetup({ project, desk, setup, onAdd }: { project: string; de
          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5">
             <span className="font-medium">{say({ vi: 'Số task chạy cùng lúc', en: 'Tasks at the same time' })}</span>
             <span role="group" aria-label={say({ vi: 'Số task chạy cùng lúc', en: 'Tasks at the same time' })} className="flex">
-               <Views value={String(most)} options={[['1', '1'], ['2', '2'], ['3', '3']]} onChange={(count) => void act(api.flows.most(desk, Number(count)))} />
+               <Views value={String(most)} options={[['1', '1'], ['2', '2'], ['3', '3']]} onChange={(count) => void act(Promise.all([...new Set([desk, ...rooms])].map((at) => api.flows.most(at, Number(count)))))} />
             </span>
             <p data-most={most} className={cn(NOTE, 'min-w-0 flex-1 basis-64')}>
                {most > 1

@@ -76,7 +76,7 @@ test('a task is given from an empty Team tile, and the person approves the reque
    await dialog().getByRole('button', { name: 'Give', exact: true }).click();
    assert.equal(await dialog().count(), 1, 'a flow needs something to do');
    await dialog().getByLabel('Task').fill('KV-131: Let customers cancel an order');
-   assert.equal(await dialog().getByRole('radio').count(), 2);
+   assert.equal(await dialog().getByRole('radiogroup').first().getByRole('radio').count(), 2);
    await dialog().getByRole('radio', { name: /^Full/ }).focus();
    await pane.keyboard.press('ArrowDown');
    assert.equal(await dialog().getByRole('radio', { name: /^Short/ }).getAttribute('aria-checked'), 'true');

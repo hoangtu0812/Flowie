@@ -4,18 +4,24 @@
 // VI: cảnh, có mọi bàn cùng các ô thu nhỏ. Cả hai đọc tab và ô như hiện có, không giữ thêm gì.
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Shown } from '../ai/orchestration';
 import { DESK, type AgentStatus, type Tab } from '../ai/types';
 import { runsAgent, useShells } from './commands';
 import { room } from './tile-actions';
+import { useFinished } from './finished';
+import type { RunView } from '../ai/flow-runs';
 import { runsAt, useFlows } from './flows';
 import { needsYou, useInbox, type InboxResult } from './inbox';
 import { glide } from './motion';
 import { pictureOf } from './Panes';
+import { labelOf } from './branch-label';
 import { tabsByDesk } from './desk-of';
+import { projectsOf } from './project-desks';
 import { closeTab, placeOf, selectWorktree, useApp, useSay } from './store';
 import { TabIcon, useTabName } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
 import { cn, Leave, StatusGlyph } from './ui';
+import { useUpgrade } from './upgrade';
 import { waitsUnder, workerState } from './worker-tree';
 import { showTab, useNest, useWorkers } from './workers';
 
@@ -29,29 +35,40 @@ function agentState(status: AgentStatus | undefined, results: InboxResult[], tab
    if (status && needsYou(status)) return 'waiting';
    return results.find((one) => one.tabId === tabId && !one.read)?.kind ?? (status?.state === 'working' ? 'working' : undefined);
 }
+type Known = { results: InboxResult[]; workers: Shown[]; flows: RunView[] };
+function agentStateOf(tab: Tab, status: AgentStatus | undefined, { results, workers, flows }: Known): State | undefined {
+   if (tab.contentType === 'flow') return runsAt(flows, tab.worktreeId).some(({ asks }) => asks.length) ? 'waiting' : undefined;
+   const worker = tab.chatId && workers.find(({ chatId }) => chatId === tab.chatId);
+   if (!worker) return agentState(status, results, tab.id);
+   const state = workerState(worker, status?.state, workers);
+   return state === 'blocked' ? 'waiting' : state === 'inactive' || state === 'idle' ? undefined : state;
+}
 const useAgentStates = () => {
    const statuses = useApp((state) => state.agentStatus);
    const results = useInbox((inbox) => inbox.results);
    const workers = useWorkers((state) => state.workers);
    const flows = useFlows((state) => state.runs);
-   return (tab: Tab): State | undefined => {
-      if (tab.contentType === 'flow') return runsAt(flows, tab.worktreeId).some(({ asks }) => asks.length) ? 'waiting' : undefined;
-      const status = statuses[`${tab.id}:main`];
-      const worker = tab.chatId && workers.find(({ chatId }) => chatId === tab.chatId);
-      if (!worker) return agentState(status, results, tab.id);
-      const state = workerState(worker, status?.state, workers);
-      return state === 'blocked' ? 'waiting' : state === 'inactive' || state === 'idle' ? undefined : state;
-   };
+   return (tab: Tab) => agentStateOf(tab, statuses[`${tab.id}:main`], { results, workers, flows });
 };
+// The state of one tab, for a line that is drawn again only when its own changes: a list may have many, and an agent at work says something
+// with every step. VI: Trạng thái của một tab, cho dòng chỉ vẽ lại khi chính nó đổi: danh sách có thể có nhiều dòng, và agent đang làm thì bước nào
+// VI: cũng báo.
+export function useTabState(tab: Tab): State | undefined {
+   const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
+   const shell = useShells((shells) => shells[tab.id]);
+   const workers = useWorkers((state) => state.workers);
+   const own = useInbox((inbox) => agentStateOf(tab, status, { results: inbox.results, workers, flows: useFlows.getState().runs }));
+   const flow = useFlows((state) => (tab.contentType === 'flow' ? agentStateOf(tab, status, { results: [], workers, flows: state.runs }) : undefined));
+   return flow ?? own ?? shellState(tab, shell, status);
+}
+const shellState = (tab: Tab, { state, text }: { state?: State; text?: string } = {}, status?: AgentStatus) =>
+   tab.launchAgent || state === 'done' || runsAgent(text, status?.agent) ? undefined : state;
 // A plain terminal's is that of its command, and one that ended well needs no mark. VI: Của terminal thường là trạng thái của lệnh trong đó, và lệnh xong êm xuôi thì không cần dấu.
 export const useStates = () => {
    const ofAgent = useAgentStates();
    const shells = useShells();
    const statuses = useApp((state) => state.agentStatus);
-   return (tab: Tab) => {
-      const { state, text } = shells[tab.id] ?? {};
-      return ofAgent(tab) ?? (tab.launchAgent || state === 'done' || runsAgent(text, statuses[`${tab.id}:main`]?.agent) ? undefined : state);
-   };
+   return (tab: Tab) => ofAgent(tab) ?? shellState(tab, shells[tab.id], statuses[`${tab.id}:main`]);
 };
 
 // The one thing to know about each desk, for its tab; a worker under the tab that gave it work shows there. VI: Điều cần biết nhất về mỗi bàn, cho tab của nó; worker nằm dưới tab đã giao việc cho nó thì hiện ở đó.
@@ -66,11 +83,17 @@ export function useDeskStates() {
          .toSorted((one, other) => rank(one) - rank(other))[0];
 }
 
-// Whether a desk has a tab of its own in the bar and in the overview: the one in sight, one with something open, or one the person
-// has been to. A worktree that only holds the chats of workers is reached from the lines under the chat that gave them work.
-// VI: Bàn có tab riêng trên thanh và trong toàn cảnh không: bàn đang xem, bàn đang mở gì đó, hoặc bàn người dùng đã từng vào.
-// VI: Worktree chỉ chứa chat của worker thì vào từ các dòng dưới chat đã giao việc.
-export function useDeskOpen() {
+// The desks with a place in the bar, the Dock and the overview: the shared one, then each project that is in sight or has something open.
+// VI: Các bàn có chỗ trên thanh, trong Dock và toàn cảnh: Bàn chung, rồi từng dự án đang xem hoặc đang mở gì đó.
+export function useDesks() {
+   const say = useSay();
+   const isOpen = useDeskOpen();
+   const projects = useApp((state) => projectsOf(state.listings));
+   return [{ id: DESK, name: say({ vi: 'Bàn chung', en: 'Shared desk' }) }, ...projects.filter(({ id }) => isOpen(id)).map(({ id, name }) => ({ id, name }))];
+}
+// A desk that only holds the chats of workers is reached from the lines under the chat that gave them work.
+// VI: Bàn chỉ chứa chat của worker thì vào từ các dòng dưới chat đã giao việc.
+function useDeskOpen() {
    const here = useApp(placeOf);
    const open = useApp(tabsByDesk);
    const tiles = useApp((state) => state.tiles);
@@ -78,21 +101,31 @@ export function useDeskOpen() {
    return (id: string) => id === here || !!open[id]?.some((tab) => tiles[id] || !nested.has(tab.id));
 }
 
+// Where a tab works, after its name in a tooltip. VI: Nơi một tab làm việc, đứng sau tên của nó trong tooltip.
+export const useTabPlace = (tab: Tab) => useApp((state) => labelOf(state.listings, tab.worktreeId));
+
 const TabName = ({ tab }: { tab: Tab }) => <>{useTabName(tab)}</>;
 
-// The tabs of a desk that no tile shows; files and diffs, which pile up, come last. VI: Các tab của bàn mà không ô nào hiện; file và diff hay dồn lại nên đứng cuối.
+// The tabs of a desk that no tile shows, without the chats the list has put away; files and diffs, which pile up, come last.
+// VI: Các tab của bàn mà không ô nào hiện, trừ các chat danh sách đã cất; file và diff hay dồn lại nên đứng cuối.
 export function useShelved(place: string) {
    const tabs = useApp((state) => tabsByDesk(state)[place]) ?? NO_TABS;
    const tiles = useApp((state) => state.tiles[place]);
    const stateOf = useStates();
+   const done = useFinished((state) => state.ids);
    const inTiles = new Set(tiles && leaves(tiles.root));
    const paper = ({ contentType }: Tab) => Number(contentType === 'file' || contentType === 'diff');
-   return !tiles ? [] : tabs.filter(({ id }) => !inTiles.has(id)).map((tab) => ({ tab, state: stateOf(tab) })).sort((a, b) => rank(a.state) - rank(b.state) || paper(a.tab) - paper(b.tab));
+   return !tiles ? [] : tabs.filter(({ id }) => !inTiles.has(id) && !done.has(id)).map((tab) => ({ tab, state: stateOf(tab) })).sort((a, b) => rank(a.state) - rank(b.state) || paper(a.tab) - paper(b.tab));
 }
 
+// How many tabs the shelf shows until the rest are asked for: the list has them all. VI: Khay hiện bao nhiêu tab trước khi được yêu cầu hiện nốt: danh sách đã có đủ.
+const FEW = 6;
 export function Shelf({ worktreeId }: { worktreeId: string }) {
    const say = useSay();
-   const shelved = useShelved(worktreeId);
+   const all = useShelved(worktreeId);
+   const [open, setOpen] = useState(false);
+   const shelved = open ? all : all.slice(0, FEW);
+   const came = useUpgrade((state) => state.moved.has(worktreeId));
    const row = useRef<HTMLDivElement>(null);
    const places = useRef(new Map<string, { x: number; y: number }>());
    const order = shelved.map(({ tab }) => tab.id).join();
@@ -113,28 +146,39 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
       </button>
    );
    return (
-      <div ref={row} onWheel={(event) => !event.deltaX && !event.ctrlKey && (row.current!.scrollLeft += event.deltaY)} role="group" aria-label={say({ vi: 'Khay: đang mở nhưng không hiện trong ô nào', en: 'Shelf: open, but in no tile' })} data-shelf className="relative mt-2 flex h-[34px] shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+      <div ref={row} onWheel={(event) => !event.deltaX && !event.ctrlKey && (row.current!.scrollLeft += event.deltaY)} role="group" aria-label={say({ vi: 'Khay: đang mở nhưng không hiện trong ô nào', en: 'Shelf: open, but in no tile' })} data-shelf className="relative mt-1.5 flex h-9 shrink-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
          {more('left')}
-         {shelved.map(({ tab, state }) => (
-            <span key={tab.id} data-flip={tab.id} data-shelved={tab.id} data-state={state} className={cn('group/chip flex h-[30px] max-w-[260px] shrink-0 items-center rounded-[9px] border bg-background text-[13px]', state === 'waiting' ? 'border-agent-question/60' : 'border-border')}>
-               <button type="button" onClick={() => showTab(tab)} title={say({ vi: 'Đưa lại vào ô', en: 'Bring back into a tile' })} className="flex h-full min-w-0 items-center gap-2 rounded-[9px] pr-1 pl-2.5 text-muted-foreground hover:text-foreground">
-                  <TabIcon tab={tab} />
-                  <span className="min-w-0 truncate"><TabName tab={tab} /></span>
-                  {state && <StatusGlyph state={state} />}
-               </button>
-               <button type="button" aria-label={say({ vi: `Đóng ${tab.customLabel ?? tab.label}`, en: `Close ${tab.customLabel ?? tab.label}` })} onClick={() => closeTab(tab)} className="mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/chip:opacity-100 hover:bg-foreground/8 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5">
-                  <X />
-               </button>
-            </span>
-         ))}
+         <span data-shelf-count={all.length} className={cn('shrink-0 px-1.5 text-xs whitespace-nowrap', came ? 'font-semibold text-hot' : 'text-muted-foreground')}>{say({ vi: `Khay · ${all.length}`, en: `Shelf · ${all.length}` })}{came && say({ vi: ' tab từ các bàn cũ', en: ` tab${all.length === 1 ? '' : 's'} from the old desks` })}</span>
+         {shelved.map(({ tab, state }) => <Chip key={tab.id} tab={tab} state={state} />)}
+         {all.length > shelved.length && <button type="button" data-shelf-rest onClick={() => setOpen(true)} title={say({ vi: 'Hiện các tab còn lại', en: 'Show the other tabs' })} className="h-7 shrink-0 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-foreground/7 hover:text-foreground">+{all.length - shelved.length}</button>}
          {more('right')}
       </div>
    );
 }
 
-// Every desk at a glance: the shared desk and each worktree with something open. The arrows go from tile to tile, Enter opens
+// Its close button has no width until the chip is pointed at or the button has the focus: the keyboard gets to it, and it never covers a short
+// name. VI: Nút đóng không chiếm bề ngang cho tới khi thẻ được trỏ vào hoặc nút nhận focus: bàn phím vẫn tới được, và nó không che tên ngắn.
+function Chip({ tab, state }: { tab: Tab; state?: State }) {
+   const say = useSay();
+   const name = useTabName(tab);
+   const label = useTabPlace(tab);
+   return (
+      <span data-flip={tab.id} data-shelved={tab.id} data-state={state} className={cn('group/chip flex h-7 max-w-[190px] min-w-10 shrink-0 items-center rounded-lg text-[12.5px] hover:bg-foreground/7', state === 'waiting' && 'bg-agent-question/9')}>
+         <button type="button" onClick={() => showTab(tab)} title={[[name, label?.text].filter(Boolean).join(' · '), say({ vi: 'Đưa lại vào ô', en: 'Bring back into a tile' })].join('\n')} className="flex h-full min-w-0 items-center gap-1.5 rounded-lg px-[9px] text-muted-foreground group-hover/chip:pr-0.5 hover:text-foreground">
+            <TabIcon tab={tab} />
+            <span className="min-w-0 truncate">{name}</span>
+            {state && <StatusGlyph state={state} />}
+         </button>
+         <button type="button" aria-label={say({ vi: `Đóng ${tab.customLabel ?? tab.label}`, en: `Close ${tab.customLabel ?? tab.label}` })} onClick={() => closeTab(tab)} className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground group-hover/chip:mr-1 group-hover/chip:w-5 hover:bg-foreground/8 hover:text-foreground focus-visible:mr-1 focus-visible:w-5 [&_svg]:size-3.5 [&_svg]:shrink-0">
+            <X />
+         </button>
+      </span>
+   );
+}
+
+// Every desk at a glance: the shared desk and each project with something open. The arrows go from tile to tile, Enter opens
 // the one reached, Escape leaves all as it was.
-// VI: Mọi bàn trong một màn: Bàn chung và mỗi worktree đang mở gì đó. Phím mũi tên đi từ ô này sang ô khác, Enter mở ô đang chọn,
+// VI: Mọi bàn trong một màn: Bàn chung và mỗi dự án đang mở gì đó. Phím mũi tên đi từ ô này sang ô khác, Enter mở ô đang chọn,
 // VI: Escape thì để nguyên mọi thứ.
 export function Overview() {
    const open = useApp((state) => state.overview);
@@ -150,17 +194,16 @@ export function goTo(place: string, tab?: Tab) {
 function Opened() {
    const say = useSay();
    const here = useApp(placeOf);
-   const isOpen = useDeskOpen();
+   const desks = useDesks();
+   const tabs = useApp(tabsByDesk);
    // Above the Dock, which stays. VI: Nằm phía trên thanh Dock, thanh vẫn ở lại.
    const docked = useApp((state) => state.layout === 'dock');
-   const listings = useApp((state) => state.listings);
    const box = useRef<HTMLDivElement>(null);
-   const desks = [
-      { id: DESK, name: say({ vi: 'Bàn chung', en: 'Shared desk' }), about: say({ vi: 'Không thuộc dự án nào', en: 'In no project' }) },
-      ...listings.flatMap(({ repo, worktrees }) =>
-         worktrees.filter(({ id }) => isOpen(id)).map((one) => ({ id: one.id, name: one.displayName || one.name, about: [repo.displayName, one.branch].filter(Boolean).join(' · ') }))
-      ),
-   ];
+   const about = (id: string) => {
+      if (id === DESK) return say({ vi: 'Không thuộc dự án nào', en: 'In no project' });
+      const [chats, branches] = [(tabs[id] ?? []).filter(({ chatId }) => chatId).length, new Set((tabs[id] ?? []).map(({ worktreeId }) => worktreeId)).size];
+      return say({ vi: `${chats} chat · ${branches} nhánh`, en: `${chats} chat${chats === 1 ? '' : 's'} · ${branches} branch${branches === 1 ? '' : 'es'}` });
+   };
    useEffect(() => {
       const before = document.activeElement as HTMLElement | null;
       box.current!.querySelector<HTMLElement>('[data-here] button')?.focus();
@@ -182,7 +225,7 @@ function Opened() {
    return (
       <div ref={box} role="dialog" aria-modal aria-label={say({ vi: 'Toàn cảnh các bàn', en: 'All desks' })} data-overview className={cn('overview fixed z-50 overflow-auto px-8 pt-[66px] pb-10', docked ? 'inset-x-1.5 top-1.5 bottom-[54px] rounded-xl border border-border' : 'inset-0')} onMouseDown={(event) => event.target === event.currentTarget && close()}>
          <div className="mx-auto grid max-w-[1500px] grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))] gap-x-6 gap-y-7">
-            {desks.map((desk, index) => <Desk key={desk.id} {...desk} here={desk.id === here} index={index} />)}
+            {desks.map((desk, index) => <Desk key={desk.id} {...desk} about={about(desk.id)} here={desk.id === here} index={index} />)}
          </div>
          <Leave to={docked ? 10 : 0} />
       </div>
@@ -219,7 +262,7 @@ function Desk({ id, name, about, here, index }: { id: string; name: string; abou
          </button>
          <div ref={board} className={cn('relative w-full overflow-hidden rounded-xl bg-shell-frame', here ? 'shadow-[0_0_0_2px_var(--hot)]' : 'shadow-[0_0_0_1px_var(--border)]')} style={{ aspectRatio: `${room.box.width} / ${room.box.height}` }}>
             {/* A desk not opened since the app started has no tiles laid out yet. VI: Bàn chưa mở từ lúc app chạy thì chưa có ô nào được xếp. */}
-            {!rects.length && !!tabs.length && <span className="absolute inset-0 grid place-items-center text-[13px] text-muted-foreground">{say({ vi: `${tabs.length} tab, chưa mở lần này`, en: `${tabs.length} tabs, not opened yet` })}</span>}
+            {!rects.length && !!tabs.length && <span className="absolute inset-0 grid place-items-center text-[13px] text-muted-foreground">{say({ vi: `${tabs.length} tab, chưa mở lần này`, en: `${tabs.length} tab${tabs.length === 1 ? '' : 's'}, not opened yet` })}</span>}
             {!!scale && rects.map(([tile, rect]) => <Small key={tile} rect={rect} scale={scale} tab={tabs.find((tab) => tab.id === tile)} front={tile === tiles!.active} empty={isEmpty(tile)} onOpen={go} />)}
          </div>
          {!!shelved.length && (
@@ -245,6 +288,7 @@ function Small({ rect, scale, tab, front, empty, onOpen }: { rect: Rect; scale: 
    const picture = useRef<HTMLDivElement>(null);
    const state = useStates();
    const now = tab && state(tab);
+   const label = useApp((state) => tab && labelOf(state.listings, tab.worktreeId));
    const id = tab?.id;
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
@@ -257,6 +301,7 @@ function Small({ rect, scale, tab, front, empty, onOpen }: { rect: Rect; scale: 
          <div ref={picture} aria-hidden inert data-front={front || undefined} className="tile absolute top-0 left-0 origin-top-left" style={{ width: rect.width, height: rect.height, transform: `scale(${scale})` }} />
          <span className={cn('absolute inset-x-0 bottom-0 z-10 flex items-center gap-1.5 bg-linear-to-t from-background via-background/90 to-transparent px-2 pt-4 pb-1.5 text-xs', now === 'waiting' && 'font-medium text-agent-question')}>
             {tab && <TabIcon tab={tab} className="size-3.5" />}
+            {label && <span className="order-last ml-auto max-w-[45%] shrink-0 truncate text-[11px] font-normal text-muted-foreground">{label.text}</span>}
             <span className="min-w-0 truncate">{tab ? <TabName tab={tab} /> : empty ? say({ vi: 'Ô trống', en: 'Empty tile' }) : ''}</span>
             {now && <StatusGlyph state={now} />}
          </span>

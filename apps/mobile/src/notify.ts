@@ -9,7 +9,7 @@
 import * as Notifications from 'expo-notifications';
 import { AppState, Platform } from 'react-native';
 import { buzz } from './haptics';
-import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell } from './places';
+import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell, whereAt, whereOf, whereWords } from './places';
 import { say } from './flows';
 import { CLOSED, needKey } from './protocol';
 import { call, getState, navigate, openPlace, refresh, show as showTab, toast, watchNews } from './store';
@@ -119,17 +119,18 @@ export async function startNotifications() {
          const now = toTell(before.needs, after.needs, held.get(hostId) ?? new Set<string>(), quiet && !!after.inUse, needKey);
          held.set(hostId, now.held);
          for (const need of now.tell) {
+            const where = whereWords(whereOf(after, need), need.kind === 'flow' ? '' : need.worktree);
             if (need.kind === 'flow') {
                void show(t('A flow needs you · {0}', need.task), say(need.detail), { hostId, worktreeId: need.worktreeId, runId: need.runId });
             } else if (need.kind === 'approval') {
-               void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, need.worktree), need.detail && (isCommand(need.tool) || !hasOwnTitle(need.tool)) ? need.detail : askTitle(need.tool, need.detail), {
+               void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, where), need.detail && (isCommand(need.tool) || !hasOwnTitle(need.tool)) ? need.detail : askTitle(need.tool, need.detail), {
                   hostId,
                   worktreeId: need.worktreeId,
                   chatId: need.chatId,
                   approvalId: canAnswerFromNotification(need, getState().settings.lock.on) ? need.approvalId : undefined,
                });
             } else {
-               void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, need.worktree), need.detail || t('Terminal agent needs approval'), {
+               void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, where), need.detail || t('Terminal agent needs approval'), {
                   hostId,
                   ptyId: need.ptyId,
                   title: need.worktree,
@@ -144,7 +145,7 @@ export async function startNotifications() {
          if (notify.quiet && homes[hostId]?.inUse) return;
          if (result.failed ? !notify.failed : !notify.done) return;
          void show(
-            t(result.failed ? w('{0} failed · {1}') : w('{0} finished · {1}'), AGENT_NAMES[result.agent] ?? result.agent, result.worktree),
+            t(result.failed ? w('{0} failed · {1}') : w('{0} finished · {1}'), AGENT_NAMES[result.agent] ?? result.agent, whereWords(whereAt(homes[hostId], result.worktreeId), result.worktree)),
             result.text || (result.failed ? t('Last turn failed.') : t('Done')),
             { hostId, worktreeId: result.worktreeId, chatId: result.chatId }
          );

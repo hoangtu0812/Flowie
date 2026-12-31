@@ -6,9 +6,13 @@ import {
    Files,
    FileSearch,
    GitBranch,
+   GitMerge,
    History,
    ListChecks,
    PanelRight,
+   Pin,
+   SquareTerminal,
+   TriangleAlert,
    X,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
@@ -50,6 +54,7 @@ import {
    rightShows,
    searchInFiles,
    showColumn,
+   newTab,
    placeOf,
    showProblem,
    SLIM,
@@ -57,7 +62,8 @@ import {
    toggleSidebar,
    useApp,
    useSay,
-   workOf,
+   frontTab,
+   lookOf,
    worktreeById,
 } from './store';
 import { Button, cn, Dialog, IconButton, Leave } from './ui';
@@ -71,8 +77,14 @@ import { DeskList, PinButton } from './DeskList';
 import { Dock } from './Dock';
 import { TopBar, useWindowWidth } from './TopBar';
 import { MobilePage } from './MobilePage';
+import { askNewChat } from './NewChat';
+import { ProjectDialogs } from './ProjectDialogs';
+import { projectsOf } from './project-desks';
+import { Upgraded } from './Upgraded';
 import { move } from './motion';
-import { Where } from './Tile';
+import { TabIcon, tabTitle, Where } from './Tile';
+import { labelOf } from './branch-label';
+import { MovedNotice, MoveDialog } from './ChatMove';
 import { ChatFeeds } from './chat/ChatFeeds';
 
 // Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the list and the right column are
@@ -127,7 +139,7 @@ const SHORTCUTS: Record<Shortcut, () => void> = {
    sidebar: toggleSidebar,
    right: toggleRight,
    overview: toggleOverview,
-   worktree: () => useApp.setState({ create: { open: true } }),
+   chat: askNewChat,
 };
 
 export function App() {
@@ -201,10 +213,10 @@ export function App() {
    useEffect(startPrepared, [listings]);
 
    const showWork = view === 'workspace';
-   const work = useApp(workOf);
-   const worktree = useApp(() => worktreeById(work));
+   const look = useApp(lookOf);
+   const looking = useApp((state) => !!labelOf(state.listings, look) || !!worktreeById(look));
    const listBeside = sidebarOpen && !floating && view !== 'settings';
-   const right = showWork && rightShown && (!!worktree || work === DESK);
+   const right = showWork && rightShown && (looking || look === DESK);
    // The corner of the tiles that the window's own buttons lie in: none while a column stands there. VI: Góc của các ô mà nút cửa sổ nằm vào: không có khi một cột đang đứng ở đó.
    const caption = docked && (MAC ? !listBeside && 'left' : !(right && !rightFloats) && 'right');
    return (
@@ -254,9 +266,10 @@ export function App() {
             </main>
             <ReplyCard under={!showWork} docked={docked} />
             </div>
-            {right && <RightSidebar follows={work} floating={rightFloats} />}
+            {right && <RightSidebar follows={look} floating={rightFloats} />}
          </div>
          {docked && <Dock />}
+         <ProjectDialogs />
          <CreateWorktree />
          <StartWorker />
          <GiveTask />
@@ -269,8 +282,11 @@ export function App() {
          <LinkProject />
          <PrepareProject />
          <CleanUpMerged />
+         <Upgraded />
          <MobileDialog />
          <ChatFeeds />
+         <MoveDialog />
+         <MovedNotice />
          <UnsavedChanges />
          <Problem />
          <Shortcuts />
@@ -281,14 +297,14 @@ export function App() {
 
 // The right sidebar's icon row, one icon for each panel.
 // VI: Hàng icon của cột phải, mỗi panel một icon.
-// `follows`: the worktree of the tile in front. While a question asked here is open the column stays with the worktree it was asked about.
-// VI: `follows`: worktree của ô đang ở trước. Khi một câu hỏi mở từ đây còn hiện, cột ở lại với worktree mà câu hỏi đó nói tới.
+// `follows`: the worktree of the tile in front, or the one it is kept at. While a question asked here is open the column stays with the worktree it was asked about.
+// VI: `follows`: worktree của ô đang ở trước, hoặc nơi cột được ghim. Khi một câu hỏi mở từ đây còn hiện, cột ở lại với worktree mà câu hỏi đó nói tới.
 function RightSidebar({ follows, floating }: { follows: string; floating: boolean }) {
    const say = useSay();
    const [asking, hold] = useReducer((open: number, more: number) => open + more, 0);
    const [worktreeId, setWorktreeId] = useState(follows);
    if (!asking && worktreeId !== follows) setWorktreeId(follows);
-   const away = useApp((state) => worktreeId !== placeOf(state));
+   const label = useApp((state) => labelOf(state.listings, worktreeId));
    const panel = useApp((state) => state.rightPanel);
    const pinned = useApp((state) => state.columns.right.pinned);
    const layout = useApp((state) => state.layout);
@@ -325,7 +341,9 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
                   {icon}
                </IconButton>
             ))}
-            {/* In the Dock look the window's own buttons lie here, and the button that hides the column is in the Dock. VI: Ở kiểu Dock, nút cửa sổ nằm ở đây, còn nút ẩn cột nằm trong thanh Dock. */}
+            {/* In the Dock look the window's own buttons lie here, so a new terminal is asked for one line lower, and the button that hides the column is in the Dock.
+                VI: Ở kiểu Dock, nút cửa sổ nằm ở đây, nên nút mở terminal mới nằm ở dòng dưới, còn nút ẩn cột nằm trong thanh Dock. */}
+            {!docked && <NewTerminal worktreeId={worktreeId} />}
             {!docked && <span className="flex-1" />}
             <PinButton side="right" pinned={pinned} floating={floating} />
             {docked ? <span data-drag className="h-full flex-1" /> : (
@@ -337,17 +355,50 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
                </IconButton>
             )}
          </div>
-         {away && worktree && <div data-column-where className="flex shrink-0 border-b border-border bg-hot/10 px-3 py-1.5"><Where worktreeId={worktreeId} /></div>}
+         {worktreeId !== DESK && <ColumnWhere key={worktreeId} worktreeId={worktreeId} />}
          <HoldColumn.Provider value={hold}>
+         {label?.gone && panel !== 'agents' && <p className="m-0 p-3.5 text-muted-foreground">{say({ vi: 'Worktree này không còn, nên không có file hay thay đổi để xem.', en: 'This worktree is gone, so there are no files or changes to show.' })}</p>}
          {panel === 'scm' && worktree?.branch !== undefined && (
             <SourceControl key={worktreeId} worktreeId={worktreeId} />
          )}
-         {panel === 'search' && <SearchPanel worktreeId={worktreeId} />}
-         {panel === 'files' && <Explorer worktreeId={worktreeId} />}
-         {panel === 'checks' && <Checks key={worktreeId} worktreeId={worktreeId} />}
+         {panel === 'search' && worktree && <SearchPanel worktreeId={worktreeId} />}
+         {panel === 'files' && worktree && <Explorer worktreeId={worktreeId} />}
+         {panel === 'checks' && worktree && <Checks key={worktreeId} worktreeId={worktreeId} />}
          {panel === 'agents' && <SessionHistory worktreeId={worktreeId} />}
          </HoldColumn.Provider>
       </aside>
+   );
+}
+
+function NewTerminal({ worktreeId, className }: { worktreeId: string; className?: string }) {
+   const say = useSay();
+   const label = useApp((state) => labelOf(state.listings, worktreeId));
+   if (!label || !worktreeById(worktreeId)) return null;
+   return <IconButton label={say({ vi: `Terminal mới ở ${label.text}`, en: `New terminal on ${label.text}` })} className={className} onClick={() => void newTab(worktreeId).catch(showProblem)}><SquareTerminal /></IconButton>;
+}
+
+// Which branch the column is about and why: it follows the tile in front, or is kept here by the person. It lights up as that changes.
+// VI: Cột đang nói về nhánh nào và vì sao: nó theo ô đang ở trước, hoặc được người dùng ghim ở đây. Dòng này sáng lên khi điều đó thay đổi.
+function ColumnWhere({ worktreeId }: { worktreeId: string }) {
+   const say = useSay();
+   const docked = useApp((state) => state.layout === 'dock');
+   const desk = useApp(placeOf);
+   const kept = useApp((state) => state.held[desk]);
+   const label = useApp((state) => labelOf(state.listings, worktreeId));
+   const front = useApp((state) => (kept ? undefined : frontTab(state)));
+   const keep = kept ? say({ vi: 'Bỏ ghim, theo ô đang chọn', en: 'Unpin, follow the tile in front' }) : say({ vi: 'Ghim ở nhánh này', en: 'Keep this branch' });
+   return (
+      <div data-column-where className={cn('column-where shrink-0 border-b border-border py-1.5 pr-2 pl-3', kept ? 'bg-foreground/5' : 'bg-hot/7')}>
+         <div className="flex items-center gap-1.5">
+            {label?.gone ? <TriangleAlert aria-hidden className="size-[14px] shrink-0 text-destructive" /> : <GitBranch aria-hidden className="size-[14px] shrink-0 text-muted-foreground" />}
+            <b data-where={worktreeId} title={label?.text} className="min-w-0 flex-1 truncate text-[13px] font-semibold">{label?.text ?? worktreeById(worktreeId)?.name}</b>
+            {docked && <NewTerminal worktreeId={worktreeId} className="size-6" />}
+            <IconButton label={keep} active={!!kept} className="size-6" onClick={() => useApp.setState(({ held }) => ({ held: { ...held, [desk]: kept ? undefined : worktreeId } }))}><Pin /></IconButton>
+         </div>
+         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">
+            {kept ? say({ vi: 'Đã ghim. Đổi chat thì cột này vẫn ở đây.', en: 'Kept here when you go to another chat.' }) : front ? <><span className="shrink-0">{say({ vi: 'Theo', en: 'Follows' })}</span><TabIcon tab={front} /><span className="min-w-0 truncate">{tabTitle(front)}</span></> : say({ vi: 'Theo ô đang chọn', en: 'Follows the tile in front' })}
+         </div>
+      </div>
    );
 }
 
@@ -357,10 +408,12 @@ function RemoveWorktree() {
    const say = useSay();
    const removing = useApp((state) => state.removing);
    const [check, setCheck] = useState<RemoveCheck>();
+   const [more, setMore] = useState(false);
    const [busy, setBusy] = useState(false);
    const worktree = worktreeById(removing);
    useEffect(() => {
       setCheck(undefined);
+      setMore(false);
       if (removing) void api.worktrees.checkRemoval(removing).then(setCheck, showProblem);
    }, [removing]);
    const close = () => useApp.setState({ removing: undefined });
@@ -369,6 +422,12 @@ function RemoveWorktree() {
       if (!(await settleEdits(editsIn([removing, ...(withChildren ? check.children : [])])))) return;
       setBusy(true);
       try {
+         // An agent may have written there since the question was asked: what was not shown is not deleted. VI: Agent có thể đã ghi thêm từ lúc hỏi: thứ
+         // VI: chưa được cho xem thì không xoá.
+         const seen = await api.worktrees.checkRemoval(removing);
+         const grown = seen.dirtyFiles > check.dirtyFiles || seen.runningTerminals > check.runningTerminals || seen.children.some((child) => !check.children.includes(child));
+         setMore(grown);
+         if (grown) return setCheck(seen);
          // Children go first, each keeping its own unmerged branch. VI: Worktree con xoá trước, mỗi con giữ nhánh chưa merge.
          if (withChildren) {
             for (const child of check.children) {
@@ -431,12 +490,22 @@ function RemoveWorktree() {
                {say({ vi: 'Đang kiểm tra…', en: 'Checking…' })}
             </p>
          )}
+         {more && !busy && (
+            <p role="alert" className="m-0 font-medium text-destructive">
+               {say({ vi: 'Chưa xoá: vừa có thêm thứ sẽ mất. Hãy xem lại.', en: 'Not deleted: there is more to lose than a moment ago. Look again.' })}
+            </p>
+         )}
          {lines.map((line) => (
             <p key={line as string} className="m-0">
                {line}
             </p>
          ))}
          <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
+            {busy && (
+               <span role="status" className="mr-auto self-center text-sm text-muted-foreground">
+                  {say({ vi: 'Đang xoá worktree…', en: 'Deleting the worktree…' })}
+               </span>
+            )}
             <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
             {!!check?.children.length && (
                <Button
@@ -452,7 +521,9 @@ function RemoveWorktree() {
                onClick={() => void remove(!!check?.children.length)}
                className="bg-destructive! text-background hover:bg-destructive/90!"
             >
-               {check?.children.length
+               {busy
+                  ? say({ vi: 'Đang xoá…', en: 'Deleting…' })
+                  : check?.children.length
                   ? say({
                        vi: `Xoá worktree này và ${check.children.length} worktree con`,
                        en: `Delete this and ${check.children.length} child worktree(s)`,
@@ -470,14 +541,47 @@ function RemoveWorktree() {
 // VI: nên cái nào vừa thay đổi thì được giữ và nêu tên; nhánh trên remote không bao giờ bị đụng tới.
 function CleanUpMerged() {
    const say = useSay();
-   const repoId = useApp((state) => state.cleaning);
+   const id = useApp((state) => state.cleaning);
    const merged = useApp((state) => state.merged);
-   const listing = useApp((state) => state.listings.find(({ repo }) => repo.id === repoId));
+   const project = useApp((state) => projectsOf(state.listings).find((one) => one.id === id));
+   const tabs = useApp((state) => state.tabsByWorktree);
    const step = useApp((state) => state.cleanStep);
    const [busy, setBusy] = useState(false);
    const [stopping, setStopping] = useState(false);
    const stopped = useRef(false);
-   const chosen = (listing?.worktrees ?? []).filter(({ id }) => merged.includes(id));
+   const pulls = useApp((state) => state.pullRequests);
+   const all = (project?.repos ?? []).flatMap(({ worktrees }) => worktrees).filter(({ isMainWorktree }) => !isMainWorktree);
+   const chosen = all.filter(({ id }) => merged.includes(id));
+   const staying = all.filter(({ id }) => !merged.includes(id));
+   // Why the others stay, read one after another so that many branches do not start many gits at once.
+   // VI: Vì sao các nhánh khác được giữ, đọc lần lượt từng nhánh để dự án nhiều nhánh không chạy nhiều git cùng lúc.
+   const [checks, setChecks] = useState<Record<string, RemoveCheck>>({});
+   const asked = project ? staying.map(({ id }) => id).join('\n') : '';
+   useEffect(() => {
+      let over = false;
+      setChecks({});
+      void (async () => {
+         for (const one of asked.split('\n').filter(Boolean)) {
+            if (over) return;
+            const check = await api.worktrees.checkRemoval(one).catch(() => undefined);
+            if (check && !over) setChecks((now) => ({ ...now, [one]: check }));
+         }
+      })();
+      return () => void (over = true);
+   }, [asked]);
+   const nameOf = (one: (typeof all)[number]) => one.branch || one.displayName || one.name;
+   const repoOf = (one: (typeof all)[number]) => project!.repos.length > 1 && project!.repos.find(({ repo }) => repo.id === one.repoId)?.repo.displayName;
+   const chatsOf = (id: string) => (tabs[id] ?? []).filter(({ chatId }) => chatId).length;
+   const mergedIn = (id: string) => {
+      const pull = pulls[id]?.pr;
+      return pull?.state === 'merged' && say({ vi: `Đã gộp ở #${pull.number}`, en: `Merged in #${pull.number}` });
+   };
+   const keptFor = (id: string) => {
+      const files = checks[id]?.dirtyFiles;
+      if (files) return say({ vi: `Giữ lại: còn ${files} file chưa commit`, en: `Kept: ${files} file${files === 1 ? '' : 's'} not committed` });
+      if (checks[id]?.locked) return say({ vi: 'Giữ lại: worktree đang bị khoá', en: 'Kept: the worktree is locked' });
+      return say({ vi: 'Giữ lại: chưa thấy là đã gộp', en: 'Kept: not seen as merged' });
+   };
    const close = () => useApp.setState({ cleaning: undefined });
    // While it runs, Cancel and Escape stop it; the dialog closes once it has. VI: Khi đang chạy, Huỷ và Escape dừng nó; hộp thoại đóng khi đã dừng.
    const cancel = () => {
@@ -519,23 +623,31 @@ function CleanUpMerged() {
       }
    };
    return (
-      <Dialog open={!!repoId} onClose={cancel} width="w-[460px]">
+      <Dialog open={!!project} onClose={cancel} width="w-[460px]">
          <h2 className="m-0 text-lg font-semibold">
-            {say({ vi: 'Dọn các worktree đã merge?', en: 'Clean up merged worktrees?' })}
+            {say({ vi: `Dọn nhánh đã gộp của ${project?.name ?? ''}`, en: `Tidy merged branches of ${project?.name ?? ''}` })}
          </h2>
          <p className="m-0 text-muted-foreground">
             {say({
-               vi: 'Các worktree này đã merge vào nhánh chính, không có gì chưa commit hay chưa push, và chỉ có file build tạo lại được (như node_modules, dist). Thư mục và nhánh local của chúng sẽ bị xoá; nhánh trên remote được giữ.',
-               en: 'These worktrees are merged into the default branch with nothing uncommitted or unpushed, and only rebuildable output (such as node_modules, dist) besides. Their folders and local branches will be deleted; remote branches are kept.',
+               vi: 'Xoá thư mục worktree và nhánh trên máy này; nhánh trên remote được giữ. Mọi thay đổi ở đây đều đã commit, đã push và đã gộp; ngoài ra chỉ còn file build tạo lại được (như node_modules, dist). Chat vẫn còn và đọc lại được.',
+               en: 'This deletes the worktree folder and the branch on this computer; the remote branch is kept. Everything there is committed, pushed and merged; besides that there is only rebuildable output (such as node_modules, dist). The chats stay and can be read.',
             })}
          </p>
-         <ul data-clean-list className="m-0 flex max-h-64 flex-col gap-1 overflow-auto p-0">
-            {chosen.map((one) => (
-               <li key={one.id} className="list-none">
-                  <span className="text-sm">{one.displayName || one.name}</span>
-                  <span className="ml-2 font-mono text-2xs text-muted-foreground">{one.branch}</span>
-               </li>
-            ))}
+         <ul data-clean-list className="m-0 flex max-h-64 flex-col gap-1 overflow-auto rounded-lg border border-border px-2.5 py-1.5">
+            {[...chosen, ...staying].map((one) => {
+               const goes = chosen.includes(one);
+               const Mark = goes ? GitMerge : GitBranch;
+               const about = goes ? [repoOf(one), mergedIn(one.id), say({ vi: `${chatsOf(one.id)} chat`, en: `${chatsOf(one.id)} chat${chatsOf(one.id) === 1 ? '' : 's'}` })] : [repoOf(one), keptFor(one.id)];
+               return (
+                  <li key={one.id} data-kept={!goes || undefined} className={cn('flex list-none items-center gap-2', !goes && 'text-muted-foreground')}>
+                     <Mark aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                     <span className="min-w-0">
+                        <span className={cn('block truncate font-mono text-[12.5px]', goes && 'font-medium')} title={nameOf(one)}>{nameOf(one)}</span>
+                        <span className="block text-xs text-muted-foreground">{about.filter(Boolean).join(' · ')}</span>
+                     </span>
+                  </li>
+               );
+            })}
          </ul>
          <div className="flex justify-end gap-2">
             {busy && (
@@ -559,7 +671,7 @@ function CleanUpMerged() {
             >
                {busy
                   ? say({ vi: 'Đang dọn…', en: 'Cleaning up…' })
-                  : say({ vi: `Xoá ${chosen.length} worktree`, en: `Delete ${chosen.length} worktree(s)` })}
+                  : say({ vi: `Xoá ${chosen.length} nhánh`, en: `Delete ${chosen.length} branch${chosen.length === 1 ? '' : 'es'}` })}
             </Button>
          </div>
       </Dialog>

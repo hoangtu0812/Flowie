@@ -919,6 +919,11 @@ export class Orchestration {
       );
    }
 
+   // How far the preparation of a worktree is, as the app told last. VI: Việc chuẩn bị một worktree đã tới đâu, theo tin gần nhất từ app.
+   setupOf(worktreeId: string) {
+      return this.setups.get(worktreeId);
+   }
+
    // Gives a chat what `worktree create --agent` asked of it, with a word about a preparation that failed. It is kept while the
    // chat is not open. VI: Đưa cho chat điều `worktree create --agent` đã yêu cầu, kèm lời báo nếu việc chuẩn bị lỗi. Yêu cầu được giữ khi
    // VI: chat chưa mở.
@@ -1975,6 +1980,16 @@ export class Orchestration {
       } catch {
          // Kept, unread. VI: Đã giữ, chưa đọc.
       }
+   }
+
+   // A chat went on in another worktree (chat-move.ts): the worker it is goes with it, and so does what is known of where it leads from.
+   // VI: Một chat đã sang worktree khác (chat-move.ts): worker của chat đó đi theo, và nơi nó đang dẫn các worker khác cũng được ghi lại.
+   placed(chatId: string, worktreeId: string) {
+      const [own, led] = [this.saved.workers.filter((one) => one.chatId === chatId), this.saved.workers.filter((one) => one.lead && one.coordinator === `chat:${chatId}`)];
+      if (!own.length && !led.length) return;
+      for (const worker of own) worker.worktreeId = worktreeId;
+      for (const worker of led) worker.lead = { ...worker.lead!, worktreeId };
+      this.save();
    }
 
    // A worktree about to be removed has its chats closed first, so its working workers end there,

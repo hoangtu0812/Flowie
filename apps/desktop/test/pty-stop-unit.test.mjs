@@ -137,3 +137,19 @@ test('a terminal that never exits makes the stop fail within its bound and stays
    assert.deepEqual(late.asked, ['end', 'kill']);
    assert.deepEqual(other.running(), []);
 });
+
+test('a saved terminal can be read when its folder is gone, each time, and no shell starts there', async () => {
+   const [ptyId, history] = ['60000000-0000-4000-8000-000000002400', join(folder, 'state', 'terminals')];
+   await mkdir(history, { recursive: true });
+   await writeFile(join(history, `${ptyId}.json`), JSON.stringify({ ptyId, worktreeId: 'r::/gone', paneKey: 'p', replay: 'what it said', savedAt: Date.now() }));
+   const ptys = new Ptys(() => {}, () => {}, () => true, () => ({}), {}, history);
+   const open = (more) => ptys.spawn({ ptyId, worktreeId: 'r::/gone', paneKey: 'p', cwd: join(folder, 'gone'), cols: 80, rows: 24, ...more });
+   for (let turn = 0; turn < 2; turn++) {
+      const { id, replay, reattached } = await open();
+      assert.deepEqual([id, replay.startsWith('what it said'), /cannot be found/.test(replay), reattached], [ptyId, true, true, false]);
+   }
+   assert.deepEqual(ptys.running(), []);
+   await assert.rejects(open({ worktreeId: 'r::/other' }), /cannot be found/);
+   await assert.rejects(open({ ptyId: undefined }), /cannot be found/);
+   await assert.rejects(open({ cwd: folder }), ({ message }) => !/cannot be found/.test(message), 'with its folder there a shell is asked for');
+});

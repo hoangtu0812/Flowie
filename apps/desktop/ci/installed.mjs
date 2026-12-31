@@ -100,6 +100,22 @@ async function quit() {
    await stopped();
 }
 
+// Names what the uninstaller left behind, whether it can be deleted now, and the programs still running from or for it.
+// VI: Nêu những gì bộ gỡ để lại, giờ có xoá được không, và các chương trình còn chạy từ đó hoặc cho nó.
+function kept() {
+   for (const folder of [DATA, DOWNLOADS].filter(existsSync)) {
+      const names = readdirSync(folder, { recursive: true });
+      console.log(`${folder}: ${names.length} left\n${names.slice(0, 60).join('\n')}`);
+      try {
+         rmSync(folder, { recursive: true });
+         console.log('It can be deleted now.');
+      } catch (error) {
+         console.log(`It cannot be deleted: ${error.message}`);
+      }
+   }
+   console.log(powershell('Get-CimInstance Win32_Process | Where-Object CommandLine -Match "flowie" | Format-Table ProcessId,ParentProcessId,CreationDate,CommandLine -Wrap -AutoSize | Out-String -Width 300'));
+}
+
 // Prints what is left of Flowie when it does not stop, so the next failure names the process: the
 // state, the parent, how long it has lived and what it is doing.
 // VI: In ra những gì còn lại của Flowie khi nó không dừng, để lần hỏng sau gọi tên được tiến trình:
@@ -220,7 +236,10 @@ const windows = {
       assert.ok(existsSync(DATA) && existsSync(DOWNLOADS));
       run(join(folder, 'Uninstall Flowie.exe'), '/S');
       await until('program removed', () => !existsSync(this.app));
-      await until('data removed', () => !existsSync(DATA) && !existsSync(DOWNLOADS));
+      await until('data removed', () => !existsSync(DATA) && !existsSync(DOWNLOADS)).catch((error) => {
+         kept();
+         throw error;
+      });
       await until('menu entry removed', () => !existsSync(MENU));
       assert.equal(leftovers(), 'False');
    },

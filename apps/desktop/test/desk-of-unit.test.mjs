@@ -12,7 +12,7 @@ function load(file) {
    new Function('module', 'exports', 'require', built)(module, module.exports, createRequire(import.meta.url));
    return module.exports;
 }
-const { deskOf, landing, shownAt, stillShown, tabsByDesk } = load('desk-of.ts');
+const { deskFor, deskOf, isAway, landing, shownAt, stillShown, tabsByDesk } = load('desk-of.ts');
 const { grid, leaves, showNear } = load('tiles.ts');
 const { leadOf } = load('worker-tree.ts');
 
@@ -21,7 +21,7 @@ const lead = tab('lead', 'main');
 const worker = tab('worker', 'side');
 const git = tab('git', 'side', { contentType: 'git', chatId: undefined });
 const tiles = (...ids) => ({ root: grid(ids), active: ids[0] });
-const state = (more) => ({ activeWorktreeId: 'main', tabsByWorktree: { main: [lead], side: [worker] }, shownOn: {}, tiles: { main: tiles('lead'), side: tiles('worker') }, activeTabByWorktree: { main: 'lead', side: 'worker' }, ...more });
+const state = (more) => ({ activeWorktreeId: 'main', tabsByWorktree: { main: [lead], side: [worker] }, shownOn: {}, deskOfRepo: {}, tiles: { main: tiles('lead'), side: tiles('worker') }, activeTabByWorktree: { main: 'lead', side: 'worker' }, ...more });
 
 test('with nothing shown elsewhere the desks are the worktrees themselves', () => {
    const now = state();
@@ -64,6 +64,36 @@ test('a desk of its own is kept, and coming home without asking for one is not',
 test('what is read back leaves out tabs and desks that are gone', () => {
    const tabsByWorktree = { side: [worker, git] };
    assert.deepEqual(stillShown({ tabsByWorktree, shownOn: { worker: 'main', git: 'gone', closed: 'main' } }, (id) => id === 'main'), { worker: 'main' });
+});
+
+// The worktrees of one repository at one desk, that of its main folder. VI: Các worktree của một repository ở chung một bàn, bàn của thư mục chính.
+const [MAIN, SIDE, OTHER] = ['r1::C:\\app', 'r1::C:\\app side', 'r2::/home/me/lib'];
+const [chat, branch, helper] = [tab('chat', MAIN), tab('branch', SIDE), tab('helper', OTHER)];
+const project = (more) => state({ activeWorktreeId: MAIN, deskOfRepo: { r1: MAIN }, tabsByWorktree: { [MAIN]: [chat], [SIDE]: [branch], [OTHER]: [helper] }, tiles: { [MAIN]: tiles('chat', 'branch'), [OTHER]: tiles('helper') }, activeTabByWorktree: { [MAIN]: 'chat', [OTHER]: 'helper' }, ...more });
+
+test('a shared desk has the tabs of every worktree of its repository, which work where they did', () => {
+   const now = project();
+   assert.deepEqual([MAIN, SIDE, 'r1::gone', OTHER, 'desk'].map((id) => deskFor(now, id)), [MAIN, MAIN, MAIN, OTHER, 'desk']);
+   assert.deepEqual(tabsByDesk(now), { [MAIN]: [chat, branch], [SIDE]: [], [OTHER]: [helper] });
+   assert.equal(tabsByDesk(now), tabsByDesk({ ...now }), 'the same one while nothing changes');
+   assert.deepEqual(tabsByDesk({ ...now, deskOfRepo: {} }), now.tabsByWorktree, 'and made again when the desks change');
+   assert.equal(isAway(now, branch), false, 'at home: another branch is not another desk');
+   assert.equal(isAway({ ...now, shownOn: { helper: MAIN } }, helper), true);
+});
+
+test('what is opened for any worktree of the repository lands at the shared desk', () => {
+   assert.equal(landing(project(), SIDE), MAIN);
+   assert.equal(landing(project({ activeWorktreeId: OTHER }), SIDE), MAIN);
+   assert.equal(landing(project({ activeWorktreeId: null, tabsByWorktree: {} }), SIDE), MAIN);
+   assert.equal(landing(project({ activeWorktreeId: OTHER, shownOn: { branch: OTHER } }), SIDE), OTHER, 'its only tab is beside the chat in sight');
+});
+
+test('a tab leaves the shared desk and comes back to it, and a desk of its own is that one', () => {
+   const before = project();
+   const away = { ...before, ...shownAt(before, [branch], OTHER) };
+   assert.deepEqual([away.shownOn, leaves(away.tiles[MAIN].root)], [{ branch: OTHER }, ['chat']]);
+   assert.deepEqual(shownAt(away, [branch], MAIN).shownOn, {}, 'nothing to keep: it is home');
+   assert.deepEqual(shownAt(away, [branch], MAIN, true).shownOn, { branch: MAIN });
 });
 
 const box = { left: 0, top: 0, width: 1400, height: 900 };

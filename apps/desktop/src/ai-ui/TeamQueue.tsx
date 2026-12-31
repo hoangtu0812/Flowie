@@ -27,13 +27,13 @@ const HELD: Record<NonNullable<RoomView['held']>, { vi: string; en: string }> = 
 // VI: Lý do hàng chờ đang bị giữ và nút cho nó đi tiếp; không hiện gì khi nó tự đi tiếp.
 export function Held({ desk, className }: { desk: string; className?: string }) {
    const say = useSay();
-   const { held, queue } = useRoom(desk);
+   const { held, queue, heldAt } = useRoom(desk);
    const { room } = useTurn(desk);
    const [busy, setBusy] = useState(false);
    if (!held || !queue.length) return null;
    const next = () => {
       setBusy(true);
-      void act(api.flows.next(desk)).finally(() => setBusy(false));
+      void act(Promise.all(heldAt.map((at) => api.flows.next(at)))).finally(() => setBusy(false));
    };
    return (
       <div data-queue-held={held} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5', className)}>
@@ -48,7 +48,7 @@ export function QueueList({ desk }: { desk: string }) {
    const { queue, held } = useRoom(desk);
    return (
       <>
-         {queue.map(({ id, task, problem, starting }, index) => {
+         {queue.map(({ id, desk: at, task, problem, starting }, index) => {
             const words = problem ? say(problem) : starting ? say({ vi: 'đang mở', en: 'starting' }) : index || held ? say({ vi: `thứ ${index + 1}`, en: `number ${index + 1}` }) : say({ vi: 'tự chạy khi có chỗ', en: 'starts when there is room' });
             return (
                <div key={id} data-queued={id} className="-mx-2 flex items-center gap-2.5 rounded-[10px] px-2 py-1.5">
@@ -57,7 +57,7 @@ export function QueueList({ desk }: { desk: string }) {
                      <span className="block truncate" title={task.title}>{task.title}</span>
                      <small className={cn('block text-[11.5px] leading-[1.35] text-muted-foreground', problem && 'text-destructive')}>{[task.identifier, words].filter(Boolean).join(' · ')}</small>
                   </span>
-                  <IconButton label={say({ vi: `Bỏ ${task.identifier ?? task.title} khỏi hàng chờ`, en: `Take ${task.identifier ?? task.title} out of the queue` })} className="size-6" disabled={starting} onClick={() => void act(api.flows.unqueue(desk, id))}><X /></IconButton>
+                  <IconButton label={say({ vi: `Bỏ ${task.identifier ?? task.title} khỏi hàng chờ`, en: `Take ${task.identifier ?? task.title} out of the queue` })} className="size-6" disabled={starting} onClick={() => void act(api.flows.unqueue(at, id))}><X /></IconButton>
                </div>
             );
          })}

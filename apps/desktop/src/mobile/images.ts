@@ -10,7 +10,8 @@ import { quoteForShell } from '../ai/agents';
 import { Attachments, imageTypeOf, MOST_ATTACHMENTS, MOST_IMAGE_BYTES } from '../ai/attachments';
 import { Problem } from '../ai/git';
 import type { Ptys } from '../ai/pty';
-import type { ChatAttachment } from '../ai/types';
+import type { ChatAttachment, ChatState } from '../ai/types';
+import { isSecret } from './phone';
 import type { PhoneAttachment } from './protocol';
 
 // An image goes to the phone whole only up to this size when no thumbnail could be made.
@@ -133,13 +134,21 @@ export class TerminalImages {
    }
 }
 
-// A chat's record, state or snapshot as a phone gets it: attachments carry a reference instead of a path.
-// VI: Bản ghi, trạng thái hay toàn bộ chat khi gửi cho điện thoại: đính kèm mang mã tham chiếu thay cho đường dẫn.
+// A chat's record, state or snapshot as a phone gets it: attachments carry a reference instead of a path, and what a move says of its files leaves
+// out the names of those that may hold secrets, as `mobile.moveLook` does. When only such files stopped a move, `said` tells that instead.
+// VI: Bản ghi, trạng thái hay toàn bộ chat khi gửi cho điện thoại: đính kèm mang mã tham chiếu thay cho đường dẫn, và phần nói về file của lần
+// VI: chuyển chat không nêu tên file có thể chứa bí mật, như `mobile.moveLook`. Khi chỉ các file đó cản việc chuyển thì `said` nói điều đó thay vào.
+const SECRETS_STOPPED = 'File có thể chứa bí mật không sang đó được. Hãy chọn lại trên máy tính.\nFiles that may hold secrets cannot go there. Choose again on the computer.';
 export function withoutPaths<T>(value: T): T {
-   const one = value as { kind?: string; attachments?: ChatAttachment[]; records?: unknown[]; queued?: unknown[] } | undefined;
-   if (!one || typeof one !== 'object' || !(one.attachments || one.records || one.queued)) return value;
+   const one = value as { attachments?: ChatAttachment[]; records?: unknown[]; queued?: unknown[]; moved?: { files?: string[] } } & Partial<Pick<ChatState, 'next' | 'stuck'>> | undefined;
+   if (!one || typeof one !== 'object' || !(one.attachments || one.records || one.queued || one.moved || one.next || one.stuck)) return value;
+   const told = (files: string[]) => files.filter((path) => !isSecret(path));
+   const files = one.stuck?.files?.filter(({ path }) => !isSecret(path));
    return {
       ...one,
+      ...(one.moved?.files && { moved: { ...one.moved, files: told(one.moved.files) } }),
+      ...(one.next && { next: { ...one.next, files: told(one.next.files), ...(one.next.seen && { seen: told(one.next.seen) }) } }),
+      ...(files && { stuck: { ...one.stuck, files, ...(!files.length && { said: SECRETS_STOPPED }) } }),
       ...(one.attachments && { attachments: one.attachments.map(named) }),
       ...(one.records && { records: one.records.map((record) => withoutPaths(record)) }),
       ...(one.queued && { queued: one.queued.map((item) => withoutPaths(item)) }),
