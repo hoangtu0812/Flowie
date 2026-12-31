@@ -98,6 +98,9 @@ test('an older version shows the same desk, and what it adds joins the project w
    assert.deepEqual(back.tiles, now.tiles, 'the desk as it was laid out');
    assert.deepEqual(back.shownOn, now.shownOn);
    assert.ok(tabsByDesk(back)[MAIN].includes(added));
+   // It was only opened there, and nothing was added. VI: Bản đó chỉ được mở lên, không thêm gì.
+   const { shownOn, changed } = toProjectDesks({ ...now, shownOn: older }, { again: true });
+   assert.deepEqual([shownOn, changed], [now.shownOn, false]);
 });
 
 test('repositories go by one, and never in a circle or by one that is gone', () => {

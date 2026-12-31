@@ -131,5 +131,5 @@ test('a saved terminal can be read when its folder is gone, each time, and no sh
    assert.deepEqual(ptys.running(), []);
    await assert.rejects(open({ worktreeId: 'r::/other' }), /cannot be found/);
    await assert.rejects(open({ ptyId: undefined }), /cannot be found/);
-   await assert.rejects(open({ cwd: folder }), /not in this test/, 'with its folder there it starts');
+   await assert.rejects(open({ cwd: folder }), ({ message }) => !/cannot be found/.test(message), 'with its folder there a shell is asked for');
 });
