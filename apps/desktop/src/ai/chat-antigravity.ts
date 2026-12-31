@@ -168,7 +168,8 @@ export async function readAntigravityUsage(limit = ASK_LIMIT): Promise<Json> {
 // own flag for it holds until agy starts again, so agy would go on without asking after the person has taken Full access away.
 // VI: Chế độ quyền của chat theo mode phiên của agy. Ở Full access agy vẫn hỏi và Flowie cho phép (fullAccess): cờ riêng của agy
 // VI: có hiệu lực tới khi agy mở lại, nên agy sẽ tiếp tục làm mà không hỏi sau khi người dùng đã bỏ Full access.
-const MODE: Record<ChatPermissionMode, string> = {
+const MODE: Record<AcpMode, string> = {
+   read: 'default',
    default: 'default',
    acceptEdits: 'accept-edits',
    auto: 'default',
@@ -219,7 +220,7 @@ export function acpTool(call: Json): Pick<Tool, 'name' | 'input'> {
             input: { file_path: where || str(raw.path ?? raw.file_path) || title },
          };
       case 'search':
-         return { name: 'Grep', input: { pattern: str(raw.query ?? raw.pattern) || title } };
+         return { name: 'Grep', input: { pattern: str(raw.query ?? raw.pattern) || title, ...(where || raw.path ? { path: where || str(raw.path) } : {}) } };
       case 'fetch':
          return { name: 'WebFetch', input: { url: str(raw.url) || title } };
       default:
@@ -239,7 +240,7 @@ function resultOf(call: Json) {
    return (texts.join('\n') || output).slice(-MOST_RESULT);
 }
 
-export const fullAccess = (mode: ChatPermissionMode) => mode === 'bypassPermissions';
+export const fullAccess = (mode: AcpMode) => mode === 'bypassPermissions';
 
 // The option that allows a request this once, when it asks for permission: one way to allow once, and one to refuse. Anything else,
 // several answers to pick from or a plan to approve, is for the person. "Always" is never picked: it would outlive the mode.
@@ -256,16 +257,18 @@ function onceOf(options: Option[], call: Json) {
 // VI: Những gì khác nhau giữa các agent mà chat nói ACP (Antigravity ở đây, OpenCode trong chat-opencode.ts): cách
 // VI: mở agent cho một chế độ quyền, tên trong thông báo, lệnh đăng nhập, và mode phiên ứng với từng chế độ quyền.
 // VI: `launchKey` đổi thì mở lại agent trên đúng phiên đó.
+// `read` is a chat that is held to reading (read-only.ts), whatever mode it is on. VI: `read` là chat bị giữ ở mức chỉ đọc (read-only.ts), dù đang ở chế độ nào.
+export type AcpMode = ChatPermissionMode | 'read';
 export type AcpDialect = {
    name: string;
    signIn: string;
-   launch: (cwd: string, mode: ChatPermissionMode, extra: Record<string, string>) => ReturnType<typeof acpCommand>;
-   launchKey: (mode: ChatPermissionMode) => string;
-   modes: Record<ChatPermissionMode, string>;
+   launch: (cwd: string, mode: AcpMode, extra: Record<string, string>) => ReturnType<typeof acpCommand>;
+   launchKey: (mode: AcpMode) => string;
+   modes: Record<AcpMode, string>;
    // What the agent says about the account beside a new session. VI: Những gì agent cho biết về tài khoản kèm phiên mới.
    account?: (reply: Json) => void;
    // Whether Flowie itself allows a request in this mode. VI: Flowie có tự cho phép một yêu cầu trong chế độ này không.
-   allows: (mode: ChatPermissionMode, call: Json, cwd: string) => boolean;
+   allows: (mode: AcpMode, call: Json, cwd: string) => boolean;
    // The agent may be unable to open an earlier session again; the chat then brings the conversation itself.
    // VI: Agent có thể không mở lại được phiên cũ; khi đó chat tự mang theo cuộc trò chuyện.
    forgets?: boolean;
@@ -336,12 +339,16 @@ export class AntigravityEngine implements Engine {
       private readonly dialect: AcpDialect = ANTIGRAVITY
    ) {}
 
+   private get wanted(): AcpMode {
+      return this.room.rules().readOnly ? 'read' : this.room.state.permissionMode;
+   }
+
    async send(text: string, _id: string, attachments: ChatAttachment[] = []) {
       this.stopped = false;
       this.mode = this.room.state.permissionMode;
       // Some permissions are set when the agent starts (OpenCode's rules): a change restarts it, and it resumes the same session.
       // VI: Một số quyền được đặt khi agent khởi động (luật của OpenCode): đổi thì mở lại agent, và nó resume đúng phiên đó.
-      if (this.child && this.dialect.launchKey(this.room.state.permissionMode) !== this.launchedFor) this.shutdown();
+      if (this.child && this.dialect.launchKey(this.wanted) !== this.launchedFor) this.shutdown();
       await (this.starting ??= this.start().catch((cause: unknown) => {
          this.starting = undefined;
          throw cause;
@@ -383,7 +390,7 @@ export class AntigravityEngine implements Engine {
       const cwd = await room.cwd();
       this.cwd = cwd;
       this.closing = false;
-      const mode = room.state.permissionMode;
+      const mode = this.wanted;
       this.launchedFor = this.dialect.launchKey(mode);
       const { file, args, env, detached } = await this.dialect.launch(cwd, mode, room.env());
       // Closed while starting (a worker stopped, its worktree removed): nothing may start after that.
@@ -489,6 +496,9 @@ export class AntigravityEngine implements Engine {
    private async apply() {
       await this.applySettings();
       this.sayRuns();
+      // The agent's own mode is what holds it, so nothing is said to it in another. VI: Chính mode của agent giữ nó, nên không nói gì với nó khi đang ở mode khác.
+      const mode = this.wanted === 'read' && this.dialect.modes.read;
+      if (mode && this.applied.get('mode') !== mode) throw new Problem(`${this.dialect.name} không vào được chế độ chỉ đọc, nên bước này không bắt đầu.`, `${this.dialect.name} did not take its read-only mode, so this step was not started.`);
    }
 
    private sayRuns() {
@@ -504,7 +514,7 @@ export class AntigravityEngine implements Engine {
       const wanted: [string, string | undefined][] = [
          ['model', state.model !== 'default' ? state.model : undefined],
          [this.effortId, state.effort],
-         ['mode', this.dialect.modes[state.permissionMode]],
+         ['mode', this.dialect.modes[this.wanted]],
       ];
       for (const [configId, value] of wanted) {
          if (!value || !this.configs.has(configId) || this.applied.get(configId) === value)
@@ -692,7 +702,7 @@ export class AntigravityEngine implements Engine {
       );
       const whole = { ...this.calls.get(str(call.toolCallId)), ...call };
       const once = onceOf(options, whole);
-      if (once && [this.mode, room.state.permissionMode].every((mode) => this.dialect.allows(mode, whole, this.cwd))) {
+      if (once && [this.mode, this.wanted].every((mode) => this.dialect.allows(mode, whole, this.cwd))) {
          this.connection?.reply(rpcId, { outcome: { outcome: 'selected', optionId: once } });
          return;
       }
@@ -752,7 +762,7 @@ export class AntigravityEngine implements Engine {
    // VI: Model, mức suy nghĩ và mode được gửi trước prompt kế tiếp. Full access có tác dụng ngay, cả với yêu cầu đang chờ.
    async configure({ permissionMode }: ChatChange) {
       this.mode = permissionMode ?? this.mode;
-      if (permissionMode && fullAccess(permissionMode)) {
+      if (permissionMode && this.wanted !== 'read' && fullAccess(permissionMode)) {
          for (const [id, { options, call }] of this.pending) if (onceOf(options, call)) this.answer(id, { decision: 'allow' });
          if (this.pending.size) this.room.status('waiting');
       }

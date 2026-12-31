@@ -6,19 +6,22 @@ import { randomUUID } from 'node:crypto';
 import { base64Of, filesNote, isImage } from './attachments';
 import type { ChatAttachment } from './types';
 import type {
+   HookCallback,
    ModelInfo,
    PermissionResult,
    PermissionUpdate,
+   PreToolUseHookInput,
    Query,
    SDKMessage,
    SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk' with { 'resolution-mode': 'import' };
 import { findClaude } from './agent-path';
 import { pathOfPerson, withFlowie } from './agents';
-import type { ChatChange, Engine, Room } from './chat';
+import type { ChatChange, ChatRules, Engine, Room } from './chat';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT, TODO_HINT } from './orchestration-guide';
 import { patchText } from './diff';
 import { Problem } from './git';
+import { REFUSED } from './read-only';
 import { inWorktree, tokensOf, type ChatAnswer, type ChatModel, type ChatRecord, type TokenUse } from './types';
 
 const MOST_RESULT = 20_000;
@@ -122,6 +125,19 @@ const textOf = (content: unknown): string =>
              .join('\n')
         : '';
 
+// Claude Code asks this before every tool, ahead of any rule of its own. VI: Claude Code hỏi hàm này trước mọi công cụ, trước mọi luật của chính nó.
+export const holdTo = ({ allow }: ChatRules): HookCallback => async (asked) => {
+   const { tool_name, tool_input } = asked as PreToolUseHookInput;
+   const may = (() => {
+      try {
+         return allow?.(tool_name, (tool_input ?? {}) as Record<string, unknown>) === true;
+      } catch {
+         return false;
+      }
+   })();
+   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: may ? 'allow' : 'deny', ...(!may && { permissionDecisionReason: REFUSED }) } };
+};
+
 export class ClaudeEngine implements Engine {
    private query?: Query;
    private inbox?: Inbox;
@@ -191,7 +207,7 @@ export class ClaudeEngine implements Engine {
       const inbox = new Inbox();
       const { session, state } = room;
       const rules = room.rules();
-      const append = [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, TODO_HINT, inWorktree(room.state.worktreeId) ? BROWSER_HINT : '']
+      const append = (rules.readOnly ? [REFUSED, 'Read CLAUDE.md and AGENTS.md in this folder first, when they are there.'] : [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, TODO_HINT, inWorktree(room.state.worktreeId) ? BROWSER_HINT : ''])
          .filter(Boolean)
          .join('\n\n');
       session.id ??= randomUUID();
@@ -217,10 +233,12 @@ export class ClaudeEngine implements Engine {
             // The orchestration hint joins Claude Code's own prompt when Flowie allows workers.
             // VI: Gợi ý điều phối được nối vào prompt của Claude Code khi Flowie cho phép worker.
             systemPrompt: { type: 'preset', preset: 'claude_code', ...(append ? { append } : {}) },
-            settingSources: ['user', 'project', 'local'],
-            ...(rules.noMcp ? { strictMcpConfig: true } : {}),
-            ...(rules.readOnly ? { disallowedTools: ['Edit', 'Write', 'NotebookEdit'] } : {}),
-            permissionMode: state.permissionMode,
+            // The project's own settings are part of what such a step reads, so they decide nothing here.
+            // VI: Cài đặt của chính dự án là một phần của thứ mà bước này đọc, nên chúng không quyết định gì ở đây.
+            settingSources: rules.readOnly ? ['user'] : ['user', 'project', 'local'],
+            ...(rules.noMcp || rules.readOnly ? { strictMcpConfig: true } : {}),
+            ...(rules.readOnly ? { tools: ['Read', 'Grep', 'Glob', 'Bash'], hooks: { PreToolUse: [{ hooks: [holdTo(rules)] }] } } : {}),
+            permissionMode: rules.readOnly ? 'default' : state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.
             // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.
             allowDangerouslySkipPermissions: true,
