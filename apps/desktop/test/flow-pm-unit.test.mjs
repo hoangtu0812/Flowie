@@ -39,11 +39,15 @@ const BRIEFS = ['c1: Add the filter', 'rc: Read the change', 'dep: Open the pull
 function begin() {
    const home = join(folder, `h${(count += 1)}`);
    mkdirSync(home);
-   const all = { file: join(home, 'pm.json'), journal: join(home, 'logs'), jobs: [], begun: [], commands: 'ask', chats: new Map(), sent: [], team: [], agents: ['claude', 'codex'], tasks: { 'KV-152': { identifier: 'KV-152', title: 'Filter orders by day', comments: [], documents: [] } } };
+   const all = { file: join(home, 'pm.json'), journal: join(home, 'logs'), jobs: [], begun: [], commands: 'ask', team: {}, chats: new Map(), sent: [], agents: ['claude', 'codex'], tasks: { 'KV-152': { identifier: 'KV-152', title: 'Filter orders by day', comments: [], documents: [] } } };
    const host = {
       facts: async () => {
          if (all.blind) throw new Error('not yet');
-         return { most: 2, commands: all.commands, team: all.team, jobs: all.jobs };
+         return { most: 2, commands: all.commands, team: [], jobs: all.jobs };
+      },
+      team: async () => {
+         if (all.blind) throw new Error('not yet');
+         return { team: all.team, commands: all.commands };
       },
       commands: async (_desk, choice) => {
          all.commands = choice;
@@ -176,7 +180,7 @@ test('the same proposal again changes nothing, and every part of a plan is under
       seen.add(room.shown().hash);
    }
    // Less access for the bot of the code step is another plan too. VI: Bot của bước code ít quyền hơn thì cũng là kế hoạch khác.
-   room.team = [{ id: 'code', kind: 'code', agent: 'codex', access: 'ask', jobs: [] }];
+   room.team = { code: { agent: 'codex', access: 'ask' } };
    await room.propose();
    seen.add(room.shown().hash);
    assert.equal(seen.size, 5);
@@ -202,7 +206,7 @@ test('a change of the team or of how commands run makes every open card a new ve
    assert.deepEqual(room.shown(), now, 'nothing changed, so the card stays');
    // Less for one bot goes before the choice for the project, and back again. VI: Mức thấp hơn đặt cho một bot đi trước lựa chọn của dự án, và quay lại được.
    for (const [set, wanted] of [['ask', 'ask'], ['auto', 'auto']]) {
-      room.team = [{ id: 'code', kind: 'code', agent: 'claude', access: set, jobs: [] }];
+      room.team = { code: { agent: 'claude', access: set } };
       room.it.refit(DESK);
       await soon();
       assert.equal(access()[0], wanted);
@@ -247,6 +251,29 @@ test('until the project chose how commands run, “làm đi” begins no plan th
    assert.equal(review.begun.length, 1);
 });
 
+test('while nothing is chosen the card has the access of both choices, as it will really run', async () => {
+   const room = begin();
+   const rights = () => Object.fromEntries(room.plans()[0].steps.map(({ id, agent, access, alone }) => [id, [agent, access, alone]]));
+   const seen = async (team, change) => {
+      Object.assign(room, { team, commands: undefined, flows: flow.sampleFlows('en', ['claude', 'codex']).filter(({ name }) => name === 'Short').map((one) => ({ ...one, steps: one.steps.map((step) => (step.id === 'c1' ? { ...step, ...change } : step)) })) });
+      await room.propose();
+      return rights().c1;
+   };
+   await room.it.open(DESK);
+   assert.deepEqual(await seen({}, {}), ['claude', 'edit', 'auto']);
+   assert.deepEqual(rights().rc[2], undefined, 'a review runs the same either way');
+   assert.deepEqual(await seen({ code: { access: 'edit' } }, {}), ['claude', 'edit', undefined], 'what the person set for this bot goes first');
+   assert.deepEqual(await seen({}, { access: 'ask' }), ['claude', 'ask', undefined], 'a step the flow holds low stays low');
+   assert.deepEqual(await seen({ code: { agent: 'antigravity' } }, {}), ['antigravity', 'edit', undefined], 'an agent that has no such access');
+   assert.deepEqual(await seen({}, { agent: 'codex' }), ['codex', 'edit', undefined], 'the agent is the one of this flow');
+   // What the card said is what runs, and the choice is no part of the plan after that. VI: Thẻ ghi sao thì chạy vậy, và sau đó lựa chọn không còn là phần của kế hoạch.
+   assert.equal((await seen({}, {}))[2], 'auto');
+   await room.it.agree(DESK, room.shown(), 'alone');
+   await soon();
+   const [{ plan, flow: ran }] = room.begun;
+   assert.deepEqual([plan.steps[0].access, 'alone' in plan.steps[0], ran.steps.find(({ id }) => id === 'c1').access], ['auto', false, 'auto']);
+});
+
 test('a press may bring the choice of how commands run, and agrees to nothing else that is not on the card', async () => {
    const room = begin();
    room.commands = undefined;
@@ -258,13 +285,13 @@ test('a press may bring the choice of how commands run, and agrees to nothing el
    // The PM changes the goal, or the person the agent, while the choice is kept. VI: PM đổi mục tiêu, hoặc người dùng đổi agent, đúng lúc lựa chọn đang được ghi.
    room.meanwhile = () => room.propose({ goal: 'Something else' });
    await refused(room.it.agree(DESK, shown, 'alone'), /just changed/);
-   room.meanwhile = () => void (room.team = [{ id: 'code', kind: 'code', agent: 'codex', access: 'edit', jobs: [] }]);
+   room.meanwhile = () => void (room.team = { code: { agent: 'codex', access: 'edit' } });
    await refused(room.it.agree(DESK, room.shown(), 'alone'), /just changed/);
-   room.team = [];
+   room.team = {};
    room.meanwhile = () => void (room.commands = 'ask');
    await refused(room.it.agree(DESK, room.shown(), 'alone'), /just changed/);
    assert.equal(room.begun.length, 0);
-   Object.assign(room, { meanwhile: undefined, team: [], commands: 'ask' });
+   Object.assign(room, { meanwhile: undefined, team: {}, commands: 'ask' });
    room.it.refit(DESK);
    await soon();
    const now = room.shown();
@@ -456,8 +483,8 @@ test('a yes that cannot be written is none, also when it brought a choice', asyn
    rmdirSync(room.file);
    room.it.tick();
    await soon();
-   assert.deepEqual([room.commands, room.begun.length, room.shown()], ['ask', 0, shown]);
-   await room.it.agree(DESK, shown);
+   assert.deepEqual([room.commands, room.begun.length, room.plans().length], ['ask', 0, 1]);
+   await room.it.agree(DESK, room.shown());
    await soon();
    assert.equal(room.begun.length, 1);
 });

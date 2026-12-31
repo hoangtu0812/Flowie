@@ -56,11 +56,30 @@ test('the PM answers from the state Flowie gives it, runs only its own commands,
    assert.deepEqual(await lines('plan-end'), []);
 });
 
+test('a plan the person agrees to runs step by step to the deploy, without its PM', async () => {
+   const room = async () => (await call('pm.rooms')).find(({ pm }) => pm.chatId);
+   await write('làm giúp mình phần ghi chú', ['flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"']);
+   const [proposed] = (await ran()).slice(-1);
+   assert.ok(!proposed.failed, proposed.content);
+   const { plans: [plan] } = await room();
+   const shown = { id: plan.id, rev: plan.rev, hash: plan.hash };
+   assert.deepEqual([plan.steps[0].access, plan.steps[0].alone], ['edit', 'auto']);
+   // The project has not chosen how commands run, so words are not enough. VI: Dự án chưa chọn cách chạy lệnh, nên nhắn là chưa đủ.
+   await write('làm đi', [], shown);
+   assert.deepEqual((await room()).jobs, []);
+   await call('pm.agree', work.worktreeId, shown, 'alone');
+   await call('chat.close', (await room()).pm.chatId);
+   const job = await until('the job waits for the deploy', async () => (await room()).jobs.find(({ asks }) => asks.some(({ deploy }) => deploy)), 90_000);
+   assert.deepEqual(job.steps.filter(({ kind }) => kind === 'code' || kind === 'rc').map(({ state }) => state), ['done', 'done']);
+   assert.deepEqual([(await room()).commands, (await room()).plans, (await call('flow.runs')).length], ['alone', [], 1]);
+   assert.equal((await lines('plan-end')).at(-1).how, 'agreed');
+});
+
 test('the chat of the PM only reads, and one that was closed is made again from the book', async () => {
    const { chatId } = await call('pm.open', work.worktreeId);
    await assert.rejects(call('chat.configure', chatId, { permissionMode: 'bypassPermissions' }), /may only read|chỉ được đọc/);
    await call('chat.close', chatId);
    assert.equal(await write('còn nhớ không?'), 'PM: You are the PM; the conversation so far; state given.');
    assert.notEqual((await call('pm.open', work.worktreeId)).chatId, chatId);
-   assert.deepEqual((await lines('say')).map(({ text }) => text), ['KV-1 tới đâu rồi?', 'làm đi', 'còn nhớ không?']);
+   assert.deepEqual((await lines('say')).map(({ text }) => text), ['KV-1 tới đâu rồi?', 'làm đi', 'làm giúp mình phần ghi chú', 'làm đi', 'còn nhớ không?']);
 });

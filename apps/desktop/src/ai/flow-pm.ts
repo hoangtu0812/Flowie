@@ -12,7 +12,7 @@ import { ACCESS, checkFlow, into, KINDS, nameOf, type Flow, type FlowStep, type 
 import { bare, ID, IDS, plain, QUOTED } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
-import { accessFor, needsChoice, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine, type Commands } from './flow-plan';
+import { accessFor, needsChoice, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine, type Commands, type Team } from './flow-plan';
 import { LIMIT } from './flow-runs';
 import type { SavedFlows } from './flow-saved';
 import { Problem } from './git';
@@ -60,27 +60,37 @@ const matches = (plan: Plan, shown: unknown) => {
 };
 // The plan and its flow but for the access of the steps that run commands. VI: Kế hoạch cùng quy trình của nó, trừ quyền của các bước chạy lệnh.
 const butCommands = (plan: Plan, flow: Flow) => {
-   const free = <Step extends PlanStep | FlowStep>(steps: Step[]) => steps.map((step): Step => (step.kind === 'code' || step.kind === 'test' ? { ...step, access: 'read' } : step));
+   const free = <Step extends PlanStep | FlowStep>(steps: Step[]) => steps.map((step): Step => (step.kind === 'code' || step.kind === 'test' ? { ...step, access: 'read', alone: undefined } : step));
    return hashOf({ ...plan, rev: 0, steps: free(plan.steps) }, { ...flow, steps: free(flow.steps) });
 };
 const lower = (one: StepAccess, most: StepAccess) => ACCESS[Math.min(ACCESS.indexOf(one), ACCESS.indexOf(most))]!;
 type Facts = Awaited<ReturnType<JobSide['facts']>>;
-// The flow as it will run: each step with the agent, the model and the access its bot has now. A step the flow holds below what its kind
-// has by itself stays there.
-// VI: Quy trình đúng như sẽ chạy: mỗi bước với agent, model và mức quyền mà bot của nó đang có. Bước mà quy trình giữ dưới mức vốn có của loại
-// VI: bước thì vẫn ở mức đó.
-function withTeam(flow: Flow, { team, commands }: Facts): Flow {
+type Set = { team: Team; commands?: Commands };
+// The flow as it will run: each step with the agent, the model and the access its bot has now, from what the person set, as FlowRuns holds
+// it too. A step the flow holds below what its kind has by itself stays there.
+// VI: Quy trình đúng như sẽ chạy: mỗi bước với agent, model và mức quyền mà bot của nó đang có, theo những gì người dùng đặt, như FlowRuns cũng
+// VI: xét. Bước mà quy trình giữ dưới mức vốn có của loại bước thì vẫn ở mức đó.
+function withTeam(flow: Flow, { team, commands }: Set): Flow {
    const steps = flow.steps.map((step): FlowStep => {
       if (!step.agent) return step;
-      const role = team.find(({ id }) => id === roleOf(flow, step));
-      const agent = role?.agent ?? step.agent;
+      const id = roleOf(flow, step);
+      const set = Object.hasOwn(team, id) ? team[id] : undefined;
+      const agent = set?.agent ?? step.agent;
       const { model: own, ...rest } = step;
-      const model = role?.model ?? (agent === step.agent ? own : undefined);
-      const now = role?.access ?? accessFor(step.kind, agent, undefined, commands);
-      const access = ACCESS.indexOf(step.access) < ACCESS.indexOf(KINDS[step.kind].access) ? lower(step.access, now) : now;
-      return { ...rest, agent, ...(model && { model }), access: access === 'auto' && agent !== 'claude' ? 'edit' : access };
+      const model = set?.model ?? (agent === step.agent ? own : undefined);
+      const now = accessFor(step.kind, agent, set, commands);
+      return { ...rest, agent, ...(model && { model }), access: ACCESS.indexOf(step.access) < ACCESS.indexOf(KINDS[step.kind].access) ? lower(step.access, now) : now };
    });
    return { ...flow, steps };
+}
+// Who does each step and with what access, as the card shows it. VI: Ai làm từng bước và với quyền nào, như thẻ sẽ hiện.
+function rightsIn(base: Flow, flow: Flow, set: Set) {
+   const other = set.commands ? undefined : withTeam(base, { ...set, commands: 'alone' });
+   return (id: string, skip?: string): Pick<PlanStep, 'agent' | 'access' | 'alone'> => {
+      const { agent, access } = flow.steps.find((step) => step.id === id)!;
+      const alone = other?.steps.find((step) => step.id === id)?.access;
+      return { ...(agent && { agent }), access, ...(alone && alone !== access && !skip && { alone }) };
+   };
 }
 
 /* ---- what the PM is told ---- */
@@ -159,6 +169,8 @@ type Book = { log: string; agent: AgentId; model?: string; chatId?: string; plan
 type Live = { chatId: string; lastAt: number; began?: true; stale?: true; busy?: true; sent: Waiting[]; upTo: number; context: number };
 export type TurnResult = { reply: string; failed: boolean; stopped: boolean; error?: string; context?: number };
 export interface PmHost extends JobSide {
+   // What the person set for the bots of a desk, as it is now; throws when it cannot be read. VI: Những gì người dùng đặt cho các bot của một bàn, đúng như lúc này; ném lỗi khi không đọc được.
+   team(desk: string): Promise<Set>;
    flows(desk: string): Promise<SavedFlows>;
    task(desk: string, identifier: string): Promise<TaskFacts | undefined>;
    agents(): Promise<AgentId[]>;
@@ -265,7 +277,7 @@ export class FlowPm implements PmSide {
       const live = this.live.get(desk);
       const state: PmState['state'] = live?.busy ? 'work' : this.limited(book) ? 'limit' : book.failed ? 'failed' : 'rest';
       return {
-         pm: { ...(live && { chatId: live.chatId }), agent: book.agent, ...(book.model && { model: book.model }), state, ...(state === 'limit' && { ...(book.limit?.resetsAt && { resetsAt: book.limit.resetsAt }), other: PM_AGENTS.find((one) => one !== book.agent) }) },
+         pm: { ...(book.chatId && { chatId: book.chatId }), agent: book.agent, ...(book.model && { model: book.model }), state, ...(state === 'limit' && { ...(book.limit?.resetsAt && { resetsAt: book.limit.resetsAt }), other: PM_AGENTS.find((one) => one !== book.agent) }) },
          plans: this.opened(book).map(({ plan }) => plan),
       };
    }
@@ -438,22 +450,21 @@ export class FlowPm implements PmSide {
       await this.unlocked();
       const book = this.bookOf(desk);
       if (!book || !this.opened(book).length) return;
-      const facts = await this.host.facts(desk);
+      const set = await this.host.team(desk);
       let fitted = false;
       for (const kept of this.opened(book)) {
-         const checked = checkFlow(withTeam(kept.base, facts));
-         if ('problem' in checked || hashOf(kept.plan, checked.flow) === kept.plan.hash) continue;
-         const steps = kept.plan.steps.map((step): PlanStep => {
-            const { agent, access } = checked.flow.steps.find(({ id }) => id === step.id)!;
-            return { ...step, ...(agent && { agent }), access };
-         });
+         const checked = checkFlow(withTeam(kept.base, set));
+         if ('problem' in checked) continue;
+         const rights = rightsIn(kept.base, checked.flow, set);
+         const steps = kept.plan.steps.map(({ alone: _, ...step }): PlanStep => ({ ...step, ...rights(step.id, step.skip) }));
+         if (hashOf({ ...kept.plan, steps }, checked.flow) === kept.plan.hash) continue;
          this.put(kept, { ...kept.plan, steps }, checked.flow);
          fitted = true;
          this.line(book, { kind: 'plan-end', plan: kept.plan.id, how: 'changed' });
          this.line(book, { kind: 'plan', plan: kept.plan });
       }
       if (fitted) this.save();
-      return facts.commands;
+      return set.commands;
    }
 
    /* ---- the PM's commands ---- */
@@ -485,17 +496,16 @@ export class FlowPm implements PmSide {
       const identifier = ID.test(wanted) ? wanted.toUpperCase() : undefined;
       const read = identifier ? await this.host.task(desk, identifier).catch(() => undefined) : undefined;
       const task = { ...(identifier && { identifier }), title: oneLine(read?.title, 300) || wanted };
-      const facts = await this.host.facts(desk);
+      const [{ jobs }, set] = await Promise.all([this.host.facts(desk), this.host.team(desk)]);
       // Nothing waits from here on. VI: Từ đây không chờ gì nữa.
-      const { jobs } = facts;
-      const checked = checkFlow(withTeam(chosen, facts));
+      const checked = checkFlow(withTeam(chosen, set));
       if ('problem' in checked) throw new Problem(checked.problem.vi, checked.problem.en);
       const { flow } = checked;
       const live = jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
       const same = (one: Plan['task']) => (identifier ? one.identifier === identifier : !one.identifier && bare(one.title) === bare(task.title));
       const going = live.find((job) => same(job.task));
       if (going) throw new Problem('Task này đang có một việc trong phòng.', `This task already has a job in the room (${going.id}). Use flowie job tell for a change to it.`);
-      const steps = this.stepsOf(flow, list(options.brief), list(options.skip));
+      const steps = this.stepsOf(flow, rightsIn(chosen, flow, set), list(options.brief), list(options.skip));
       const files = [...new Set(list(options.file).map((one) => one.trim().replace(/\\/g, '/').replace(/^\.\//, '').slice(0, 300)))].slice(0, 50);
       if (files.some((one) => /^\/|^[a-z]:|(^|\/)\.\.(\/|$)/i.test(one))) throw new Problem('--file phải là đường dẫn trong dự án.', '--file takes paths inside the project.');
       const first = oneLine(options.after, 100);
@@ -524,7 +534,7 @@ export class FlowPm implements PmSide {
    private shown = (plan: Plan, open: number) =>
       `The card of ${plan.id}, version ${plan.rev}, is on the person's screen. Nothing runs yet. Tell them in a sentence or two what you propose, and that ${open > 1 ? 'they press the button on the card they want, as more than one plan waits' : 'they can write "làm đi" or press the button'}; then end your turn.`;
 
-   private stepsOf(flow: Flow, briefs: string[], skips: string[]): PlanStep[] {
+   private stepsOf(flow: Flow, rights: ReturnType<typeof rightsIn>, briefs: string[], skips: string[]): PlanStep[] {
       const steps = flow.steps.filter(({ kind }) => kind !== 'in');
       const names = steps.map(({ id }) => id).join(', ');
       const read = (given: string[], what: string) => {
@@ -545,7 +555,7 @@ export class FlowPm implements PmSide {
          if (why && !mayGo(flow, step)) throw new Problem(`Không được bỏ bước ${step.id}.`, `The step ${step.id} cannot be left out: this flow always takes it. Choose another flow if it fits better.`);
          if (gate && brief.has(step.id)) throw new Problem('Chốt duyệt không có đề bài.', `${step.id} is approved by the person and takes no brief.`);
          if (!gate && !why && !brief.has(step.id)) throw new Problem(`Thiếu đề bài cho bước ${step.id}.`, `No --brief for ${step.id} (${nameOf(step).en}). Every step needs one, except: ${steps.filter((one) => one.kind === 'gate').map(({ id }) => id).join(', ') || 'none'}. Steps: ${names}.`);
-         return { id: step.id, kind: step.kind, name: nameOf(step), ...(step.agent && { agent: step.agent }), access: step.access, brief: why ? '' : (brief.get(step.id) ?? ''), ...(why && { skip: why.slice(0, 300) }) };
+         return { id: step.id, kind: step.kind, name: nameOf(step), ...rights(step.id, why), brief: why ? '' : (brief.get(step.id) ?? ''), ...(why && { skip: why.slice(0, 300) }) };
       });
    }
 

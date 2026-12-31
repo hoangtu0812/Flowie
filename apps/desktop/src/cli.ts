@@ -100,7 +100,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
          },
       };
    }
-   if ((first === 'room' || first === 'plan') && second) return { command: `${first}.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
+   if ((first === 'room' || first === 'plan' || first === 'job') && second) return { command: `${first}.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    if (first === 'run' && second) return { command: `run.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
       return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
