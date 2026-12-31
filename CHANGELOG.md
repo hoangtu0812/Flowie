@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: a chat left open no longer takes more and more memory without end. The window keeps the newest 3,000 or so entries of each chat, as the session service always did; before, the oldest went only when the chat was opened again. (DTD-2390) (#775)
-  VI: Flowie Desktop: chat để mở lâu không còn chiếm bộ nhớ tăng mãi. Cửa sổ giữ khoảng 3.000 mục mới nhất của mỗi chat, như tiến trình nền vẫn làm; trước đây mục cũ nhất chỉ mất khi mở lại chat.
+- Flowie Desktop: the window no longer keeps every entry of a chat that stays open. It keeps the newest 3,000 or so, as the session service always did, and the words that began the turn at work; before, older ones went only when the chat was opened again. (DTD-2390) (#775)
+  VI: Flowie Desktop: cửa sổ không còn giữ mọi mục của chat để mở lâu. Nó giữ khoảng 3.000 mục mới nhất, như tiến trình nền vẫn làm, cùng câu mở đầu của lượt đang chạy; trước đây mục cũ hơn chỉ mất khi mở lại chat.
 
 ## [0.46.0] — 2026-12-30 11:58 +07
 

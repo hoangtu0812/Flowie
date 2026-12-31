@@ -167,3 +167,15 @@ test('a chat that goes on and on keeps its newest records only, as the daemon do
    assert.equal(list[0].id, first);
    assert.equal(list.at(-1).text, 'other words');
 });
+
+test('a turn that is cut keeps the words that began it, and an ended one does not come back (DTD-2390)', () => {
+   const user = (id, more) => ({ id, kind: 'user', text: id, ...more });
+   const grow = (list) => {
+      for (let n = 0; n < 4000; n++) list = upsert(list, text(`s${n}`, 'words'));
+      return list;
+   };
+   const open = grow([user('u1'), { id: 'e1', kind: 'turn' }, user('u2'), user('j1', { joined: true })]);
+   assert.deepEqual(open.filter(({ kind }) => kind !== 'text').map(({ id }) => id), ['u2']);
+   assert.equal(open[0].id, 'u2');
+   assert.equal(grow([user('u1'), { id: 'e1', kind: 'turn' }]).some(({ kind }) => kind !== 'text'), false);
+});
