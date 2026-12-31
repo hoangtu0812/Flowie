@@ -13,7 +13,7 @@ import { P, phone as pair } from './phone.mjs';
 import { callDaemon, goToDesk, openMenu, showTab, until, zoomTile } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
-let work, bin, phone, main;
+let work, bin, phone, main, wish;
 const home = () => phone.call('mobile.home', undefined, { desks: true, flows: true });
 const asked = (why) => until(why, async () => (await home()).flows.runs[0]?.asks[0], 90_000);
 const daemon = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
@@ -37,8 +37,10 @@ const holdSaves = (on) => work.app.evaluate(({ webContents }, on) => {
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-phone-flows-'));
    const port = await freePort();
+   wish = join(bin, 'wish');
+   await writeFile(wish, '');
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_ANSWER: join(bin, 'answer.json'), FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_MOBILE_PORT: String(port) },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_ANSWER: join(bin, 'answer.json'), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_MOBILE_PORT: String(port) },
       settings: { defaultAgent: 'claude', agents: { permission: 'acceptEdits', each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -200,4 +202,27 @@ test('a task a phone gives waits in the queue of its desk, says why, and goes on
    assert.deepEqual((await waits()).map(([id, , note]) => [id, note]), [[third.runId, 'Number 1. This desk works on 1 at a time.']]);
    await daemon('flow.unqueue', main.id, third.runId);
    await daemon('flow.stop', second.runId);
+});
+
+test('“làm đi” from a phone reaches the PM and stands in the room, and is no yes to the plan that waits', async () => {
+   const here = async () => (await daemon('pm.rooms')).find(({ desk }) => desk === main.id);
+   const said = async () => (await daemon('pm.log', main.id, 0)).filter(({ kind }) => kind === 'said').length;
+   const given = async () => [(await daemon('flow.runs')).length, (await here()).jobs.filter(({ state }) => state === 'queue').length];
+   // Chosen already, so nothing but the yes is missing. VI: Đã chọn cách chạy lệnh, nên chỉ còn thiếu lời đồng ý.
+   await daemon('pm.commands', main.id, 'alone');
+   const { chatId } = await daemon('pm.open', main.id);
+   const { flows } = await daemon('flow.saved', main.id, 'en');
+   const briefs = (flows.find((one) => one.main) ?? flows[0]).steps.filter(({ kind }) => kind !== 'in' && kind !== 'gate').map(({ id }) => `--brief "${id}: Do it"`);
+   await writeFile(wish, `flowie plan propose --task "Write the notes" --goal "Notes for readers" ${briefs.join(' ')}`);
+   await daemon('pm.send', main.id, 'Please write the notes', []);
+   const [plan] = await until('a plan waits', async () => ((await here()).plans.length && (await said()) ? (await here()).plans : undefined), 60_000);
+   const [before, answers] = [await given(), await said()];
+   await writeFile(wish, '');
+   await phone.call('chat.message', chatId, 'làm đi');
+   const line = work.pane.locator('[data-pm-room]:visible [data-line="me"]').filter({ hasText: 'làm đi' });
+   await line.getByText('from the phone Test phone').waitFor();
+   await until('the PM answered it', async () => (await said()) > answers, 60_000);
+   assert.deepEqual(await given(), before, 'nothing began and nothing waits its turn');
+   assert.deepEqual((await here()).plans.map(({ id, rev }) => [id, rev]), [[plan.id, plan.rev]], 'the plan still waits for the person');
+   await daemon('pm.drop', main.id, plan.id);
 });

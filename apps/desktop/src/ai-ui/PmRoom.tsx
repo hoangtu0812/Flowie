@@ -329,7 +329,7 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
    const time = !!item.at && <time dateTime={new Date(item.at).toISOString()} className="self-end text-[11.5px] text-muted-foreground tabular-nums opacity-0 group-hover:opacity-100">{timeOf(item.at)}</time>;
    if (item.kind === 'me') {
       const { text, files, by } = item.line;
-      const phone = by?.startsWith('phone') ? by.replace(/^phone:?\s*/, '') : undefined;
+      const phone = by && by !== 'desktop' ? by.replace(/^phone: /, '') : undefined;
       return (
          <article data-line="me" className="group mt-5 flex justify-end gap-2">
             {time}
