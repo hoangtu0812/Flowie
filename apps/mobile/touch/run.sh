@@ -8,6 +8,7 @@ done
 grep -q '^ready' /tmp/host.log || { echo '::error::the test computer did not start'; exit 1; }
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 (cd apps/mobile/touch && xcodegen generate > /dev/null)
+(cd apps/mobile/touch && xcodebuild build-for-testing -quiet -project Touch.xcodeproj -scheme Touch -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/touch 2>&1 | grep 'error:') && { echo '::error::the test does not build'; exit 1; }
 bundle=$(jq -r .expo.ios.bundleIdentifier apps/mobile/app.json)
 idof() { xcrun simctl list devices available -j | jq -r --arg kind "$1" '[.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[] | select(.name | startswith($kind))][-1].udid'; }
 touchid() { for kind in pearl fingerTouch; do xcrun simctl spawn "$(cat /tmp/id)" notifyutil -p com.apple.BiometricKit_Sim.$kind.$1; done; }

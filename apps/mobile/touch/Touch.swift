@@ -67,7 +67,7 @@ final class Touch: XCTestCase {
     if what == "alert" { for words in ["Permission mode", "Full access"] { let it = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch; if it.waitForExistence(timeout: 8) { it.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { say("  no \(words)"); tree("alert-none") }; sleep(2) }; tree("alert-open") }
     if what == "share" { let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Recorded errors'")).firstMatch
       for _ in 1...10 where !(row.exists && row.isHittable) { app.swipeUp() }
-      sleep(1); if row.exists { row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { say("  no Recorded errors"); tree("share-none") }; sleep(3); shot("share-errors"); _ = fetch("Share"); tap("Share"); sleep(5); tree("share-open") }
+      sleep(1); if row.exists { row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { say("  no Recorded errors"); tree("share-none") }; sleep(3); shot("share-errors"); tap("Share"); sleep(5); tree("share-open") }
   }
   func state() -> String { "library \(library), share \(shares), alert \(asks), lock screen \(one("Flowie AI is locked").exists)" }
   func leave(_ what: String, after: String) {
