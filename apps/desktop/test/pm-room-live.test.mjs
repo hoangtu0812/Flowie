@@ -52,3 +52,33 @@ test('a message, a plan, one press, and a job that runs until the deploy waits f
    await until('the deploy waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 0 running, 1 for you', 90_000);
    assert.equal(await yes.count(), 0, 'the plan is not asked twice');
 });
+
+test('an access the person chose for a bot stays when the project lets commands run alone', async () => {
+   const side = work.pane.locator('[data-pm-side]:visible');
+   const code = side.locator('[data-pm-role="code"]');
+   const commands = (name) => side.locator('[data-pm-commands]').getByRole('button', { name });
+   const chosen = async () => (await callDaemon(work.profile, work.app, 'pm.rooms')).find(({ desk }) => desk === work.worktreeId).team.find(({ id }) => id === 'code');
+   const now = (access, own) => until(`${access}${own ? ' of its own' : ''}`, async () => {
+      const role = await chosen();
+      return role.access === access && !!role.own === own && (await code.getByLabel('Access').inputValue()) === (own ? access : '');
+   });
+   await room().getByRole('button', { name: 'See the team' }).click();
+   await commands('Ask me before each command').click();
+   await code.getByRole('button').first().click();
+   await now('edit', false);
+   await code.getByText('As the project: Edit files').waitFor({ state: 'attached' });
+   // The same as what the project gives now, and still the person's own. VI: Trùng với mức dự án đang cho, mà vẫn là mức của riêng người dùng.
+   await code.getByLabel('Access').selectOption('edit');
+   await now('edit', true);
+   await commands(/^Run them alone/).click();
+   await until('the project chose', async () => (await commands(/^Run them alone/).getAttribute('aria-pressed')) === 'true');
+   await now('edit', true);
+   await code.getByLabel('Access').selectOption('');
+   await now('auto', false);
+   // A model set for it stays when the access changes. VI: Model đã đặt cho nó vẫn còn khi đổi quyền.
+   await callDaemon(work.profile, work.app, 'pm.team', work.worktreeId, 'code', { model: 'opus', access: 'edit' });
+   await now('edit', true);
+   await code.getByLabel('Access').selectOption('ask');
+   await now('ask', true);
+   assert.equal((await chosen()).model, 'opus');
+});

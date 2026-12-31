@@ -353,6 +353,14 @@ test('the team: how many jobs at once, and the access of a bot', async () => {
    await side().locator('[data-pm-role="code"]').getByText('Lower access takes effect at once.').waitFor();
    await side().locator('[data-pm-commands]').getByRole('button', { name: /^Run them alone/ }).click();
    assert.deepEqual(await told('pm.commands'), [work.worktreeId, 'alone']);
+   // Another agent keeps an access the person chose, and brings none along where the project decides. VI: Đổi agent thì giữ mức người dùng đã chọn, và không mang theo mức nào khi dự án quyết định.
+   for (const [at, own] of [true, undefined].entries()) {
+      await put({ ...ROOMS.working, team: ROOMS.working.team.map((one) => (one.id === 'code' ? { ...one, agent: 'codex', access: 'ask', own } : one)) });
+      await until('the access shown', async () => (await side().locator('[data-pm-role="code"]').getByLabel('Access').inputValue()) === (own ? 'ask' : ''));
+      await side().locator('[data-pm-role="code"]').getByLabel('Agent').selectOption('claude');
+      const [, , sent] = await told('pm.team', at + 2);
+      assert.deepEqual([sent.agent, sent.access], ['claude', own && 'ask']);
+   }
    await side().locator('[data-pm-role="@lead"]').getByRole('button').first().click();
    assert.equal(await side().locator('[data-pm-role="@lead"]').getByLabel('Access').count(), 0, 'the PM only reads, and that is not a setting');
    await button('See the team').click();

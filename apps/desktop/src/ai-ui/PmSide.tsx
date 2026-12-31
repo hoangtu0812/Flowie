@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight, Workflow, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { KINDS, type StepAccess } from '../ai/flow';
-import { accessFor, type Job, type RoleSet } from '../ai/flow-plan';
+import type { Job, RoleSet } from '../ai/flow-plan';
 import { isCustom } from '../ai/custom-agent';
 import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
@@ -167,13 +167,10 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                const lead = role.kind === 'in';
                const open = edit === role.id;
                const busyWith = live.filter((job) => job.state === 'run' && job.now?.role === role.id);
-               // What is left out goes back to its default, so an access that is the default is left out and goes on following the project's choice.
-               // VI: Phần không gửi thì về mặc định, nên mức quyền đang là mặc định thì không gửi, để nó tiếp tục theo lựa chọn của dự án.
-               const set = (more: RoleSet) => {
-                  const next = { agent: role.agent, model: role.model, ...more };
-                  const own = more.access ?? (role.access === accessFor(role.kind, role.agent, undefined, room.commands) ? undefined : role.access);
-                  return run(api.pm.team(desk, role.id, { ...next, access: own === accessFor(role.kind, next.agent, undefined, room.commands) ? undefined : own }));
-               };
+               // An access the person chose is always sent, even when it is what the project gives now, so it never widens by itself; one left out follows the project.
+               // VI: Mức quyền người dùng đã chọn luôn được gửi, kể cả khi trùng mức dự án đang cho, để nó không bao giờ tự nới rộng; không gửi thì theo dự án.
+               const own = 'own' in role && role.own;
+               const set = (more: RoleSet) => run(api.pm.team(desk, role.id, { agent: role.agent, model: role.model, access: own ? role.access : undefined, ...more }));
                return (
                   <div key={role.id} data-pm-role={role.id} className={cn('-mx-2 rounded-xl', open && 'bg-foreground/5')}>
                      <button type="button" aria-expanded={open} onClick={() => setEdit(open ? '' : role.id)} className="flex w-full items-center gap-4 rounded-xl py-1.5 pr-2.5 pl-3 text-left hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
@@ -185,7 +182,7 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                         <div className="grid gap-[9px] pt-0.5 pr-3.5 pb-3.5 pl-[72px] text-[13px]">
                            <p className="m-0">{lead ? say(KINDS.in.what) : 'what' in role && role.what === KINDS[role.kind].what.vi ? say(KINDS[role.kind].what) : 'what' in role ? role.what : ''}</p>
                            {role.agent && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">Agent</span><select aria-disabled={busy} value={role.agent} onChange={({ target }) => !busy && (lead ? run(opened(desk).then(() => api.pm.choose(desk, target.value as AgentId))) : set({ agent: target.value as AgentId, model: undefined }))} className={SELECT}>{choices(role.agent, agents.map(({ id }) => id).filter((id) => !lead || id === 'claude' || id === 'codex'))}</select></label>}
-                           {!lead && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">{say({ vi: 'Quyền', en: 'Access' })}</span><select aria-disabled={busy} value={role.access} onChange={({ target }) => !busy && set({ access: target.value as StepAccess })} className={SELECT}>{(Object.keys(ACCESS_WORDS) as StepAccess[]).map((one) => <option key={one} value={one} className="bg-popover">{say(ACCESS_WORDS[one][0])}</option>)}</select></label>}
+                           {!lead && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">{say({ vi: 'Quyền', en: 'Access' })}</span><select aria-disabled={busy} value={own ? role.access : ''} onChange={({ target }) => !busy && set({ access: (target.value || undefined) as StepAccess | undefined })} className={SELECT}><option value="" className="bg-popover">{say({ vi: 'Theo dự án', en: 'As the project' })}{!own && `: ${say(ACCESS_WORDS[role.access][0])}`}</option>{(Object.keys(ACCESS_WORDS) as StepAccess[]).map((one) => <option key={one} value={one} className="bg-popover">{say(ACCESS_WORDS[one][0])}</option>)}</select></label>}
                            {'asks' in role && role.asks && <p className="m-0 text-agent-question">{say({ vi: 'Agent này vẫn hỏi trước từng lệnh: nó không có mức quyền nào vừa tự chạy vừa bị giới hạn.', en: 'This agent still asks before each command: it has no access that both runs alone and stays limited.' })}</p>}
                            <p className="m-0 text-muted-foreground">{lead ? say({ vi: 'PM chỉ đọc code. Nó không sửa file và không duyệt thay bạn.', en: 'The PM only reads code. It changes no files and approves nothing for you.' }) : role.kind === 'dep' ? say({ vi: 'Dù chọn gì, gộp và deploy vẫn chờ bạn bấm.', en: 'Whatever you choose, merge and deploy still wait for your press.' }) : say({ vi: 'Hạ quyền có tác dụng ngay. Tăng quyền, đổi agent hay model dùng từ việc sau.', en: 'Lower access takes effect at once. Higher access, another agent or model are used from the next job on.' })}</p>
                         </div>
