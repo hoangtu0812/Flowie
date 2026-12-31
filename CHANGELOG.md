@@ -56,6 +56,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a conversation open in a tile is found in the launcher by the person's name, and its close button on the shelf says that name instead of “Chat”. (#816)
+  VI: Flowie Desktop: cuộc trò chuyện đang mở trong một ô tìm được trong ô tìm lệnh bằng tên người, và nút đóng của nó trên khay ghi tên đó thay vì “Chat”.
 - Tests of Flowie Desktop only: the Chat tests wait until a sent message is confirmed on the screen before they read it. (DTD-2420, #809)
   VI: Chỉ ở bài thử của Flowie Desktop: các bài thử Chat đợi tin đã gửi được xác nhận trên màn hình rồi mới đọc.
 - Flowie Desktop: a very long chat that stays open keeps less memory. The window keeps the newest 3,000 entries or so, as the session service always did, and the words that began the turn at work; before, older ones went only when the chat was opened again. Measured with about 11,000 entries, the data held went from 60.5 to 36.2 MB. A chat of fewer than about 3,000 entries is as before, and the window still grows by about 1 to 1.6 MB a minute in long use; that is not solved here. (DTD-2390, #775)
