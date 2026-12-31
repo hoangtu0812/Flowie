@@ -864,7 +864,10 @@ function Part({ count, close, stays, children }: { count: number; close: boolean
       const root = one.closest<HTMLElement>('[data-find]')!;
       const near = new IntersectionObserver((looks) => {
          // Looks can come together: the last is how it is now. VI: Các lần xét có thể tới cùng lúc: lần cuối là tình trạng hiện giờ.
-         const { isIntersecting, boundingClientRect: { height } } = looks.at(-1)!;
+         const { isIntersecting } = looks.at(-1)!;
+         // As laid out: the look's own rectangle is of the tile as it is drawn, which grows from a small chip when it leaves the shelf. No number while
+         // out of sight. VI: Theo bố cục: khung của lần xét là theo ô đang được vẽ, mà ô thì lớn dần từ một thẻ nhỏ khi rời khay. Lúc khuất thì không ra số.
+         const height = parseFloat(getComputedStyle(one).height) || 0;
          measured.current ||= height > 0;
          if (isIntersecting) return setAway(undefined);
          if (pressed.current || one.contains(document.activeElement) || picked(one)) return;

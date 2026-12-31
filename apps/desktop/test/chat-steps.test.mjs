@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { until } from './wait.mjs';
+import { pressTile, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000061';
@@ -81,6 +81,17 @@ test('the page holds the steps near view, and no more of them as the turn goes o
    await until('still at the end', async () => (await fromEnd()) < 2);
    console.log(`steps on the page: ${await cards()} of ${STEPS + 300}`);
    assert.equal(await chat.locator('[data-said="meanwhile"]').count(), 1);
+});
+
+test('a chat that comes back from the shelf, and grows on its way, is as long as before', async () => {
+   const before = await high();
+   await pressTile(work.pane.locator('[data-tile]').filter({ has: chat }), /^Put on the shelf/);
+   await chat.waitFor({ state: 'hidden' });
+   await work.pane.locator('[data-shelf]:visible [data-shelved]').getByRole('button').first().click();
+   await step(STEPS + 298).waitFor();
+   await until('few cards', async () => (await cards()) < MOST);
+   await until('it stands still', () => work.pane.evaluate(() => !document.getAnimations().some(({ playState }) => playState === 'running')));
+   assert.ok(Math.abs((await high()) - before) < 2, `the chat went from ${before} to ${await high()} px`);
 });
 
 test('scrolling to the first step shows every one of them in order, and the place does not jump', async () => {
