@@ -131,6 +131,9 @@ const fingers = async (steps, pause = 16) => {
 const tapped = () => screen.evaluate(() => window.said.splice(0).some(({ type }) => type === 'tap'));
 const typing = () => screen.evaluate(() => document.activeElement.className.includes('textarea'));
 const chosen = () => screen.evaluate(() => { const at = term.getSelectionPosition(); return at && [at.start.x, at.start.y - term.buffer.active.viewportY, at.end.x, at.end.y - term.buffer.active.viewportY]; });
+// One short touch. On a busy machine the finger can stay down so long that it chooses a word: then again. A short touch the page ignores is not repeated.
+// VI: Một cú chạm ngắn. Trên máy đang bận, ngón tay có thể ở lại lâu tới mức chọn một từ: khi đó chạm lại. Cú chạm ngắn mà trang bỏ qua thì không chạm lại.
+const tap = (point) => until('a short touch', async () => { await screen.evaluate(() => term.clearSelection()); await fingers([[point], []]); return !(await chosen()); });
 // The middle of a character on the screen. VI: Giữa một ký tự trên màn hình.
 const middle = (x, y) => screen.evaluate(([column, row]) => { const { left, top } = document.querySelector('.xterm-screen').getBoundingClientRect(), { width, height } = cell(); return [left + (column + 0.5) * width, top + (row + 0.5) * height]; }, [x, y]);
 const grip = (end) => screen.evaluate((name) => { const { left, top } = document.querySelector(`[data-end=${name}]`).getBoundingClientRect(); return [left + 16, top + 16]; }, end);
@@ -151,12 +154,12 @@ test('a touch that stops a throw does not open the keyboard, a tap asks the app 
    await screen.evaluate(() => window.goTo());
    await new Promise((done) => setTimeout(done, 100));
    assert.equal(...(await at()), 'what is typed meanwhile keeps the end in view');
-   await fingers([[[200, 200]], []]);
+   await tap([200, 200]);
    assert.equal(await tapped(), true);
    assert.equal(await typing(), false, 'the page has no box of its own');
    // A program that listens to the mouse gets one click where the finger was. VI: Chương trình nghe chuột nhận một cú click ở chỗ ngón tay.
    await write('\x1b[?1000h\x1b[?1006h');
-   await fingers([[await middle(4, 6)], []]);
+   await tap(await middle(4, 6));
    assert.equal(await inputs(), '\x1b[<0;5;7M\x1b[<0;5;7m');
    await write('\x1b[?1000l\x1b[?1006l');
 });
