@@ -12,8 +12,8 @@ import type { PhoneFlowRun } from './protocol';
 import { unplaced as bare } from './server';
 
 const MOST_ENDED = 10;
-const IDS = new Set(['id', 'worktreeId', 'chatId', 'lead']);
-const folderOf = (worktreeId = '') => worktreeId.slice(worktreeId.indexOf('::') + 2);
+const IDS = new Set(['id', 'worktreeId', 'chatId', 'lead', 'desk']);
+export const folderOf = (worktreeId = '') => worktreeId.slice(worktreeId.indexOf('::') + 2);
 
 // Full paths in the words of an agent. A quoted one may hold spaces and goes to `bare`; outside quotes a path ends at a space, so no word
 // after it is lost, and one from `/` counts only under a folder systems have, as `/api/v1/orders` is an address and stays.
@@ -24,7 +24,7 @@ const PLAIN = /(?:(?<![A-Za-z\d])[A-Za-z]:[\\/]+|(?<![\w\\.])\\\\(?=\w)|(?<![\w/
 // The same value without the folders of this computer in its words: a worktree goes by its name, the home folder is `~`, and of any other
 // full path only the last name stays. The rest stays whole, as the person decides by it. VI: Cùng giá trị đó, trong chữ không còn thư mục của máy này:
 // VI: worktree còn tên của nó, thư mục nhà thành `~`, và đường dẫn đầy đủ khác chỉ còn tên cuối. Phần còn lại giữ nguyên vẹn, vì người dùng dựa vào đó để quyết định.
-function unplaced<T>(value: T, folders: string[]): T {
+export function unplaced<T>(value: T, folders: string[]): T {
    const known = [...new Set([...folders, homedir()])]
       .filter((folder) => folder.length > 3)
       .toSorted((one, other) => other.length - one.length)

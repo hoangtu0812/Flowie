@@ -79,6 +79,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneProjects, phoneSaid, phoneSessions, tilesOf, type Places } from './mobile/desk';
 import { SessionReader } from './ai/session-reader';
 import { phoneFlows, phoneStart, sized } from './mobile/flows';
+import { keptToComputer, phoneRooms, roomCalls } from './mobile/rooms';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
@@ -915,6 +916,15 @@ function serve(home: string, appKey: string, pipe: string) {
       if (!gitRepos().some((one) => one.id === id)) throw new Problem('Chỉ dự án Git mới có phòng PM.', 'Only a Git project has a room with a PM.');
       return deskAt(String(desk));
    };
+   const pmRooms = () => {
+      const desks = [...new Set((savedWorkspace(), gitRepos()).map(({ id }) => deskOfRepo[id]).filter((desk) => desk !== undefined))];
+      return Promise.all(desks.map(async (desk) => {
+         // First, as it waits for the key that opens the books: before that, `part` would call every room new. VI: Đọc trước, vì nó chờ khoá mở các sổ: trước lúc đó `part` sẽ coi phòng nào cũng là mới.
+         const facts = await jobSide.facts(desk);
+         return { desk, ...pm.part(desk), ...facts };
+      }));
+   };
+   const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob });
    const gitRepos = () => (savedWorkspace().repos ?? []).filter(({ kind }) => kind !== 'folder');
    const flowAsk = new FlowAsk({
       chat: (chatId) => {
@@ -1279,14 +1289,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'pm.drop': (desk, plan) => pm.drop(roomAt(desk), String(plan)),
       'pm.log': (desk, after) => pm.log(roomAt(desk), Number(after) || 0),
       // The room of a project's PM: only the window calls these (PM_CALLS in ai/flow-plan.ts). VI: Phòng PM của một dự án: chỉ cửa sổ gọi được (PM_CALLS trong ai/flow-plan.ts).
-      'pm.rooms': async () => {
-         const desks = [...new Set((savedWorkspace(), gitRepos()).map(({ id }) => deskOfRepo[id]).filter((desk) => desk !== undefined))];
-         return Promise.all(desks.map(async (desk) => {
-            // First, as it waits for the key that opens the books: before that, `part` would call every room new. VI: Đọc trước, vì nó chờ khoá mở các sổ: trước lúc đó `part` sẽ coi phòng nào cũng là mới.
-            const facts = await jobSide.facts(desk);
-            return { desk, ...pm.part(desk), ...facts };
-         }));
-      },
+      'pm.rooms': () => pmRooms(),
       'pm.team': async (desk, role, set) => {
          await rooms.setRole(roomAt(desk), String(role), set);
          flows.lowered(roomAt(desk), deskAt);
@@ -2017,12 +2020,20 @@ function serve(home: string, appKey: string, pipe: string) {
    const startMobile = () => new MobileServer(home, {
       paired: (name) => notices.paired(name),
       call: async (method, args, by) => {
+         keptToComputer(method, args, flows.views());
+         const inRoom = Object.hasOwn(phoneRoom, method) && phoneRoom[method];
+         if (inRoom) return inRoom(args, by);
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') {
-            const asked = (args[1] ?? {}) as { desks?: unknown; flows?: unknown; projects?: unknown; fresh?: unknown };
+            const asked = (args[1] ?? {}) as { desks?: unknown; flows?: unknown; projects?: unknown; rooms?: unknown; fresh?: unknown };
             if (asked.fresh === true) void pulls.refresh();
             await lookAtPlaces();
-            return homeView(asked.desks === true, asked.flows === true, asked.projects === true);
+            const home = homeView(asked.desks === true, asked.flows === true, asked.projects === true);
+            if (asked.rooms !== true) return home;
+            // The PM is reached in its room, so its chat is not one more that runs. Rooms that cannot be read leave the rest of home as it is.
+            // VI: PM được gặp ở phòng của nó, nên chat của nó không tính là một chat đang chạy nữa. Không đọc được phòng thì phần còn lại của màn đầu vẫn nguyên.
+            const rooms = await pmRooms().then(phoneRooms, (cause: unknown) => void console.error('[daemon] rooms for a phone:', cause));
+            return rooms ? { ...home, rooms, ...(home.running && { running: home.running.filter(({ chatId }) => !pm.deskOf(chatId)) }) } : home;
          }
          if (method === 'mobile.sessions') return phoneSessions(await reader.list(), await sessionPlaces(), String(args[0] ?? '').slice(0, 200));
          if (method === 'mobile.session') {
@@ -2243,7 +2254,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') browser.messaged(String(args[0]));
          const room = method === 'chat.message' && pm.deskOf(String(args[0]));
-         if (room) return pm.send(room, String(args[1] ?? ''), images.take(args[0], args[2]), undefined, by.name);
+         if (room) return pm.send(room, String(args[1] ?? ''), images.take(args[0], args[2]), undefined, by);
          if (method === 'chat.message') flowAsk.sent(String(args[0]), String(args[1] ?? ''), Array.isArray(args[2]) && args[2].length > 0, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]), false, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
