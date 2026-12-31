@@ -27,8 +27,13 @@ type Native = {
    leave: () => void;
    addListener: ((name: 'onKey', heard: (key: { shortcut: string; turn: number }) => void) => { remove: () => void }) & ((name: 'onKeyboard', heard: (now: { kind: Keyboard }) => void) => { remove: () => void }) & ((name: 'onDropped', heard: () => void) => { remove: () => void });
    empty: () => Promise<boolean>;
+   closeSystemScreens?: () => void;
 };
 const native = requireOptionalNativeModule<Native>('FlowieKeys');
+
+// The photo library and the like, which on iOS stand over anything the app draws. Android has no such call. VI: Thư viện ảnh và tương tự, trên iOS chúng
+// VI: đứng trên mọi thứ app vẽ. Android không có lệnh này.
+export const closeSystemScreens = () => native?.closeSystemScreens?.();
 
 // What a box typed in does as its words are sent: the module empties it at once, and `act` runs when the box tells of that, after the letters typed
 // before. Emptied by drawing alone, it comes so late that the input method goes on with the old word. `heard` in its `onChangeText` says whether a

@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import GameController
+import PhotosUI
 import UIKit
 
 // Around the whole app: UIKit hands every key to the box typed in, and from there to the views around it, before anything is made of the key. A key
@@ -143,6 +144,7 @@ public class FlowieKeysModule: Module {
     Function("keyboard") { FlowieKeysModule.hasKeyboard ? "apart" : "" }
     Function("leave") { DispatchQueue.main.async { self.leave() } }
     Function("settled") { (caret: String, tag: Int, of: Double) in DispatchQueue.main.async { self.settled(caret, tag, of) } }
+    Function("closeSystemScreens") { DispatchQueue.main.async { Self.closeSystemScreens() } }
     AsyncFunction("empty") { () -> Bool in self.empty() }.runOnQueue(.main)
     Function("listen") { (nextMode: String, withShortcuts: Bool) in
       DispatchQueue.main.async {
@@ -176,6 +178,26 @@ public class FlowieKeysModule: Module {
       self?.taken = []
       self?.isRightAlt = false
       self?.left()
+    }
+  }
+
+  // Takes away what iOS shows over the app: the photo library, the camera, the share sheet, or a question of the app, which stands in a window of its
+  // own. The app's own panels stay. The one who picked a photo hears that it was cancelled, or it could not be opened again.
+  // VI: Đóng những gì iOS hiện trên app: thư viện ảnh, camera, bảng chia sẻ, hoặc hộp thoại hỏi của app, vốn nằm trong cửa sổ riêng. Các bảng của
+  // VI: chính app vẫn ở lại. Nơi gọi chọn ảnh được báo là đã huỷ, nếu không thì không mở lại được nữa.
+  private static func closeSystemScreens() {
+    for window in UIApplication.shared.connectedScenes.flatMap({ ($0 as? UIWindowScene)?.windows ?? [] }) {
+      var next = window.rootViewController?.presentedViewController
+      while let shown = next, !(shown is PHPickerViewController || shown is UIImagePickerController || shown is UIActivityViewController || shown is UIAlertController) {
+        next = shown.presentedViewController
+      }
+      guard let shown = next else { continue }
+      shown.presentingViewController?.dismiss(animated: false) {
+        if let library = shown as? PHPickerViewController { library.delegate?.picker(library, didFinishPicking: []) }
+        if let camera = shown as? UIImagePickerController { camera.delegate?.imagePickerControllerDidCancel?(camera) }
+        // Left there, the empty window of a question takes every touch. VI: Để lại thì cửa sổ trống của hộp thoại nhận hết cú chạm.
+        if window.windowLevel > .alert { window.isHidden = true }
+      }
     }
   }
 
