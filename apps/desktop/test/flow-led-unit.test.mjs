@@ -770,3 +770,44 @@ test('a project on no service ends with its branch: nothing is merged or deploye
    assert.deepEqual([all.at('g').state, all.at('dep').state, all.at(M)], ['skip', 'skip', undefined]);
    assert.match(all.woken.at(-1).text, /Nothing was merged or deployed/);
 });
+
+// The card as Flowie draws it for a project on no service. VI: Thẻ như Flowie vẽ cho dự án không nằm trên dịch vụ nào.
+const unhosted = (flow) => {
+   const { plan } = agree(flow);
+   const gone = flowOf.deploying(flow);
+   return agree(flow, { steps: plan.steps.map((one) => (gone.includes(one.id) ? { ...one, brief: '', skip: plans.UNHOSTED } : one)) });
+};
+const differs = ({ notes }) => notes.filter(({ kind }) => kind === 'note').map(({ words }) => words.en);
+
+test('the card left the deploy out: the job runs to its end and nothing is said, as nothing differs', async () => {
+   const flow = ships();
+   const all = await begin(flow, { start: false, agreed: unhosted(flow) });
+   all.none = true;
+   await all.start();
+   assert.equal(all.view().state, 'run', 'steps left out at the end do not end the job');
+   await work(all);
+   await until(() => all.view().state === 'done', 'the end');
+   assert.deepEqual([all.at('dep').state, all.at('dep').note, differs(all)], ['skip', plans.UNHOSTED, []]);
+});
+
+test('the place of the project is not what the card said: the room is told, and a deploy that was left out stays out', async () => {
+   const gone = await begin(ships(), { start: false });
+   gone.none = true;
+   await gone.start();
+   assert.match(differs(gone).join(), /^Unlike the card you agreed to: the deploys of “cancel an order” are left out\./);
+
+   const flow = ships();
+   const came = await begin(flow, { hosted: true, agreed: unhosted(flow) });
+   assert.match(differs(came).join(), /^Unlike when the card was made: the project is on GitHub now/);
+   await work(came);
+   await until(() => came.ask()?.step === M, 'the merge');
+   await came.it.merge(came.id, came.ask().id, came.ask().commit);
+   await until(() => came.view().state === 'done', 'the end');
+   assert.deepEqual([came.at('g').state, came.at('dep').state, came.landings.length], ['skip', 'skip', 1]);
+});
+
+test('only a deploy is left out for want of a service', async () => {
+   const flow = small();
+   const { plan } = agree(flow);
+   await refused(begin(flow, { agreed: agree(flow, { steps: plan.steps.map((one) => (one.id === 'rc' ? { ...one, skip: plans.UNHOSTED } : one)) }) }), /cannot be passed over/);
+});

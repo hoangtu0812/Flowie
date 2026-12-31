@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { ACCESS, after, before, changes, checkFlow, checks, deploying, find, from, gatesFor, into, KINDS, MERGE, nameOf, onCommit, withMerge, type Flow, type FlowStep, type StepAccess, type StepKind, type Words } from './flow';
 import { hashOf } from './flow-hash';
 import type { Changed, NewEntry } from './flow-log';
-import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, type PmSide, type Pull, type Team } from './flow-plan';
+import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, type PmSide, type Pull, type Team, UNHOSTED } from './flow-plan';
 import { Problem, type GitWork } from './git';
 import type { Hosting, Landed, Landing } from './hosting';
 import { sealHolds, sealOf } from './sealed';
@@ -227,7 +227,6 @@ export const modeOfStep = ({ access }: FlowStep) => MODE[access];
 // How each agent says its plan's usage is used up. shortcut: read from its words, as none reports it apart; use a code of its own once one does.
 // VI: Cách mỗi agent báo đã hết hạn mức của gói. shortcut: đọc từ câu chữ vì chưa agent nào báo riêng; có mã riêng thì dùng mã đó.
 export const LIMIT = /usage limit|hit your .{0,20}limit|limit reached|out of .{0,20}usage|quota|resource[_ ]exhausted/i;
-const UNHOSTED = { vi: 'Dự án không có GitHub hay Azure DevOps, nên việc dừng ở nhánh đã xong', en: 'The project is on neither GitHub nor Azure DevOps, so the job ends with its branch' };
 const DOCUMENT = /\.(mdx?|txt|rst|adoc)$/i;
 const DATABASE = /(^|\/)migrations?\/|\.sql$|schema\.prisma$/i;
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
@@ -679,9 +678,9 @@ export class FlowRuns {
             } else await this.askFor(run, step, 'gate', head);
          }
       }
-      // Without a service the deploys are passed over from the start, so the job ends with the steps before them.
-      // VI: Không có dịch vụ thì các bước deploy bị bỏ qua từ đầu, nên việc kết thúc ở những bước trước chúng.
-      const gone = run.led?.unhosted ? deploying(run.flow) : [];
+      // Deploys passed over from the start end nothing: the job ends with the steps before them.
+      // VI: Các bước deploy bị bỏ qua từ đầu không kết thúc việc: việc kết thúc ở những bước trước chúng.
+      const gone = run.led ? deploying(run.flow).filter((id) => run.steps[id]!.state === 'skip') : [];
       const last = run.flow.steps.filter(({ id }) => gone.includes(id) || from(run.flow, id).every(({ b }) => gone.includes(b)));
       if (last.every(({ id }) => settled(run.steps[id]!)) && !run.asks.length && run.flow.steps.every(({ id, kind }) => kind === 'in' || run.steps[id]!.state !== 'run')) {
          for (const { id, kind } of run.flow.steps) if (kind === 'in' && run.steps[id]!.state === 'run') Object.assign(run.steps[id]!, { state: 'done', endedAt: Date.now() });
@@ -1180,11 +1179,21 @@ export class FlowRuns {
          steps: Object.fromEntries(flow.steps.map(({ id }) => [id, { state: 'idle' }])),
          returns: {}, extra: {}, asks: [], grants: [], ...(led && { led }), startedAt: Date.now(),
       };
-      for (const { id, skip } of given.agreed?.plan.steps ?? []) if (skip) run.steps[id] = { state: 'skip', note: same(skip), commit: base };
+      for (const { id, skip } of given.agreed?.plan.steps ?? []) if (skip) run.steps[id] = { state: 'skip', note: typeof skip === 'string' ? same(skip) : skip, commit: base };
       if (led?.unhosted) for (const id of deploying(flow)) run.steps[id] = { state: 'skip', note: UNHOSTED, commit: base };
       this.runs.push(run);
       await this.alone(run, () => this.advance(run));
       this.save(run);
+      // The place of the project changed since the card was drawn. A deploy the card left out stays out: the person agreed to none.
+      // VI: Nơi chứa dự án đã đổi từ lúc vẽ thẻ. Bước deploy mà thẻ đã bỏ thì vẫn bỏ: người dùng chưa đồng ý bước nào như vậy.
+      const carded = given.agreed?.plan.steps.some(({ skip }) => skip && typeof skip !== 'string');
+      const differs: Words | undefined =
+         led?.unhosted && deploying(flow).some((id) => !given.agreed!.plan.steps.find((one) => one.id === id)?.skip)
+            ? { vi: `Khác với thẻ bạn đã đồng ý: các bước deploy của “${title}” sẽ bị bỏ qua. ${UNHOSTED.vi}.`, en: `Unlike the card you agreed to: the deploys of “${title}” are left out. ${UNHOSTED.en}.` }
+            : carded && hosted && hosted !== 'none'
+              ? { vi: `Khác với lúc lập thẻ: dự án nay đã có ${hosted === 'github' ? 'GitHub' : 'Azure DevOps'}, nên “${title}” sẽ hỏi bạn trước khi gộp. Các bước deploy vẫn bỏ qua như trên thẻ bạn đã đồng ý.`, en: `Unlike when the card was made: the project is on ${hosted === 'github' ? 'GitHub' : 'Azure DevOps'} now, so “${title}” asks you before it is merged. Its deploys stay left out, as on the card you agreed to.` }
+              : undefined;
+      if (differs) this.host.note?.(run.desk ?? run.worktreeId, { kind: 'note', words: differs, job: run.id });
       return this.view(run);
    }
 
@@ -1387,7 +1396,11 @@ export class FlowRuns {
       const steps = flow.steps.filter(({ kind }) => kind !== 'in');
       const shown = (step: FlowStep) => plan.steps.find((one) => one.id === step.id && one.kind === step.kind && one.agent === step.agent && one.access === step.access);
       if (plan.steps.length !== steps.length || !steps.every(shown)) throw new Problem('Kế hoạch không khớp với quy trình.', 'The plan does not match its flow.');
-      const forced = steps.find((step) => shown(step)!.skip && step.when !== 'lead' && !into(flow, step.id).some(({ kind }) => kind === 'if'));
+      const gone = deploying(flow);
+      const forced = steps.find((step) => {
+         const { skip } = shown(step)!;
+         return typeof skip === 'string' ? skip && step.when !== 'lead' && !into(flow, step.id).some(({ kind }) => kind === 'if') : skip && !gone.includes(step.id);
+      });
       if (forced) throw new Problem(`Không được bỏ qua ${nameOf(forced).vi}.`, `${nameOf(forced).en} cannot be passed over.`);
       if (needsChoice(plan.steps, this.teamAt(desk).commands)) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh trước, rồi mới bắt đầu sửa code.', 'Choose first whether the bots run commands by themselves or ask each time; then the code may be changed.');
       const by = <T>(value: (step: (typeof plan.steps)[number]) => T) => Object.fromEntries(plan.steps.map((step) => [step.id, value(step)]));
