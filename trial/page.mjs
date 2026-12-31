@@ -29,6 +29,17 @@ addEventListener('load', async () => {
    await test('otherPreflight', async () => (await fetch(other + '/data', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-trial': '1' }, body: '{}' })).ok);
    await test('otherCookies', async () => (await fetch(other + '/data', { credentials: 'include' })).ok);
    await test('otherSocket', () => socket(other.replace('http', 'ws') + '/ws'));
+   // Last, as from then on the worker makes this page's requests. VI: Làm cuối, vì từ đó worker tạo các yêu cầu của trang này.
+   await test('serviceWorker', async () => {
+      if (!navigator.serviceWorker) return 'none here';
+      const ready = new Promise((yes) => (navigator.serviceWorker.oncontrollerchange = yes));
+      const one = await navigator.serviceWorker.register('/s.js');
+      await ready;
+      const same = (await fetch('/data?by=service')).ok;
+      const across = await fetch(other + '/data?by=service').then((got) => got.ok, () => false);
+      await one.unregister();
+      return same && across ? true : 'same port ' + same + ', other port ' + across;
+   });
    out.secureContext = isSecureContext;
    out.cookies = document.cookie;
    out.agent = navigator.userAgent.replace(/[0-9a-f]{64}/, 'TOKEN');
@@ -36,12 +47,16 @@ addEventListener('load', async () => {
 });
 </script>`;
 
-export const worker = `Promise.all([fetch('/data').then((one) => one.ok), new Promise((yes) => {
+export const service = `addEventListener('install', () => skipWaiting());
+addEventListener('activate', (event) => event.waitUntil(clients.claim()));
+addEventListener('fetch', (event) => event.request.url.includes('by=service') && event.respondWith(fetch(event.request.url)));`;
+
+export const worker = `Promise.all([fetch('/data').then((one) => one.ok), fetch(location.protocol + '//' + location.hostname + ':8123/data').then((one) => one.ok), new Promise((yes) => {
    const one = new WebSocket('ws://' + location.host + '/ws');
    one.onopen = () => one.send('hello');
    one.onmessage = () => yes(true);
    one.onerror = () => yes(false);
-})]).then(([get, socket]) => postMessage(get && socket));`;
+})]).then((all) => postMessage(all.every(Boolean)));`;
 
 export const speed = `<!doctype html><script>
 addEventListener('load', async () => {

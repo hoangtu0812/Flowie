@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="trial.page">
    <uses-permission android:name="android.permission.INTERNET"/>
    <application android:label="trial" android:usesCleartextTraffic="true">
-      <activity android:name=".Trial" android:exported="true"/>
+      <activity android:name=".Trial" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|keyboardHidden|navigation|locale|layoutDirection|fontScale|touchscreen|mcc|mnc"/>
    </application>
 </manifest>

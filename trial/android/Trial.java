@@ -34,8 +34,11 @@ public class Trial extends Activity {
    final Set<Socket> inside = ConcurrentHashMap.newKeySet();
    final Map<String, Integer> counts = new ConcurrentHashMap<>();
 
+   static boolean started;
    @Override protected void onCreate(Bundle state) {
       super.onCreate(state);
+      if (started) return;
+      started = true;
       new Thread(() -> {
          try { run(); } catch (Throwable cause) { android.util.Log.e("trial", "failed", cause); log("failed", String.valueOf(cause)); }
       }).start();
@@ -64,6 +67,8 @@ public class Trial extends Activity {
       begin(true, "127.0.0.1", "::1");
       show("http://localhost:3123/speed", null);
       log("typing under load", typing(0));
+      show("http://10.0.2.2:13123/speed", null);
+      log("typing under load, page not through the link", typing(0));
       log("open for outsiders", token);
    }
 
@@ -91,11 +96,21 @@ public class Trial extends Activity {
       link.socket = http.newWebSocket(new Request.Builder().url(COMPUTER + "/link").build(), link);
       for (String family : families) for (int port : new int[] {3123, 8123}) {
          try {
-            ServerSocket door = new ServerSocket();
-            door.setReuseAddress(true);
-            door.bind(new InetSocketAddress(InetAddress.getByName(family), port), 64);
+            ServerSocket door = null;
+            // The port of the last case may still be on its way out. VI: Cổng của ca trước có thể chưa kịp nhả.
+            for (int tries = 1; door == null; tries++) try {
+               ServerSocket made = new ServerSocket();
+               made.setReuseAddress(true);
+               made.bind(new InetSocketAddress(InetAddress.getByName(family), port), 64);
+               door = made;
+               if (tries > 1) log("listened at try", family + " " + port + " " + tries);
+            } catch (BindException busy) {
+               if (tries == 25) throw busy;
+               Thread.sleep(200);
+            }
+            final ServerSocket own = door;
             doors.add(door);
-            new Thread(() -> { try { while (true) { Socket one = door.accept(); new Thread(() -> serve(one, port, family)).start(); } } catch (IOException closed) {} }).start();
+            new Thread(() -> { try { while (true) { Socket one = own.accept(); new Thread(() -> serve(one, port, family)).start(); } } catch (IOException closed) {} }).start();
          } catch (IOException cause) { log("cannot listen", family + " " + port + " " + cause.getMessage()); }
       }
    }
@@ -136,9 +151,9 @@ public class Trial extends Activity {
             if (low.startsWith("cookie:")) cookie = line;
             if (low.startsWith("host:")) host = low.substring(5).trim();
          }
-         boolean known = agent.contains(token);
+         boolean known = agent.contains(token) || cookie.contains(token);
          boolean here = Arrays.asList("localhost:" + port, "127.0.0.1:" + port, "[::1]:" + port).contains(host);
-         counts.merge(family + (known ? " with token" : cookie.contains(token) ? " only cookie" : " without token"), 1, Integer::sum);
+         counts.merge(family + (agent.contains(token) ? " token in agent" : known ? " token only in cookie" : " without token"), 1, Integer::sum);
          if (strict && !(known && here)) { log("turned away", text.split("\r\n")[0].replace(token, "TOKEN")); return; }
          one.setSoTimeout(0);
          stream = link.open(one, port);

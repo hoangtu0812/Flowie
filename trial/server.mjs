@@ -11,7 +11,7 @@ import { appendFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import { WebSocketServer } from 'ws';
-import { page, speed, worker } from './page.mjs';
+import { page, service, speed, worker } from './page.mjs';
 
 // What the phone names, and where it is here. VI: Cổng điện thoại nêu tên, và chỗ thật ở đây.
 const PORTS = new Map([[3123, 13123], [8123, 18123]]);
@@ -53,8 +53,11 @@ function answer(port) {
          response.setHeader('Access-Control-Allow-Origin', origin);
          response.setHeader('Access-Control-Allow-Credentials', 'true');
          response.setHeader('Access-Control-Allow-Headers', 'content-type,x-trial');
+         response.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT');
       }
       response.setHeader('Cache-Control', 'no-store');
+      // One request to a connection, so the phone's listener judges each of them. VI: Mỗi kết nối một yêu cầu, để listener trên điện thoại xét từng cái.
+      response.setHeader('Connection', 'close');
       const send = (type, body) => response.setHeader('Content-Type', type).end(body);
       if (request.method === 'OPTIONS') return response.writeHead(204).end();
       if (url.pathname === '/page') {
@@ -65,6 +68,7 @@ function answer(port) {
       if (url.pathname === '/a.js') return send('text/javascript', 'window.scriptRan = true;');
       if (url.pathname === '/m.js') return send('text/javascript', 'export const ran = true;');
       if (url.pathname === '/w.js') return send('text/javascript', worker);
+      if (url.pathname === '/s.js') return send('text/javascript', service);
       if (url.pathname === '/a.css') return send('text/css', 'body { color: rgb(1, 2, 3); }');
       if (url.pathname === '/a.svg') return send('image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" width="7" height="7"/>');
       if (url.pathname === '/frame') return send('text/html', '<p>frame');

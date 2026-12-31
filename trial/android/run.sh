@@ -32,7 +32,7 @@ token=$(jq -r 'select(.app == "open for outsiders") | .value' "$results" | tail 
 # `adb shell` is another user than the app, as another app on the phone is. VI: `adb shell` là người dùng khác với app, như một app khác trên điện thoại.
 ask() {
    local got
-   got=$(adb shell "printf 'GET /data HTTP/1.1\r\nHost: $3\r\nUser-Agent: outsider $4\r\nConnection: close\r\n\r\n' | nc -w 6 $2 3123" | head -1 | tr -d '\r' || true)
+   got=$(adb shell "(printf 'GET /data HTTP/1.1\r\nHost: $3\r\nUser-Agent: outsider $4\r\nConnection: close\r\n\r\n'; sleep 3) | nc -w 6 $2 3123" | head -1 | tr -d '\r' || true)
    jq -nc --arg name "$1" --arg got "${got:-nothing}" '{outsider: $name, answer: $got}' | tee -a "$results"
 }
 ask 'no token, IPv4' 127.0.0.1 localhost:3123 ''
