@@ -494,7 +494,7 @@ export async function stopDaemon() {
 }
 
 function createPane() {
-   startPeople({ store: settingsStore(), tell: (channel, value) => liveContents(pane)?.send(channel, value), show: () => showWindow() });
+   startPeople({ store: settingsStore(), tell: (channel, value) => liveContents(pane)?.send(channel, value), show: () => showWindow(), window: () => window, lang: () => locale });
    const view = new WebContentsView({
       webPreferences: {
          preload: join(__dirname, 'ai-pane.js'),

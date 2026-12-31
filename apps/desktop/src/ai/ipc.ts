@@ -47,7 +47,7 @@ import { undoable, undoLast, undoOf } from './undo';
 import { openFile, realInside, saveFile } from './file-edit';
 import { checkSettingsChange } from './settings-check';
 import { barAction, keepBrowser, markElements, pickElement } from '../browser';
-import { connectPeople, keepPeople, peopleState, reopenPeople, signOutPeople } from '../people';
+import { cancelPeople, connectPeople, doPeople, peopleState, reopenPeople, signOutPeople, watchPeople } from '../people';
 import type { Mark } from './page-notes';
 import { showPdf } from '../guests';
 import type { Usage } from './usage';
@@ -772,9 +772,12 @@ export function answerPane(
    handle('browser:access', () => chats.browserAccess().catch(() => []));
    handle('browser:stop', (chatId) => chats.stopBrowser(text(chatId, 64)));
    handle('people:state', peopleState);
-   handle('people:keep', (key) => keepPeople(contents, text(key, 64)));
    handle('people:connect', (address) => connectPeople(text(address, 2000)));
+   handle('people:cancel', cancelPeople);
    handle('people:reopen', reopenPeople);
+   handle('people:watch', watchPeople);
+   // Named operations only: there is none that takes an address (people.ts). VI: Chỉ có các việc có tên: không việc nào nhận địa chỉ (people.ts).
+   handle('people:do', (name, ...given) => doPeople(text(name, 40), ...given));
    handle('people:sign-out', signOutPeople);
    handle('chat:configure', (chatId, change) =>
       chats.configure(text(chatId, 64), {

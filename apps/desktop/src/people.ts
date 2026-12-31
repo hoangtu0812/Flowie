@@ -1,37 +1,66 @@
-// Chat between people (DTD-2335): Flowie web's chat page as a guest page of its own (guests.ts). Nothing here connects before the person
-// signs in, and nothing does after they sign out: without a server every request of the partition is cancelled. The page tells its own
-// messages, by the web's rules; this side only decides whether it may, so there is no second connection to compete for the session's
-// single-use refresh cookie. No address, name or message is ever written to a log.
-// VI: Chat giữa người với người (DTD-2335): trang chat của Flowie web, là một trang khách riêng (guests.ts). Không có gì kết nối trước khi
-// VI: người dùng đăng nhập, và không còn gì sau khi họ đăng xuất: không có máy chủ thì mọi yêu cầu của partition đều bị huỷ. Trang tự báo tin
-// VI: của nó theo quy tắc của web; phía này chỉ quyết định nó có được báo không, nên không có kết nối thứ hai tranh cookie refresh dùng một lần
-// VI: của phiên. Không bao giờ ghi địa chỉ, tên hay tin nhắn vào log.
-import { session, shell, type WebContents } from 'electron';
-import { opensOutside } from './addresses';
+// Chat between people (DTD-2419): the one place that has the session. The window asks for named things and gets plain data; no cookie, address
+// to ask or other way to the server leaves this file. Nothing here connects before the person signs in, and nothing does after they sign out.
+// The server gives a refresh cookie that works once, so one refresh runs at a time and the new cookie is on the disk before anything goes on.
+// No address, name or message is ever written to a log.
+// VI: Chat giữa người với người (DTD-2419): nơi duy nhất giữ phiên. Cửa sổ xin những việc có tên và nhận dữ liệu thường; không cookie, địa chỉ để
+// VI: hỏi hay đường nào khác tới máy chủ ra khỏi file này. Không có gì kết nối trước khi người dùng đăng nhập, và không còn gì sau khi họ đăng xuất.
+// VI: Cookie refresh máy chủ cấp chỉ dùng được một lần, nên mỗi lúc chỉ làm mới một lần và cookie mới nằm trên đĩa rồi mọi việc mới đi tiếp. Không
+// VI: bao giờ ghi địa chỉ, tên hay tin nhắn vào log.
+import { appendFileSync } from 'node:fs';
+import { net, Notification, powerMonitor, session, type BaseWindow } from 'electron';
 import { flowieAddress } from './ai/flowie';
 import { Problem } from './ai/git';
 import { NOTICES, quiet } from './ai/notices';
+import { titleOf, type Conversation, type PeopleAnswer, type PeopleEvent, type Person } from './ai/people-text';
 import type { Store } from './ai/store';
 import type { PeopleState } from './ai/types';
-import { guestOf, PEOPLE_PARTITION } from './guests';
-import { sameServer, startsMicrosoft, steer, unreadIn, whereIs, workspaceIn } from './people-pages';
+import { sameServer } from './people-pages';
+import { cancelSignIn, showSignIn, signIn, signingIn, signInLoads } from './people-sign-in';
 
-const RETRY_MS = Number(process.env.FLOWIE_PEOPLE_RETRY_MS) || 30_000;
-const PATIENCE = 15_000;
+const PARTITION = 'persist:flowie-people';
+const RETRY_MS = Number(process.env.FLOWIE_PEOPLE_RETRY_MS) || 1000;
+const PATIENCE = 30_000;
+const BEAT = Number(process.env.FLOWIE_PEOPLE_BEAT_MS) || 25_000;
+// How long a sign-out or a quit waits for a refresh under way. VI: Đăng xuất hoặc thoát app chờ một lần làm mới đang chạy trong bao lâu.
+const FAREWELL = 3000;
+const CLOSED = -1;
 
-type Host = { store: Store; tell: (channel: string, value?: unknown) => void; show: () => void };
+type Host = { store: Store; tell: (channel: string, value?: unknown) => void; show: () => void; window: () => BaseWindow; lang: () => 'vi' | 'en' };
 let host: Host;
-// The address in use; undefined means signed out. VI: Địa chỉ đang dùng; undefined nghĩa là đã đăng xuất.
+// One sign-in, from the session given to its end. An answer that comes for an earlier one is dropped. VI: Một lần đăng nhập, từ lúc có phiên tới lúc kết thúc. Câu trả lời tới cho lần trước đó thì bỏ.
+type Life = {
+   me?: Person;
+   workspace?: { id: string; slug: string };
+   stop: AbortController;
+   // The refresh has its own, since a sign-out lets it end. VI: Lần làm mới có cái riêng, vì đăng xuất để nó chạy xong.
+   last: AbortController;
+   renewing?: Promise<void>;
+   renewed: number;
+   socket?: InstanceType<typeof net.WebSocket>;
+   // Gives up the socket, with the code it closed with. VI: Bỏ socket, kèm mã lúc nó đóng.
+   lost?: (code: number) => void;
+   timers: NodeJS.Timeout[];
+   again?: NodeJS.Timeout;
+   tries: number;
+   // Times in a row the socket was refused for the session. VI: Số lần liên tiếp socket bị từ chối vì phiên.
+   refused: number;
+   notices: Set<Notification>;
+   // The groups seen so far: most of their messages give no notice, and need no question to the server. VI: Các nhóm đã biết: phần lớn tin của chúng không ra thông báo, nên không cần hỏi máy chủ.
+   groups: Set<string>;
+};
+let life: Life | undefined;
+// The address requests may go to; undefined means none may. VI: Địa chỉ mà yêu cầu được đi tới; undefined nghĩa là không nơi nào.
 let server: string | undefined;
-let guest: WebContents | undefined;
-let state: PeopleState = { stage: 'off', address: '', unread: 0 };
-let microsoft = false;
-// On the way from the server's front page to the person's workspace. VI: Đang đi từ trang đầu của máy chủ tới workspace của người dùng.
-let landing = false;
-// The saved workspace the server last refused. VI: Workspace đã lưu mà máy chủ vừa từ chối.
-let refused: string | undefined;
-let retry: NodeJS.Timeout | undefined;
+let state: PeopleState = { stage: 'off', address: '', online: false };
 let leaving: Promise<void> = Promise.resolve();
+// The conversations in sight while the window has the keys. VI: Các cuộc trò chuyện đang thấy khi cửa sổ đang nhận bàn phím.
+let watched: string[] = [];
+
+class Failed extends Error {
+   constructor(readonly status: number, message = '') {
+      super(message);
+   }
+}
 
 // Checked again, since agents can write the settings file. VI: Kiểm tra lại, vì agent ghi được file cài đặt.
 function saved() {
@@ -50,173 +79,329 @@ function set(change: Partial<PeopleState>) {
    host.tell('ai:people:state', state);
 }
 export const peopleState = () => state;
+const tellEvent = (event: PeopleEvent) => host.tell('ai:people:event', event);
 
-function mayNotify() {
-   const settings = { ...NOTICES, ...host.store.get().settings.notifications };
-   return settings.people && !quiet(settings);
-}
-
-let pages: Electron.Session | undefined;
-function peopleSession() {
-   if (pages) return pages;
-   const made = (pages = session.fromPartition(PEOPLE_PARTITION));
-   const may = (permission: string, origin: string) =>
-      !!server && sameServer(server, origin) && (permission === 'clipboard-sanitized-write' || (permission === 'notifications' && mayNotify()));
-   made.setPermissionCheckHandler((_contents, permission, origin) => may(permission, origin));
-   made.setPermissionRequestHandler((_contents, permission, respond, { requestingUrl }) => respond(may(permission, requestingUrl)));
-   made.webRequest.onBeforeRequest(({ url, resourceType }, answer) => answer({ cancel: !mayLoad(url, resourceType) }));
-   // The web keeps a chat open with a session that has ended, so its end is seen here. VI: Web vẫn để chat mở khi phiên đã hết, nên việc hết phiên được nhận ra ở đây.
-   made.webRequest.onCompleted(({ url, statusCode }) => {
-      if (state.stage !== 'open') return;
-      if (statusCode === 401 && url === `${server}/api/v1/auth/refresh`) void leave(true);
-      // The web asks this of a workspace the person is not in: taken out of the saved one, they go where the server leads.
-      // VI: Web hỏi câu này về workspace mà người dùng không ở trong: bị bớt khỏi workspace đã lưu thì họ tới nơi máy chủ dẫn tới.
-      const workspace = saved()?.workspace;
-      if (statusCode === 404 && workspace && url === `${server}/api/v1/workspaces/resolve?${new URLSearchParams({ key: workspace })}`) {
-         refused = workspace;
-         save({ workspace: undefined });
-         home();
-      }
-   });
-   // A session cookie works once: the old one must not be what a quick quit leaves on the disk. VI: Cookie phiên chỉ dùng một lần: thoát nhanh không được để lại cookie cũ trên đĩa.
-   made.cookies.on('changed', (_event, { name }) => name === 'flowie_refresh' && void made.cookies.flushStore().catch(() => {}));
+let made: Electron.Session | undefined;
+function pages() {
+   if (made) return made;
+   made = session.fromPartition(PARTITION);
+   made.setPermissionCheckHandler(() => false);
+   made.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+   made.on('will-download', (event) => event.preventDefault());
+   made.webRequest.onBeforeRequest(({ url, resourceType }, answer) =>
+      answer({ cancel: !/^(?:about|blob|data|devtools):/.test(url) && !(server && (signingIn() ? signInLoads(server, url, resourceType) : sameServer(server, url))) })
+   );
    return made;
-}
-
-function mayLoad(url: string, kind: string) {
-   if (/^(?:about|blob|data|devtools):/.test(url)) return true;
-   if (!server) return false;
-   if (kind === 'mainFrame' || kind === 'subFrame') return !['outside', microsoft ? '' : 'microsoft'].includes(whereIs(server, url));
-   // Microsoft's pages bring their parts from hosts of their own. VI: Trang của Microsoft lấy các phần của nó từ host riêng.
-   return sameServer(server, url) || (microsoft && /^https:/.test(url));
 }
 
 export function startPeople(given: Host) {
    host = given;
    const before = saved();
-   server = before?.signedIn ? before.address : undefined;
-   state = { stage: server ? 'opening' : 'off', address: before?.address ?? '', unread: 0 };
-   peopleSession();
-}
-
-function home() {
-   clearTimeout(retry);
-   const place = saved();
-   // The pane may be loading again, its page gone. VI: Pane có thể đang tải lại, trang của nó không còn.
-   if (!server || !guest || guest.isDestroyed() || !place) return;
-   landing = !place.workspace;
-   microsoft = false;
-   set({ stage: 'opening', host: undefined });
-   // A failure is told by did-fail-load. VI: Lỗi được báo qua did-fail-load.
-   void guest.loadURL(place.workspace ? `${server}/${encodeURIComponent(place.workspace)}/chat?embed=1` : `${server}/`).catch(() => {});
-}
-export const reopenPeople = home;
-
-function failed() {
-   set({ stage: 'failed', unread: 0 });
-   clearTimeout(retry);
-   retry = setTimeout(home, RETRY_MS);
-}
-
-function arrived(url: string, code = 200) {
-   if (!server) return;
-   if (code >= 500) return failed();
-   const where = whereIs(server, url);
-   // An address of the API is a step on the way there or back. VI: Địa chỉ của API là một bước trên đường đi hoặc về.
-   if (where !== 'microsoft' && where !== 'api') microsoft = false;
-   if (where === 'chat' || where === 'page') {
-      const workspace = workspaceIn(server, url);
-      if (workspace) save({ workspace, signedIn: true });
-      // Led back to the one just refused, it stays on the server's page instead of going round. VI: Bị dẫn về chính nơi vừa từ chối thì ở lại trang của máy chủ, không chạy vòng.
-      if (landing && workspace && workspace !== refused) return home();
-   } else if (where === 'sign-in') save({ signedIn: false });
-   set({ stage: where === 'chat' ? 'open' : 'page', host: where === 'microsoft' ? new URL(url).host : undefined, ...(where !== 'chat' && { unread: 0 }) });
-}
-
-// The page the pane made for Chat. VI: Trang mà pane tạo cho Chat.
-export function keepPeople(pane: WebContents, key: string) {
-   const mine = guestOf(pane, key, PEOPLE_PARTITION);
-   guest = mine;
-   const now = () => guest === mine && !!server;
-   mine.setWindowOpenHandler(({ url }) => {
-      openInBrowser(url);
-      return { action: 'deny' };
+   state = { stage: 'off', address: before?.address ?? '', online: false };
+   pages();
+   // A line that was open before the computer slept is most likely dead, and says nothing of it. VI: Đường truyền mở từ trước khi máy ngủ nhiều khả năng đã chết, mà không báo gì.
+   powerMonitor.on('resume', () => {
+      if (!life) return;
+      life.lost?.(0);
+      comeBack(life);
    });
-   const step = (event: { url: string; preventDefault: () => void }, redirect: boolean) => {
-      if (!now()) return event.preventDefault();
-      const { url } = event;
-      if (!redirect && startsMicrosoft(server!, url)) microsoft = true;
-      const way = steer(server!, mine.getURL(), url, { redirect, microsoft });
-      // A whole new load of a message's own address is a pressed notification. VI: Tải mới cả trang tới địa chỉ của một tin là thông báo vừa được bấm.
-      if (way === 'go' && !redirect && whereIs(server!, url) === 'chat' && new URL(url).searchParams.has('message')) {
-         host.show();
-         host.tell('ai:people:show');
-      }
-      if (way === 'go') return;
-      event.preventDefault();
-      if (way === 'browser') openInBrowser(url);
-      else set({ stage: 'stopped', host: new URL(url).host });
-   };
-   mine.on('will-navigate', (event) => step(event, false));
-   mine.on('will-redirect', (event) => event.isMainFrame && step(event, true));
-   mine.on('did-navigate', (_event, url, code) => now() && arrived(url, code));
-   mine.on('did-navigate-in-page', (_event, url, isMainFrame) => now() && isMainFrame && arrived(url));
-   mine.on('page-title-updated', (_event, title) => now() && state.stage === 'open' && set({ unread: unreadIn(title) }));
-   // -3 is a load another one took over, or one stopped above. VI: -3 là lần tải bị lần khác thay thế, hoặc bị dừng ở trên.
-   mine.on('did-fail-load', (_event, code, _why, _url, isMainFrame) => now() && isMainFrame && code !== -3 && failed());
-   mine.on('render-process-gone', (_event, { reason }) => now() && reason !== 'clean-exit' && failed());
-   mine.on('will-prevent-unload', (event) => event.preventDefault());
-   home();
+   if (before?.signedIn) begin(before.address);
 }
 
-const openInBrowser = (url: string) => void (opensOutside(url) && shell.openExternal(url).catch(() => {}));
+function begin(address: string) {
+   server = address;
+   const one: Life = { stop: new AbortController(), last: new AbortController(), renewed: 0, timers: [], tries: 0, refused: 0, notices: new Set(), groups: new Set() };
+   life = one;
+   save({ signedIn: true });
+   set({ stage: 'opening', address, online: false, ended: undefined, host: undefined, wrong: undefined, me: undefined });
+   void enter(one);
+   // The person counts as online as on the web: a window in sight, and somebody at the computer. VI: Người dùng được tính là online như trên web: cửa sổ đang thấy, và có người ở máy.
+   one.timers.push(setInterval(() => {
+      const window = host.window();
+      if (state.online && !window.isDestroyed() && window.isVisible() && !window.isMinimized() && powerMonitor.getSystemIdleTime() < 300) void ask(one, '/auth/presence', { method: 'POST' }).catch(() => {});
+   }, 60_000));
+}
+
+const fetchFrom = (path: string, init: RequestInit) => pages().fetch(`${server}/api/v1${path}`, { ...init, credentials: 'include' });
+
+// A 401 of this one request is the only sign that the session has ended: a server that is away or broken says nothing about it. What waits
+// goes on once the new cookie is on the disk, so a quick quit cannot leave the old one there.
+// VI: 401 của đúng yêu cầu này là dấu hiệu duy nhất cho thấy phiên đã hết: máy chủ mất hoặc lỗi thì không nói lên điều đó. Những gì đang chờ đi tiếp
+// VI: khi cookie mới đã nằm trên đĩa, nên thoát nhanh không để lại cookie cũ ở đó.
+const renew = (one: Life) =>
+   (one.renewing ??= (async () => {
+      const answer = await fetchFrom('/auth/refresh', { method: 'POST', signal: AbortSignal.any([one.last.signal, AbortSignal.timeout(PATIENCE)]) }).catch(() => {
+         throw new Failed(0);
+      });
+      await answer.text().catch(() => {});
+      if (answer.status === 401 && life === one) void leave(true);
+      if (!answer.ok) throw new Failed(answer.status === 401 ? CLOSED : 0);
+      one.renewed++;
+      await pages().cookies.flushStore();
+   })().finally(() => (one.renewing = undefined)));
+
+async function ask<T>(one: Life, path: string, { method = 'GET', body }: { method?: string; body?: unknown } = {}): Promise<{ data: T; meta?: unknown }> {
+   const here = () => {
+      if (life !== one) throw new Failed(CLOSED);
+   };
+   for (let first = true; ; first = false) {
+      await one.renewing?.catch(() => {});
+      here();
+      const { renewed } = one;
+      const answer = await fetchFrom(path, {
+         method,
+         signal: AbortSignal.any([one.stop.signal, AbortSignal.timeout(PATIENCE)]),
+         ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      }).catch(() => (here(), undefined));
+      if (!answer) throw new Failed(0);
+      if (answer.status === 401 && first) {
+         // Another request may have renewed it meanwhile. VI: Trong lúc đó có thể yêu cầu khác đã làm mới phiên.
+         if (renewed === one.renewed) await renew(one);
+         continue;
+      }
+      const text = await answer.text().catch(() => undefined);
+      here();
+      if (text === undefined) throw new Failed(0);
+      let said: { data?: T; meta?: unknown; message?: unknown } = {};
+      try {
+         said = text ? JSON.parse(text) : {};
+      } catch {
+         // A page of something on the way, like a proxy, is no answer of the server. VI: Trang của thứ gì đó ở giữa đường, như proxy, không phải câu trả lời của máy chủ.
+         throw new Failed(0);
+      }
+      if (!answer.ok) throw new Failed([502, 503, 504].includes(answer.status) ? 0 : answer.status, typeof said.message === 'string' ? said.message.slice(0, 300) : '');
+      return said as { data: T };
+   }
+}
+
+// Whether a Flowie server answers there; it is asked nothing about the person. VI: Ở đó có máy chủ Flowie trả lời không; không hỏi gì về người dùng.
+async function reach() {
+   const answer = await fetchFrom('/auth/providers', { signal: AbortSignal.timeout(PATIENCE / 2) }).catch(() => undefined);
+   if (!answer) return 'lost';
+   const { data } = ((await answer.json().catch(() => ({}))) ?? {}) as { data?: { password?: { enabled?: unknown } } };
+   return typeof data?.password?.enabled === 'boolean' ? 'there' : answer.status >= 500 ? 'lost' : 'other';
+}
+
+// Opens Chat, and opens it again after any loss: who the person is, their workspace, then the socket. VI: Mở Chat, và mở lại sau mọi lần mất kết nối: người dùng là ai, workspace của họ, rồi tới socket.
+async function enter(one: Life) {
+   try {
+      if ((await reach()) !== 'there') throw new Failed(0);
+      if (life !== one) return;
+      if (one.refused > 1) {
+         one.refused = 0;
+         await renew(one);
+      }
+      const [{ data: me }, { data: memberships }] = await Promise.all([ask<Person>(one, '/users/me'), ask<{ workspace: { id: string; slug: string } }[]>(one, '/workspaces/me')]);
+      const places = memberships.map(({ workspace }) => workspace);
+      const place = places.find(({ slug }) => slug === saved()?.workspace) ?? places[0];
+      one.me = { id: me.id, name: me.name };
+      one.workspace = place && { id: place.id, slug: place.slug };
+      save({ workspace: place?.slug });
+      set({ stage: place ? 'open' : 'empty', online: true, me: one.me });
+      if (!place) return later(one);
+      // A network that lets requests through but no socket still gets the news here, only slower. VI: Mạng cho yêu cầu đi qua mà chặn socket thì vẫn có tin mới ở đây, chỉ chậm hơn.
+      tellEvent({ type: 'again' });
+      listen(one);
+   } catch (cause) {
+      if (life !== one || (cause instanceof Failed && cause.status === CLOSED)) return;
+      set({ online: false, ...(state.stage !== 'open' && { stage: 'failed' }) });
+      later(one);
+   }
+}
+// Growing pauses with some chance in them, so a server that comes back is not asked by everyone at once. VI: Khoảng chờ tăng dần và có phần ngẫu nhiên, để máy chủ vừa trở lại không bị mọi máy hỏi cùng lúc.
+function later(one: Life) {
+   clearTimeout(one.again);
+   one.again = setTimeout(() => void enter(one), Math.min(30_000, RETRY_MS * 2 ** one.tries++) * (1 + Math.random() / 2));
+}
+function comeBack(one: Life) {
+   clearTimeout(one.again);
+   one.tries = 0;
+   void enter(one);
+}
+export function reopenPeople() {
+   if (state.stage === 'stopped') set({ stage: 'off', host: undefined });
+   else if (life && !life.socket) comeBack(life);
+}
+
+function listen(one: Life) {
+   if (one.socket) return;
+   const socket = (one.socket = new net.WebSocket(`${server!.replace(/^http/, 'ws')}/api/v1/notifications/stream?${new URLSearchParams({ workspaceId: one.workspace!.id })}`, { session: pages(), useSessionCookies: true }));
+   let beat: NodeJS.Timeout | undefined;
+   let since = 0;
+   let heard = true;
+   socket.onopen = () => {
+      since = Date.now();
+      beat = setInterval(() => {
+         // Not even the last ping was answered. VI: Ngay cả lần ping trước cũng không có trả lời.
+         if (!heard) return one.lost!(0);
+         heard = false;
+         socket.send('ping');
+      }, BEAT);
+      // Sent between the reading above and now, it would be missed. VI: Tin được gửi giữa lần đọc ở trên và lúc này sẽ bị lỡ.
+      tellEvent({ type: 'again' });
+   };
+   socket.onmessage = ({ data }: { data: unknown }) => {
+      heard = true;
+      if (life !== one || typeof data !== 'string') return;
+      let event: Exclude<PeopleEvent, { type: 'again' }>;
+      try {
+         event = JSON.parse(data);
+      } catch {
+         return;
+      }
+      // The same channel carries the notices of the Inbox, with their words; they are not for here. VI: Cùng kênh này còn mang thông báo Inbox kèm nội dung; chúng không dành cho nơi này.
+      if (typeof event?.type !== 'string' || !event.type.startsWith('chat.') || typeof event.conversationId !== 'string') return;
+      const { type, conversationId, messageId, seq, authorId, userId, muted, mentioned } = event;
+      tellEvent({ type, conversationId, messageId, seq, authorId, userId, muted, mentioned });
+      if (type === 'chat.message.created') void notify(one, event).catch(() => {});
+   };
+   const lost = (one.lost = (code) => {
+      clearInterval(beat);
+      if (life !== one || one.socket !== socket) return;
+      one.socket = one.lost = undefined;
+      socket.close();
+      if (since && Date.now() - since > 10_000) one.tries = one.refused = 0;
+      // It does not say the session is over: the server closes every socket of a person who signs out on one computer.
+      // VI: Mã này không nói phiên đã hết: máy chủ đóng mọi socket của một người khi họ đăng xuất ở một máy.
+      one.refused = code === 4401 ? one.refused + 1 : 0;
+      set({ online: false });
+      later(one);
+   });
+   socket.onclose = ({ code }: { code: number }) => lost(code);
+}
+
+// For a direct message or a mention, when nobody is looking at that conversation. It names the conversation and the person, never the words.
+// VI: Cho tin riêng hoặc khi được nhắc, lúc không ai nhìn vào cuộc đó. Nó nêu cuộc trò chuyện và người gửi, không bao giờ có nội dung.
+async function notify(one: Life, { conversationId, messageId, authorId, muted, mentioned }: Exclude<PeopleEvent, { type: 'again' }>) {
+   const settings = { ...NOTICES, ...host.store.get().settings.notifications };
+   const may = () => life === one && !watched.includes(conversationId) && settings.people && !quiet(settings) && Notification.isSupported();
+   if (authorId === one.me?.id || (!mentioned && (muted || one.groups.has(conversationId))) || !may()) return;
+   const { data } = await ask<Conversation>(one, `/chat/conversations/${encodeURIComponent(conversationId)}`);
+   if (data.kind === 'group') one.groups.add(conversationId);
+   if ((data.kind === 'group' && !mentioned) || !may()) return;
+   const vi = host.lang() === 'vi';
+   const author = data.members.find(({ id }) => id === authorId)?.name ?? '';
+   const notice = new Notification({ title: titleOf(data, one.me?.id), body: data.kind === 'direct' ? (vi ? 'Đã nhắn cho bạn' : 'Sent you a message') : vi ? `${author} nhắc bạn` : `${author} mentioned you` });
+   // For tests, as in ai/notices.ts. VI: Cho bài thử, như trong ai/notices.ts.
+   if (process.env.FLOWIE_NOTIFY_LOG) appendFileSync(process.env.FLOWIE_NOTIFY_LOG, `${JSON.stringify({ title: notice.title, body: notice.body })}\n`);
+   one.notices.add(notice);
+   notice.on('close', () => one.notices.delete(notice));
+   notice.on('click', () => {
+      one.notices.delete(notice);
+      if (life !== one) return;
+      host.show();
+      host.tell('ai:people:show', { conversationId, messageId });
+   });
+   notice.show();
+}
 
 // Asks the server who it is before anything is kept, so a wrong address is told where it was typed.
 // VI: Hỏi máy chủ là ai trước khi lưu gì, để địa chỉ sai được báo ngay chỗ vừa gõ.
+let connecting = false;
 export async function connectPeople(typed: string) {
-   const address = flowieAddress(typed);
-   if (server || saved()?.address !== address) void leave();
-   await leaving;
-   server = address;
+   if (signingIn()) return showSignIn();
+   if (connecting) return;
+   connecting = true;
    try {
-      const answer = await peopleSession().fetch(`${address}/api/v1/auth/providers`, { signal: AbortSignal.timeout(PATIENCE) }).catch(() => {
-         throw new Problem('Không kết nối được máy chủ này.', 'This server cannot be reached.');
+      const address = flowieAddress(typed);
+      if (life || saved()?.address !== address) void leave();
+      await leaving;
+      server = address;
+      const found = await reach();
+      if (found !== 'there') {
+         server = undefined;
+         throw found === 'lost' ? new Problem('Không kết nối được máy chủ này.', 'This server cannot be reached.') : new Problem('Địa chỉ này không phải máy chủ Flowie.', 'This address is not a Flowie server.');
+      }
+      save({ address });
+      set({ stage: 'signing', address, host: undefined, wrong: undefined });
+      void signIn({ server: address, pages: pages(), parent: host.window(), lang: host.lang() }).then((how) => {
+         if (how === 'in') return begin(address);
+         leaving = wipe();
+         if (typeof how === 'object') set({ stage: 'stopped', host: how.host });
+         else set({ stage: 'off', ...(how === 'lost' && { wrong: { vi: 'Không tải được trang đăng nhập.', en: 'The sign-in page did not load.' } }) });
       });
-      const { data } = ((await answer.json().catch(() => ({}))) ?? {}) as { data?: { password?: { enabled?: unknown } } };
-      if (typeof data?.password?.enabled !== 'boolean') throw new Problem('Địa chỉ này không phải máy chủ Flowie.', 'This address is not a Flowie server.');
+   } finally {
+      connecting = false;
+   }
+}
+export const cancelPeople = cancelSignIn;
+
+// Forgets the session and everything the partition kept. VI: Quên phiên và mọi thứ partition đã lưu.
+async function wipe() {
+   server = undefined;
+   const kept = pages();
+   await Promise.all([kept.clearStorageData(), kept.clearCache(), kept.closeAllConnections()]).catch(() => {});
+   await kept.cookies.flushStore().catch(() => {});
+}
+const within = (work: Promise<unknown> | undefined, ms: number) => Promise.race([Promise.resolve(work).catch(() => {}), new Promise((done) => setTimeout(done, ms))]);
+
+// `ended`: the server ended the session; the window keeps what was not sent for the same person. Otherwise the server is told to end it, with the
+// newest cookie, so a refresh under way is waited for; the computer forgets the session even when the server does not answer.
+// VI: `ended`: máy chủ đã kết thúc phiên; cửa sổ giữ những gì chưa gửi cho đúng người đó. Còn lại thì báo máy chủ kết thúc phiên, bằng cookie mới
+// VI: nhất, nên chờ lần làm mới đang chạy; máy vẫn quên phiên kể cả khi máy chủ không trả lời.
+function leave(ended?: boolean) {
+   const one = life;
+   life = undefined;
+   if (one) {
+      clearTimeout(one.again);
+      one.timers.forEach(clearInterval);
+      one.stop.abort();
+      one.socket?.close();
+      one.notices.forEach((notice) => notice.close());
+   }
+   save({ signedIn: false, workspace: undefined });
+   set({ stage: 'off', online: false, host: undefined, wrong: undefined, me: undefined, ended });
+   return (leaving = (async () => {
+      if (one && !ended) {
+         await within(one.renewing, FAREWELL);
+         one.last.abort();
+         await fetchFrom('/auth/logout', { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => {});
+      }
+      await wipe();
+   })());
+}
+export const signOutPeople = () => leave();
+// Before the app quits: the cookie of a refresh under way has to reach the disk. VI: Trước khi app thoát: cookie của lần làm mới đang chạy phải xuống tới đĩa.
+export const peopleAtRest = () => within(Promise.all([life?.renewing?.catch(() => {}), leaving]), FAREWELL);
+
+export const watchPeople = (ids: unknown) => void (watched = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string').slice(0, 20) : []);
+
+const place = (value: unknown) => {
+   if (typeof value !== 'string' || !/^[\w-]{1,64}$/.test(value)) throw new Error('Not an id');
+   return value;
+};
+const at = (conversation: unknown, more = '') => `/chat/conversations/${place(conversation)}${more}`;
+const text = (value: unknown, most: number) => (typeof value === 'string' ? value.slice(0, most) : '');
+// Everything the window may ask for. VI: Mọi thứ cửa sổ được phép xin.
+const DOES: Record<string, (one: Life, ...given: any[]) => Promise<{ data: unknown; meta?: unknown }>> = {
+   list: async (one) => {
+      const answer = await ask<Conversation[]>(one, `/chat/conversations?workspaceId=${one.workspace!.id}`);
+      answer.data.forEach(({ id, kind }) => kind === 'group' && one.groups.add(id));
+      return answer;
+   },
+   unread: (one) => ask(one, `/chat/unread?workspaceId=${one.workspace!.id}`),
+   conversation: (one, id) => ask(one, at(id)),
+   messages: (one, id, from: Record<string, unknown> = {}) =>
+      ask(one, at(id, `/messages?${new URLSearchParams(['before', 'after', 'around', 'limit'].flatMap((key) => (Number.isInteger(from[key]) ? [[key, String(from[key])]] : [])))}`)),
+   message: (one, id) => ask(one, `/chat/messages/${place(id)}`),
+   send: (one, id, message) => ask(one, at(id, '/messages'), { method: 'POST', body: { content: text(message?.content, 10_000), mentionIds: [], attachmentIds: [], clientKey: place(message?.clientKey) } }),
+   read: (one, id, seq) => ask(one, at(id, '/read'), { method: 'POST', body: { seq: Number(seq) } }),
+   typing: (one, id) => ask(one, at(id, '/typing'), { method: 'POST' }),
+   create: (one, ids, name) => ask(one, '/chat/conversations', { method: 'POST', body: { workspaceId: one.workspace!.id, userIds: (ids as unknown[]).slice(0, 100).map(place), name: text(name, 80).trim() || null } }),
+   // Names only: the server's list has addresses and roles as well. VI: Chỉ lấy tên: danh sách của máy chủ còn có email và vai trò.
+   people: async (one) => {
+      const { data } = await ask<(Person & { teams?: { role: string }[] })[]>(one, `/users?workspaceId=${one.workspace!.id}`);
+      return { data: data.filter(({ id, teams }) => id !== one.me!.id && !teams?.some(({ role }) => role === 'BOT')).map(({ id, name, title }) => ({ id, name, title: title ?? null })) };
+   },
+};
+export async function doPeople(name: string, ...given: unknown[]): Promise<PeopleAnswer> {
+   const one = life;
+   if (!Object.hasOwn(DOES, name)) throw new Error(`Unknown operation ${name}`);
+   if (!one?.workspace) return { status: CLOSED };
+   try {
+      return (await DOES[name]!(one, ...given)) as PeopleAnswer;
    } catch (cause) {
-      server = undefined;
+      if (cause instanceof Failed) return { status: cause.status, ...(cause.message && { message: cause.message }) };
       throw cause;
    }
-   save({ address });
-   set({ stage: 'opening', address, ended: undefined });
-}
-
-// Forgets the session and everything the page kept. VI: Quên phiên và mọi thứ trang đã lưu.
-function leave(ended?: boolean) {
-   clearTimeout(retry);
-   const old = guest;
-   server = undefined;
-   guest = undefined;
-   refused = undefined;
-   microsoft = false;
-   save({ signedIn: false, workspace: undefined });
-   set({ stage: 'off', unread: 0, host: undefined, ended });
-   const made = peopleSession();
-   // The pane takes the page away first, or it could still write what is being cleared. VI: Pane gỡ trang trước, nếu không trang còn ghi lại được thứ đang bị xoá.
-   const gone = new Promise<void>((done) => {
-      if (!old || old.isDestroyed()) return done();
-      old.once('destroyed', done);
-      setTimeout(done, 2000);
-   });
-   return (leaving = gone
-      .then(() => Promise.all([made.clearStorageData(), made.clearCache(), made.closeAllConnections()]))
-      .then(() => made.cookies.flushStore())
-      .catch(() => {}));
-}
-
-export async function signOutPeople() {
-   // The computer forgets the session even when the server does not answer. VI: Máy vẫn quên phiên kể cả khi máy chủ không trả lời.
-   if (server) await peopleSession().fetch(`${server}/api/v1/auth/logout`, { method: 'POST', credentials: 'include', signal: AbortSignal.timeout(5000) }).catch(() => {});
-   await leave();
 }

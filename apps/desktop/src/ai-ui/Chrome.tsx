@@ -5,6 +5,7 @@ import { BookOpen, ExternalLink, Github, Info, Keyboard, LogOut, MessageSquareTe
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useUnread } from './automation-store';
+import { settleUnsent } from './edits';
 import { useFlowAsks } from './flows';
 import { needsYou } from './inbox';
 import { hotkey, MAC, TURN_KEYS } from './keys';
@@ -40,7 +41,7 @@ export function GearMenu() {
    const say = useSay();
    const view = useApp((state) => state.view);
    const update = useApp((state) => state.update);
-   const chatting = usePeople((state) => state.stage !== 'off');
+   const chatting = usePeople(({ state }) => state.stage !== 'off');
    const [open, setOpen] = useState(false);
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
    useEffect(() => void api.app.about().then(setAbout), []);
@@ -90,7 +91,7 @@ export function GearMenu() {
                   </MenuItem>
                )}
                {chatting && (
-                  <MenuItem role="menuitem" onClick={pick(() => void api.people.signOut().catch(showProblem))}>
+                  <MenuItem role="menuitem" onClick={pick(() => void settleUnsent().then((settled) => (settled ? api.people.signOut() : undefined)).catch(showProblem))}>
                      <LogOut />
                      {say({ vi: 'Đăng xuất Chat', en: 'Sign out of Chat' })}
                   </MenuItem>

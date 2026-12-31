@@ -1,15 +1,371 @@
-// Chat between people as the window knows it (DTD-2335). VI: Chat giữa người với người như cửa sổ biết (DTD-2335).
+// Chat between people as the window knows it (DTD-2419): the conversations, what is read of them, and what the person has written but the
+// server has not taken. It holds no session and asks through named operations only (src/people.ts). The rules are Flowie web's
+// (apps/web/features/chat/chat-store.ts), so both read and send alike.
+// VI: Chat giữa người với người như cửa sổ biết (DTD-2419): các cuộc trò chuyện, phần đã đọc của chúng, và những gì người dùng đã viết mà máy chủ
+// VI: chưa nhận. Nó không giữ phiên và chỉ xin qua các việc có tên (src/people.ts). Quy tắc theo Flowie web (apps/web/features/chat/chat-store.ts),
+// VI: nên hai nơi đọc và gửi như nhau.
 import { create } from 'zustand';
+import { mergeMessages, titleOf, type Conversation, type Message, type MessagePage, type PeopleEvent } from '../ai/people-text';
 import type { PeopleState } from '../ai/types';
 import { api } from './api';
-import { useApp } from './store';
+import { closeTab, openContentTab, placeOf, useApp } from './store';
 
-export const usePeople = create<PeopleState>(() => ({ stage: 'off', address: '', unread: 0 }));
+export type Thread = {
+   status: 'loading' | 'ready' | 'missing' | 'failed';
+   conversation?: Conversation;
+   messages: Message[];
+   hasOlder: boolean;
+   hasNewer: boolean;
+   // Messages of others after this one get the "New messages" line. VI: Tin của người khác sau số này nằm dưới vạch "Tin mới".
+   newAfter?: number;
+   // The message a notice points at. VI: Tin mà thông báo trỏ tới.
+   target?: string;
+   // Changes each time the conversation is opened, so the page finds its place once. VI: Đổi mỗi lần mở, để trang chỉ tìm chỗ bắt đầu một lần.
+   opened: number;
+};
+// A message the server has not confirmed; `error` once it refused. VI: Tin máy chủ chưa xác nhận; có `error` khi máy chủ đã từ chối.
+export type Outgoing = { clientKey: string; conversationId: string; content: string; createdAt: string; error?: string };
+
+const FRESH = { conversations: undefined, listFailed: false, unread: 0, threads: {}, typing: {} };
+type Kept = {
+   state: PeopleState;
+   conversations?: Conversation[];
+   listFailed: boolean;
+   unread: number;
+   threads: Record<string, Thread | undefined>;
+   typing: Record<string, string[] | undefined>;
+   outgoing: Outgoing[];
+   drafts: Record<string, string | undefined>;
+   // The conversation the Chat page shows. VI: Cuộc trò chuyện trang Chat đang hiện.
+   chosen?: string;
+   creating?: boolean;
+};
+export const usePeople = create<Kept>(() => ({ state: { stage: 'off', address: '', online: false }, outgoing: [], drafts: {}, ...FRESH }));
+const get = usePeople.getState;
+const set = usePeople.setState;
+
+// Messages that would be lost with this window: those that wait or were refused, and those half written. VI: Tin sẽ mất cùng cửa sổ này: tin đang chờ hoặc bị từ chối, và tin viết dở.
+export const unsentIn = ({ outgoing, drafts }: Kept) => outgoing.length + Object.values(drafts).filter((text) => text?.trim()).length;
+
+const TYPING_MS = 5_000;
+// From here on opening at the last message read beats the newest page. VI: Từ mức này, mở ở tin đã đọc cuối tốt hơn mở trang mới nhất.
+const MANY_UNREAD = 40;
+const NONE: Thread = { status: 'loading', messages: [], hasOlder: false, hasNewer: false, opened: 0 };
+
+// Whose drafts these are: the account at its server. They outlast a session that ended, and nobody else sees them.
+// VI: Các bản nháp này của ai: tài khoản ở máy chủ của nó. Chúng còn lại khi phiên hết, và không ai khác thấy.
+let owner: string | undefined;
+// Goes up when everything is forgotten; an answer asked for before that is dropped. VI: Tăng lên khi mọi thứ được quên đi; câu trả lời xin trước đó thì bỏ.
+let era = 0;
+
+// `status`: the server's own, 0 when it was not reached. VI: `status`: mã của máy chủ, 0 khi không tới được.
+export class Refused extends Error {
+   constructor(readonly status: number, message = '') {
+      super(message);
+   }
+}
+async function ask<T>(name: string, ...given: unknown[]): Promise<{ data: T; meta?: MessagePage['meta'] }> {
+   const asked = era;
+   const answer = await api.people.do<T>(name, ...given);
+   if (asked !== era) throw new Refused(-1);
+   if ('status' in answer) throw new Refused(answer.status, answer.message);
+   return answer;
+}
+
+// One run at a time for each key. A call meanwhile asks for one more, so a burst of events costs two requests and every caller has seen the
+// last state. VI: Mỗi khoá chỉ chạy một lần một lúc. Lời gọi tới trong lúc đó xin thêm một lần, nên một loạt sự kiện chỉ tốn hai yêu cầu và mọi nơi
+// VI: gọi đều đã thấy trạng thái cuối.
+function coalesced(work: (key: string) => Promise<void>) {
+   const running = new Map<string, { again: boolean; done: Promise<void> }>();
+   return (key = ''): Promise<void> => {
+      const current = running.get(key);
+      if (current) {
+         current.again = true;
+         return current.done;
+      }
+      const entry = { again: false, done: Promise.resolve() };
+      running.set(key, entry);
+      entry.done = (async () => {
+         do {
+            entry.again = false;
+            // The next event or connection makes up for a failed read. VI: Sự kiện hoặc lần nối lại sau sẽ bù cho lần đọc lỗi.
+            await work(key).catch(() => {});
+         } while (entry.again);
+         running.delete(key);
+      })();
+      return entry.done;
+   };
+}
+
+const patch = (id: string, change: Partial<Thread>) => set(({ threads }) => ({ threads: { ...threads, [id]: { ...(threads[id] ?? NONE), ...change } } }));
+function merge(id: string, incoming: Message[], change: Partial<Thread> = {}) {
+   const thread = get().threads[id];
+   if (thread) patch(id, { ...change, messages: mergeMessages(thread.messages, incoming) });
+}
+export const loadList = coalesced(async () => {
+   try {
+      const { data } = await ask<Conversation[]>('list');
+      set({ conversations: data, listFailed: false });
+   } catch (cause) {
+      if ((cause as Refused).status !== -1) set({ listFailed: true });
+   }
+});
+const loadUnread = coalesced(async () => set({ unread: (await ask<{ messages: number }>('unread')).data.messages }));
+const loadConversation = coalesced(async (id) => {
+   const { data } = await ask<Conversation>('conversation', id);
+   if (get().threads[id]) patch(id, { conversation: data });
+});
+const catchUp = coalesced(async (id) => {
+   for (let more = true; more; ) {
+      const thread = get().threads[id];
+      if (thread?.status !== 'ready' || thread.hasNewer) return;
+      const page = await ask<Message[]>('messages', id, { after: thread.messages.at(-1)?.seq ?? 0, limit: 100 });
+      merge(id, page.data);
+      more = page.meta!.hasNewer;
+   }
+});
+const refresh = () => (void loadUnread(), void loadList());
+function missing(id: string) {
+   if (get().threads[id]) patch(id, { ...NONE, status: 'missing' });
+   set(({ outgoing }) => ({ outgoing: outgoing.filter((one) => one.conversationId !== id) }));
+}
+
+let runs = 0;
+const lastRun = new Map<string, number>();
+export async function openThread(id: string, messageId?: string) {
+   // Only the last opening of a conversation counts. VI: Chỉ lần mở cuối của mỗi cuộc trò chuyện có hiệu lực.
+   const run = ++runs;
+   lastRun.set(id, run);
+   if (get().threads[id]?.status !== 'ready') patch(id, NONE);
+   try {
+      const [{ data: conversation }, target] = await Promise.all([ask<Conversation>('conversation', id), messageId ? ask<Message>('message', messageId).then(({ data }) => data, () => undefined) : undefined]);
+      const at = target?.conversationId === id ? target : undefined;
+      const around = at ? at.seq : conversation.unread > MANY_UNREAD ? conversation.lastReadSeq : undefined;
+      const page = await ask<Message[]>('messages', id, around === undefined ? {} : { around });
+      if (run !== lastRun.get(id)) return;
+      patch(id, { status: 'ready', conversation, messages: page.data, ...page.meta, newAfter: conversation.unread ? conversation.lastReadSeq : undefined, target: at?.id, opened: run });
+      void catchUp(id);
+   } catch (cause) {
+      const { status } = cause as Refused;
+      if (status === -1 || run !== lastRun.get(id) || get().threads[id]?.status === 'ready') return;
+      patch(id, { ...NONE, status: status === 403 || status === 404 ? 'missing' : 'failed' });
+   }
+}
+export async function loadOlder(id: string) {
+   const first = get().threads[id]?.messages[0]?.seq;
+   if (!first) return;
+   const page = await ask<Message[]>('messages', id, { before: first });
+   merge(id, page.data, { hasOlder: page.meta!.hasOlder });
+}
+export async function loadNewer(id: string) {
+   const last = get().threads[id]?.messages.at(-1)?.seq;
+   if (!last) return;
+   const page = await ask<Message[]>('messages', id, { after: last });
+   merge(id, page.data, { hasNewer: page.meta!.hasNewer });
+}
+export async function markRead(id: string) {
+   const thread = get().threads[id];
+   const last = thread?.messages.at(-1)?.seq ?? 0;
+   const { conversation } = thread ?? {};
+   if (!conversation || last <= conversation.lastReadSeq) return;
+   // Set first, so scrolling does not send the same number again. VI: Đặt trước, để cuộn trang không gửi lại cùng một số.
+   patch(id, { conversation: { ...conversation, lastReadSeq: last, unread: 0, mentioned: false } });
+   try {
+      await ask('read', id, last);
+      refresh();
+   } catch {
+      const now = get().threads[id]?.conversation;
+      if (now?.lastReadSeq === last) patch(id, { conversation: { ...now, lastReadSeq: conversation.lastReadSeq } });
+   }
+}
+
+let flushing = false;
+let again: ReturnType<typeof setTimeout> | undefined;
+// Sends what waits, in order. A lost connection or session keeps it waiting; a refusal is shown, and the person decides. The key of each message
+// makes the server take it once, however often it is sent.
+// VI: Gửi những gì đang chờ, theo thứ tự. Mất kết nối hay hết phiên thì tin tiếp tục chờ; bị từ chối thì hiện ra và người dùng quyết định. Khoá của mỗi
+// VI: tin khiến máy chủ chỉ nhận nó một lần, dù được gửi bao nhiêu lần.
+async function flush() {
+   if (flushing) return;
+   flushing = true;
+   clearTimeout(again);
+   try {
+      for (let next; (next = get().outgoing.find(({ error }) => error === undefined)); ) {
+         const { clientKey, conversationId, content } = next;
+         try {
+            const { data } = await ask<Message>('send', conversationId, { content, clientKey });
+            // On an older page the new message would leave a gap; the newest page is opened instead. VI: Đang ở trang cũ thì tin mới sẽ tạo khoảng trống; mở trang mới nhất thay vào đó.
+            if (get().threads[conversationId]?.hasNewer) void openThread(conversationId);
+            else {
+               await catchUp(conversationId);
+               merge(conversationId, [data]);
+            }
+            dropMessage(clientKey);
+            refresh();
+         } catch (cause) {
+            const { status = 0, message } = cause as Refused;
+            if (status <= 0 || status === 429) {
+               if (status !== -1) again = setTimeout(() => void flush(), 5000);
+               return;
+            }
+            set(({ outgoing }) => ({ outgoing: outgoing.map((one) => (one.clientKey === clientKey ? { ...one, error: message } : one)) }));
+         }
+      }
+   } finally {
+      flushing = false;
+   }
+}
+export function sendMessage(conversationId: string, content: string) {
+   set(({ outgoing, drafts }) => ({ outgoing: [...outgoing, { clientKey: crypto.randomUUID(), conversationId, content, createdAt: new Date().toISOString() }], drafts: { ...drafts, [conversationId]: undefined } }));
+   void flush();
+}
+export function retryMessage(clientKey: string) {
+   set(({ outgoing }) => ({ outgoing: outgoing.map((one) => (one.clientKey === clientKey ? { ...one, error: undefined } : one)) }));
+   void flush();
+}
+export const dropMessage = (clientKey: string) => set(({ outgoing }) => ({ outgoing: outgoing.filter((one) => one.clientKey !== clientKey) }));
+
+let typedAt = 0;
+export function setDraft(id: string, text: string) {
+   set(({ drafts }) => ({ drafts: { ...drafts, [id]: text } }));
+   if (!text.trim() || Date.now() - typedAt < 3000) return;
+   typedAt = Date.now();
+   void ask('typing', id).catch(() => {});
+}
+
+const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function stopTyping(id: string, person: string) {
+   clearTimeout(typingTimers.get(`${id}/${person}`));
+   if (get().typing[id]?.includes(person)) set(({ typing }) => ({ typing: { ...typing, [id]: typing[id]!.filter((one) => one !== person) } }));
+}
+
+// The tiles and the page that show a conversation, while the window has the keys. Told to the main process, which gives no notice of them.
+// VI: Các ô và trang đang hiện một cuộc trò chuyện, khi cửa sổ đang nhận bàn phím. Tiến trình chính được báo để không ra thông báo về chúng.
+const inSight = new Map<symbol, string>();
+export const looking = () => document.hasFocus() && document.visibilityState === 'visible';
+const tellWatched = () => void api.people.watch(looking() ? [...inSight.values()] : []).catch(() => {});
+export function seeThread(id: string) {
+   const one = Symbol(id);
+   inSight.set(one, id);
+   tellWatched();
+   return () => {
+      inSight.delete(one);
+      tellWatched();
+   };
+}
+
+function onEvent(event: PeopleEvent) {
+   if (event.type === 'again') {
+      refresh();
+      void flush();
+      for (const [id, thread] of Object.entries(get().threads)) {
+         if (thread?.status === 'failed') void openThread(id);
+         if (thread?.status !== 'ready') continue;
+         void loadConversation(id);
+         // What was edited or deleted during the gap, as far back as the last hundred. VI: Những gì được sửa hoặc xoá trong khoảng trống, trong phạm vi một trăm tin gần nhất.
+         void ask<Message[]>('messages', id, { before: (thread.messages.at(-1)?.seq ?? 0) + 1, limit: 100 })
+            .then(({ data }) => merge(id, data.filter(({ seq }) => seq >= (thread.messages[0]?.seq ?? 0))))
+            .catch(() => {})
+            .then(() => catchUp(id));
+      }
+      return;
+   }
+   const { conversationId: id, userId, messageId, authorId } = event as Exclude<PeopleEvent, { type: 'again' }>;
+   const { threads, state } = get();
+   const me = state.me?.id;
+   switch (event.type) {
+      case 'chat.message.created':
+         if (authorId) stopTyping(id, authorId);
+         if (authorId !== me && !looking()) {
+            // What arrives while nobody looks starts under a new "New messages" line. VI: Tin tới lúc không ai nhìn nằm dưới một vạch "Tin mới" mới.
+            const read = threads[id]?.conversation?.lastReadSeq;
+            if (read !== undefined) patch(id, { newAfter: read });
+         }
+         void catchUp(id);
+         return refresh();
+      case 'chat.message.updated':
+         refresh();
+         if (threads[id]?.messages.some((message) => message.id === messageId)) void ask<Message>('message', messageId).then(({ data }) => merge(id, [data])).catch(() => {});
+         return;
+      case 'chat.read': {
+         if (userId === me) refresh();
+         const conversation = threads[id]?.conversation;
+         if (conversation) patch(id, { conversation: { ...conversation, members: conversation.members.map((one) => (one.id === userId ? { ...one, lastReadSeq: Math.max(one.lastReadSeq, event.seq ?? 0) } : one)) } });
+         return;
+      }
+      case 'chat.typing':
+         if (!userId || userId === me) return;
+         clearTimeout(typingTimers.get(`${id}/${userId}`));
+         typingTimers.set(`${id}/${userId}`, setTimeout(() => stopTyping(id, userId), TYPING_MS));
+         if (!get().typing[id]?.includes(userId)) set(({ typing }) => ({ typing: { ...typing, [id]: [...(typing[id] ?? []), userId] } }));
+         return;
+      case 'chat.conversation.changed':
+         refresh();
+         if (threads[id]?.status === 'missing') void openThread(id);
+         else if (threads[id]) void loadConversation(id);
+         return;
+      case 'chat.conversation.removed':
+         missing(id);
+         refresh();
+   }
+}
+
+const peopleTabs = () => Object.values(useApp.getState().tabsByWorktree).flat().filter(({ contentType }) => contentType === 'people');
+// Everything of the account goes: what was read, and unless the session only ended, what was written and the tiles as well.
+// VI: Mọi thứ của tài khoản được bỏ đi: những gì đã đọc, và trừ khi phiên chỉ hết hạn, cả những gì đã viết và các ô.
+function forget(all: boolean) {
+   era++;
+   clearTimeout(again);
+   set({ ...FRESH, ...(all && { outgoing: [], drafts: {}, chosen: undefined }), creating: false });
+   if (!all) return;
+   owner = undefined;
+   peopleTabs().forEach((tab) => closeTab(tab, false));
+   useApp.setState(({ closedTabs }) => ({ closedTabs: closedTabs.filter(({ contentType }) => contentType !== 'people') }));
+}
+function onState(state: PeopleState) {
+   const before = get().state;
+   if (state.stage === 'off' && before.me) forget(!state.ended);
+   // Signed out with a session that had ended before. VI: Đăng xuất khi phiên đã hết từ trước.
+   else if (state.stage === 'off' && owner && !state.ended) forget(true);
+   const now = state.me && `${state.address} ${state.me.id}`;
+   if (now && owner && owner !== now) forget(true);
+   if (now) owner = now;
+   set({ state });
+   // Tiles kept from before open now that there is someone to open them for. VI: Các ô còn từ trước mở ra khi đã có người để mở cho.
+   if (state.stage === 'open' && before.stage !== 'open') Object.keys(get().threads).forEach((id) => void openThread(id));
+}
+
 export const openPeople = () => useApp.setState({ view: 'people' });
+export function choose(id: string | undefined, messageId?: string) {
+   set({ chosen: id });
+   if (id && (messageId || get().threads[id]?.status !== 'ready')) void openThread(id, messageId);
+}
+// Beside an agent's chat or a terminal, at the desk in front. VI: Nằm cạnh chat của agent hoặc terminal, ở bàn đang mở.
+export function openBeside(id: string) {
+   useApp.setState({ view: 'workspace' });
+   openContentTab(placeOf(useApp.getState()), { contentType: 'people', path: id, label: 'Chat' });
+}
 
 export function listenToPeople() {
-   const show = (state: PeopleState) => usePeople.setState(state, true);
-   api.people.onState(show);
-   api.people.onShow(openPeople);
-   void api.people.state().then(show);
+   api.people.onState(onState);
+   api.people.onEvent(onEvent);
+   api.people.onShow(({ conversationId, messageId }) => {
+      openPeople();
+      choose(conversationId, messageId);
+   });
+   addEventListener('focus', tellWatched);
+   addEventListener('blur', tellWatched);
+   document.addEventListener('visibilitychange', tellWatched);
+   void api.people.state().then((state) => {
+      onState(state);
+      // The window may have come after the news that the connection is there. VI: Cửa sổ có thể tới sau khi đã báo là có kết nối.
+      if (state.online) onEvent({ type: 'again' });
+   });
+}
+
+// The name of a conversation for its tile; none is saved with the tile. VI: Tên cuộc trò chuyện cho ô của nó; không lưu tên cùng ô.
+export function peopleTitle(id?: string) {
+   const { threads, conversations, state } = get();
+   const one = id ? (threads[id]?.conversation ?? conversations?.find((conversation) => conversation.id === id)) : undefined;
+   return one ? titleOf(one, state.me?.id) : 'Chat';
 }

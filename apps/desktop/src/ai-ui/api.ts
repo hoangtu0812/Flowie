@@ -5,6 +5,7 @@
 import { ipcRenderer } from 'electron';
 import type { CodeLine } from '../ai/quote';
 import type { colourRuns } from './code-colours';
+import type { PeopleAnswer, PeopleEvent } from '../ai/people-text';
 import type { PullRow } from '../ai/readable-more';
 import type { Spawned } from '../ai/pty';
 import type {
@@ -384,12 +385,15 @@ export const api = {
    // Chat between people (src/people.ts). VI: Chat giữa người với người (src/people.ts).
    people: {
       state: () => call<PeopleState>('people:state'),
-      keep: (guest: string) => call<void>('people:keep', guest),
       connect: (address: string) => call<void>('people:connect', address),
+      cancel: () => call<void>('people:cancel'),
       reopen: () => call<void>('people:reopen'),
+      watch: (conversations: string[]) => call<void>('people:watch', conversations),
+      do: <T>(name: string, ...given: unknown[]) => call<PeopleAnswer<T>>('people:do', name, ...given),
       signOut: () => call<void>('people:sign-out'),
       onState: (listen: (state: PeopleState) => void) => ipcRenderer.on('ai:people:state', (_event, state) => listen(state)),
-      onShow: (listen: () => void) => ipcRenderer.on('ai:people:show', () => listen()),
+      onEvent: (listen: (event: PeopleEvent) => void) => ipcRenderer.on('ai:people:event', (_event, event) => listen(event)),
+      onShow: (listen: (at: { conversationId: string; messageId?: string }) => void) => ipcRenderer.on('ai:people:show', (_event, at) => listen(at)),
    },
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>

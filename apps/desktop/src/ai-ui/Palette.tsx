@@ -260,10 +260,11 @@ export function Opened({ docked }: { docked?: boolean }) {
          workers: 'Workers',
          flow: say({ vi: 'đội bot, quy trình', en: 'team, flow' }),
          browser: say({ vi: 'trình duyệt', en: 'browser' }),
+         people: say({ vi: 'chat đồng nghiệp', en: 'people chat' }),
       };
       const tabs = (desk ? (tabsByDesk(state)[desk] ?? []) : []).filter(({ chatId }) => !chatId).map((tab) => ({
          id: tab.id,
-         name: tab.customLabel ?? tab.label,
+         name: tab.contentType === 'people' ? tabTitle(tab) : (tab.customLabel ?? tab.label),
          more: tab.path,
          // On another branch than the tile in front. VI: Ở nhánh khác với ô đang ở trước.
          note: tab.worktreeId !== work ? labelOf(state.listings, tab.worktreeId)?.text : undefined,

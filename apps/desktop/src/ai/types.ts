@@ -128,7 +128,7 @@ export type AgentVersions = Partial<Record<AgentId, string>>;
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
 export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'flow' | 'tasks' | 'browser';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'flow' | 'tasks' | 'browser' | 'people';
 // The desk that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs and tiles are kept like a
 // worktree's. Its terminals start in the home folder.
 // VI: Bàn không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab và ô của nó được giữ như của một worktree.
@@ -141,7 +141,7 @@ export const inWorktree = (id: string) => id !== DESK;
 // VI: Agent đang làm gì, từ tiêu đề của terminal bỏ dấu xoay. Trống khi không agent nào đặt tiêu đề: lúc đó Windows để đường dẫn của
 // VI: chương trình shell ở chỗ này, đứng sau một chữ như “Administrator” khi nó có quyền đó.
 export const cleanTitle = (title: string) => title.replace(/^[◐◑◒◓✳⠀-⣿]\s*/, '').replace(/^(?:[^\\]+: )?[a-z]:\\.*\.exe$/i, '').trim();
-// The tabs opened by what they show; the `path` of a Workers tab is the chat or terminal it is about (none for all), a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Workers là chat hay terminal mà nó nói về (không có thì là tất cả), của tab Trình duyệt là địa chỉ.
+// The tabs opened by what they show; the `path` of a Workers tab is the chat or terminal it is about (none for all), a Browser tab's its address, a People tab's its conversation. VI: Các tab mở theo nội dung; `path` của tab Workers là chat hay terminal mà nó nói về (không có thì là tất cả), của tab Trình duyệt là địa chỉ, của tab People là cuộc trò chuyện.
 export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
 export type Tab = {
@@ -288,8 +288,8 @@ export type Settings = {
    // VI: kết nối, và khi đó app không hỏi Flowie gì.
    flowie?: FlowieConnection;
    // Chat between people (src/people.ts): its server, the workspace it opens, and whether the person is signed in; the session itself is
-   // in the page's cookies. VI: Chat giữa người với người (src/people.ts): máy chủ, workspace được mở, và người dùng có đang đăng nhập không;
-   // VI: bản thân phiên nằm trong cookie của trang.
+   // in the cookies of its partition. VI: Chat giữa người với người (src/people.ts): máy chủ, workspace được mở, và người dùng có đang đăng nhập không;
+   // VI: bản thân phiên nằm trong cookie của partition riêng.
    people?: { address: string; workspace?: string; signedIn?: boolean };
 };
 
@@ -335,11 +335,13 @@ export type FlowieComment = { id: string; author?: string; at: number; text: str
 export type FlowieRights = { move: boolean; comment: boolean; create: boolean };
 export type NewFlowieTask = Pick<FlowieTask, 'title' | 'priority' | 'assigneeId' | 'dueDate' | 'teamId'> & { projectId: string; description: string };
 
-// `off`: signed out, and nothing is connected (`ended`: the server ended the session). `page`: a page of the server or of Microsoft
-// (`host`) to act on, such as the sign-in. `stopped`: it led to `host`, which is not allowed.
-// VI: `off`: đã đăng xuất, không có kết nối nào (`ended`: máy chủ đã kết thúc phiên). `page`: một trang của máy chủ hoặc của Microsoft
-// VI: (`host`) cần người dùng thao tác, như trang đăng nhập. `stopped`: nó dẫn tới `host`, nơi không được phép.
-export type PeopleState = { stage: 'off' | 'opening' | 'page' | 'open' | 'failed' | 'stopped'; address: string; unread: number; host?: string; ended?: boolean };
+// `off`: signed out, and nothing is connected (`ended`: the server ended the session; `wrong`: why the sign-in stopped). `signing`: the
+// sign-in window is open. `failed`: the server was not reached since the app started. `stopped`: the sign-in led to `host`, which is not
+// allowed. `empty`: the account is in no workspace. `online` is false while `open` waits for the connection to come back.
+// VI: `off`: đã đăng xuất, không có kết nối nào (`ended`: máy chủ đã kết thúc phiên; `wrong`: vì sao việc đăng nhập dừng). `signing`: cửa sổ đăng
+// VI: nhập đang mở. `failed`: chưa tới được máy chủ từ lúc mở app. `stopped`: việc đăng nhập dẫn tới `host`, nơi không được phép. `empty`: tài khoản
+// VI: không thuộc workspace nào. `online` là false khi `open` đang chờ kết nối trở lại.
+export type PeopleState = { stage: 'off' | 'signing' | 'opening' | 'open' | 'failed' | 'stopped' | 'empty'; address: string; online: boolean; host?: string; ended?: boolean; wrong?: { vi: string; en: string }; me?: { id: string; name: string } };
 
 export type NoticeSettings = {
    needs: boolean;
