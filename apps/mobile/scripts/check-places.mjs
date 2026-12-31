@@ -304,6 +304,9 @@ assert.deepEqual(pressed('Sửa src/a.ts:42:7, (./b/c.json) và https://a.vn/x.'
 assert.deepEqual(pressed(String.raw`C:\My Work\app\a.ts:3, C:/My Work/app/src/b.ts; D:\x\c.ts`), [String.raw`C:\My Work\app\a.ts:3`, 'C:/My Work/app/src/b.ts', String.raw`D:\x\c.ts`]);
 for (const words of ['a/b', 'npm run build', 'and/or', '31/12/2026', '1/2.5', 'km/h.', 'v1.2', 'a.ts', '~/a/b.ts', 'application/vnd.ms-excel', 'origin/main...HEAD', 'thư/mục/a.md', 'app/[id]/x/page.tsx', 'file:///C:/x/a.ts']) assert.deepEqual(pressed(words), [], words);
 assert.deepEqual(linkPieces('src/a.ts and https://a.vn').filter(({ isLink }) => isLink).map(({ text }) => text), ['https://a.vn']);
+// Without the limit this ends as a path, after seconds of search. VI: Không có giới hạn thì chuỗi này thành đường dẫn, sau nhiều giây tìm.
+const data = `${'ab/cd/ef'.repeat(5000)}.ts`;
+assert.deepEqual(linkPieces(data, spaced), [{ text: data, isLink: false }]);
 assert.equal(linkPieces('x src/a.ts, ~/b/c.ts y', spaced).map(({ text }) => text).join(''), 'x src/a.ts, ~/b/c.ts y');
 
 // The file tree. VI: Cây file.

@@ -710,12 +710,14 @@ export function fileAt(worktreeId: string, link: string): { path: string; line?:
 // VI: (`main...HEAD`). Đường dẫn trong thư mục của chính worktree được nhận ra nhờ thư mục đó, vốn có thể có dấu cách. Không có worktree thì chỉ
 // VI: cắt ra các địa chỉ.
 export function linkPieces(words: string, worktreeId?: string): { text: string; isLink: boolean }[] {
+   // A word this long is data, such as base64, and the search takes the square of its length. VI: Từ dài đến mức này là dữ liệu, như base64, và thời gian tìm tăng theo bình phương độ dài.
+   if (/\S{2000}/.test(words)) return [{ text: words, isLink: false }];
    const root = worktreeId && rootOf(worktreeId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('/', '[\\\\/]');
    const pieces: { text: string; isLink: boolean }[] = [];
    let from = 0;
    for (const { 0: text, index } of words.matchAll(new RegExp(root ? `${root}${FOLDER}*${NAME}|${TERM_LINK.source}` : WEB, 'gi'))) {
       const end = index + text.length;
-      const isPart = /[\w\u00c0-\u1ef9~:/\\)\]}$%#]$/.test(words.slice(0, index)) || /^[\w\u00c0-\u1ef9/\\-]/.test(words.slice(end)) || /[^/\\]\.\./.test(text);
+      const isPart = /[\w\u00c0-\u1ef9~:/\\)\]}$%#]/.test(words.charAt(index - 1)) || /[\w\u00c0-\u1ef9/\\-]/.test(words.charAt(end)) || /[^/\\]\.\./.test(text);
       if (isPart && !/^https?:/i.test(text)) continue;
       if (index > from) pieces.push({ text: words.slice(from, index), isLink: false });
       pieces.push({ text, isLink: true });
