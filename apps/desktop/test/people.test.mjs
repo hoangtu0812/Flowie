@@ -85,6 +85,8 @@ before(async () => {
    for (const one of [web, wall]) await new Promise((done) => one.listen(0, '127.0.0.1', done));
    SERVER = `http://127.0.0.1:${web.address().port}/flowie`;
    work = await openWorkspaceApp({
+      // A computer without a microphone, as those of the CI, would refuse for that reason and prove nothing about the right. VI: Máy không có micro, như máy của CI, sẽ từ chối vì lý do đó và không chứng minh được gì về quyền.
+      args: ['--use-fake-device-for-media-stream'],
       env: { FLOWIE_PEOPLE_RETRY_MS: '1000' },
       // An address kept from before, signed out. VI: Địa chỉ còn lưu từ trước, đã đăng xuất.
       settings: { people: { address: SERVER } },
@@ -156,12 +158,13 @@ test('the page is shut in: no way to the app, no rights, and what leads out open
    assert.deepEqual(await guest('[typeof require, typeof process, typeof module, typeof ipcRenderer, typeof opener]'), ['undefined', 'undefined', 'undefined', 'undefined', 'object']);
    assert.deepEqual(
       await guest(`Promise.all([
-         navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'camera', (error) => error.name),
+         ...['microphone', 'camera'].map((name) => navigator.permissions.query({ name }).then(({ state }) => state)),
+         ...[{ audio: true }, { video: true }].map((wanted) => navigator.mediaDevices.getUserMedia(wanted).then(() => 'given', (error) => error.name)),
          navigator.clipboard.readText().then(() => 'read', (error) => error.name),
          new Promise((done) => navigator.geolocation.getCurrentPosition(() => done('place'), (error) => done(error.code))),
          fetch('https://example.com/').then(() => 'asked', () => 'refused'),
       ])`),
-      ['NotAllowedError', 'NotAllowedError', 1, 'refused']
+      ['denied', 'denied', 'NotAllowedError', 'NotAllowedError', 'NotAllowedError', 1, 'refused']
    );
    for (const id of ['task', 'blank', 'site', 'beside']) await guest(`document.querySelector("#${id}").click()`);
    await guest('window.open("file:///etc/passwd"); window.open("vscode://file/x")');

@@ -38,7 +38,7 @@ function stuckAt(pid) {
    }
 }
 
-export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {}, seed }) {
+export async function openWorkspaceApp({ make, tabs = [], env = {}, args = [], settings = {}, seed }) {
    const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
    const repository = join(folder, 'checkout');
    const profile = join(folder, 'profile');
@@ -68,7 +68,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
    await new Promise((done) => server.listen(0, '127.0.0.1', done));
    const port = server.address().port;
    const launch = async () => _electron.launch({
-      args: [APP, `--user-data-dir=${profile}`],
+      args: [APP, `--user-data-dir=${profile}`, ...args],
       env: {
          ...process.env,
          FLOWIE_DESKTOP_LANG: 'en',
