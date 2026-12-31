@@ -184,12 +184,15 @@ export const PM_CALLS = [
    'pm.open',
    'pm.send',
    'pm.choose',
-   // The buttons on the card of a plan. VI: Các nút trên thẻ kế hoạch.
+   // The buttons on the card of a plan. A yes may bring the choice of `Commands` with it, in one press: the card is held against the plan as
+   // it is, the choice is kept, the plan is made anew with it, and that one is agreed to. Only the access to run commands may differ.
+   // VI: Các nút trên thẻ kế hoạch. Lời đồng ý có thể kèm lựa chọn `Commands`, trong một lần bấm: thẻ được đối chiếu với kế hoạch hiện có, lựa
+   // VI: chọn được ghi, kế hoạch được tính lại theo đó, rồi bản mới được đồng ý. Chỉ quyền chạy lệnh được khác đi.
    'pm.agree',
    'pm.drop',
    // The panel of the team: the whole RoleSet of one bot, where what is left out goes back to its default. VI: Bảng Đội: cả bộ RoleSet của một bot, phần không gửi thì về mặc định.
    'pm.team',
-   // The choice of `Commands`, on the card of the first plan that changes code and in the panel of the team. VI: Lựa chọn `Commands`, trên thẻ của kế hoạch đầu tiên có sửa code và ở bảng Đội.
+   // The choice of `Commands` by itself, in the panel of the team. VI: Riêng lựa chọn `Commands`, ở bảng Đội.
    'pm.commands',
    // The same as the PM's words below, by a button. `pm.resume` also starts the step again of a job that is `broken`: the plan is the same,
    // so it needs no new yes. A job with a `lead` takes none of these. VI: Giống lời của PM ở dưới, bằng nút. `pm.resume` cũng chạy lại bước hỏng của một
@@ -221,12 +224,14 @@ export interface PmSide {
    // The desk whose PM this chat is. VI: Bàn mà chat này là PM.
    deskOf(chatId: string): string | undefined;
    note(desk: string, line: NewLine): void;
-   // Something the PM has to see to: a bot asks or the person sends work back, two jobs meet, a job ended. VI: Điều PM phải lo: một bot hỏi hoặc người dùng trả việc lại, hai việc đụng nhau, một việc đã kết thúc.
    // The team or the choice of `Commands` changed: plans still open get the access of now, as a new `rev`. VI: Đội hoặc lựa chọn `Commands` vừa đổi: các kế hoạch còn mở nhận mức quyền mới, thành một `rev` mới.
    refit(desk: string): void;
+   // Something the PM has to see to: a bot asks or the person sends work back, two jobs meet, a job ended. VI: Điều PM phải lo: một bot hỏi hoặc người dùng trả việc lại, hai việc đụng nhau, một việc đã kết thúc.
    wake(desk: string, why: 'question' | 'rounds' | 'overlap' | 'ended', text: string, job?: string): void;
 }
 export interface JobSide {
+   // Keeps the choice that came with a yes (`pm.agree`). It calls no `refit`: who asks makes the plan anew. VI: Ghi lựa chọn đi kèm lời đồng ý (`pm.agree`). Không gọi `refit`: bên gọi tự tính lại kế hoạch.
+   commands(desk: string, choice: Commands): Promise<void>;
    // Thrown while the files cannot be read yet, so no block of facts is made of nothing. VI: Ném lỗi khi chưa đọc được file, để không có khối tình trạng nào dựng từ chỗ trống.
    facts(desk: string): Promise<Pick<PmRoom, 'most' | 'commands' | 'team' | 'jobs'>>;
    // Refused, and nothing is kept, when the yes is not for this plan or the choice of `Commands` is missing. Over once the job runs or waits in the queue. VI: Bị từ chối, và không giữ lại gì, khi lời đồng ý không dành cho kế hoạch này hoặc chưa có lựa chọn `Commands`. Xong khi việc đã chạy hoặc đã nằm trong hàng chờ.
