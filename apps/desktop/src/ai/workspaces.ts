@@ -150,8 +150,30 @@ export class Workspaces {
 
    removeRepo(repoId: string) {
       this.store.update((state) => {
+         this.leave(repoId);
          state.repos = state.repos.filter(({ id }) => id !== repoId);
       });
+   }
+
+   // Puts a repository into the project of another, or, with none named, makes it a project of its own again. Those that went by it come along
+   // when it joins; when it leaves, the first of them takes its place.
+   // VI: Đưa một repository vào dự án của repository khác, hoặc, khi không nêu repository nào, cho nó thành dự án riêng trở lại. Khi nó gia nhập
+   // VI: thì các repository đang theo nó đi cùng; khi nó rời đi thì repository đầu tiên trong số đó lên thay.
+   setProject(repoId: string, of?: string) {
+      const repo = this.repo(repoId);
+      const lead = of === undefined ? undefined : this.repo(of);
+      const to = lead && (this.repos().find(({ id }) => id === lead.project)?.id ?? lead.id);
+      if (to === repo.id || (to && to === repo.project)) return;
+      this.store.update((state) => {
+         if (!to) return this.leave(repoId);
+         for (const one of state.repos) if (one.id === repoId || one.project === repoId) one.project = to;
+      });
+   }
+   private leave(repoId: string) {
+      const [next, ...rest] = this.repos().filter(({ project }) => project === repoId);
+      delete next?.project;
+      for (const one of rest) one.project = next!.id;
+      delete this.repos().find(({ id }) => id === repoId)?.project;
    }
 
    // What new worktrees of a project get (prepare.ts); nothing named turns it off. VI: Worktree mới của dự án được chuẩn bị gì (prepare.ts); không nêu gì là tắt.

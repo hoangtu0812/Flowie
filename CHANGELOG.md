@@ -23,6 +23,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: the desk a tab shows at and the worktree it works in are now told apart everywhere in the app, so that a later version can give a project one desk for all its worktrees. Nothing looks or works differently yet, and nothing saved changes. (DTD-2400, #780)
   VI: Flowie Desktop: desk mà một tab đang hiện và worktree mà nó làm việc nay được phân biệt ở mọi nơi trong app, để một bản sau cho mỗi dự án một desk chung cho mọi worktree. Hiện chưa có gì khác về hình thức hay cách dùng, và dữ liệu đã lưu không đổi. (DTD-2400, #780)
+- Flowie Desktop: layouts saved with a desk for each worktree turn into one desk for each project without closing a chat, a terminal or a file, and the desk follows its repositories when they join or leave a project. A copy of the old layout is kept, and an older Flowie Desktop still shows the same desks. (DTD-2400)
+  VI: Flowie Desktop: bố cục đã lưu theo kiểu mỗi worktree một desk chuyển thành mỗi dự án một desk mà không đóng chat, terminal hay file nào, và desk đi theo các repository khi chúng vào hoặc rời một dự án. Bố cục cũ có một bản sao, và bản Flowie Desktop cũ vẫn hiện đúng các desk đó. (DTD-2400)
 
 ### Fixed
 

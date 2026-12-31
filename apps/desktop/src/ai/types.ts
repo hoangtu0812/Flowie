@@ -20,6 +20,8 @@ export type Repo = {
    // The Flowie project it is, on the server at `address`; it counts only while that server is the connected one.
    // VI: Dự án Flowie tương ứng, trên server ở `address`; chỉ có hiệu lực khi đang kết nối đúng server đó.
    flowie?: { address: string; projectId: string; name: string; identifier: string; teamId: string | null };
+   // The id of the repository whose desk this one shares, when a project has several. VI: Id của repository mà repo này dùng chung bàn, khi một dự án có nhiều repository.
+   project?: string;
    // What the person set up for new worktrees: files copied from the main one, then a command (prepare.ts).
    // VI: Những gì người dùng khai cho worktree mới: file chép từ worktree chính, rồi một lệnh (prepare.ts).
    prepare?: { files: string[]; command: string };
