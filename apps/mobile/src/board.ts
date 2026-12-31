@@ -8,8 +8,8 @@ export type Box = { left: number; top: number; width: number; height: number };
 // How much of the width and of the height the first column and the first row take. VI: Cột đầu và hàng đầu chiếm bao nhiêu phần bề rộng và chiều cao.
 export type Split = { x: number; y: number };
 export type Pane = { id: number; stack: Route[] };
-// `panes` in the order of their places, `at` the one that is chosen. `desk` is the worktree whose tiles these are.
-// VI: `panes` theo thứ tự chỗ đứng, `at` là ô đang chọn. `desk` là worktree chứa các ô này.
+// `panes` in the order of their places, `at` the one that is chosen. `desk` is the desk whose tiles these are (places.ts).
+// VI: `panes` theo thứ tự chỗ đứng, `at` là ô đang chọn. `desk` là bàn chứa các ô này (places.ts).
 export type Board = { desk?: string; panes: Pane[]; at: number; split: Split; zoom: boolean };
 // What is kept on the device: the tabs by their id on the computer. VI: Phần được giữ trên thiết bị: các tab theo id của chúng trên máy tính.
 export type Kept = { tabs: (string | null)[]; at: number; split: Split; used: number };
@@ -23,7 +23,24 @@ const MOST_KEPT = 30;
 // A phone on its side is wide enough but too low; a tablet keeps about 550 beside its system bars.
 // VI: Điện thoại nằm ngang đủ rộng nhưng quá thấp; máy tính bảng vẫn còn chừng 550 sau khi trừ các thanh hệ thống.
 export const isTablet = ({ width, height }: { width: number; height: number }) => width >= 600 && height >= 540;
-export const hasBeside = (size: { width: number; height: number }) => isTablet(size) && size.width >= 840;
+// A phone on its side, the smallest being 640 wide. Half of a folding phone's upright screen is less, and has no room for all of it in one row.
+// VI: Điện thoại nằm ngang, máy nhỏ nhất rộng 640. Nửa màn hình dựng dọc của điện thoại gập hẹp hơn thế, không đủ chỗ xếp mọi thứ trên một hàng.
+export const isSide = ({ width, height }: { width: number; height: number }) => width >= 640 && width > height && height < 540;
+// The inner screen of a phone that folds, on its side, is about 780 to 970 wide and less high; a tablet upright may be as wide, and keeps its drawer.
+// VI: Màn trong của điện thoại gập, khi nằm ngang, rộng chừng 780 tới 970 và thấp hơn thế; máy tính bảng dựng dọc có thể rộng bằng, và vẫn dùng ngăn kéo.
+const isBook = ({ width, height }: { width: number; height: number }) => width >= 780 && width < 1000 && width > height;
+// A tile less wide than this has no room for the keys of a terminal. VI: Ô hẹp hơn chừng này thì không đủ chỗ cho hàng phím của terminal.
+export const LEAST_TILE = 270;
+// Around the tiles, on each side. VI: Khoảng trống hai bên các ô.
+export const PAD = 8;
+// Whether the first screen stands beside the tiles. On that inner screen it makes way for a page with a list of its own, and for three tiles or
+// more, of which two lie side by side, when it would leave those too narrow.
+// VI: Màn đầu tiên có đứng cạnh các ô không. Ở màn trong đó, nó nhường chỗ cho trang có danh sách riêng, và khi chia từ ba ô, có hai ô nằm cạnh
+// VI: nhau, mà nó sẽ làm hai ô đó quá hẹp.
+export const hasBeside = (size: { width: number; height: number }, stack: Route[], tiles: number) =>
+   isTablet(size) && (isBook(size) ? listIn(stack) < 0 && (tiles < 3 || (size.width - listWidth(size) - 2 * PAD - GAP) / 2 >= LEAST_TILE) : size.width >= 840);
+// How wide it is there: a little less where the tiles have little room. VI: Chiều rộng của nó ở đó: hẹp hơn một chút khi các ô có ít chỗ.
+export const listWidth = (size: { width: number; height: number }) => (isBook(size) ? 340 : 360);
 
 type Room = { width: number; height: number };
 const upright = ({ width, height }: Room) => height > width;
@@ -94,7 +111,7 @@ export function overKeyboard(boxes: Box[], at: number, room: Room, covered: numb
 
 // Pages that are no tile of a desk take all the room of the tiles; so does Git when it was opened over something else.
 // VI: Các trang không phải ô của bàn thì dùng hết chỗ của các ô; Git cũng vậy khi được mở từ trên một thứ khác.
-const PAGES = new Set<Route['name']>(['sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'files', 'commit', 'run', 'log', 'settings', 'look', 'notices', 'pair']);
+const PAGES = new Set<Route['name']>(['project', 'new', 'sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'files', 'commit', 'run', 'log', 'settings', 'look', 'notices', 'pair']);
 const isPage = (route: Route, index: number) => PAGES.has(route.name) || (route.name === 'changes' && index > 1);
 export const fills = (stack: Route[]) => stack.some(isPage);
 // The stack without them, for a tile that is left. VI: Chồng trang bỏ các trang đó, cho ô mà người dùng rời đi.
@@ -107,7 +124,7 @@ export const settled = (stack: Route[]) => {
 export const BESIDE_FROM = 760;
 const LISTS = new Set<Route['name']>(['changes', 'files', 'sessions', 'tasks']);
 // These were not opened from a list, whatever lies under them. VI: Các trang này không mở từ danh sách nào, dù bên dưới có gì.
-const ALONE = new Set<Route['name']>(['settings', 'look', 'notices', 'usage', 'automations', 'pair']);
+const ALONE = new Set<Route['name']>(['new', 'settings', 'look', 'notices', 'usage', 'automations', 'pair']);
 // A run of CI stands beside the Checks it was opened from, and a log beside its run. VI: Lượt chạy CI đứng cạnh trang Checks đã mở nó, và log đứng cạnh lượt của nó.
 const OPENED = new Set<Route['name'] | undefined>(['run', 'log']);
 export const listIn = (stack: Route[]) => (ALONE.has(stack[stack.length - 1].name) ? -1 : stack.findLastIndex(({ name }, index) => LISTS.has(name) || OPENED.has(stack[index + 1]?.name)));
@@ -119,7 +136,7 @@ export const isColumn = ({ name }: Route) => ALONE.has(name) || name === 'read' 
 
 // Whether two routes show the same thing, whatever they were opened with. VI: Hai route có cho xem cùng một thứ không, bất kể được mở kèm gì.
 export const sameTab = (one: Route | undefined, other: Route) => {
-   const plain = (route: Route) => JSON.stringify({ ...route, title: undefined, line: undefined, files: undefined, tab: undefined, ...(route.name === 'session' ? {} : { chatId: undefined }) });
+   const plain = (route: Route) => JSON.stringify({ ...route, title: undefined, line: undefined, files: undefined, tab: undefined, ...(route.name === 'session' ? route.tabId && { worktreeId: undefined } : { chatId: undefined }) });
    return !!one && plain(one) === plain(other);
 };
 export const holds = (stack: Route[], tab: Tab) => stack.some((route) => sameTab(route, tab));
@@ -138,4 +155,9 @@ export function keptFrom(given: unknown): Record<string, Kept> {
       })
    );
 }
+// How a desk was left, by the id of any of its worktrees: from before there was a desk for each project, each worktree had its own, and the one
+// used last stands for all. VI: Bàn được để lại ra sao, theo id của bất kỳ worktree nào thuộc nó: trước khi mỗi dự án có một bàn thì mỗi worktree có
+// VI: một bàn riêng, và bàn dùng gần nhất đại diện cho tất cả.
+export const keptOf = (all: Record<string, Kept>, hostId: string, isOwn: (id: string) => boolean): Kept | undefined =>
+   Object.entries(all).filter(([key]) => key.startsWith(`${hostId}:`) && isOwn(key.slice(hostId.length + 1))).sort(([, one], [, other]) => other.used - one.used)[0]?.[1];
 export const newestKept = (all: Record<string, Kept>) => Object.fromEntries(Object.entries(all).sort(([, one], [, other]) => other.used - one.used).slice(0, MOST_KEPT));

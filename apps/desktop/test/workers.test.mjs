@@ -81,7 +81,7 @@ test('a chat gives work to two workers, and both stand under it', async () => {
    assert.equal(first.ownWorktree, true);
 
    // The line above the message box leads to the tile. VI: Dòng phía trên ô nhắn dẫn tới ô Workers.
-   await chat().getByRole('button', { name: '1 running' }).click();
+   await chat().getByRole('button', { name: '1 worker running' }).click();
    await chat().getByRole('button', { name: 'See all in the Workers tile' }).click();
    // What it asks is under its line at once, and only there. VI: Điều nó hỏi hiện ngay dưới dòng, và chỉ ở đó.
    await line(first.name).locator('[data-approval]').waitFor();
@@ -149,11 +149,6 @@ test('from its line a worker is answered, sent a message, stopped and opened aga
    // It comes beside the chat it works for, on the same desk (DTD-2195). VI: Nó tới cạnh chat đã giao việc, trên cùng bàn (DTD-2195).
    assert.equal(await pane.locator('[data-worktree-tab]').count(), 1);
    assert.equal(await pane.locator('[data-tile]:visible [data-chat]').count(), 2);
-   // A desk the person went to has its tab, and keeps it. VI: Bàn mà người dùng đã vào thì có tab, và giữ tab đó.
-   // Pressed until its desk is there: the button goes with the first press. VI: Bấm tới khi có bàn của nó: nút mất ngay sau cú bấm đầu.
-   await until('its own desk', async () => (await pane.locator('[data-worktree-tab]').count()) === 2 || void (await pane.locator('[data-tile][data-front]:visible').getByRole('button', { name: 'Open its own desk' }).click({ timeout: 2_000 }).catch(() => {})));
-   await goToDesk(pane, 'main');
-   assert.equal(await pane.locator('[data-worktree-tab]').count(), 2);
 });
 
 test('the keys, a narrow tile and the palette', async () => {

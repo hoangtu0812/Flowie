@@ -16,7 +16,7 @@ import type { NoticeSettings } from './types';
 // Quiet hours are "HH:MM" both, or empty for none; they may pass midnight.
 // VI: Giờ yên lặng là cả hai dạng "HH:MM", hoặc rỗng; có thể qua nửa đêm.
 export type { NoticeSettings };
-export const NOTICES: NoticeSettings = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
+export const NOTICES: NoticeSettings = { needs: true, done: true, failed: true, people: true, quietFrom: '', quietTo: '' };
 
 // Where a click goes. VI: Nơi một cú bấm dẫn tới.
 export type Place = { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean; flow?: string };

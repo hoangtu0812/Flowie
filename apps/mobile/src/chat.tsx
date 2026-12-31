@@ -19,9 +19,13 @@ import { FLOW_TOOL } from './flow.generated';
 import { AskCard, VERDICT_MS, type Verdict } from './needs';
 import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
-import { Markdown } from './markdown';
-import { noteWords, askParts, askTitle, canResend, flowChoice, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch, type Draft } from './store';
+import { useRemade } from './remade';
+import { openWritten } from './links';
+import { FilesOf, Markdown } from './markdown';
+import { useMentions } from './mentions';
+import type { MovedNote, MoveState } from './chat-move';
+import { movedWords, noteWords, askParts, askTitle, canResend, flowChoice, hasOwnTitle, isCommand, mergeChanges, stepsLabel, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent, DESK } from './places';
+import { call, changeDraft, EMPTY_DRAFT, getState, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch, type Draft } from './store';
 import { Text, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, AnswerInput, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
@@ -57,7 +61,7 @@ type Record =
         chatId?: string;
      }
    // Flowie Desktop up to 0.46.1 calls a note by its older name. VI: Flowie Desktop tới 0.46.1 gọi ghi chú bằng tên cũ.
-   | { kind: 'note' | 'bot'; id: string; event: string; text: string };
+   | { kind: 'note' | 'bot'; id: string; event: string; text: string; moved?: MovedNote };
 type Record2 = { [key: string]: unknown };
 type ChatState = ChatOptions & {
    chatId: string;
@@ -69,7 +73,7 @@ type ChatState = ChatOptions & {
    suggestion?: string;
    // What its turns used together. VI: Các lượt của nó cộng lại đã dùng bao nhiêu.
    spent?: Spent;
-};
+} & Omit<MoveState, 'busy'>;
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
 
@@ -80,6 +84,8 @@ function ToolLine({ record }: { record: Tool }) {
    const { colors } = useColors();
    const [open, setOpen] = useState(false);
    const [doing, did, target] = toolLine(record.name, record.input);
+   const files = useContext(FilesOf);
+   const file = files && str(record.input.file_path ?? record.input.notebook_path);
    return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
          <Dot color={!record.done ? STATE.working : record.isError ? STATE.failed : colors.muted} size={6} />
@@ -89,7 +95,7 @@ function ToolLine({ record }: { record: Tool }) {
             style={{ flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20, paddingVertical: 4 }}
          >
             {record.done ? did : doing}{' '}
-            <Text style={{ color: colors.text, fontFamily: isCommand(record.name) ? MONO : undefined, fontSize: isCommand(record.name) ? 13 : 14 }}>{target}</Text>
+            <Text {...(!!file && { accessibilityRole: 'link', onPress: () => openWritten(file, file, files) } as const)} style={{ color: file ? colors.link : colors.text, fontFamily: isCommand(record.name) ? MONO : undefined, fontSize: isCommand(record.name) ? 13 : 14 }}>{target}</Text>
          </Text>
       </View>
    );
@@ -176,7 +182,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
       case 'text':
          return (
             <Pressable accessible={false} delayLongPress={HOLD_MS} onLongPress={() => openMenu({ text: record.text })}>
-               <Markdown text={record.text} />
+               <Markdown text={record.text} onLongPress={() => openMenu({ text: record.text })} />
             </Pressable>
          );
       case 'tool':
@@ -221,6 +227,16 @@ const Message = memo(function Message({ record }: { record: Record }) {
          return <OrchestrationCard record={record} />;
       case 'note':
       case 'bot':
+         if (record.moved) {
+            return (
+               <View style={aside}>
+                  <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+                  <Icon name="GitBranch" size={14} color={colors.muted} />
+                  <Text style={{ flexShrink: 1, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{movedWords(record.text, record.moved)}</Text>
+                  <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+               </View>
+            );
+         }
          return (
             <View style={aside}>
                <Icon name="Sparkles" size={15} color={colors.muted} />
@@ -570,11 +586,19 @@ export function Chat({
    chatId,
    worktreeId,
    agent,
+   told,
+   strip,
+   closed,
 }: {
    hostId: string;
    chatId: string;
    worktreeId: string;
    agent?: string;
+   // Hears where the chat works, and what stands over the message box about it. VI: Nghe chat đang làm ở đâu, và phần nói về điều đó nằm trên ô nhập.
+   told?: (state: MoveState) => void;
+   strip?: ReactNode;
+   // Its folder is gone, so it can only be read. VI: Thư mục của nó đã mất nên chỉ còn đọc được.
+   closed?: boolean;
 }) {
    const { colors } = useColors();
    const [records, setRecords] = useState<Record[]>([]);
@@ -617,15 +641,19 @@ export function Chat({
    // another height when the phone is turned, so a number of pixels would lead elsewhere.
    // VI: Dòng ở trên cùng và người dùng đang đọc tới đâu trong dòng đó, ghi lại khi cuộn tay xong; không có khi ở cuối chat. Xoay máy thì các
    // VI: dòng đổi chiều cao, nên nhớ theo số điểm ảnh sẽ dẫn tới chỗ khác.
-   const spot = useRef<{ row: { offsetTop: number; offsetHeight: number }; part: number }>(undefined);
+   const spot = useRef<{ row: { offsetTop: number; offsetHeight: number }; index: number; part: number }>(undefined);
    const turning = useRef(0);
+   const wide = useRef(0);
    const toEnd = () => {
       follow.current = true;
       spot.current = undefined;
+      again.current = undefined;
    };
    // Rows hidden above, counted from the oldest so that new ones never shift what is on screen.
    // VI: Số dòng đang ẩn phía trên, đếm từ dòng cũ nhất để dòng mới không làm xê dịch phần đang xem.
    const [hidden, setHidden] = useState<number>();
+   const before = useRemade(`chat:${hostId}:${chatId}`, () => spot.current && { hidden, index: spot.current.index, part: spot.current.part });
+   const again = useRef(before);
 
    useEffect(() => {
       if (!online) return;
@@ -638,7 +666,7 @@ export function Chat({
             ({ records: all, ...rest }) => {
                setFailed('');
                setRecords(all);
-               setHidden((now) => now ?? Math.max(0, visibleRows(all).length - FIRST_ROWS));
+               setHidden((now) => now ?? before?.hidden ?? Math.max(0, visibleRows(all).length - FIRST_ROWS));
                setState(rest);
             },
             // Cut off, it is read again once connected. VI: Bị ngắt giữa chừng thì được đọc lại khi có kết nối.
@@ -682,6 +710,8 @@ export function Chat({
    const shown = useMemo(() => rows.slice(above), [rows, above]);
    const working = state?.status === 'working' || state?.status === 'starting' || state?.status === 'waiting';
    const name = AGENT_NAMES[state?.agent ?? agent ?? ''] ?? 'agent';
+   const move: MoveState | undefined = state && { worktreeId: state.worktreeId, busy: working, next: state.next && { to: state.next.to }, stuck: state.stuck, moving: state.moving };
+   useEffect(() => void (move && told?.(move)), [JSON.stringify(move)]);
    // The request being answered: it stays on the screen until the computer has taken the answer, says how it went, and then goes.
    // VI: Yêu cầu đang được trả lời: nó ở lại màn hình tới khi máy tính nhận câu trả lời, nói kết quả, rồi mới đi.
    const [held, setHeld] = useState<{ ask: NonNullable<typeof pending>; verdict?: Verdict }>();
@@ -763,71 +793,7 @@ export function Chat({
    };
    const run = (method: string, ...args: unknown[]) =>
       void call(hostId, method, chatId, ...args).catch((cause: Error) => toast(t('Could not update the chat: {0}', cause.message)));
-   // `/command` and `@file` as Desktop's composer offers them: commands come with the chat, files from the computer
-   // (`mobile.files`, narrowed there by the typed words, asked 150 ms after the last key). A pick replaces the
-   // word with Desktop's reference ("@path " or "/command ") and puts the caret after it.
-   // VI: `/command` và `@file` như ô nhập của Desktop gợi ý: lệnh đi cùng chat, file lấy từ máy tính (`mobile.files`, lọc
-   // VI: trên máy theo chữ đã gõ, hỏi sau phím cuối 150 ms). Chọn một gợi ý thì thay từ đang gõ bằng tham chiếu như Desktop
-   // VI: ("@path " hoặc "/command ") và đặt con trỏ sau nó.
-   // Until the box reports a selection the caret counts as at the end, where typing on a phone puts it.
-   // VI: Tới khi ô nhập báo vị trí chọn, con trỏ được coi là ở cuối, nơi gõ trên điện thoại đặt nó.
-   const [caret, setCaret] = useState<number>();
-   const [moveCaret, setMoveCaret] = useState<number>();
-   const [files, setFiles] = useState<string[] | 'old'>([]);
-   const at = Math.min(caret ?? text.length, text.length);
-   const token = tokenAt(text, at);
-   // Suggestions for the words now typed only: the list empties when they change, and a late answer to older words
-   // is dropped. VI: Gợi ý chỉ cho chữ đang gõ: danh sách trống khi chữ đổi, và câu trả lời muộn cho chữ cũ bị bỏ.
-   const [ask] = useState(newestOnly);
-   useEffect(() => {
-      setFiles([]);
-      ask.drop();
-      if (token?.sign !== '@') return;
-      const timer = setTimeout(
-         () => ask(call<string[]>(hostId, 'mobile.files', worktreeId, token.word), setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
-         150
-      );
-      return () => clearTimeout(timer);
-   }, [token?.sign, token?.word]);
-   const suggestions = !token
-      ? []
-      : token.sign === '/'
-        ? (state?.commands ?? [])
-             .filter((command) => command.toLowerCase().includes(token.word.toLowerCase()))
-             .slice(0, 12)
-             .map((command) => ({ label: `/${command}`, insert: `/${command} ` }))
-        : files === 'old'
-          ? []
-          : files.slice(0, 12).map((file) => ({ label: file, insert: `@${file} ` }));
-   const complete = (insert: string) => {
-      if (!token) return;
-      const after = token.start + insert.length;
-      setText(text.slice(0, token.start) + insert + text.slice(at));
-      setCaret(after);
-      setMoveCaret(after);
-   };
-   const offers =
-      token?.sign === '@' && files === 'old' ? (
-         <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, padding: 12 }}>{t('Update Flowie Desktop on this computer to mention files.')}</Text>
-      ) : suggestions.length ? (
-         <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 220 }}>
-            {suggestions.map(({ label, insert }) => (
-               <Pressable
-                  key={label}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('Insert {0}', label)}
-                  android_ripple={{ color: colors.border }}
-                  onPress={() => complete(insert)}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12 }}
-               >
-                  <Icon name={token?.sign === '/' ? 'Terminal' : 'FileCheck'} size={16} color={colors.muted} />
-                  <Text numberOfLines={1} ellipsizeMode="head" style={{ flex: 1, color: colors.text, fontFamily: MONO, fontSize: 14 }}>
-                     {label}
-                  </Text>
-               </Pressable>
-            ))}
-         </ScrollView>
-      ) : undefined;
+   const mentions = useMentions({ hostId, worktreeId, text, setText, commands: state?.commands });
    const canSend = ({ text, images }: Draft) => (!!text.trim() || !!images.length) && images.length <= MOST_IMAGES && images.every(({ state }) => state === 'ready');
    const send = () => {
       // The draft as it is now: Enter may come before the last letters are drawn. VI: Bản nháp đúng lúc này: Enter có thể tới trước khi các chữ cuối được vẽ.
@@ -858,6 +824,8 @@ export function Chat({
    const isPlaced = useRef(placed);
    isPlaced.current = placed;
    const imagePlace = useMemo(() => ({ hostId, chatId, seen: placed ? seen : NONE }), [hostId, chatId, seen, placed]);
+   // The shared desk has no files. VI: Bàn chung không có file.
+   const filesOf = useMemo(() => (worktreeId === DESK ? undefined : { hostId, worktreeId }), [hostId, worktreeId]);
    // The list takes one handler for its whole life. Rows passed while the chat is still hidden do not count.
    // VI: Danh sách chỉ nhận một hàm xử lý trong suốt vòng đời. Các dòng lướt qua khi chat còn ẩn thì không tính.
    const onSeen = useRef<NonNullable<FlatListProps<Row>['onViewableItemsChanged']>>(({ viewableItems }) =>
@@ -880,10 +848,13 @@ export function Chat({
    const measured = useRef(false);
    const frame = useRef(0);
    useEffect(() => () => cancelAnimationFrame(frame.current), []);
+   const laid = () => [...(list.current?.getNativeScrollRef()?.getInnerViewRef()?.children ?? [])].map((one) => one as unknown as { offsetTop: number; offsetHeight: number });
    const mark = () => {
       const { y } = place.current;
-      const row = follow.current ? undefined : [...(list.current?.getNativeScrollRef()?.getInnerViewRef()?.children ?? [])].map((one) => one as unknown as { offsetTop: number; offsetHeight: number }).find((one) => one.offsetTop + one.offsetHeight > y);
-      spot.current = row && { row, part: (y - row.offsetTop) / row.offsetHeight };
+      const all = follow.current ? [] : laid();
+      const index = all.findIndex((one) => one.offsetTop + one.offsetHeight > y);
+      const row = all[index];
+      spot.current = row && { row, index, part: (y - row.offsetTop) / row.offsetHeight };
    };
    const { width } = useWindowDimensions();
    useLayoutEffect(() => {
@@ -896,7 +867,10 @@ export function Chat({
       if (spot.current?.row.offsetHeight && performance.now() < turning.current) {
          const { row, part } = spot.current;
          follow.current = false;
-         list.current?.getNativeScrollRef()?.scrollTo({ y: row.offsetTop + part * row.offsetHeight, animated: false });
+         const to = row.offsetTop + part * row.offsetHeight;
+         list.current?.getNativeScrollRef()?.scrollTo({ y: to, animated: false });
+         // Ignored too while the rows are not laid out yet. VI: Lệnh này cũng bị bỏ qua khi các dòng chưa dàn xong.
+         if (tries && Math.abs(place.current.y - to) > 1) frame.current = requestAnimationFrame(() => stick(tries - 1));
          return setAway(true);
       }
       const { y, view, content } = place.current;
@@ -978,6 +952,7 @@ export function Chat({
    return (
       <ImagePlace.Provider value={imagePlace}>
          <MessageMenu.Provider value={openMenu}>
+         <FilesOf.Provider value={filesOf}>
          {!!state?.spent?.tokens && (
             <Text style={{ paddingHorizontal: 16, paddingBottom: 4, fontSize: 13, lineHeight: 18, color: colors.muted }}>{spentWords(state.spent)}</Text>
          )}
@@ -1028,11 +1003,21 @@ export function Chat({
                   else if (up) follow.current = false;
                   setAway(!follow.current);
                }}
+               onScrollBeginDrag={() => {
+                  again.current = undefined;
+                  cancelAnimationFrame(frame.current);
+               }}
                onScrollEndDrag={mark}
                onMomentumScrollEnd={mark}
                contentContainerStyle={{ ...column, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 12 }}
-               onContentSizeChange={(_, height) => {
+               onContentSizeChange={(across, height) => {
                   place.current.content = height;
+                  // The rows take their new height only now, which on a slow phone is long after it was turned or folded.
+                  // VI: Tới lúc này các dòng mới có chiều cao mới; trên máy chậm, việc đó tới muộn hơn nhiều so với lúc xoay hay gập máy.
+                  const row = filled && again.current && laid()[again.current.index];
+                  if (row) spot.current = { row, ...again.current! };
+                  if ((row || across !== wide.current) && spot.current) turning.current = performance.now() + TURN_MS;
+                  wide.current = across;
                   measured.current = filled;
                   stick();
                }}
@@ -1231,7 +1216,8 @@ export function Chat({
                   </ScrollView>
                )}
                {state && <SwitchNote state={state} configure={configure} />}
-               <Composer
+               {strip}
+               {(!closed || working) && <Composer
                   value={text}
                   onChange={setText}
                   send={send}
@@ -1241,15 +1227,10 @@ export function Chat({
                   stop={working ? () => run('chat.stop') : undefined}
                   suggestion={working ? undefined : state?.suggestion}
                   placeholder={working ? t('Queue a follow-up…') : t('Message, @file or /command')}
-                  caret={(where) => {
-                     setCaret(where);
-                     setMoveCaret(undefined);
-                  }}
-                  moveCaret={moveCaret}
-                  above={offers}
+                  {...mentions}
                   tools={state && <ChatChips state={state} show={setMenu} />}
                   hold={!!menu || choosing || savedOpen}
-               />
+               />}
                <SavedSheet
                   open={savedOpen}
                   close={() => setSavedOpen(false)}
@@ -1334,6 +1315,7 @@ export function Chat({
                   </View>
                )}
             </Sheet>
+         </FilesOf.Provider>
          </MessageMenu.Provider>
       </ImagePlace.Provider>
    );

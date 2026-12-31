@@ -33,13 +33,20 @@ const inView = (one) =>
       const view = element.closest('[data-find]').getBoundingClientRect();
       return top >= view.top - 1 && bottom <= view.bottom + 1;
    }).catch(() => false);
+// Turns the wheel as soon as the turn before it has moved the chat, or brought it to its end. The time to wait is for one turn, not for the
+// whole way, whose length is for the machine to set.
+// VI: Lăn tiếp ngay khi lần lăn trước đã làm chat di chuyển, hoặc đưa nó tới đầu hay cuối. Thời gian chờ tính cho một lần lăn, không cho cả
+// VI: đoạn đường, vì đi hết bao lâu là tuỳ máy.
 const wheelTo = async (what, there, by) => {
    await box.hover();
-   await until(what, async () => {
-      if (await there()) return true;
+   while (!(await there())) {
+      const from = await box.evaluate((one) => one.scrollTop);
       await work.pane.mouse.wheel(0, by);
-      return false;
-   });
+      await until(`${what}, from ${from} px`, () => box.evaluate((one, [from, by]) => {
+         const left = by < 0 ? one.scrollTop : one.scrollHeight - one.scrollTop - one.clientHeight;
+         return left < 2 || Math.abs(one.scrollTop - from) > Math.abs(by) * 0.9;
+      }, [from, by]), undefined, 10);
+   }
 };
 const atTop = () => box.evaluate((one) => one.scrollTop === 0);
 

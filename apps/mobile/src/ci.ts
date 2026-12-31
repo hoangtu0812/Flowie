@@ -125,10 +125,9 @@ export const inside = (rows: PhoneProcess[], pid: number): PhoneProcess[] => row
 
 // The programs of each chat and terminal, the busiest first, and Flowie itself last. VI: Chương trình của từng chat và terminal, nhóm bận nhất trước, và chính Flowie đứng cuối.
 export type Programs = { key: string; own?: boolean; chatId?: string; ptyId?: string; agent?: string; worktreeId?: string; rows: PhoneProcess[] };
-export function programsOf(rows: PhoneProcess[], by: 'cpu' | 'memory', worktreeId?: string): Programs[] {
+export function programsOf(rows: PhoneProcess[], by: 'cpu' | 'memory'): Programs[] {
    const groups = new Map<string, Programs>();
    for (const row of rows) {
-      if (worktreeId && row.worktreeId !== worktreeId) continue;
       const { own, chatId, ptyId, agent } = row;
       const key = own ? 'own' : chatId ?? ptyId ?? 'other';
       const group = groups.get(key) ?? { key, own, chatId, ptyId, agent, worktreeId: row.worktreeId, rows: [] };

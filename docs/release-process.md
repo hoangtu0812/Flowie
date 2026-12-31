@@ -69,8 +69,9 @@ compare the migration count in the `migrate` logs with
    `gh pr view <n> --json mergeCommit`: a squash-merged pull request leaves no
    `Merge pull request #n` subject in the history, so scanning `git log`
    silently misses it.
-3. Push the release commit to `main`, run `verify-mcp.yml` on that exact
-   commit, and wait for it to pass.
+3. Run `verify-mcp.yml` on that exact commit and wait for it to pass. Either
+   push it to `main` first, or check it on a branch that already holds `main`
+   and then move `main` to it (see "Fewer and shorter runs").
 4. Tag the checked commit as `vX.Y.Z` and publish a GitHub release using the
    matching changelog section as its release notes. GitHub caps a release body
    at 125,000 characters; a section longer than that goes out as English only
@@ -146,6 +147,36 @@ installation by hand.
 
 VI: Các bản từ 0.7.0 trở về trước tìm bản mới trên server Flowie (`desktop-releases/`), nên cần cài tay một
 lần.
+
+### Fewer and shorter runs / Chạy ít lượt hơn và ngắn hơn
+
+GitHub often has no macOS machine for five to fifteen minutes, and drops the job after that. So:
+
+- **One full run for a release.** Make the release commit, with the new versions, on a branch that already holds `main`.
+  Run `desktop-installers` and `verify-mcp.yml` on it side by side. When both passed, move `main` to that same commit
+  (`git push origin <commit>:main`, never forced) and publish: the installers of that run are used. When `main` has moved
+  meanwhile, bring it in and run both again.
+- **A pull request merges when Windows passed**: `-f files="<tests>" -f windows_only=true`. One that touches what only macOS does,
+  such as the menu bar, Keychain, signing, shells or paths, also runs on macOS. The full run before a release covers both.
+- **The upgrade trial** (`-f upgrade_from=<tag>`) runs only when saved data, the daemon or its protocol changed since that tag.
+- **Small fixes go out together**, except an urgent or a security fix.
+- **A test that fails now and then is repaired at once**, by finding its cause; its limits are not raised to hide it.
+
+Never left out before publishing: the full run on both systems, and installing, using and removing the installers.
+
+VI: GitHub hay hết máy macOS trong năm tới mười lăm phút, rồi bỏ luôn job đó. Vì vậy:
+
+- **Mỗi bản phát hành chỉ chạy đầy đủ một lượt.** Tạo commit phát hành, đã có số phiên bản mới, trên một nhánh đã chứa `main`.
+  Chạy `desktop-installers` và `verify-mcp.yml` song song trên commit đó. Cả hai đạt thì đưa `main` tới đúng commit ấy
+  (`git push origin <commit>:main`, không bao giờ ép) rồi phát hành: bộ cài của lượt đó được dùng luôn. Nếu trong lúc đó `main` đã
+  có thêm commit thì trộn vào và chạy lại cả hai.
+- **Pull request được merge khi Windows đạt**: `-f files="<các test>" -f windows_only=true`. Thay đổi đụng tới phần riêng của macOS,
+  như thanh menu, Keychain, ký app, shell hay đường dẫn, thì chạy thêm macOS. Lượt đầy đủ trước khi phát hành thử cả hai hệ.
+- **Thử nâng cấp** (`-f upgrade_from=<tag>`) chỉ chạy khi dữ liệu đã lưu, daemon hoặc giao thức của nó đã đổi kể từ tag đó.
+- **Các sửa nhỏ được phát hành chung một bản**, trừ lỗi gấp hoặc lỗi bảo mật.
+- **Test lúc đạt lúc hỏng được sửa ngay** bằng cách tìm ra nguyên nhân, không nới giới hạn để che lỗi.
+
+Không bao giờ bỏ trước khi phát hành: lượt đầy đủ trên cả hai hệ, và bước cài, dùng thử, gỡ bộ cài.
 
 ### Roll back / Quay lại bản cũ
 

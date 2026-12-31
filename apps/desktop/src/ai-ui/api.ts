@@ -29,7 +29,10 @@ import type {
    FlowieConnection,
    FlowieProject,
    FlowieRepository,
+   ChatMove,
    ChatTask,
+   MoveDone,
+   MoveLook,
    FlowieTask,
    FlowieTeam,
    FlowieComment,
@@ -67,6 +70,7 @@ import type {
    AgentStatus,
    ChatModel,
    Undoable,
+   PeopleState,
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView } from '../ai/schedule';
@@ -111,6 +115,8 @@ export const api = {
       gitName: (folder: string) => call<string | undefined>('repos:git-name', folder),
       add: (folder: string) => call<Repo>('repos:add', folder),
       remove: (repoId: string) => call<void>('repos:remove', repoId),
+      // Into the project of the other repository, or out into one of its own. VI: Vào dự án của repository kia, hoặc tách ra thành dự án riêng.
+      project: (repoId: string, of?: string) => call<void>('repos:project', repoId, of),
       hideFound: (repoId: string) => call<void>('repos:hide-found', repoId),
       reveal: (worktreeId: string) => call<void>('repos:reveal', worktreeId),
       // What new worktrees get (prepare.ts); nothing named turns it off. VI: Worktree mới được chuẩn bị gì (prepare.ts); không nêu gì là tắt.
@@ -138,6 +144,7 @@ export const api = {
    worktrees: {
       suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),
       baseRef: (repoId: string) => call<{ default: string }>('worktrees:base-ref', repoId),
+      planned: (repoId: string, name: string) => call<{ branch: string; base: string }>('worktrees:planned', repoId, name),
       create: (request: CreateWorktreeRequest) => call<Worktree>('worktrees:create', request),
       prepareAgain: (id: string) => call<void>('worktrees:prepare-again', id),
       prepareStop: (id: string) => call<void>('worktrees:prepare-stop', id),
@@ -374,6 +381,16 @@ export const api = {
       onStep: (listen: (step: BrowserStep) => void) => ipcRenderer.on('ai:browser:step', (_event, step) => listen(step)),
       onNoDownload: (listen: () => void) => ipcRenderer.on('ai:browser:no-download', () => listen()),
    },
+   // Chat between people (src/people.ts). VI: Chat giữa người với người (src/people.ts).
+   people: {
+      state: () => call<PeopleState>('people:state'),
+      keep: (guest: string) => call<void>('people:keep', guest),
+      connect: (address: string) => call<void>('people:connect', address),
+      reopen: () => call<void>('people:reopen'),
+      signOut: () => call<void>('people:sign-out'),
+      onState: (listen: (state: PeopleState) => void) => ipcRenderer.on('ai:people:state', (_event, state) => listen(state)),
+      onShow: (listen: () => void) => ipcRenderer.on('ai:people:show', () => listen()),
+   },
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
          call<OpenedChat>('chat:open', chatId, worktreeId, agent),
@@ -381,6 +398,16 @@ export const api = {
       send: (chatId: string, text: string, attachments?: ChatAttachment[], now = false, task?: string) =>
          call<void>('chat:send', chatId, text, attachments ?? [], now, task),
       tasks: (chatIds: string[]) => call<Record<string, ChatTask[]>>('chat:tasks', chatIds),
+      // When chats not opened yet last came to rest (chat-rest.ts). VI: Các chat chưa mở đã nghỉ từ lúc nào (chat-rest.ts).
+      rests: (chatIds: string[]) => call<Record<string, number>>('chat:rests', chatIds),
+      moveLook: (chatId: string) => call<MoveLook>('chat:move-look', chatId),
+      // `now` stops the turn that runs; else the chat goes when it ends. VI: `now` dừng lượt đang chạy; không thì chat chuyển khi hết lượt.
+      move: (chatId: string, move: ChatMove, now = false) => call<MoveDone>('chat:move', chatId, move, now),
+      moveCancel: (chatId: string) => call<void>('chat:move-cancel', chatId),
+      moveUndo: (chatId: string) => call<void>('chat:move-undo', chatId),
+      moveRetry: (chatId: string) => call<void>('chat:move-retry', chatId),
+      // Which worktree each chat works in (chat-place.ts). VI: Mỗi chat đang làm việc ở worktree nào (chat-place.ts).
+      places: (chatIds: string[]) => call<Record<string, string>>('chat:places', chatIds),
       dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => call<void>('chat:drop-task', chatId, worktreeId, agent, task),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),

@@ -2,8 +2,9 @@
 // and efforts. Its popovers become sheets from the bottom edge.
 // VI: Chế độ quyền và model của chat, theo ô soạn của desktop: cùng icon, chữ, thứ tự và mức effort. Popover của desktop
 // VI: thành bảng mở từ cạnh dưới.
-import { Alert, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { Pressable } from './press';
+import { question } from './question';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Icon, Section, Sheet, SheetRow, styles, type IconName } from './ui';
@@ -149,7 +150,7 @@ export function ChatSheets({
          checked={state.permissionMode === value}
          onPress={() => {
             if (value !== 'bypassPermissions' || state.permissionMode === value) return pick({ permissionMode: value });
-            Alert.alert(t('Turn on Full access?'), t('The agent will run any command and change any file on this computer without asking you.'), [
+            question(t('Turn on Full access?'), t('The agent will run any command and change any file on this computer without asking you.'), [
                { text: t('Cancel'), style: 'cancel' },
                { text: t('Turn on'), style: 'destructive', onPress: () => pick({ permissionMode: value }) },
             ]);

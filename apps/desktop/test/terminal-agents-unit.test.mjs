@@ -5,14 +5,15 @@
 // VI: chuỗi; hook được ưu tiên hơn màn hình; notify của Codex; hook chèn vào lệnh được gõ; các trường hook gửi; và
 // VI: transcript Claude Code được đọc cho "Continue in chat".
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { TerminalAgents, oscsIn, withHooks, resumeCommand } = require('../dist/ai/terminal-agents.js');
+const { asksPerson, TerminalAgents, oscsIn, withHooks, resumeCommand } = require('../dist/ai/terminal-agents.js');
 const { cleanTitle } = require('../dist/ai/types.js');
 const { hookFields } = require('../dist/cli.js');
 const { claudeTranscript } = require('../dist/ai/adopt.js');
@@ -308,6 +309,45 @@ test('typed commands get Flowie’s hooks; a session resumes only with a safe id
    assert.equal(resumeCommand('codex', 'th_0123456789'), 'codex resume th_0123456789');
    assert.equal(resumeCommand('claude', 'a; whoami'), undefined);
    assert.equal(resumeCommand('antigravity', 'abc-123-def'), undefined);
+});
+
+// The lines Flowie types, run by each shell this computer has, with a stand-in `codex` that prints what it was given.
+// VI: Các dòng Flowie gõ, do từng shell có trên máy chạy, với một `codex` giả in ra những gì nó nhận.
+test('Codex opened by Flowie is told to ask the person, in every shell', async (t) => {
+   assert.equal(asksPerson('codex'), 'codex -c approvals_reviewer=user');
+   for (const other of ['claude --resume a', 'codexer', 'codex-next run', 'echo codex']) assert.equal(asksPerson(other), other);
+
+   const folder = await mkdtemp(join(tmpdir(), 'flowie codex '));
+   t.after(() => rm(folder, { recursive: true, force: true }));
+   const said = join(folder, 'said.cjs');
+   await writeFile(said, 'console.log("GOT" + JSON.stringify(process.argv.slice(2)));');
+   await writeFile(join(folder, 'codex.cmd'), `@"${process.execPath}" "${said}" %*\r\n`);
+   await writeFile(join(folder, 'codex'), `#!/bin/sh\nexec "${process.execPath.replaceAll('\\', '/')}" "${said.replaceAll('\\', '/')}" "$@"\n`);
+   await chmod(join(folder, 'codex'), 0o755);
+   const PATH = [folder, process.env.PATH].join(delimiter);
+   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH')), PATH };
+
+   const files = { claudeSettings: 'x', notify: ['node', 'C:/Users/A B/cli.js', 'hook', 'codex'] };
+   const notify = `notify=['node','C:/Users/A B/cli.js','hook','codex']`;
+   const id = '01a2cbaf-6eb2-7bb0-9bc2-f0f7aa61ee84';
+   const lines = [['codex', []], [resumeCommand('codex', id), ['resume', id]], [`codex fork ${id}`, ['fork', id]]];
+   const shells = process.platform === 'win32' ? [['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command']], ['cmd.exe', ['/d', '/s', '/c']]] : [['bash', ['-c']], ['zsh', ['-fc']]];
+   let ran = 0;
+   for (const [shell, args] of shells) {
+      for (const [line, rest] of lines) {
+         for (const hooks of [true, false]) {
+            const typed = hooks ? withHooks(asksPerson(line), files) : asksPerson(line);
+            // cmd takes its line as it is typed. VI: cmd nhận dòng lệnh đúng như được gõ.
+            const run = spawnSync(shell, [...args, shell === 'cmd.exe' ? `"${typed}"` : typed], { env, encoding: 'utf8', windowsVerbatimArguments: shell === 'cmd.exe' });
+            // Only zsh may be missing, on Linux. VI: Chỉ zsh có thể không có, trên Linux.
+            if (run.error?.code === 'ENOENT' && shell === 'zsh') continue;
+            const got = JSON.parse(/GOT(.*)/.exec(run.stdout)?.[1] ?? 'null');
+            assert.deepEqual(got, [...(hooks ? ['-c', notify] : []), '-c', 'approvals_reviewer=user', ...rest], `${shell}: ${typed}\n${run.stderr}`);
+            ran += 1;
+         }
+      }
+   }
+   assert.ok(ran >= 6);
 });
 
 test('a hook sends only short fields, and a transcript gives the conversation', async () => {

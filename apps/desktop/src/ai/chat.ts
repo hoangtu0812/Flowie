@@ -156,6 +156,13 @@ export interface Engine {
 const commandsOf = (agent: ChatAgent) => (agent === 'claude' ? claudeCommands : []);
 
 const resting = ({ state }: Chat) => state.status === 'idle' || state.status === 'failed';
+// A chat on its way to another worktree takes no message until it is there, also while the move waits for background work to end.
+// VI: Chat đang sang worktree khác chưa nhận tin cho tới khi đã sang, kể cả lúc lần chuyển còn chờ việc nền kết thúc.
+const takes = (chat: Chat) => resting(chat) && !chat.state.next && !chat.state.moving && !chat.state.stuck?.held;
+// How long an agent gets to go on by itself once its background work ended, as in orchestration.ts. VI: Agent có bao lâu để tự làm tiếp khi việc nền đã xong, như trong orchestration.ts.
+const WAKE = Number(process.env.FLOWIE_WORKER_WAKE_MS) || 30_000;
+// What Claude Code, Codex and the agents over ACP say of a session they do not have. VI: Lời Claude Code, Codex và các agent qua ACP nói về phiên mà chúng không có.
+const NO_SESSION = /No conversation found|no rollout found|\b(session|thread|conversation)\b[^\n]{0,80}\bnot found|unknown session/i;
 // The person ended the last turn. VI: Người dùng đã dừng lượt gần nhất.
 const stoppedLast = ({ records }: Chat) => {
    const end = records.findLast(({ kind }) => kind === 'turn');
@@ -169,6 +176,8 @@ type Chat = {
    engine?: Engine;
    room: Room;
    stopTimer?: NodeJS.Timeout;
+   // Until a move that waits goes, with nothing left running. VI: Tới lúc lần chuyển đang chờ được thực hiện, khi không còn gì chạy.
+   moveTimer?: NodeJS.Timeout;
    // The message whose brief is being read: the agent does not have it yet, so Stop, a close or a failure takes it back.
    // VI: Tin đang chờ đọc tóm tắt: agent chưa nhận nó, nên Stop, đóng chat hay lỗi sẽ thu lại tin đó.
    preparing?: string;
@@ -181,6 +190,13 @@ type Chat = {
    taking?: (delivered: boolean) => void;
    // The orchestration mail given to the agent, by mail id, newest last (see `fate`). VI: Thư điều phối đã đưa cho agent, theo mã thư, mới nhất ở cuối (xem `fate`).
    sent: string[];
+   // The folders its agent worked in before, the latest last, and the words that tell the agent it is in another one now. They wait for
+   // the first message it takes there, on disk too: without them agents went on writing in the folder they knew (DTD-2402).
+   // VI: Các thư mục agent của chat từng làm, mới nhất ở cuối, và câu báo cho agent biết nay nó ở thư mục khác. Câu đó chờ tin đầu tiên
+   // VI: agent nhận ở nơi mới, cả trên đĩa: thiếu nó agent vẫn ghi vào thư mục cũ (DTD-2402).
+   left: string[];
+   owes?: string;
+   telling?: boolean;
 };
 // How many mail ids a journal keeps. VI: Journal giữ bao nhiêu mã thư.
 const MOST_SENT = 200;
@@ -202,6 +218,12 @@ type Saved = Pick<
    sent?: string[];
    // When the turn that ran as this was written began. VI: Lúc lượt đang chạy khi ghi file này bắt đầu.
    turnStartedAt?: number;
+   left?: string[];
+   owes?: string;
+   next?: ChatState['next'];
+   // Why the last move did not go. One still being put back is not kept here: chat-move.ts has its own journal of it.
+   // VI: Vì sao lần chuyển gần nhất không đi được. Lần chuyển còn đang trả lại không ghi ở đây: chat-move.ts có nhật ký riêng của nó.
+   stuck?: ChatState['stuck'];
    records: ChatRecord[];
 };
 
@@ -233,6 +255,11 @@ export class Chats {
    // VI: Ai chờ biết tin từ điều phối đang xếp hàng có tới được agent không, theo id mục trong hàng đợi.
    private readonly outcomes = new Map<string, { done: (delivered: boolean) => void; mails: string[] }>();
    private readonly asking = new Map<ChatAgent, Promise<boolean>>();
+   // Called when a turn ends in a chat that is to move then (chat-move.ts); `on` when its queue goes on afterwards.
+   // VI: Được gọi khi hết lượt ở một chat sẽ chuyển lúc đó (chat-move.ts); `on` khi hàng chờ của nó làm tiếp sau đó.
+   atRest?: (chatId: string, on: boolean) => void;
+   // A move of this chat the app has yet to put back. VI: Lần chuyển của chat này mà app chưa trả lại xong.
+   heldBy?: (chatId: string) => ChatState['stuck'];
 
    constructor(
       private readonly folder: string,
@@ -321,6 +348,8 @@ export class Chats {
                commands: commandsOf(runs),
                queued: [],
                spent: saved.spent,
+               next: saved.next,
+               stuck: saved.stuck,
             },
             records,
             // A journal from before agents could change used the chat id as Claude's session id.
@@ -339,6 +368,8 @@ export class Chats {
             },
             carry: saved.carry === true,
             sent: Array.isArray(saved.sent) ? saved.sent : [],
+            left: Array.isArray(saved.left) ? saved.left : [],
+            owes: typeof saved.owes === 'string' ? saved.owes : undefined,
          } as Omit<Chat, 'room'> as Chat;
          // What was still queued when the chat closed or the daemon ended waits again, as after Stop.
          // VI: Những gì còn xếp hàng khi chat đóng hay daemon dừng lại tiếp tục chờ, như sau Stop.
@@ -367,6 +398,10 @@ export class Chats {
             records.push({ kind: 'turn', id: randomUUID(), ms: Math.max(0, at - saved.turnStartedAt), isError: true, error: CUT.en, at });
          }
          this.all.set(chatId, chat);
+         const held = this.heldBy?.(chatId);
+         if (held) this.hold(chatId, held);
+         // The app ended before the turn did. VI: App đã tắt trước khi hết lượt.
+         if (chat.state.next) queueMicrotask(() => this.atRest?.(chatId, false));
       }
       this.refresh(chat);
       void this.askModels('claude', async () => homedir());
@@ -541,9 +576,9 @@ export class Chats {
    async message(chatId: string, text: string, attachments: ChatAttachment[] = [], now = false, task?: string) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
-      const rested = resting(chat);
+      const rested = takes(chat);
       if (now && !task && (await this.join(chat, text, attachments))) return;
-      if (resting(chat) && (rested || !stoppedLast(chat))) {
+      if (takes(chat) && (rested || !stoppedLast(chat))) {
          await this.deliver(chat, text, undefined, attachments, undefined, undefined, task);
       } else {
          chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}), ...(task && { task }) });
@@ -586,7 +621,7 @@ export class Chats {
    // VI: là mã các thư nó mang, được ghi vào journal trước khi agent nhận (`fate`).
    async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails: string[] = [], attachments: ChatAttachment[] = [], task?: string) {
       const chat = this.chat(chatId);
-      if (chat.state.status === 'idle' || chat.state.status === 'failed') {
+      if (takes(chat)) {
          await this.deliver(chat, text, card, attachments, done, mails, task);
       } else {
          const id = randomUUID();
@@ -610,6 +645,11 @@ export class Chats {
    private took(chat: Chat, delivered: boolean) {
       const done = chat.taking;
       chat.taking = undefined;
+      if (delivered && chat.telling) {
+         chat.owes = undefined;
+         this.save(chat);
+      }
+      chat.telling = false;
       done?.(delivered);
    }
 
@@ -709,7 +749,7 @@ export class Chats {
    async unqueue(chatId: string, id: string, sendNow = false) {
       const chat = this.chat(chatId);
       const item = chat.state.queued.find((one) => one.id === id);
-      const free = chat.state.status === 'idle' || chat.state.status === 'failed';
+      const free = takes(chat);
       if (!item || (sendNow && item.quiet && !free)) {
          this.publish(chat);
          return !!item;
@@ -729,7 +769,7 @@ export class Chats {
       else if (item.task || !(await this.join(chat, item.text, item.attachments))) {
          // The turn may have ended while the agent was asked; when it was stopped, nothing starts by itself.
          // VI: Lượt có thể đã kết thúc trong lúc hỏi agent; nếu do bấm dừng thì không gì tự chạy.
-         if (resting(chat) && !stoppedLast(chat)) await this.deliver(chat, item.text, undefined, item.attachments, undefined, undefined, item.task);
+         if (takes(chat) && !stoppedLast(chat)) await this.deliver(chat, item.text, undefined, item.attachments, undefined, undefined, item.task);
          else {
             chat.state.queued.unshift(item);
             this.publish(chat);
@@ -788,6 +828,9 @@ export class Chats {
          }
       }
       if (!card) prompt = this.hinted(chat, text, prompt);
+      // A command of the agent's own has to stand first. VI: Lệnh riêng của agent phải đứng đầu.
+      if (chat.owes) prompt = text.trimStart().startsWith('/') ? `${prompt}\n\n${chat.owes}` : `${chat.owes}\n\n${prompt}`;
+      chat.telling = !!chat.owes;
       try {
          chat.engine ??=
             isCustom(chat.state.agent)
@@ -818,6 +861,107 @@ export class Chats {
       }
    }
 
+   // The next message opens a session of its own and brings the conversation so far. VI: Tin tiếp theo mở một phiên riêng và mang theo cuộc trò chuyện tới lúc này.
+   private freshSession(chat: Chat) {
+      chat.session.id = undefined;
+      chat.session.started = false;
+      chat.session.copies = undefined;
+      chat.session.forgets = undefined;
+      chat.session.counted = undefined;
+      chat.carry = chat.records.some((record) => record.kind === 'user');
+   }
+
+   // ---- Another worktree (chat-move.ts). VI: Worktree khác (chat-move.ts).
+
+   free = (chatId: string) => takes(this.chat(chatId));
+
+   // Sets or drops the move that waits for the turn to end, and what stopped the last one. A chat whose files are not back yet stays held
+   // whoever calls this. VI: Đặt hoặc bỏ lần chuyển chờ hết lượt, và điều đã cản lần trước. Chat chưa được trả lại đủ file thì vẫn bị giữ, ai gọi
+   // VI: hàm này cũng vậy.
+   planMove(chatId: string, next?: ChatState['next'], stuck?: ChatState['stuck']) {
+      const chat = this.chat(chatId);
+      chat.state.next = next;
+      chat.state.stuck = stuck ?? this.heldBy?.(chatId);
+      this.flush(chat);
+      this.publish(chat);
+   }
+
+   // What waited for a move that is called off goes to the agent where it is, as it would have after the turn.
+   // VI: Tin đã chờ một lần chuyển nay bị huỷ thì tới agent ở chỗ hiện tại, như sau khi hết lượt.
+   goAhead(chatId: string) {
+      const chat = this.chat(chatId);
+      if (takes(chat) && !stoppedLast(chat)) this.goOn(chat);
+   }
+
+   // The chat takes no message until `planMove` clears this; the words stand in the chat once. VI: Chat chưa nhận tin cho tới khi `planMove` bỏ điều này; lời báo hiện một lần trong chat.
+   hold(chatId: string, stuck: NonNullable<ChatState['stuck']>) {
+      const chat = this.chat(chatId);
+      chat.state.stuck = stuck;
+      if (stuck.said && !chat.records.some((record) => record.kind === 'notice' && record.text === stuck.said)) this.tell(chatId, stuck.said, 'error');
+      this.publish(chat);
+   }
+
+   // Holds the chat's messages back while `work` moves it. `on`: its queue goes on afterwards, as it does after a turn; so do messages
+   // that came meanwhile, when none waited before. A move that did not happen leaves the queue waiting: it was meant for the other place.
+   // VI: Giữ tin của chat lại trong lúc `work` chuyển nó. `on`: xong thì hàng chờ làm tiếp như sau một lượt; tin tới trong lúc đó cũng vậy, nếu
+   // VI: trước đó không có tin nào chờ. Lần chuyển không thành thì hàng chờ vẫn chờ: các tin đó dành cho nơi kia.
+   async whileMoving(chatId: string, work: () => Promise<boolean>, on: boolean) {
+      const chat = this.chat(chatId);
+      const waited = chat.state.queued.length > 0;
+      chat.state.moving = true;
+      this.publish(chat);
+      let went = false;
+      try {
+         went = await work();
+      } finally {
+         chat.state.moving = undefined;
+         if (this.all.get(chatId) === chat) {
+            this.publish(chat);
+            if (went && (on || !waited) && resting(chat)) this.goOn(chat);
+         }
+      }
+   }
+
+   // The chat works in `worktreeId` from its next message on: its agent ends here and opens the same session there. On disk before this
+   // returns; when that fails the chat stays where it was.
+   // VI: Từ tin tiếp theo chat làm ở `worktreeId`: agent của nó kết thúc ở đây và mở lại đúng phiên đó ở nơi kia. Đã nằm trên đĩa khi hàm này
+   // VI: trả về; ghi không được thì chat ở nguyên chỗ cũ.
+   place(chatId: string, worktreeId: string, moved: { left: string[]; owes?: string; note: ChatRecord }) {
+      const chat = this.chat(chatId);
+      const { state } = chat;
+      const before = { worktreeId: state.worktreeId, folder: state.folder, next: state.next, stuck: state.stuck };
+      const told = { left: chat.left, owes: chat.owes };
+      chat.engine?.close();
+      chat.engine = undefined;
+      this.cancelAll(chat, 'superseded');
+      state.background = undefined;
+      state.cacheUntil = undefined;
+      Object.assign(state, { worktreeId, folder: undefined, next: undefined, stuck: undefined });
+      Object.assign(chat, { left: moved.left, owes: moved.owes });
+      try {
+         this.flush(chat, true);
+      } catch (cause) {
+         Object.assign(state, before);
+         Object.assign(chat, told);
+         throw cause;
+      }
+      this.add(chat, moved.note);
+      this.publish(chat);
+   }
+
+   // Where the agent worked and what it is still to be told. VI: Agent đã làm ở đâu và còn phải được báo điều gì.
+   toldOf(chatId: string) {
+      const { left, owes, records } = this.chat(chatId);
+      return { left, owes, spoke: records.some(({ kind }) => kind === 'user' || kind === 'orchestration') };
+   }
+
+   // A line of Flowie's own in the chat. VI: Một dòng của chính Flowie trong chat.
+   tell(chatId: string, text: string, tone: 'info' | 'error' = 'info') {
+      const chat = this.chat(chatId);
+      this.add(chat, { kind: 'notice', id: randomUUID(), text, tone });
+      this.publish(chat);
+   }
+
    // The agent picked in the model menu takes over: the old one ends, a divider marks the place, and
    // the new agent starts a session of its own.
    // VI: Agent được chọn trong menu model nhận việc: agent cũ dừng, một vạch đánh dấu chỗ chuyển, và agent mới
@@ -835,12 +979,7 @@ export class Chats {
       state.models = known.get(to) ?? JUST_DEFAULT;
       state.runs = undefined;
       state.commands = commandsOf(to);
-      chat.session.id = undefined;
-      chat.session.started = false;
-      chat.session.copies = undefined;
-      chat.session.forgets = undefined;
-      chat.session.counted = undefined;
-      chat.carry = chat.records.some((record) => record.kind === 'user');
+      this.freshSession(chat);
       this.add(chat, { kind: 'switch', id: randomUUID(), from, to, at: Date.now() });
    }
 
@@ -856,6 +995,7 @@ export class Chats {
       // the agent showed anything (a usage limit, Stop) did not. VI: Lượt kết thúc không lỗi là đã nhận tin dù agent không
       // VI: nói gì; lượt kết thúc lỗi trước khi agent hiện gì (chạm giới hạn usage, Stop) là chưa nhận.
       this.took(chat, !end.isError);
+      this.lostSession(chat, end.error ?? '');
       this.add(chat, { kind: 'turn', id: randomUUID(), ...end, ...(chat.holdQueue ? { stopped: true as const } : {}), at: Date.now() });
       if (end.use) {
          const { turns, tokens, priced, costUsd } = chat.state.spent ?? NOTHING;
@@ -876,8 +1016,14 @@ export class Chats {
       } catch {
          this.save(chat);
       }
-      const next = chat.holdQueue ? undefined : chat.state.queued.shift();
-      if (chat.holdQueue) this.stopped(chat);
+      const on = !chat.holdQueue;
+      if (!on) this.stopped(chat);
+      if (chat.state.next && this.atRest) this.atRest(chat.state.chatId, on);
+      else if (on) this.goOn(chat);
+   }
+
+   private goOn(chat: Chat) {
+      const next = chat.state.queued.shift();
       if (next) {
          this.publish(chat);
          const card = this.cards.get(next.id);
@@ -1256,6 +1402,16 @@ export class Chats {
       }
    }
 
+   // An agent that moved to another worktree may not find its session there, as once the old worktree is deleted. Never an empty chat
+   // without a word: the next message opens a new session that is told what was said here.
+   // VI: Agent chuyển sang worktree khác có thể không tìm thấy phiên của nó ở đó, như khi worktree cũ đã bị xoá. Không bao giờ âm thầm thành
+   // VI: chat trống: tin tiếp theo mở phiên mới, và phiên đó được kể lại những gì đã nói ở đây.
+   private lostSession(chat: Chat, said: string) {
+      if (!chat.left.length || !chat.session.started || !NO_SESSION.test(said)) return;
+      this.freshSession(chat);
+      this.add(chat, { kind: 'notice', id: randomUUID(), tone: 'info', text: 'Agent không mở lại được phiên cũ ở worktree này. Hãy gửi lại tin vừa rồi: agent sẽ mở phiên mới, kèm phần tóm lược cuộc trò chuyện.\nThe agent could not open its earlier session in this worktree. Send your message again: it starts a new session that is told what was said here.' });
+   }
+
    private fail(chat: Chat, cause: unknown) {
       chat.preparing = undefined;
       this.finish(chat);
@@ -1270,6 +1426,7 @@ export class Chats {
          tone: 'error',
          ...(chat.state.turnStartedAt ? { ms: Date.now() - chat.state.turnStartedAt } : {}),
       });
+      this.lostSession(chat, String((cause as Error)?.message ?? cause));
       chat.state.status = 'failed';
       chat.state.background = undefined;
       chat.state.turnStartedAt = undefined;
@@ -1280,6 +1437,7 @@ export class Chats {
       this.release(chat);
       this.publish(chat);
       this.save(chat);
+      if (chat.state.next) this.atRest?.(chat.state.chatId, false);
    }
 
    // A step's clock: when it starts and when it is done, whatever the engine.
@@ -1355,6 +1513,23 @@ export class Chats {
       this.refresh(chat);
       if (chat.state.status !== 'idle') chat.state.suggestion = undefined;
       this.send('ai:chat:state', chat.state.chatId, chat.state);
+      this.goesSoon(chat);
+   }
+
+   // A move that waited for background work goes once that has ended and the agent opened no turn of its own about it.
+   // VI: Lần chuyển chờ việc nền sẽ đi khi việc đó đã xong và agent không tự mở lượt nào về nó.
+   private goesSoon(chat: Chat) {
+      const { next, moving, background } = chat.state;
+      if (!next || moving || background?.length || !resting(chat)) {
+         clearTimeout(chat.moveTimer);
+         chat.moveTimer = undefined;
+         return;
+      }
+      chat.moveTimer ??= setTimeout(() => {
+         chat.moveTimer = undefined;
+         if (this.all.get(chat.state.chatId) === chat) this.atRest?.(chat.state.chatId, !stoppedLast(chat));
+      }, WAKE);
+      chat.moveTimer.unref();
    }
 
    private save(chat: Chat) {
@@ -1368,7 +1543,7 @@ export class Chats {
 
    // Written whole through a temporary file, so a crash never leaves half a journal.
    // VI: Ghi trọn qua file tạm nên app sập không để lại journal dở dang.
-   private flush(chat: Chat) {
+   private flush(chat: Chat, sure = false) {
       const { chatId, worktreeId, folder, agent, model, runs, permissionMode, effort } = chat.state;
       clearTimeout(this.saveTimers.get(chatId));
       this.saveTimers.delete(chatId);
@@ -1393,9 +1568,13 @@ export class Chats {
             .map((item) => ({ ...item, card: this.cards.get(item.id) })),
          sent: chat.sent,
          turnStartedAt: chat.state.turnStartedAt,
+         left: chat.left.length ? chat.left : undefined,
+         owes: chat.owes,
+         next: chat.state.next,
+         stuck: chat.state.stuck?.held ? undefined : chat.state.stuck,
          records: chat.records,
       };
       const file = this.file(chatId);
-      writeWhole(file, masked(JSON.stringify(saved)));
+      writeWhole(file, masked(JSON.stringify(saved)), { flush: sure });
    }
 }

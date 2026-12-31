@@ -4,6 +4,7 @@
 // VI: sẵn và nhúng vào (scripts/build-ui.mjs).
 import css from 'ai-ui.css';
 import bots from './bots.svg';
+import { listenToPeople } from './people';
 import { listenToAutomations, openPlace, refreshAutomations } from './automation-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
@@ -12,7 +13,10 @@ import { App } from './App';
 import { listenToFlows, refreshFlows } from './flows';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
+import { followFinished } from './finished';
+import { followPlaces } from './moves';
 import { listenToTiles } from './tile-actions';
+import { tellUpgrade } from './upgrade';
 import { listenForQuit } from './edits';
 import { addFonts } from './fonts';
 import {
@@ -71,6 +75,7 @@ listenToChats();
 listenToAutomations();
 listenToWorkers();
 listenToBrowser();
+listenToPeople();
 listenForQuit();
 let pendingPlace: unknown;
 api.app.on('app:open-place', (place) => {
@@ -123,8 +128,11 @@ addEventListener('DOMContentLoaded', () => {
       </KeepRest>
    );
    listenToTiles();
+   followFinished();
+   followPlaces();
    listenToFlows();
    void load().then(() => {
+      tellUpgrade();
       // Runs from while the window was closed need its tabs. VI: Các lần chạy lúc cửa sổ đóng cần các tab của nó.
       refreshAutomations();
       if (pendingPlace) openPlace(pendingPlace);

@@ -8,7 +8,8 @@
 // VI: nó được thử lại, và cuối cùng thì ghi thẳng vào file thay vì để mất thay đổi. Nó không bao giờ ghi qua một liên kết:
 // VI: agent có thể đặt liên kết trong thư mục Flowie ghi vào (theme của nó), và như vậy sẽ làm đổi một file ở nơi khác.
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
@@ -54,6 +55,21 @@ export function writeWhole(
    }
    rmSync(temporary, { force: true });
    writeFileSync(file, text, options);
+}
+
+// Deletes what `writeWhole` left beside `file` when the app was killed in the middle of it: names only it gives.
+// VI: Xoá thứ `writeWhole` để lại cạnh `file` khi app bị tắt giữa chừng: những tên chỉ nó mới đặt.
+export function dropTemporaries(file: string) {
+   const [folder, name] = [dirname(file), basename(file)];
+   if (!existsSync(folder)) return;
+   for (const one of readdirSync(folder)) {
+      if (!one.startsWith(`${name}.`) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/.test(one.slice(name.length + 1))) continue;
+      try {
+         rmSync(join(folder, one), { force: true });
+      } catch {
+         // Held by another program: a stray copy, which is no reason to stop. VI: Chương trình khác đang giữ: chỉ là bản thừa, không đáng để dừng lại.
+      }
+   }
 }
 
 // Whether the journal in `file` holds a conversation: one with no records, or damaged, does not. VI: Journal trong `file` có cuộc trò chuyện không: không có record nào, hay hỏng, thì không.

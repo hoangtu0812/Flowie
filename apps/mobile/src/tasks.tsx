@@ -8,7 +8,7 @@ import { FlatList, ScrollView, SectionList, useWindowDimensions, View } from 're
 import { useDesks } from './desks';
 import { openLink } from './links';
 import { Markdown } from './markdown';
-import { groupOf, newestOnly, onePerProject, placeName, problemText, rowsOf, runningOf, taskColumns, taskDraft } from './places';
+import { groupOf, newestOnly, onePerProject, placeName, problemText, rowsOf, runningOf, taskColumns, taskDraft, whereAt, whereWords } from './places';
 import { Pressable } from './press';
 import type { PhoneTask, PhoneTaskColumn, PhoneTaskPage, PhoneTasks, PhoneTaskSession } from './protocol';
 import { call, changeDraft, isOld, navigate, openNew, show, useStore } from './store';
@@ -335,7 +335,7 @@ export function TaskPage({ hostId, worktreeId, task, status }: { hostId: string;
                   key={one.key}
                   icon={one.agent ? <AgentIcon agent={one.agent} size={24} /> : <KindIcon row={one} size={22} />}
                   label={one.title}
-                  about={place(one.tree) ? placeName(place(one.tree)!) : one.place}
+                  about={whereWords(whereAt(view, one.tree), place(one.tree) ? placeName(place(one.tree)!) : one.place)}
                   onPress={() => {
                      setGiving(false);
                      changeDraft(hostId, one.chatId!, (now) => ({ text: taskDraft(task.id, now.text) }));

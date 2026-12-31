@@ -6,10 +6,11 @@
 // VI: kết nối không làm mất nó.
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import { panelsGone } from './overlay';
 import type { Row } from './places';
 import type { PhoneAttachment } from './protocol';
+import { question } from './question';
 import { call, callOnce, changeDraft, getState, type DraftImage, toast } from './store';
 import { t } from './words';
 
@@ -103,7 +104,7 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
    try {
       if (from === 'camera') {
          if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-            return Alert.alert(t('Camera is off for Flowie AI'), t('Allow the camera in the system settings to take a photo.'), [
+            return question(t('Camera is off for Flowie AI'), t('Allow the camera in the system settings to take a photo.'), [
                { text: t('Cancel'), style: 'cancel' },
                { text: t('Open settings'), onPress: () => void Linking.openSettings() },
             ]);

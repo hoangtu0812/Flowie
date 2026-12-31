@@ -4,20 +4,23 @@
 // VI: bao giờ đổi thứ tự hay đổi cha, dù các ô ra sao: nếu không Android sẽ gỡ webview của terminal rồi dựng lại.
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Animated, Keyboard, PanResponder, ScrollView, StyleSheet, View } from 'react-native';
-import { barsOf, boxesOf, EVEN, fills, MOST_TILES, overKeyboard, sized, splitBy, type Box, type Pane } from './board';
+import { barsOf, boxesOf, EVEN, fills, MOST_TILES, overKeyboard, PAD, sized, splitBy, type Box, type Pane } from './board';
 import { carried, ground } from './carry';
 import { useDesks } from './desks';
 import { moveCaret, wasGiven } from './keyboard';
 import { groupOf, rowsOf, spotOf, type Desk } from './places';
 import { Pressable } from './press';
-import { chooseTile, getState, openDesk, setSplit, setTiles, show, toggleList, useStore, useTablet } from './store';
+import { chooseTile, getState, openDesk, openProject, setSplit, setTiles, show, toggleList, useStore, useTablet } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { Dot, IconButton, InTile, KindIcon, NeedsButton, stateColor } from './ui';
 import { t } from './words';
 
-const PAD = 8;
 const STEP = 0.1;
+// A tile less wide than SNUG does not say that a terminal runs; below NARROW it shows only its name and buttons (ui.tsx).
+// VI: Ô hẹp hơn SNUG thì không ghi terminal đang chạy; dưới NARROW thì chỉ còn tên và các nút (ui.tsx).
+const SNUG = 440;
+const NARROW = 300;
 const room = { width: 0, height: 0 };
 // Larger or smaller without dragging a bar. VI: To hơn hoặc nhỏ hơn mà không cần kéo vạch chia.
 export const sizeTile = (at: number, larger: boolean) => {
@@ -101,7 +104,7 @@ export function Tiles({ page }: { page: (pane: Pane, at: { left: number; width: 
                         tablet && { borderRadius: 12, borderWidth: 1, borderColor: active && !alone ? colors.text : colors.border },
                      ]}
                   >
-                     <Told index={index} count={panes.length} zoomed={zoom} page={isPage && active} active={active} on={tablet}>
+                     <Told index={index} count={panes.length} zoomed={zoom} page={isPage && active} active={active} tight={box.width < NARROW ? 2 : box.width < SNUG ? 1 : 0} on={tablet}>
                         {page(pane, { left: corner.left + (tablet ? PAD : 0) + box.left, width: box.width - (tablet ? 2 : 0), shown, active })}
                      </Told>
                   </View>
@@ -114,8 +117,8 @@ export function Tiles({ page }: { page: (pane: Pane, at: { left: number; width: 
       </View>
    );
 }
-const Told = memo(function Told({ on, children, index, count, zoomed, page, active }: { on: boolean; children: ReactNode; index: number; count: number; zoomed: boolean; page: boolean; active: boolean }) {
-   const told = useMemo(() => (on ? { index, count, zoomed, page, active } : undefined), [on, index, count, zoomed, page, active]);
+const Told = memo(function Told({ on, children, index, count, zoomed, page, active, tight }: { on: boolean; children: ReactNode; index: number; count: number; zoomed: boolean; page: boolean; active: boolean; tight: 0 | 1 | 2 }) {
+   const told = useMemo(() => (on ? { index, count, zoomed, page, active, tight } : undefined), [on, index, count, zoomed, page, active, tight]);
    return <InTile.Provider value={told}>{children}</InTile.Provider>;
 });
 
@@ -234,7 +237,7 @@ export function DeskBar({ hostId, listed }: { hostId: string; listed: boolean })
             <IconButton name="PanelLeft" size={20} label={listed ? t('Hide the list') : t('Show the list')} onPress={toggleList} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center', gap: 4 }}>
                {desks.map((one) => (
-                  <Bit key={one.id} name={desks.some((other) => other !== one && other.name === one.name) && one.note ? one.note : one.name} selected={one.id === board.desk} state={worst(one)} onPress={() => one.id !== board.desk && openDesk(hostId, one.id)} />
+                  <Bit key={one.id} name={desks.some((other) => other !== one && other.name === one.name) && one.note ? one.note : one.name} selected={one.id === board.desk} state={worst(one)} onPress={() => (view?.projects && one.repos ? openProject(hostId, one.id) : one.id !== board.desk && openDesk(hostId, one.id))} />
                ))}
             </ScrollView>
             {!listed && <NeedsButton />}

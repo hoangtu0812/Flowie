@@ -116,7 +116,8 @@ test('a project added there is chosen, Escape in the question about its Flowie p
    await add().click();
    await skipLink('checkout');
    await where().waitFor({ state: 'detached' });
-   assert.equal(await dialog().getByLabel('Where').evaluate((select) => select.selectedOptions[0].text), 'A new worktree of checkout');
+   assert.equal(await dialog().getByLabel('Project').evaluate((select) => select.selectedOptions[0].text), 'checkout');
+   assert.equal(await dialog().getByRole('radio', { name: /^Own branch/ }).getAttribute('aria-checked'), 'true');
    await kept();
    await until('the task has the keys', () => dialog().getByLabel('Task').evaluate((input) => input === document.activeElement));
    // Its own flows are asked for at once, from a daemon that must know the project already. VI: Quy trình của dự án được hỏi ngay, từ một daemon phải biết dự án rồi.
@@ -145,16 +146,16 @@ test('a desk of a plain folder offers the projects there are and takes none by i
    await shot('choose', 'dark');
    await where().getByRole('button', { name: 'checkout' }).click();
    await until('it can be given', () => queue.isEnabled());
-   assert.equal(await dialog().getByLabel('Where').evaluate((select) => select.selectedOptions[0].text), 'A new worktree of checkout');
+   assert.equal(await dialog().getByLabel('Project').evaluate((select) => select.selectedOptions[0].text), 'checkout');
    await writeFile(join(notes, 'a.txt'), 'a\n');
    git(notes, 'init', '-q');
    git(notes, 'add', '-A');
    git(notes, 'commit', '-qm', 'first');
    await folderWindow(notes);
-   await dialog().getByLabel('Where').selectOption({ label: 'Add another project…' });
+   await dialog().getByLabel('Project').selectOption({ label: 'Add another project…' });
    await skipLink('notes');
    await until('the folder as a project with Git', async () => (await repos()).find(({ id }) => id === 'notes').kind === 'git');
-   await until('it is chosen', async () => (await dialog().getByLabel('Where').evaluate((select) => select.selectedOptions[0].text)) === 'A new worktree of notes');
+   await until('it is chosen', async () => (await dialog().getByLabel('Project').evaluate((select) => select.selectedOptions[0].text)) === 'notes');
    assert.equal((await repos()).length, 2, 'no project was added twice');
    await dialog().getByRole('button', { name: 'Cancel' }).click();
 });

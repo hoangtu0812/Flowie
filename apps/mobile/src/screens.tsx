@@ -2,9 +2,10 @@
 // VI: Các màn của app điện thoại: ghép đôi máy tính, một chat, một terminal, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Platform, ScrollView, View } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, View } from 'react-native';
 import { expo } from '../app.json';
 import { Chat } from './chat';
+import { useMove } from './chat-move';
 import { useSpot } from './desks';
 import { asText, clearErrors, errors, shareErrors } from './errors';
 import { statusColor, statusLine } from './hosts';
@@ -19,6 +20,7 @@ import { Text, TextInput } from './text';
 import { themeOf } from './palette';
 import { MONO, STATE, useColors } from './theme';
 import { AddWorker, Crew } from './crew';
+import { question } from './question';
 import { ago, Button, Chip, Connection, Disclosure, Dot, Empty, Group, Icon, IconButton, OptionRow, Screen, Section, Segments, Sheet, SheetRow, Toggle } from './ui';
 import { language, locale, t } from './words';
 
@@ -147,7 +149,7 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
    const remove = () => {
       close();
       if (!host) return;
-      Alert.alert(t('Forget {0}?', hostName(host)), t('This removes the pairing key. Scan a new code to reconnect.'), [
+      question(t('Forget {0}?', hostName(host)), t('This removes the pairing key. Scan a new code to reconnect.'), [
          { text: t('Cancel'), style: 'cancel' },
          {
             text: t('Forget'),
@@ -205,12 +207,15 @@ export function Session({ hostId, worktreeId, tabId }: { hostId: string; worktre
    const chatId = tabId ?? spot?.row.chatId;
    const view = useStore((state) => state.homes[hostId]);
    const [adding, setAdding] = useState(false);
+   const lead = spot?.lead && spot.row.of;
+   const move = useMove({ hostId, chatId, worktreeId: spot?.row.tree ?? worktreeId, title: spot?.row.title ?? t('Chat'), before: lead ? t('Worker of {0}', lead) : undefined, near: spot?.row.near });
    return (
-      <Screen page menu={view?.crew && chatId ? [{ icon: 'Network', label: t('Add a worker'), onPress: () => setAdding(true) }] : []}>
+      <Screen page subtitle={move.tag} menu={view?.crew && chatId ? [{ icon: 'Network', label: t('Add a worker'), onPress: () => setAdding(true) }] : []}>
          <Connection hostId={hostId} />
          {!!spot?.row.crew.length && <Crew hostId={hostId} lead={spot.row} add={() => setAdding(true)} />}
          {!!chatId && <AddWorker hostId={hostId} chatId={chatId} title={spot?.row.title ?? t('Chat')} worktreeId={worktreeId} open={adding} close={() => setAdding(false)} />}
-         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={spot?.row.agent} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
+         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={move.at} agent={spot?.row.agent} told={move.told} strip={move.strip} closed={move.gone} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
+         {move.sheet}
       </Screen>
    );
 }
@@ -340,7 +345,7 @@ function Problems() {
                   variant="secondary"
                   label={t('Delete')}
                   onPress={() =>
-                     Alert.alert(t('Delete recorded errors?'), t('They cannot be brought back.'), [
+                     question(t('Delete recorded errors?'), t('They cannot be brought back.'), [
                         { text: t('Cancel'), style: 'cancel' },
                         {
                            text: t('Delete'),

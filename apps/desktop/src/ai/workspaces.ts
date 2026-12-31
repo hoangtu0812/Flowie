@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
    addWorktree,
    branchExists,
@@ -14,6 +15,7 @@ import {
    deleteBranchIfMerged,
    git,
    githubOwner,
+   fetchBase,
    fetchedDefault,
    isValidBranchName,
    keptContent,
@@ -26,6 +28,7 @@ import {
    removeWorktree,
    recordOf,
    repoRoot,
+   samePath,
    unsavedWork,
    userName,
 } from './git';
@@ -35,7 +38,7 @@ import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from
 import { defaultSettings, type Store } from './store';
 import { checkedPrepare, Preparations, unchangedCopies } from './prepare';
 import { isTaken, worktreeParent, worktreesBeside } from './settings-check';
-import { linuxOf, linuxPath } from './wsl';
+import { linuxOf } from './wsl';
 import { isAsleep, isRunning } from './wsl-program';
 import type {
    CreateWorktreeRequest,
@@ -57,9 +60,6 @@ const HOLDER_RETRY_MS = Number(process.env.FLOWIE_HOLDER_RETRY_MS) || 1000;
 const BADGES = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444'];
 
 export const worktreeId = (repoId: string, path: string) => `${repoId}::${path}`;
-// Letter case tells two folders in Linux apart. VI: Trong Linux, chữ hoa chữ thường phân biệt hai thư mục.
-const pathKey = (path: string) => (linuxOf(path) ? `${linuxOf(path)!.toLowerCase()}:${linuxPath(path).replace(/(?!^)\/+$/, '')}` : resolve(path).toLowerCase());
-const samePath = (one: string, other: string) => pathKey(one) === pathKey(other);
 
 // Flags every worktree that is neither the main checkout nor made by this app as discovered, and drops
 // the ones the person chose to keep hidden. Paths once imported by the old "Show" button are ignored, so
@@ -81,6 +81,9 @@ export function splitFound(all: Worktree[], hiddenPaths: string[] = []): Worktre
 // VI: Dự án mà lệnh CLI tạo worktree trong đó: của worktree nơi lệnh chạy, rồi của worktree --parent chỉ.
 export const originRepo = (known: Worktree[], { from, parent }: { from?: string; parent?: string }) =>
    (known.find(({ id }) => id === from) ?? known.find(({ id }) => id === parent))?.repoId;
+
+// As a person says it: origin/main is main. VI: Như cách người ta gọi: origin/main là main.
+const shortBase = (base: string) => base.replace(/^origin\//, '');
 
 export class Workspaces {
    private readonly defaults = new Map<string, { at: number; base?: { ref: string; commit: string } }>();
@@ -152,8 +155,30 @@ export class Workspaces {
 
    removeRepo(repoId: string) {
       this.store.update((state) => {
+         this.leave(repoId);
          state.repos = state.repos.filter(({ id }) => id !== repoId);
       });
+   }
+
+   // Puts a repository into the project of another, or, with none named, makes it a project of its own again. Those that went by it come along
+   // when it joins; when it leaves, the first of them takes its place.
+   // VI: Đưa một repository vào dự án của repository khác, hoặc, khi không nêu repository nào, cho nó thành dự án riêng trở lại. Khi nó gia nhập
+   // VI: thì các repository đang theo nó đi cùng; khi nó rời đi thì repository đầu tiên trong số đó lên thay.
+   setProject(repoId: string, of?: string) {
+      const repo = this.repo(repoId);
+      const lead = of === undefined ? undefined : this.repo(of);
+      const to = lead && (this.repos().find(({ id }) => id === lead.project)?.id ?? lead.id);
+      if (to === repo.id || (to && to === repo.project)) return;
+      this.store.update((state) => {
+         if (!to) return this.leave(repoId);
+         for (const one of state.repos) if (one.id === repoId || one.project === repoId) one.project = to;
+      });
+   }
+   private leave(repoId: string) {
+      const [next, ...rest] = this.repos().filter(({ project }) => project === repoId);
+      delete next?.project;
+      for (const one of rest) one.project = next!.id;
+      delete this.repos().find(({ id }) => id === repoId)?.project;
    }
 
    // What new worktrees of a project get (prepare.ts); nothing named turns it off. VI: Worktree mới của dự án được chuẩn bị gì (prepare.ts); không nêu gì là tắt.
@@ -363,6 +388,12 @@ export class Workspaces {
    // VI: dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);
+      // Before its turn, so a server that does not answer holds up no other worktree of the project, and not longer than `fetchWait`: the
+      // branch then starts at the newest this computer has, and `behind` says so.
+      // VI: Làm trước khi tới lượt, để máy chủ không trả lời không giữ chân worktree khác của dự án, và không chờ quá `fetchWait`: khi đó nhánh bắt
+      // VI: đầu từ bản mới nhất máy này có, và `behind` cho biết điều đó.
+      const wanted = request.fresh && repo.kind === 'git' ? request.baseRef?.trim() || (await this.baseRefs(repo.id)).default : undefined;
+      const newest = !wanted || (await Promise.race([fetchBase(repo.path, wanted), delay(this.fetchWait, false, { ref: false })]));
       const { path, base } = await this.inTurn(repo.id, () => this.add(repo, request));
       const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
       if (!created) throw new Error(`git did not list ${path}`);
@@ -395,7 +426,26 @@ export class Workspaces {
          id,
          repoId: repo.id,
          name: basename(created.path),
+         ...(!newest && { behind: shortBase(wanted!) }),
       };
+   }
+   fetchWait = 15_000;
+
+   // What a new worktree of that name would get: the branch, and the one it starts from. VI: Worktree mới mang tên đó sẽ có gì: nhánh nào, và bắt đầu từ nhánh nào.
+   async planned(repoId: string, name: string) {
+      const repo = this.repo(repoId);
+      const clean = sanitizeWorktreeName(name);
+      const base = (await this.baseRefs(repoId)).default;
+      return { branch: clean && (await this.freeBranch(repo, await this.branchOf(repo, clean))), base: shortBase(base === 'HEAD' ? (await git(repo.path, 'branch', '--show-current')) || base : base) };
+   }
+   private async branchOf(repo: Repo, name: string) {
+      const { branchPrefix, branchPrefixCustom } = this.store.get().settings;
+      return branchFor(name, branchPrefix === 'none' ? '' : branchPrefix === 'custom' ? branchPrefixCustom : await userName(repo.path));
+   }
+   private async freeBranch(repo: Repo, wanted: string) {
+      let branch = wanted;
+      for (let tier = 2; await branchExists(repo.path, branch); tier += 1) branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
+      return branch;
    }
 
    // One at a time for a project: two that choose at the same moment would take the same folder, name or branch, and `tidy` could remove
@@ -421,19 +471,12 @@ export class Workspaces {
       const { settings } = this.store.get();
       // Asked first: a Linux that cannot be used is said here, before a check that would call the branch name wrong.
       // VI: Hỏi trước tiên: bản Linux không dùng được thì báo ngay ở đây, trước phép kiểm sẽ nói nhầm là tên nhánh sai.
-      const taken = (await listWorktrees(repo.path)).map(({ path }) => path);
+      const trees = await listWorktrees(repo.path);
+      let taken = trees.map(({ path }) => path);
       const name = sanitizeWorktreeName(request.name ?? '') || (await this.suggestName(repo.id));
       const existing = request.branchMode === 'existing';
       let branch = request.branch ? sanitizeBranchName(request.branch) : '';
-      if (!branch) {
-         const prefix =
-            settings.branchPrefix === 'none'
-               ? ''
-               : settings.branchPrefix === 'custom'
-                 ? settings.branchPrefixCustom
-                 : await userName(repo.path);
-         branch = branchFor(name, prefix);
-      }
+      if (!branch) branch = await this.branchOf(repo, name);
       if (!(await isValidBranchName(branch, repo.path))) {
          throw new Problem(
             `Tên nhánh không hợp lệ: ${branch}`,
@@ -443,11 +486,7 @@ export class Workspaces {
       if (existing && !(await branchExists(repo.path, branch))) {
          throw new Problem(`Chưa có nhánh ${branch}.`, `There is no branch ${branch}.`);
       }
-      if (!existing) {
-         for (let tier = 2; await branchExists(repo.path, branch); tier += 1) {
-            branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
-         }
-      }
+      if (!existing) branch = await this.freeBranch(repo, branch);
       // Checked before git runs: a link, a folder gone since it was chosen, or a place inside any checkout makes nothing
       // anywhere. Every worktree git lists for the repository counts, locked and prunable ones too, and the main checkout.
       // VI: Kiểm tra trước khi git chạy: link, thư mục đã mất sau khi được chọn, hay chỗ nằm trong một checkout bất kỳ đều
@@ -473,7 +512,24 @@ export class Workspaces {
       }
       let folder = name;
       for (let tier = 2; (await modesOf(root, [folder])).size; tier += 1) folder = `${name}-${tier}`;
-      const path = inWsl ? `${root}/${folder}` : join(root, folder);
+      let path = inWsl ? `${root}/${folder}` : join(root, folder);
+      // Of a folder deleted by hand git keeps the record, and gives the branch no other. The record of this very branch goes and the folder comes back where
+      // it was, which may be a place someone else chose; not when the folder around it is not there either, as that may be a drive that is away.
+      // VI: Thư mục bị xoá tay thì git vẫn giữ bản ghi và không cho nhánh thư mục khác. Bản ghi của đúng nhánh này được bỏ và thư mục trở lại chỗ cũ, có
+      // VI: thể là chỗ do người khác chọn; nhưng thư mục chứa nó cũng không thấy thì thôi, vì có thể đó là ổ đĩa chưa cắm.
+      const lost = existing && trees.find((one) => one.branch === branch && !one.isMainWorktree);
+      const there = lost && (await modesOf(dirname(lost.path), ['.', basename(lost.path)]));
+      if (there && !there.has(basename(lost.path)) && (there.has('.') || samePath(lost.path, path))) {
+         path = lost.path;
+         if (lost.locked) {
+            throw new Problem(
+               `Worktree cũ của nhánh ${branch} đang bị khoá trong git. Mở khoá bằng \`git worktree unlock\` rồi thử lại.`,
+               `The old worktree of ${branch} is locked in git. Unlock it with \`git worktree unlock\`, then try again.`
+            );
+         }
+         await removeWorktree(repo.path, lost.path, false);
+         taken = taken.filter((one) => one !== lost.path);
+      }
       if (!inWsl && isTaken(path, taken)) {
          throw new Problem(
             'Worktree mới sẽ nằm trong một checkout có sẵn; Flowie không tạo nó ở đó.',

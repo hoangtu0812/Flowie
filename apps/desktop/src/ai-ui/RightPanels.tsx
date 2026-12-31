@@ -3,6 +3,7 @@
 // VI: Các panel của cột phải: Source Control (thay đổi đã và chưa stage, commit, push, commit
 // VI: trên nhánh) và Explorer (file của worktree). Bấm một dòng để mở diff hay file thành tab.
 import {
+   ArrowLeftRight,
    Check,
    CircleCheck,
    Circle,
@@ -41,6 +42,7 @@ import { MAC } from './keys';
 import { isViewed, useReview } from './review';
 import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
+import { useSharing } from './ChatMove';
 import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, unseen, useApp, useSay } from './store';
 import { InTile, PaneBar, Where } from './Tile';
 import { Button, cn, Dialog, IconButton, Popover, Running } from './ui';
@@ -68,6 +70,7 @@ function useHold(open: boolean) {
 export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const say = useSay();
    const [status, setStatus] = useState<SourceStatus>();
+   const { chats, owners } = useSharing(worktreeId, status);
    const message = useApp((state) => state.commitDrafts[worktreeId] ?? '');
    const setMessage = (text: string) => useApp.setState(({ commitDrafts }) => ({ commitDrafts: { ...commitDrafts, [worktreeId]: text } }));
    const [busy, setBusy] = useState(false);
@@ -155,6 +158,11 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
             {pull?.pr && <PullRequestLine view={pull} />}
             <SendNotes worktreeId={worktreeId} />
             {merge && <Conflicts worktreeId={worktreeId} merge={merge} unstaged={unstaged.length} busy={busy} act={act} />}
+            {chats > 1 && !!(staged.length || unstaged.length) && (
+               <p role="status" className="m-0 text-[12.5px] text-agent-question">
+                  {say({ vi: `${chats} chat cùng làm ở nhánh này. Commit sẽ gồm thay đổi của ${chats === 2 ? 'cả hai' : 'tất cả'}, trừ khi bạn stage từng file.`, en: `${chats} chats work on this branch. A commit takes the changes of ${chats === 2 ? 'both' : 'all'}, unless you stage files one by one.` })}
+               </p>
+            )}
             {merge?.kind !== 'merge' && <>
             <textarea
                value={message}
@@ -179,8 +187,12 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                   disabled={busy || !message.trim() || (nothingStaged && !unstaged.length)}
                   onClick={() => void commit()}
                >
-                  <GitCommitHorizontal className="size-4" />
-                  {nothingStaged ? say({ vi: 'Commit tất cả', en: 'Commit all' }) : 'Commit'}
+                  <GitCommitHorizontal className="size-4 shrink-0" />
+                  {/* A press goes to this branch, whatever chat is in front by then. VI: Cú bấm vào đúng nhánh này, dù lúc đó chat nào đang ở trước. */}
+                  <span className="min-w-0 truncate" title={status.branch || undefined}>
+                     {nothingStaged ? say({ vi: 'Commit tất cả', en: 'Commit all' }) : 'Commit'}
+                     {status.branch && ` ${say({ vi: 'vào', en: 'to' })} ${status.branch}`}
+                  </span>
                </Button>
                <Button
                   disabled={busy || writing || (!staged.length && !unstaged.length)}
@@ -201,16 +213,19 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                   disabled={busy || (status.hasUpstream && !status.ahead)}
                   onClick={() => void act(() => api.git.push(worktreeId))}
                >
-                  <Upload className="size-4" />
-                  {status.hasUpstream
-                     ? `Push${status.ahead ? ` ${status.ahead}` : ''}`
-                     : say({ vi: 'Đẩy nhánh lên', en: 'Publish branch' })}
+                  <Upload className="size-4 shrink-0" />
+                  <span className="min-w-0 truncate" title={status.branch || undefined}>
+                     {status.hasUpstream
+                        ? `Push${status.ahead ? ` ${status.ahead}` : ''} · ${status.branch || 'HEAD'}`
+                        : say({ vi: `Đẩy nhánh ${status.branch} lên`, en: `Publish branch ${status.branch}` })}
+                  </span>
                </Button>
             )}
          </div>
          <Section
             title={say({ vi: 'Đã stage', en: 'Staged Changes' })}
             changes={staged}
+            owners={owners}
             worktreeId={worktreeId}
             staged
             actions={
@@ -245,6 +260,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
          <Section
             title={say({ vi: 'Thay đổi', en: 'Changes' })}
             changes={unstaged}
+            owners={owners}
             worktreeId={worktreeId}
             actions={
                <>
@@ -341,6 +357,10 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                {say({ vi: 'Không có thay đổi nào.', en: 'No changes.' })}
             </p>
          )}
+         <button type="button" onClick={() => useApp.setState({ switching: worktreeId })} className="mx-2 my-3 flex h-7 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[13px] text-muted-foreground hover:bg-foreground/5 hover:text-foreground">
+            <ArrowLeftRight className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{say({ vi: 'Cho thư mục này sang nhánh khác…', en: 'Switch this folder to another branch…' })}</span>
+         </button>
          {creating && (
             <CreatePullRequest
                worktreeId={worktreeId}
@@ -430,6 +450,7 @@ function Section({
    actions,
    row,
    open,
+   owners,
 }: {
    title: string;
    changes: Change[];
@@ -438,6 +459,8 @@ function Section({
    actions: React.ReactNode;
    row: (change: Change) => React.ReactNode;
    open: (change: Change) => void;
+   // Whose work a file is, while chats share the worktree. VI: File là phần của ai, khi nhiều chat chung worktree.
+   owners?: Record<string, string>;
 }) {
    const [shown, setShown] = useState(true);
    const say = useSay();
@@ -484,6 +507,7 @@ function Section({
                         </span>
                      )}
                      <span className="ml-auto flex shrink-0 items-center gap-1">
+                        {owners?.[change.path] && <span title={owners[change.path]} className="max-w-28 truncate text-2xs text-agent-question">{owners[change.path]}</span>}
                         <span
                            className="hidden group-hover/row:flex"
                            onClick={(event) => event.stopPropagation()}

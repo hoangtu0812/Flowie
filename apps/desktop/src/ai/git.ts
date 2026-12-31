@@ -4,7 +4,7 @@
 // VI: kiểm tra trước khi xoá.
 import { execFile, type ExecFileException } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { dirname, join, resolve, toNamespacedPath } from 'node:path';
 import { ownEnv } from './node-path';
 import { linuxOf, linuxPath, windowsPath } from './wsl';
@@ -21,6 +21,20 @@ export class Problem extends Error {
    ) {
       super(en);
    }
+}
+
+// Nothing new starts in a folder that is not there: a chat or a terminal would come up somewhere else, or not at all. Its drive may only be
+// away, which the words must hold for too, and may take long to answer, so nothing else waits for it.
+// VI: Không mở gì mới ở thư mục không có: chat hay terminal sẽ mở ở chỗ khác, hoặc không mở được. Có thể ổ đĩa chỉ đang vắng, nên câu chữ
+// VI: phải đúng cho cả trường hợp đó; ổ đó cũng có thể trả lời rất lâu, nên không việc nào khác phải chờ.
+export const isThere = (folder: string) => stat(folder).then(() => true, ({ code }: NodeJS.ErrnoException) => code === 'EACCES' || code === 'EPERM');
+export const notThere = () =>
+   new Problem(
+      'Không tìm thấy thư mục của worktree này. Có thể nó đã bị xoá, hoặc ổ đĩa chứa nó chưa được kết nối.',
+      'The folder of this worktree cannot be found. It may have been deleted, or its drive is not connected.'
+   );
+export async function needFolder(folder: string) {
+   if (!(await isThere(folder))) throw notThere();
 }
 
 // For a program that failed without a word of its own, as one stopped for taking too long. Node's message holds the whole
@@ -237,12 +251,29 @@ export function parseWorktrees(text: string): GitWorktree[] {
       });
 }
 
-export const listWorktrees = async (repoPath: string) =>
-   parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain')).map((one) => {
+// Letter case tells two folders in Linux apart. VI: Trong Linux, chữ hoa chữ thường phân biệt hai thư mục.
+const pathKey = (path: string) => (linuxOf(path) ? `${linuxOf(path)!.toLowerCase()}:${linuxPath(path).replace(/(?!^)\/+$/, '')}` : resolve(path).toLowerCase());
+export const samePath = (one: string, other: string) => pathKey(one) === pathKey(other);
+
+// Of a submodule, and of a repository made with `--separate-git-dir`, git names the folder of its own files as the main worktree. The main
+// worktree takes that place when it is the one asked about; from another worktree git has no word on where it is, so nothing changes. Only a
+// folder with `HEAD` and no `.git` in it is taken for git's own: a main worktree that is gone or was moved stays as git names it.
+// VI: Với submodule, và với repository tạo bằng `--separate-git-dir`, git nêu thư mục chứa file riêng của nó làm worktree chính. Worktree chính
+// VI: thế vào chỗ đó khi chính nó đang được hỏi; hỏi từ worktree khác thì git không cho biết nó ở đâu, nên không đổi gì. Chỉ thư mục có `HEAD`
+// VI: mà không có `.git` mới bị coi là của git: worktree chính đã mất hoặc đã dời thì giữ như git nêu.
+export async function listWorktrees(repoPath: string) {
+   const all = parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain')).map((one) => {
       const path = windowsPath(repoPath, one.path);
       // Git in Linux takes every worktree that Windows' git made for gone. VI: Git trong Linux coi mọi worktree do git của Windows tạo là đã mất.
       return { ...one, path, prunable: one.prunable && !(linuxOf(repoPath) && existsSync(path)) };
    });
+   const [main] = all;
+   if (main && !main.isBare && existsSync(join(main.path, 'HEAD')) && !existsSync(join(main.path, '.git'))) {
+      const [files = '', folder = ''] = (await git(repoPath, 'rev-parse', '--path-format=absolute', '--git-dir', '--show-toplevel').catch(() => '')).split(/\r?\n/);
+      if (samePath(windowsPath(repoPath, files), main.path)) main.path = windowsPath(repoPath, folder);
+   }
+   return all;
+}
 
 // The paths `git rev-parse` answers with, one to a line, as this computer opens them. VI: Các đường dẫn `git rev-parse` trả lời, mỗi dòng một, theo cách máy này mở được.
 export const gitPaths = async (folder: string, ...names: string[]) =>
@@ -283,6 +314,20 @@ export async function defaultBaseRef(repoPath: string) {
       if (ref && (await exists(repoPath, ref))) return ref;
    }
    return 'HEAD';
+}
+
+// Brings `base`, a branch of a remote such as origin/main, up to date here; false when that failed. A branch of this computer is as new as it is.
+// VI: Cập nhật `base`, một nhánh của remote như origin/main, về máy này; false khi không làm được. Nhánh của chính máy này thì vốn đã mới nhất.
+export async function fetchBase(repoPath: string, base: string) {
+   const [remote, ...rest] = base.split('/');
+   const branch = rest.join('/');
+   try {
+      if (!branch || !(await git(repoPath, 'remote')).split('\n').includes(remote!)) return true;
+      await git(repoPath, 'fetch', '--quiet', '--no-tags', remote!, `+refs/heads/${branch}:refs/remotes/${base}`);
+      return true;
+   } catch {
+      return false;
+   }
 }
 
 export const branchExists = (repoPath: string, branch: string) =>

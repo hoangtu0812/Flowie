@@ -1,10 +1,10 @@
 // Every chat tab's state, worked out in one place whether or not its pane is on screen, so a worker's
-// chat in another worktree still shows on its card, in "N running" and in Activity. Each report says
+// chat in another worktree still shows on its card, in "N workers running" and in Activity. Each report says
 // what the agent is doing now (the step running and since when), and names the chat by its request or,
 // for a worker, by the coordinator's task. A chat never opened here is followed from the daemon's events
 // (store.ts listenToChats) without being opened, so nothing starts in its folder.
 // VI: Trạng thái của mọi tab chat, tính ở một chỗ dù pane của nó có đang hiện hay không, để chat của worker ở worktree khác
-// VI: vẫn hiện trên thẻ của nó, trong "N running" và trong Activity. Mỗi báo cáo cho biết agent đang làm gì (bước đang
+// VI: vẫn hiện trên thẻ của nó, trong "N workers running" và trong Activity. Mỗi báo cáo cho biết agent đang làm gì (bước đang
 // VI: chạy và từ lúc nào), và đặt tên chat theo yêu cầu, hoặc với worker thì theo task của coordinator. Chat chưa từng mở ở
 // VI: đây được theo dõi qua sự kiện của daemon (listenToChats trong store.ts) mà không mở nó, nên không gì chạy trong thư mục của nó.
 import { useEffect, useRef } from 'react';
@@ -14,6 +14,7 @@ import type { ChatRecord, Tab } from '../../ai/types';
 import { ownRun, setAgentStatus, useApp, useChats, worktreeById } from '../store';
 import { firstAsk, runningStep } from './activity';
 import { chatTitle, statusOf } from './ChatPane';
+import { followChat, tellMoved } from '../moves';
 import { describeTool, DOING } from './tools';
 
 export function ChatFeeds() {
@@ -31,6 +32,16 @@ function Feed({ tab }: { tab: Tab }) {
    const chatId = tab.chatId!;
    const chat = useChats((chats) => chats[chatId]);
    const last = useRef('');
+   // It moved here or from anywhere else: the tab goes along (moves.ts). Only a move seen as it happens is told.
+   // VI: Chat đã chuyển, từ đây hay từ nơi khác: tab đi theo (moves.ts). Chỉ báo khi thấy nó chuyển ngay lúc đó.
+   const at = chat && !chat.partial ? chat.state.worktreeId : undefined;
+   const was = useRef<string>(undefined);
+   useEffect(() => {
+      if (!at) return;
+      followChat(tab, at);
+      if (was.current && was.current !== at) tellMoved(tab, at);
+      was.current = at;
+   }, [at, tab.worktreeId]);
    useEffect(() => {
       if (!chat) return;
       const { state, records } = chat;
@@ -54,7 +65,7 @@ function Feed({ tab }: { tab: Tab }) {
       // Working counts from the turn's start; otherwise from when the last turn ended.
       // VI: Đang làm thì tính từ lúc lượt bắt đầu; không thì từ lúc lượt cuối kết thúc.
       const startedAt = status.state === 'working' ? ((runsBehind(state) ? end?.at : state.turnStartedAt) ?? Date.now()) : (end?.at ?? Date.now());
-      const key = JSON.stringify([now, detail, since, title, state.agent, startedAt]);
+      const key = JSON.stringify([now, detail, since, title, state.agent, startedAt, tab.worktreeId]);
       if (key === last.current) return;
       last.current = key;
       setAgentStatus({
@@ -69,6 +80,6 @@ function Feed({ tab }: { tab: Tab }) {
          stateStartedAt: startedAt,
          updatedAt: Date.now(),
       });
-   }, [chat, tab.customLabel]);
+   }, [chat, tab.customLabel, tab.worktreeId]);
    return null;
 }

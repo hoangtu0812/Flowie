@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BESIDE_FROM, fills, listIn } from './board';
+import { BESIDE_FROM, fills, listIn, listWidth } from './board';
 import { Commit, Diff, Git } from './changes';
 import { useDesks, useSpot } from './desks';
 import { FilesScreen } from './files';
@@ -19,14 +19,16 @@ import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
+import { NewChat } from './new-chat';
 import { Pressable } from './press';
+import { ProjectPage } from './project';
 import { Covered, LEAVE, OPEN_MS, run, SETTLE, SPRING } from './motion';
 import { choosesWords, glide, panelOpen, Toast, uncovered, WindowInsets } from './overlay';
 import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { askAll, back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
+import { askAll, back, checkUpdate, closeDrawer, closeProject, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
@@ -48,6 +50,10 @@ function pageOf(route: Route) {
          return <Pair code={route.code} />;
       case 'home':
          return <FirstScreen hostId={route.hostId} />;
+      case 'project':
+         return <ProjectPage key={route.desk} hostId={route.hostId} desk={route.desk} />;
+      case 'new':
+         return <NewChat hostId={route.hostId} desk={route.desk} tree={route.tree} />;
       case 'sessions':
          return <Sessions hostId={route.hostId} />;
       case 'read':
@@ -190,6 +196,13 @@ function Screens({ stack, left, width, shown, active }: { stack: Route[]; left: 
       const kept = new Set([...stack, ...(leaving ? [leaving.route] : [])].map(keyOf));
       for (const key of moves.keys()) if (!kept.has(key)) moves.delete(key);
    }, [stack, leaving, list]);
+   // A swipe may choose another tile, and leaves this one's page where the finger had it. VI: Cú vuốt có thể chọn ô khác, để lại trang của ô này ở chỗ ngón tay đã kéo tới.
+   useEffect(() => {
+      if (active) return;
+      dragged.current = 0;
+      setSwiping(false);
+      movesOf(top).side.setValue(0);
+   }, [active]);
    const now = useRef({ stack, width, left, spot, tablet, list });
    now.current = { stack, width, left, spot, tablet, list };
    const [pan] = useState(() => {
@@ -349,13 +362,28 @@ function Shell() {
    const isHome = root.name === 'home';
    const known = useDesks(isHome ? root.hostId : '');
    const wide = useListed() && isHome;
-   const left = wide ? BESIDE + insets.left : 0;
+   const left = wide ? listWidth(window) + insets.left : 0;
    // The first desk is the one on the computer's screen; what is open already goes there with its own. VI: Bàn đầu tiên là bàn đang hiện trên máy tính; thứ đang mở sẵn thì đi cùng bàn của nó.
    useEffect(() => {
       if (tablet && isHome && !desk && known.length) startDesk(root.hostId, (known.find(({ shown }) => shown) ?? known[0]).id);
    }, [tablet, isHome, desk, known, root]);
    useShortcuts(tablet && isHome, shortcut);
-   const list = isHome && <Home key={root.hostId} hostId={root.hostId} live />;
+   const project = useStore((state) => state.project);
+   // The page of a desk lies over the list, which keeps its place under it. VI: Trang của một bàn nằm trên danh sách, còn danh sách giữ nguyên chỗ bên dưới.
+   const list = isHome && (
+      <View style={{ flex: 1 }}>
+         <Covered.Provider value={!!project}>
+            <View style={{ flex: 1 }} importantForAccessibility={project ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={!!project}>
+               <Home key={root.hostId} hostId={root.hostId} live={!project} />
+            </View>
+         </Covered.Provider>
+         {!!project && (
+            <View style={StyleSheet.absoluteFill}>
+               <ProjectPage key={project} hostId={root.hostId} desk={project} close={closeProject} />
+            </View>
+         )}
+      </View>
+   );
    return (
       <View style={{ flex: 1, flexDirection: 'row' }}>
          {wide && (

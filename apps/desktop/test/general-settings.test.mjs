@@ -29,9 +29,24 @@ const settings = () => pane.locator('[data-settings]');
 const general = () => settings().locator('[data-settings-page="general"]');
 const saved = async () => JSON.parse(await readFile(join(profile, 'ai-workspace.json'), 'utf8')).settings;
 const openGeneral = async () => {
-   await pane.getByRole('button', { name: 'Settings menu' }).click();
+   // The chats of two branches stand side by side in this narrow window, and the list with the gear is a drawer then.
+   // VI: Chat của hai nhánh đứng cạnh nhau trong cửa sổ hẹp này, nên danh sách cùng bánh răng là một ngăn kéo.
+   const gear = pane.getByRole('button', { name: 'Settings menu' });
+   if (!(await gear.count())) {
+      // In a terminal the key belongs to the shell. VI: Trong terminal, phím này thuộc về shell.
+      await pane.evaluate(() => document.activeElement?.blur());
+      await pane.keyboard.press('Control+b');
+   }
+   await gear.click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
    await general().waitFor();
+};
+// The drawer with the list closes half a second after a choice in it, also when Settings is left before that. Whatever opens the gear's
+// menu next must find it closed, or the menu goes with it. VI: Ngăn kéo chứa danh sách đóng sau nửa giây kể từ khi chọn một thứ trong đó, kể cả
+// VI: khi rời Settings sớm hơn. Việc mở menu bánh răng tiếp theo phải thấy nó đã đóng, nếu không menu sẽ mất theo.
+const closeSettings = async () => {
+   await settings().getByRole('button', { name: 'Close' }).click();
+   await pane.locator('[data-drawer]').waitFor({ state: 'detached' });
 };
 const resize = (width, height) =>
    app.evaluate(({ BaseWindow }, size) => BaseWindow.getAllWindows()[0].setSize(...size), [width, height]);
@@ -140,7 +155,7 @@ const closeDialogs = async () => {
 // VI: Test hỏng khi Settings hay một hộp thoại còn mở không được để chúng lại cho test sau.
 afterEach(async () => {
    await closeDialogs();
-   if (await settings().count()) await settings().getByRole('button', { name: 'Close' }).click();
+   if (await settings().count()) await closeSettings();
 });
 
 after(() => endApp({ profile, running, server, folder: home }));
@@ -172,7 +187,7 @@ test('a version Check mode found shows Download in General, the top bar and the 
    await general().getByText('Flowie 9.9.9 is available.').waitFor();
    await general().locator('[data-updates]').getByRole('button', { name: 'Download' }).waitFor();
    await pane.locator('[data-title-bar]').getByRole('button', { name: 'Download Flowie 9.9.9' }).waitFor();
-   await settings().getByRole('button', { name: 'Close' }).click();
+   await closeSettings();
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: /Download update/ }).waitFor();
    await pane.keyboard.press('Escape');
@@ -233,7 +248,7 @@ test('a link put where the project folder goes stops the next worktree before gi
    await openGeneral();
    await general().getByRole('switch', { name: 'Folder per project' }).click();
    await until('Folder per project on', async () => (await saved()).nestWorkspaces === true);
-   await settings().getByRole('button', { name: 'Close' }).click();
+   await closeSettings();
    const target = join(home, 'target');
    await mkdir(target);
    await symlink(target, join(home, 'elsewhere', 'acme-web'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -251,7 +266,7 @@ test('a flat worktree named like the project is not used as its folder: the next
       const toggle = general().getByRole('switch', { name: 'Folder per project' });
       if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
       await until('Folder per project saved', async () => (await saved()).nestWorkspaces === on);
-      await settings().getByRole('button', { name: 'Close' }).click();
+      await closeSettings();
    };
    // A worktree made while Folder per project was off, named like the project. VI: Worktree tạo lúc tắt Thư mục theo dự án, trùng tên dự án.
    await folderPerProject(false);
@@ -305,6 +320,9 @@ test('a site that opens without asking can be taken off the list (DTD-1794)', as
 test('in a 760×600 window General stays on screen and still saves', async () => {
    await resize(760, 600);
    await until('the pane narrows', () => pane.evaluate(() => innerWidth <= 760));
+   // The list folds away as the window narrows. VI: Danh sách tự gấp lại khi cửa sổ hẹp đi.
+   await pane.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+   await until('the list folded away', async () => (await pane.getByRole('button', { name: 'Settings menu' }).count()) === 0);
    await openGeneral();
    assert.equal(
       await pane.evaluate(() => {

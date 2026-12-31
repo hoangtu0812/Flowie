@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { taskSessions, phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneSearch, phoneCode, phoneOpenTab, phoneCloseTab, phoneRenameTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
+const { taskSessions, phoneBranches, phoneChanges, phoneNewWorktree, phonePlaces, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneSearch, phoneCode, phoneOpenTab, phoneCloseTab, phoneRenameTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
 const { audited, logged } = require('../dist/mobile/server.js');
 const { Automations } = require('../dist/ai/automations.js');
 
@@ -505,6 +505,49 @@ test('a phone makes a worktree only with a real branch name, from a branch it wa
    assert.equal((await ask({ kind: 'terminal' })).ptyId, 'pty');
 });
 
+test('a branch for a new chat or for a chat that moves is made by the computer, and is ready before anything goes there', async () => {
+   const steps = [];
+   const host = {
+      attached: () => true,
+      folder: () => undefined,
+      agents: async () => [{ id: 'claude', name: 'Claude Code' }],
+      startChat: () => steps.push('chat'),
+      startTerminal: async () => 'pty',
+      tell: () => {},
+      head: async () => 'abc123',
+      branch: async () => 'main',
+      bases: async () => ({ names: ['main', 'me/lost'] }),
+      create: async (request) => (steps.push(request), { id: 'r::/new', path: '/new', branch: request.branch ?? 'me/price', setup: 'running' }),
+      ready: async ({ setup }) => (await new Promise((resolve) => setTimeout(resolve, 5)), void steps.push('ready ' + setup)),
+      message: async (_chat, text) => void steps.push(text),
+   };
+   const took = () => steps.splice(0);
+   const own = await phoneNewWorktree(host, { name: ' Fix the price ', kind: 'claude', message: 'Do it' });
+   assert.deepEqual([own.worktreeId, own.branch, typeof own.chatId, own.unsent], ['r::/new', 'me/price', 'string', undefined]);
+   assert.deepEqual(took(), [{ name: 'fix-the-price', fresh: true }, 'ready running', 'chat', 'Do it']);
+   // The newest of the usual branch was out of reach: said, and the chat goes on. VI: Không lấy được bản mới nhất của nhánh thường dùng: báo lại, và chat vẫn tiếp tục.
+   const old = await phoneNewWorktree({ ...host, create: async (request) => ({ ...(await host.create(request)), behind: 'main' }) }, { name: 'x', kind: 'claude' });
+   assert.equal(old.behind, 'main');
+   took();
+   // The chat is there by then, so its message comes back and is not lost. VI: Lúc đó chat đã có, nên tin được trả lại, không bị mất.
+   const unsent = await phoneNewWorktree({ ...host, message: () => Promise.reject(Object.assign(new Error('No.'), { vi: 'Không.' })) }, { name: 'x', kind: 'claude', message: 'Do it' });
+   assert.deepEqual(unsent.unsent, { en: 'No.', vi: 'Không.' });
+   took();
+   assert.deepEqual(await phoneNewWorktree(host, { branch: 'kv-1', here: true }), { worktreeId: 'r::/new', branch: 'kv-1', made: { branch: 'kv-1', at: 'abc123', from: 'main' } });
+   assert.deepEqual(took(), [{ name: 'kv-1', branch: 'kv-1', start: 'abc123' }, 'ready running'], 'nothing opens there');
+   assert.deepEqual(await phoneNewWorktree(host, { branch: 'me/lost', again: true }), { worktreeId: 'r::/new', branch: 'me/lost' });
+   assert.deepEqual(took(), [{ name: 'lost', branch: 'me/lost', again: true }, 'ready running'], 'a branch there is gets its folder again');
+   await assert.rejects(phoneNewWorktree(host, { branch: 'me/other', again: true }), /is gone/);
+   for (const asked of [{ name: 'x', kind: 'nobody' }, { name: 'x', kind: 'terminal' }, { name: ' ', kind: 'claude' }, { branch: '-f', here: true }]) await assert.rejects(phoneNewWorktree(host, asked), undefined, JSON.stringify(asked));
+   assert.deepEqual(took(), []);
+});
+
+test('a chat may go to its own branch, the project folder and the branches with work left', () => {
+   const listed = [{ id: 'r::/r', name: 'r', branch: 'main', main: true }, { id: 'r::/a', name: 'a', branch: 'a' }, { id: 'r::/done', name: 'done', branch: 'done' }, { id: 'r::/now', name: 'now', branch: 'now' }, { id: 'r::/pr', name: 'pr', branch: 'pr' }, { id: 'r::/cli', name: 'cli', branch: 'cli', discovered: true }, { id: 'q::/q', name: 'q', main: true }];
+   const places = phonePlaces(listed, [{ id: 'r::/done' }, { id: 'r::/now' }, { id: 'r::/r' }], { now: 'r::/now', repos: [{ id: 'r', displayName: 'Shop' }], pr: (id) => (id === 'r::/pr' ? 'merged' : 'open') });
+   assert.deepEqual(places, [{ id: 'r::/r', repo: 'Shop', branch: 'main', main: true }, { id: 'r::/a', repo: 'Shop', branch: 'a' }, { id: 'r::/now', repo: 'Shop', branch: 'now' }, { id: 'q::/q', repo: '', branch: 'q', main: true }]);
+});
+
 test('a task goes with the session at work on it, else with the one that had it last', () => {
    const found = taskSessions([
       { chatId: 'old', tasks: [{ id: 'A-1', state: 'done', at: 5 }, { id: 'A-2', state: 'done', at: 9 }] },
@@ -558,10 +601,10 @@ test('a phone gets each program with its session, how long it has run, and no co
    assert.equal(now - sent.rows[7].forMs, 134112633040000000 / 10_000 - 11_644_473_600_000);
 });
 
-test('the runs of a worktree stand beside those of the repositories in the same Flowie project only', () => {
+test('the runs of a worktree stand beside those of the repositories in its project and in the same Flowie project', () => {
    const { reposBeside } = require('../dist/mobile/phone.js');
-   const repo = (id, projectId, more) => ({ id, kind: 'git', ...(projectId && { flowie: { address: 'https://flowie.example', projectId } }), ...more });
-   const repos = [repo('api', 'shop'), repo('web', 'shop'), repo('docs'), repo('other', 'bank'), repo('notes', 'shop', { kind: 'folder' }), repo('far', 'shop', { flowie: { address: 'https://else.example', projectId: 'shop' } }), repo('loose')];
+   const repo = (id, projectId, more) => ({ id, path: `/${id}`, kind: 'git', ...(projectId && { flowie: { address: 'https://flowie.example', projectId } }), ...more });
+   const repos = [repo('api', 'shop'), repo('web', 'shop'), repo('docs'), repo('other', 'bank'), repo('notes', 'shop', { kind: 'folder' }), repo('far', 'shop', { flowie: { address: 'https://else.example', projectId: 'shop' } }), repo('loose'), repo('guide', undefined, { project: 'web' })];
    const beside = (id) => reposBeside(repos, id).map((one) => one.id);
-   assert.deepEqual([beside('web'), beside('docs'), beside('gone')], [['web', 'api'], ['docs'], []]);
+   assert.deepEqual([beside('web'), beside('guide'), beside('docs'), beside('gone')], [['web', 'guide', 'api'], ['guide', 'web'], ['docs'], []]);
 });

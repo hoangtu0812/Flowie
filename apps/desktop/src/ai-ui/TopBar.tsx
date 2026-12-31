@@ -1,17 +1,18 @@
-// The window's top bar (DTD-2021), after the approved mockup: the app menu, the list, the shared desk, a tab for each worktree with
+// The window's top bar (DTD-2021), after the approved mockup: the app menu, the list, the shared desk, a tab for each project with
 // something open (a pulsing dot when an agent there waits on the person), the plan usage and running sessions, and what acts on the tile in front.
-// VI: Thanh trên cùng của cửa sổ (DTD-2021), theo mockup đã duyệt: menu của app, danh sách, Bàn chung, một tab cho mỗi worktree đang
+// VI: Thanh trên cùng của cửa sổ (DTD-2021), theo mockup đã duyệt: menu của app, danh sách, Bàn chung, một tab cho mỗi dự án đang
 // VI: mở gì đó (chấm nhấp nháy khi agent ở đó đang chờ), mức dùng gói và số phiên đang chạy, và các thao tác lên ô đang chọn.
-import { Activity, Bell, Columns2, Layers, LayoutGrid, Maximize2, Minimize2, PanelLeft, PanelRight, Plus, Rows2, Search, Slash } from 'lucide-react';
+import { Activity, Bell, Columns2, Layers, LayoutGrid, Maximize2, Minimize2, PanelLeft, PanelRight, Rows2, Search, Slash } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DESK } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { FlowieMark, useNeeds } from './Chrome';
-import { useDeskOpen, useDeskStates } from './Desks';
+import { useDesks, useDeskStates } from './Desks';
 import { splitTile, toggleOverview, zoomTile } from './tile-actions';
 import { hotkey, MAC } from './keys';
 import { glide } from './motion';
+import { NewChatButton } from './NewChat';
 import { leftFloats, listWidth, openContentTab, placeOf, rightShows, selectWorktree, toggleRight, toggleSidebar, useApp, useSay } from './store';
 import { cn, IconButton, StatusGlyph } from './ui';
 import { sessionsText, UpdatePill, UsageBar, useSessions } from './UsageBar';
@@ -39,8 +40,7 @@ export function TopBar() {
    const say = useSay();
    const view = useApp((state) => state.view);
    const place = useApp(placeOf);
-   const listings = useApp((state) => state.listings);
-   const isOpen = useDeskOpen();
+   const desks = useDesks();
    const tiles = useApp((state) => state.tiles[placeOf(state)]);
    const needs = useNeeds();
    const sessions = useSessions();
@@ -59,7 +59,6 @@ export function TopBar() {
       openContentTab(place, { contentType: 'processes' });
    };
    const deskState = useDeskStates();
-   const worktrees = listings.flatMap(({ worktrees }) => worktrees).filter(({ id }) => isOpen(id));
    const strip = useRef<HTMLDivElement>(null);
    const head = useRef<HTMLDivElement>(null);
    const free = useRef<HTMLSpanElement>(null);
@@ -67,7 +66,7 @@ export function TopBar() {
    // Measured again only when one of these changes: the numbers in the bar count by themselves, and must not make a button go.
    // VI: Chỉ đo lại khi một trong những thứ này đổi: các con số trên thanh tự nhảy, và không được làm nút nào biến mất.
    const holds = useApp((state) => JSON.stringify([state.usage.length, state.settings?.usage, state.update.ready, state.update.available, state.update.waits === undefined, state.lang]));
-   const showing = JSON.stringify([width, headWidth, listHasDesks, holds, worktrees.map(({ id, name, displayName }) => [id, name, displayName])]);
+   const showing = JSON.stringify([width, headWidth, listHasDesks, holds, desks.map(({ id, name }) => [id, name])]);
    const [fit, setFit] = useState({ showing, gone: 0 });
    const gone = fit.showing === showing ? fit.gone : 0;
    const has = (one: (typeof LEAVE)[number]) => LEAVE.indexOf(one) >= gone;
@@ -86,9 +85,9 @@ export function TopBar() {
       const observer = new ResizeObserver(() => strip.current!.querySelector('[data-open-desk]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
       observer.observe(strip.current!);
       return () => observer.disconnect();
-   }, [place, view, worktrees.length, width]);
+   }, [place, view, desks.length, width]);
    // A page without tiles switches off what acts on one, and says why. VI: Trang không có ô thì tắt các nút tác động lên ô, và nói lý do.
-   const pages = { settings: say({ vi: 'Cài đặt', en: 'Settings' }), activity: 'Activity', automations: 'Automations', mobile: 'Mobile' };
+   const pages = { settings: say({ vi: 'Cài đặt', en: 'Settings' }), activity: 'Activity', automations: 'Automations', mobile: 'Mobile', people: 'Chat' };
    const why = view === 'workspace' ? undefined : say({ vi: `Mở một bàn để dùng nút này. Trang ${pages[view]} không có ô nào.`, en: `Open a desk to use this. The ${pages[view]} page has no tiles.` });
    const act = (label: string, icon: ReactNode, run: () => void, onTiles = true, active = false) => (
       <IconButton label={label} active={active} onClick={run} why={onTiles ? why : undefined} className="size-8 rounded-lg [&_svg]:size-[17px]">{icon}</IconButton>
@@ -104,7 +103,7 @@ export function TopBar() {
             {act(say({ vi: `Danh sách: cần bạn, các bàn (${hotkey('Ctrl B')})`, en: `List: needs you, desks (${hotkey('Ctrl B')})` }), <PanelLeft />, toggleSidebar, false, listed)}
          </div>
          <div ref={strip} role="tablist" aria-label={say({ vi: 'Các bàn', en: 'Desks' })} hidden={listHasDesks} style={{ minWidth: gone < LEAVE.length ? 96 : 0 }} className="relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-            {[{ id: DESK, name: say({ vi: 'Bàn chung', en: 'Shared desk' }), displayName: undefined }, ...worktrees].map((one) => {
+            {desks.map((one) => {
                const on = one.id === place && view === 'workspace';
                const state = deskState(one.id);
                return (
@@ -121,7 +120,7 @@ export function TopBar() {
                   >
                      {on && <span aria-hidden data-flip="pill" className="pointer-events-none absolute inset-0 -z-10 rounded-[9px] bg-foreground/10" />}
                      {one.id === DESK && <LayoutGrid className="size-4 shrink-0" />}
-                     <span className="truncate">{one.displayName || one.name}</span>
+                     <span className="truncate">{one.name}</span>
                      {state && state !== 'waiting' && <span role="img" aria-label={{ working: say({ vi: 'Agent đang làm', en: 'An agent is working' }), done: say({ vi: 'Agent đã xong', en: 'An agent has finished' }), failed: say({ vi: 'Agent gặp lỗi', en: 'An agent failed' }) }[state]} data-desk-state={state} className="inline-flex"><StatusGlyph state={state} /></span>}
                      {state === 'waiting' && <span role="img" aria-label={say({ vi: 'Agent đang chờ bạn', en: 'An agent is waiting on you' })} data-waiting className="beat size-[7px] shrink-0 rounded-full bg-agent-question" />}
                   </button>
@@ -129,7 +128,7 @@ export function TopBar() {
             })}
          </div>
          {has('overview') && !listHasDesks && act(say({ vi: `Toàn cảnh các bàn (${hotkey('Ctrl Shift O')})`, en: `All desks (${hotkey('Ctrl Shift O')})` }), <Layers />, toggleOverview, false)}
-         {has('open') && act(say({ vi: 'Mở một ô', en: 'Open a block' }), <Plus />, () => useApp.setState({ palette: 'block' }))}
+         <NewChatButton className={cn('size-8 rounded-lg [&_svg]:size-[17px]', !has('open') && 'sr-only')} />
          <span ref={free} className="min-w-4 flex-1" />
          {/* What comes and goes is on the left of what stays, so no button moves. VI: Thứ lúc có lúc không nằm bên trái thứ cố định, nên không nút nào bị dời. */}
          <span className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground [-webkit-app-region:no-drag]">

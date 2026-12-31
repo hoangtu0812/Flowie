@@ -5,7 +5,7 @@
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
 // VI: một máy có quá cũ không.
 import { say } from './flows.ts';
-import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
+import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneProject, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -20,6 +20,8 @@ export const withAgentState = (tab: OverviewTab): OverviewTab =>
 // The computer lists its shared desk (Developer mode) beside the worktrees under this id.
 // VI: Máy tính liệt kê Bàn chung cạnh các worktree dưới id này.
 export const DESK = 'desk';
+// A worktree's id is its repository's, `::` and its folder. VI: Id của worktree gồm id của repository, `::` và thư mục của nó.
+export const repoOf = (worktreeId: string) => worktreeId.split('::')[0];
 
 // What an agent is doing, as its chat's last line says it. VI: Agent đang làm gì, như dòng cuối trong chat của nó cho biết.
 export type Mood = 'idle' | 'thinking' | 'working' | 'waiting' | 'done' | 'failed';
@@ -254,9 +256,12 @@ export function toTell(before: NeedItem[], after: NeedItem[], held: ReadonlySet<
 export const safeLink = (link?: string) => (link && /^(https?:\/\/|mailto:)[^\s]+$/i.test(link) ? link : undefined);
 
 // What a terminal's output shows as tappable: a web address, or a path to a file (with a folder, and `:line:column`
-// if printed). VI: Những gì trong output terminal chạm được: địa chỉ web, hoặc đường dẫn file (có thư mục, kèm
-// VI: `:dòng:cột` nếu có in).
-export const TERM_LINK = /https?:\/\/[^\s<>"'`|]*[^\s<>"'`|.,;:!?)\]}]|(?:[A-Za-z]:\\|\.{0,2}[\/\\])?(?:[\w.@-]+[\/\\])+[\w.@-]*\.[A-Za-z]\w{0,7}(?::\d+(?::\d+)?)?/;
+// or `:line-line` if printed). VI: Những gì trong output terminal chạm được: địa chỉ web, hoặc đường dẫn file (có thư mục, kèm
+// VI: `:dòng:cột` hoặc `:dòng-dòng` nếu có in).
+const WEB = /https?:\/\/[^\s<>"'`|]*[^\s<>"'`|.,;:!?)\]}]/.source;
+const FOLDER = /(?:[\w.@-]+[\/\\])/.source;
+const NAME = /[\w.@-]*\.[A-Za-z]\w{0,7}(?::\d+(?:[:-]\d+)?)?/.source;
+export const TERM_LINK = new RegExp(`${WEB}|${/(?:[A-Za-z]:[\/\\]|\.{0,2}[\/\\])?/.source}${FOLDER}+${NAME}`);
 // An address of the computer itself, which the phone cannot open. VI: Địa chỉ của chính máy tính, điện thoại không mở được.
 export const isLocalAddress = (link: string) => /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\])(?=[:\/?#]|$)/i.test(link);
 
@@ -271,6 +276,11 @@ export const isWhole = (tool: string, detail: string) => isCommand(tool) && !!de
 // A command short enough to be read whole on the first screen, so it may be allowed there. VI: Lệnh đủ ngắn để đọc trọn trên màn đầu tiên, nên được cho phép ngay tại đó.
 export const canAnswerInList = (need: NeedItem) => need.kind === 'approval' && isWhole(need.tool, need.detail) && need.detail.length <= 120 && need.detail.split('\n').length <= 3;
 export const canAnswerFromNotification = (need: NeedItem, locked: boolean) => need.kind === 'approval' && !locked && isWhole(need.tool, need.detail);
+
+// The buttons of a question, which do nothing once the app is locked: a question stands over the lock screen, and whoever holds the phone could
+// press them. VI: Các nút của một hộp thoại hỏi, không làm gì khi app đã khoá: hộp thoại đứng trên màn khoá, nên ai cầm máy cũng bấm được.
+export const unlessLocked = <B extends { onPress?: () => void }>(buttons: B[], locked: () => boolean): B[] =>
+   buttons.map((button) => ({ ...button, onPress: () => void (locked() || button.onPress?.()) }));
 
 // All of what a permission request would do, in the parts the card shows: what is taken out, what is put in, and the rest.
 // A tool with no form of its own shows its whole input. VI: Toàn bộ việc mà một yêu cầu cấp quyền sẽ làm, theo các phần thẻ
@@ -367,13 +377,13 @@ export const lastWords = (earlier: ResultItem[] = []) => new Map([...earlier].re
 export const placeName = (tree: OverviewWorktree) => (tree.id === DESK ? tree.name : [...new Set([tree.repo, tree.branch || tree.name])].filter(Boolean).join(' · '));
 
 // One tab of the computer as the phone shows it, on a card or in a row: `route` is what a tap shows, `state` and `at` how it
-// stands, `last` what a chat said last. `crew` are the chats that work for it, each followed by those that work for that one, `depth`
+// stands, `last` what a chat said last, `branch` and `pr` where it works on a desk that holds several branches. `crew` are the chats that work for it, each followed by those that work for that one, `depth`
 // deeper; `of` is who gave a worker its work, `waitsFor` the workers it starts after, `running` whether it can still be stopped, and
-// `startedAt` and `doneAt` how long it worked.
+// `startedAt` and `doneAt` how long it worked. `near` is another agent at work in the same folder while this one is.
 // VI: Một tab của máy tính theo cách điện thoại hiện, trên thẻ hoặc trong một dòng: `route` là thứ hiện ra khi chạm, `state` và `at` là
-// VI: tình trạng, `last` là câu cuối của chat. `crew` là các chat đang làm việc cho nó, sau mỗi chat là các chat làm việc cho chính chat đó,
+// VI: tình trạng, `last` là câu cuối của chat, `branch` và `pr` là nơi nó làm việc, trên bàn chứa nhiều nhánh. `crew` là các chat đang làm việc cho nó, sau mỗi chat là các chat làm việc cho chính chat đó,
 // VI: sâu hơn theo `depth`; `of` là ai giao việc cho worker, `waitsFor` là các worker mà nó bắt đầu sau, `running` là còn dừng được không,
-// VI: còn `startedAt` và `doneAt` cho biết nó làm bao lâu.
+// VI: còn `startedAt` và `doneAt` cho biết nó làm bao lâu. `near` là một agent khác đang làm trong cùng thư mục lúc agent này cũng đang làm.
 export type Row = {
    key: string;
    kind: OverviewTab['kind'];
@@ -385,6 +395,8 @@ export type Row = {
    chatId?: string;
    agent?: string;
    last?: string;
+   branch?: string;
+   pr?: OverviewWorktree['pr'];
    tree?: string;
    tab?: OverviewTab;
    crew: Row[];
@@ -394,12 +406,15 @@ export type Row = {
    running?: boolean;
    startedAt?: number;
    doneAt?: number;
+   near?: { chatId?: string; title: string };
 };
 // `cards` are the tiles of a desk in the computer's order, `more` its tabs that are not in a tile; `shown` is the desk on the
-// computer's own screen and `front` the tile in front there.
+// computer's own screen and `front` the tile in front there. A desk is a project's when the computer has such desks, and then `repos` are
+// its repositories; otherwise it is one worktree's, and `note` and `pr` tell which. `tiled`: the computer told the desk's tiles.
 // VI: `cards` là các ô của bàn theo thứ tự trên máy tính, `more` là các tab không nằm trong ô; `shown` là bàn đang hiện trên màn hình
-// VI: máy tính và `front` là ô đang ở trước tại đó.
-export type Desk = { id: string; name: string; note: string; pr?: OverviewWorktree['pr']; shown: boolean; front?: string; cards: Row[]; more: Row[] };
+// VI: máy tính và `front` là ô đang ở trước tại đó. Bàn là của một dự án khi máy tính có bàn như vậy, và khi đó `repos` là các repository
+// VI: của dự án; không thì bàn là của một worktree, và `note` với `pr` cho biết đó là worktree nào. `tiled`: máy tính đã báo các ô của bàn.
+export type Desk = { id: string; name: string; note: string; pr?: OverviewWorktree['pr']; repos?: PhoneProject['repos']; shown: boolean; front?: string; tiled: boolean; cards: Row[]; more: Row[] };
 
 // What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered, and
 // a tab keeps its number when another one closes, so what is on screen never changes its name.
@@ -454,6 +469,42 @@ const RANK: Record<Group, number> = { waiting: 0, working: 1, failed: 2, done: 2
 const stateOf = (row: Row) => [row, ...row.crew].map(({ state }) => groupOf(state)).sort((one, other) => RANK[one] - RANK[other])[0];
 export const worksOf = (rows: Row[]) => rows.filter((row) => stateOf(row) === 'working').length;
 
+// What each desk holds. Where the computer has a desk for each project, those are its desks: a tab belongs to the one that shows it, whatever
+// project it works in, and one that no desk names yet stands on the desk of its repository, or else on the shared one, so none is ever lost. A
+// computer from before that has a desk for each worktree.
+// VI: Mỗi bàn chứa gì. Khi máy tính có bàn cho từng dự án thì đó là các bàn: tab thuộc về bàn đang hiện nó, dù nó làm việc ở dự án nào, và tab
+// VI: chưa bàn nào nêu thì đứng ở bàn của repository chứa nó, không có thì ở Bàn chung, để không tab nào bị mất. Máy tính bản trước thì mỗi
+// VI: worktree một bàn.
+type Held = Omit<Desk, 'shown' | 'tiled' | 'cards' | 'more'> & { tiles?: string[]; tabs: [OverviewWorktree, OverviewTab][] };
+function heldBy({ worktrees, projects }: Pick<HomeView, 'worktrees' | 'projects'>): Held[] {
+   const shared = (): Held => ({ id: DESK, name: t('Shared desk'), note: '', tabs: [] });
+   if (!projects) {
+      return worktrees.map((tree) => ({ ...(tree.id === DESK ? shared() : { id: tree.id, name: tree.repo || tree.name, note: tree.branch || tree.name }), pr: tree.pr, front: tree.front, tiles: tree.tiles, tabs: tree.tabs.map((tab) => [tree, tab]) }));
+   }
+   const left = new Map(worktrees.flatMap((tree) => tree.tabs.map((tab): [string, [OverviewWorktree, OverviewTab]] => [tab.id, [tree, tab]])));
+   const desks = projects.map(({ id, name, repos, tabs, tiles, front }): Held => {
+      const own = tabs.flatMap((tab) => {
+         const one = left.get(tab);
+         left.delete(tab);
+         return one ? [one] : [];
+      });
+      return { ...(id === DESK ? shared() : { id, name, note: '' }), repos, front, tiles, tabs: own };
+   });
+   if (!desks.some(({ id }) => id === DESK)) desks.unshift({ ...shared(), repos: [] });
+   for (const one of left.values()) (desks.find(({ repos }) => repos?.some(({ id }) => id === repoOf(one[0].id))) ?? desks.find(({ id }) => id === DESK))!.tabs.push(one);
+   return desks;
+}
+
+// Where a tab works, on a desk of a project: its branch, after its repository's name where the desk has several or the tab works in another
+// project. VI: Tab làm việc ở đâu, trên bàn của một dự án: nhánh của nó, đứng sau tên repository khi bàn có nhiều repository hoặc tab làm việc ở dự
+// VI: án khác.
+export function branchWords(tree: OverviewWorktree, { id, repos }: Pick<Desk, 'id' | 'repos'>): string | undefined {
+   if (!repos || (tree.id === DESK && id === DESK)) return undefined;
+   if (tree.id === DESK) return t('Shared desk');
+   const isOwn = repos.some((repo) => repo.id === repoOf(tree.id));
+   return [(repos.length > 1 || !isOwn) && tree.repo, tree.gone ? t('folder gone') : tree.branch || tree.name].filter(Boolean).join(' · ');
+}
+
 // The desks of one computer: the one on its screen first, then the shared desk, then the others in the computer's order, each only
 // when something is open on it. With nothing open anywhere there is still one, empty, so the first screen always has a place to
 // start from. An older computer, which does not tell its tiles, shows every open tab as one.
@@ -463,9 +514,10 @@ export const worksOf = (rows: Row[]) => rows.filter((row) => stateOf(row) === 'w
 export function desksOf(hostId: string, view: HomeView, said: Map<string, ResultItem> = new Map()): Desk[] {
    const rows = new Map<string, Row[]>();
    const chats = new Map<string, Row>();
-   for (const tree of view.worktrees) {
-      const place = placeName(tree);
-      const own = tree.tabs.flatMap((tab): Row[] => {
+   const held = heldBy(view);
+   for (const desk of held) {
+      const together = { tabs: desk.tabs.map(([, tab]) => tab) };
+      const own = desk.tabs.flatMap(([tree, tab]): Row[] => {
          const route = routeOf(hostId, tree, tab);
          if (!route) return [];
          const last = said.get(tab.chatId ?? '');
@@ -474,8 +526,10 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
             key: 'tab:' + tab.id,
             kind: tab.kind,
             route,
-            title: tabName(tree, tab),
-            place,
+            title: tabName(together, tab),
+            place: placeName(tree),
+            branch: branchWords(tree, desk),
+            pr: desk.repos && tree.pr,
             // The turns of workers are not among the results a computer sends; it says itself which are done.
             // VI: Lượt của worker không nằm trong các kết quả máy tính gửi; máy tính tự báo worker nào đã xong.
             state: tab.kind === 'chat' ? chatState(tab.status, last ?? (from?.done ? { failed: false } : undefined)) : withAgentState(tab).status,
@@ -495,7 +549,17 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
          if (tab.chatId) chats.set(tab.chatId, row);
          return [row];
       });
-      rows.set(tree.id, own);
+      rows.set(desk.id, own);
+   }
+   // Two at work in one folder can write over each other. A worker and the one that gave it work are no surprise to each other. VI: Hai bên cùng làm trong một
+   // VI: thư mục có thể ghi đè lên nhau. Worker và nơi giao việc cho nó thì không bất ngờ về nhau.
+   if (view.projects) {
+      const busy = [...rows.values()].flat().filter((row) => row.tree !== DESK && (row.chatId || row.agent) && ['working', 'waiting'].includes(groupOf(row.state)));
+      const gave = (one: Row, other: Row) => !!one.chatId && view.workers?.[other.chatId ?? '']?.chatId === one.chatId;
+      for (const row of busy) {
+         const near = busy.find((other) => other !== row && other.tree === row.tree && !gave(row, other) && !gave(other, row));
+         if (near) row.near = { chatId: near.chatId, title: near.title };
+      }
    }
    const giver = (chatId?: string) => chats.get(view.workers?.[chatId ?? '']?.chatId ?? '');
    const under = (lead: Row, depth = 0): Row[] =>
@@ -506,25 +570,22 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
    for (const row of chats.values()) if (!giver(row.chatId)) row.crew = under(row);
    const crew = new Set([...chats.values()].flatMap((row) => row.crew));
    const shown = view.desks?.shown;
-   const desk = (id: string, tree?: OverviewWorktree): Desk => {
-      const own = (rows.get(id) ?? []).filter((row) => !crew.has(row));
-      const tiles = tree?.tiles?.flatMap((tile) => own.find(({ tab }) => tab?.id === tile) ?? []) ?? [];
+   const desk = ({ tiles: order = [], tabs: _, ...about }: Held): Desk => {
+      const own = (rows.get(about.id) ?? []).filter((row) => !crew.has(row));
+      const tiles = order.flatMap((tile) => own.find(({ tab }) => tab?.id === tile) ?? []);
       const cards = tiles.length ? tiles : own;
       return {
-         id,
-         name: !tree || id === DESK ? t('Shared desk') : tree.repo || tree.name,
-         note: !tree || id === DESK ? '' : tree.branch || tree.name,
-         pr: tree?.pr,
-         shown: id === shown,
-         front: tree?.front,
+         ...about,
+         shown: about.id === shown,
+         tiled: !!tiles.length,
          cards,
          more: own.filter((row) => !cards.includes(row)).sort((one, other) => RANK[stateOf(one)] - RANK[stateOf(other)] || (other.at ?? 0) - (one.at ?? 0)),
       };
    };
-   const every = view.worktrees.map((tree) => desk(tree.id, tree));
+   const every = held.map(desk);
    const all = every.filter(({ cards }) => cards.length);
    // With nothing open anywhere, one empty desk stands for the place to begin. VI: Khi chưa mở gì ở đâu, một bàn trống là chỗ để bắt đầu.
-   if (!all.length) all.push(every.find(({ shown: isShown }) => isShown) ?? desk(DESK));
+   if (!all.length) all.push(every.find(({ shown: isShown }) => isShown) ?? desk({ id: DESK, name: t('Shared desk'), note: '', tabs: [], ...(view.projects && { repos: [] }) }));
    const first = ({ id, shown: isShown }: Desk) => (isShown ? 0 : id === DESK ? 1 : 2);
    return all.sort((one, other) => first(one) - first(other));
 }
@@ -535,6 +596,57 @@ export const isTooOld = ({ automations }: Partial<HomeView>) => !automations;
 
 // Every open tab once, for a search and for lists of chats. VI: Mỗi tab đang mở một lần, cho tìm kiếm và cho các danh sách chat.
 export const rowsOf = (desks: Desk[]) => desks.flatMap(({ cards, more }) => [...cards, ...more].flatMap((row) => [row, ...row.crew]));
+
+// What the first screen shows of a desk: its tiles, and of the other tabs those that wait or work. At most `most` rows, the ones that wait or work
+// first, and `rest` says how many more its page has. VI: Màn đầu tiên hiện gì của một bàn: các ô của nó, và trong các tab khác là những tab đang chờ
+// VI: hoặc đang làm việc. Nhiều nhất `most` dòng, dòng đang chờ hoặc đang làm được ưu tiên, và `rest` cho biết trang của bàn còn bao nhiêu.
+export function firstRows({ cards, more }: Pick<Desk, 'cards' | 'more'>, most = 8): { rows: Row[]; rest: number } {
+   const all = [...cards, ...more.filter((row) => RANK[stateOf(row)] < 2)];
+   const kept = new Set([...all].sort((one, other) => RANK[stateOf(one)] - RANK[stateOf(other)]).slice(0, most));
+   return { rows: all.filter((row) => kept.has(row)), rest: cards.length + more.length - kept.size };
+}
+
+// The id of the desk a worktree belongs to, also when nothing is open there. VI: Id của bàn mà một worktree thuộc về, kể cả khi ở đó không mở gì.
+export const deskAt = (view: Pick<HomeView, 'projects'> | undefined, worktreeId: string) => view?.projects?.find(({ repos }) => repos.some(({ id }) => id === repoOf(worktreeId)))?.id ?? worktreeId;
+
+// The rows a desk's page lists: all of them, or for one branch those that work there, with a worker on its own when the chat it works for is
+// on another branch. VI: Các dòng trên trang của một bàn: tất cả, hoặc với một nhánh thì là những dòng làm việc ở đó, worker đứng riêng khi chat mà nó
+// VI: làm việc cho nằm ở nhánh khác.
+export const pageRows = ({ cards, more }: Pick<Desk, 'cards' | 'more'>, branch?: string): Row[] =>
+   [...cards, ...more].flatMap((row) => (!branch || row.tree === branch ? [row] : row.crew.filter(({ tree }) => tree === branch).map((worker) => ({ ...worker, depth: undefined }))));
+
+// Where something is, for a request or a notice: the project, the branch and its pull request; nothing from a computer without desks by project,
+// which names the folder itself. VI: Một thứ nằm ở đâu, cho một yêu cầu hay thông báo: dự án, nhánh và pull request của nhánh; không có gì với máy tính
+// VI: chưa có bàn theo dự án, vốn tự nêu tên thư mục.
+export type Where = { before: string; branch?: string; pr?: number };
+export function whereAt(view: HomeView | undefined, worktreeId?: string): Where | undefined {
+   const tree = view?.projects && view.worktrees.find(({ id }) => id === worktreeId);
+   if (!tree) return undefined;
+   if (tree.id === DESK) return { before: tree.name };
+   const desk = view.projects!.find(({ id }) => id === deskAt(view, tree.id));
+   return { before: desk?.name ?? tree.repo, branch: desk && branchWords(tree, desk), pr: tree.pr?.number };
+}
+export const whereOf = (view: HomeView | undefined, need: NeedItem) =>
+   whereAt(view, need.kind === 'terminal' ? view?.worktrees.find(({ tabs }) => tabs.some(({ ptyId }) => ptyId === need.ptyId))?.id : need.worktreeId);
+export const whereWords = (where: Where | undefined, otherwise: string) => (where ? [where.before, where.branch, where.pr && `#${where.pr}`].filter(Boolean).join(' · ') : otherwise);
+
+// The branches of a project's desk, each a worktree, the ones with something on this desk first and then the ones used last; `count` are the
+// tabs that work there. VI: Các nhánh của bàn một dự án, mỗi nhánh là một worktree, nhánh có thứ trên bàn này đứng trước rồi tới nhánh dùng gần đây;
+// VI: `count` là số tab đang làm việc ở đó.
+export function branchesOf(desk: Desk, view: Pick<HomeView, 'worktrees'>): { tree: OverviewWorktree; name: string; count: number }[] {
+   const counts = new Map<string, number>();
+   for (const { tree } of rowsOf([desk])) if (tree) counts.set(tree, (counts.get(tree) ?? 0) + 1);
+   return view.worktrees
+      .filter(({ id }) => id !== DESK && (counts.has(id) || desk.repos?.some((repo) => repo.id === repoOf(id))))
+      .map((tree) => ({ tree, name: branchWords(tree, desk) ?? (tree.branch || tree.name), count: counts.get(tree.id) ?? 0 }))
+      .sort((one, other) => Number(!!other.count) - Number(!!one.count) || (other.tree.at ?? 0) - (one.tree.at ?? 0));
+}
+
+// The chats of a desk that ended a day ago or more, which its page folds: not one in a tile, nor one with workers. One whose end is not known
+// ended before what the computer still remembers. VI: Các chat của bàn đã xong từ một ngày trước trở lên, được gấp lại trên trang của bàn: không phải
+// VI: chat trong ô, cũng không phải chat có worker. Chat không rõ xong lúc nào thì đã xong trước khoảng máy tính còn nhớ.
+export const isOver = (row: Row, { cards, tiled }: Pick<Desk, 'cards' | 'tiled'>, now: number) =>
+   !(tiled && cards.includes(row)) && row.kind === 'chat' && !row.crew.length && ['done', 'idle'].includes(groupOf(row.state)) && !!row.last && now - (row.at ?? row.tab?.ended ?? 0) > 86_400_000;
 
 // Words an agent wrote, on one line of a row, without the marks of Markdown. VI: Chữ agent viết, trên một dòng, không kèm dấu của Markdown.
 export const plainWords = (text = '') =>
@@ -576,8 +688,17 @@ export function projectWords({ name, repo, branch }: OverviewWorktree): [title: 
 }
 
 // The worktrees with nothing open, the ones used last first. VI: Các worktree không có gì đang mở, dùng gần đây nhất đứng trước.
-export const projectsOf = (view: HomeView) =>
+export const unopened = (view: HomeView) =>
    view.worktrees.filter(({ id, tabs }) => id !== DESK && !tabs.some((tab) => (tab.kind === 'terminal' ? tab.ptyId : tab.kind !== 'chat' || tab.chatId))).sort((one, other) => (other.at ?? 0) - (one.at ?? 0));
+
+// The projects with nothing open, each by the worktree in its own folder. A computer that has a desk for each worktree lists worktrees.
+// VI: Các dự án không có gì đang mở, mỗi dự án đại diện bằng worktree ở thư mục chính. Máy tính có bàn cho từng worktree thì liệt kê worktree.
+export function projectsOf(view: HomeView): OverviewWorktree[] {
+   if (!view.projects) return unopened(view);
+   const open = new Set(desksOf('', view).filter(({ cards }) => cards.length).map(({ id }) => id));
+   const usedAt = (id: string) => Math.max(0, ...view.worktrees.filter((tree) => repoOf(tree.id) === repoOf(id)).map(({ at = 0 }) => at));
+   return view.projects.flatMap(({ id }) => (open.has(id) ? [] : (view.worktrees.find((tree) => tree.id === id) ?? []))).sort((one, other) => usedAt(other.id) - usedAt(one.id));
+}
 
 // Where a session is open on the computer now, so it is shown there and not read as a past one. VI: Phiên đang mở ở đâu trên máy tính, để hiện tại đó chứ không đọc như phiên cũ.
 export function sessionRoute(hostId: string, { open, place }: PhoneSession): Tab | undefined {
@@ -589,7 +710,9 @@ export function sessionRoute(hostId: string, { open, place }: PhoneSession): Tab
 // VI: Tab đang mở trên máy tính mà một màn đang hiện. Chat không có id là chat đầu tiên của worktree.
 export function tabOf(route: Route, view?: HomeView): { tree: OverviewWorktree; tab: OverviewTab } | undefined {
    for (const tree of view?.worktrees ?? []) {
-      if ('worktreeId' in route && route.worktreeId !== tree.id) continue;
+      // A chat goes by its own id: it may have moved to another worktree since the screen was opened. VI: Chat được tìm theo id của nó: có thể nó đã
+      // VI: sang worktree khác kể từ khi mở màn này.
+      if ('worktreeId' in route && route.worktreeId !== tree.id && !(route.name === 'session' && route.tabId)) continue;
       const tab = tree.tabs.find(({ id, kind, chatId, ptyId, path, staged, commit }) => {
          switch (route.name) {
             case 'session':
@@ -676,10 +799,47 @@ export function filePlace(view?: HomeView, desks: Desk[] = []): { id: string; na
 
 // A path a terminal printed, as the computer takes it: relative to the worktree, whose folder is the end of its id.
 // VI: Đường dẫn terminal đã in, theo dạng máy tính nhận: tương đối với worktree, mà thư mục của nó là phần cuối của id.
+const rootOf = (worktreeId: string) => worktreeId.slice(worktreeId.indexOf('::') + 2).replaceAll('\\', '/').replace(/\/$/, '') + '/';
 export function underRoot(worktreeId: string, path: string) {
-   const root = worktreeId.slice(worktreeId.indexOf('::') + 2).replaceAll('\\', '/').replace(/\/$/, '') + '/';
+   const root = rootOf(worktreeId);
    const given = path.replaceAll('\\', '/');
    return given.toLowerCase().startsWith(root.toLowerCase()) ? given.slice(root.length) : path;
+}
+
+// The file and line that words such as `src/a.ts:42:7`, `a.ts:42-50` or `a.ts#L42` name; undefined for an address with a scheme (`mailto:`) and for
+// a place in the same page (`#top`). Whether the file may be read is for the computer to say.
+// VI: File và dòng mà những chữ như `src/a.ts:42:7`, `a.ts:42-50` hay `a.ts#L42` nêu; undefined với địa chỉ có scheme (`mailto:`) và với một chỗ
+// VI: trong cùng trang (`#top`). File có được đọc hay không là do máy tính trả lời.
+export function fileAt(worktreeId: string, link: string): { path: string; line?: number } | undefined {
+   if (/^#|^[a-z][\w+.-]+:(?!\d+(?:[:-]\d+)?$)/i.test(link)) return undefined;
+   const at = /(?::(\d+)(?:[:-]\d+)?|#L(\d+).*)$/.exec(link);
+   const path = (at ? link.slice(0, at.index) : link).replaceAll('%20', ' ');
+   return { path: underRoot(worktreeId, path), line: Number(at?.[1] ?? at?.[2]) || undefined };
+}
+
+// Words an agent wrote, cut where an address or a path starts and ends, by the rule of the terminal. Prose holds more that looks like a path, so
+// one counts only when it is not part of a longer word (`~/a/b.ts`, `application/vnd.ms-excel`) or a range of Git (`main...HEAD`). A path under the
+// worktree's own folder is known by that folder, which may have spaces. Without a worktree only addresses are cut out.
+// VI: Chữ do agent viết, cắt tại chỗ một địa chỉ hay đường dẫn bắt đầu và kết thúc, theo quy tắc của terminal. Văn xuôi có nhiều chữ trông giống
+// VI: đường dẫn hơn, nên chỉ tính khi nó không phải một phần của từ dài hơn (`~/a/b.ts`, `application/vnd.ms-excel`) hay một khoảng của Git
+// VI: (`main...HEAD`). Đường dẫn trong thư mục của chính worktree được nhận ra nhờ thư mục đó, vốn có thể có dấu cách. Không có worktree thì chỉ
+// VI: cắt ra các địa chỉ.
+export function linkPieces(words: string, worktreeId?: string): { text: string; isLink: boolean }[] {
+   // A word this long is data, such as base64, and the search takes the square of its length. VI: Từ dài đến mức này là dữ liệu, như base64, và thời gian tìm tăng theo bình phương độ dài.
+   if (/\S{2000}/.test(words)) return [{ text: words, isLink: false }];
+   const root = worktreeId && rootOf(worktreeId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('/', '[\\\\/]');
+   const pieces: { text: string; isLink: boolean }[] = [];
+   let from = 0;
+   for (const { 0: text, index } of words.matchAll(new RegExp(root ? `${root}${FOLDER}*${NAME}|${TERM_LINK.source}` : WEB, 'gi'))) {
+      const end = index + text.length;
+      const isPart = /[\w\u00c0-\u1ef9~:/\\)\]}$%#]/.test(words.charAt(index - 1)) || /[\w\u00c0-\u1ef9/\\-]/.test(words.charAt(end)) || /[^/\\]\.\./.test(text);
+      if (isPart && !/^https?:/i.test(text)) continue;
+      if (index > from) pieces.push({ text: words.slice(from, index), isLink: false });
+      pieces.push({ text, isLink: true });
+      from = end;
+   }
+   if (from < words.length) pieces.push({ text: words.slice(from), isLink: false });
+   return pieces;
 }
 
 // The lines of a file tree: each folder that is open is followed by what it holds. `held` has the folders the computer sent, or
@@ -706,25 +866,35 @@ export function treeLines(held: Record<string, PhoneFolder | string | undefined>
 // VI: mới mở, thì lấy theo những gì route của nó biết.
 export function routeName(route: Route, view?: HomeView): { title: string; place: string } {
    const open = tabOf(route, view);
+   // Numbered among the tabs of its desk, as its row is. VI: Được đánh số trong các tab của bàn chứa nó, như dòng của nó.
+   const nameOf = ({ tree, tab }: NonNullable<typeof open>) => {
+      const desk = view && heldBy(view).find(({ tabs }) => tabs.some(([, one]) => one === tab));
+      return tabName(desk ? { tabs: desk.tabs.map(([, one]) => one) } : tree, tab);
+   };
    const placeOf = (id: string) => {
       const tree = view?.worktrees.find((one) => one.id === id);
-      return tree ? placeName(tree) : '';
+      return tree ? whereWords(whereAt(view, id), placeName(tree)) : '';
    };
    switch (route.name) {
       case 'home':
          return { title: 'Flowie AI', place: '' };
+      case 'project':
+      case 'new': {
+         const name = (route.desk === DESK ? undefined : view?.projects?.find(({ id }) => id === route.desk)?.name) ?? t('Shared desk');
+         return route.name === 'project' ? { title: name, place: '' } : { title: t('New chat'), place: name };
+      }
       case 'session': {
          const loose = runningOf(route.hostId, view).find(({ chatId }) => chatId === route.tabId);
-         return { title: (open && tabName(open.tree, open.tab)) || loose?.title || t('Chat'), place: placeOf(route.worktreeId) || loose?.place || '' };
+         return { title: (open && nameOf(open)) || loose?.title || t('Chat'), place: placeOf(open?.tree.id ?? route.worktreeId) || loose?.place || '' };
       }
       case 'terminal':
-         return { title: open ? tabName(open.tree, open.tab) : t('Terminal'), place: open ? placeName(open.tree) : route.title };
+         return { title: open ? nameOf(open) : t('Terminal'), place: open ? placeOf(open.tree.id) : route.title };
       case 'sessions':
          return { title: t('Sessions'), place: t('In Flowie and outside it, on this computer') };
       case 'read':
          return { title: route.session.title, place: '' };
       case 'tile':
-         return { title: open ? tabName(open.tree, open.tab) : t('Tab'), place: placeOf(route.worktreeId) };
+         return { title: open ? nameOf(open) : t('Tab'), place: placeOf(route.worktreeId) };
       case 'file':
          return { title: base(route.path), place: placeOf(route.worktreeId) };
       case 'changes':
@@ -742,7 +912,7 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
       case 'commit':
          return { title: t('Commit'), place: route.hash.slice(0, 9) };
       case 'diff':
-         return { title: base(route.file.path), place: open ? placeName(open.tree) : '' };
+         return { title: base(route.file.path), place: open ? placeOf(open.tree.id) : '' };
       case 'usage':
          return { title: t('Usage'), place: '' };
       case 'flow':
@@ -768,13 +938,14 @@ export function spentWords({ tokens, priced, costUsd }: Spent) {
    return [t('This chat used {0} tokens', short), priced ? t('about ${0}', costUsd.toFixed(2)) : ''].filter(Boolean).join(' · ');
 }
 
-// One worktree stands for its project where a whole project is chosen: the desk on the computer's screen, else the first listed. The computer
-// has the repository's id before `::`. VI: Khi chọn cả một dự án thì một worktree đại diện cho nó: bàn đang hiện trên máy tính, không thì cái được liệt
-// VI: kê đầu tiên. Id của repository là phần đứng trước `::`.
-export function onePerProject(view?: Pick<HomeView, 'worktrees' | 'desks'>): OverviewWorktree[] {
-   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK).sort((one, other) => Number(other.id === view?.desks?.shown) - Number(one.id === view?.desks?.shown));
-   const repoOf = ({ id }: OverviewWorktree) => id.split('::')[0];
-   return trees.filter((tree, index) => trees.findIndex((one) => repoOf(one) === repoOf(tree)) === index);
+// One worktree stands for its project where a whole project is chosen: the desk on the computer's screen, else the one in the repository's own
+// folder where the computer tells it, else the first listed. VI: Khi chọn cả một dự án thì một worktree đại diện cho nó: bàn đang hiện trên máy tính,
+// VI: không thì worktree ở chính thư mục của repository khi máy tính cho biết, không nữa thì cái được liệt kê đầu tiên.
+export function onePerProject(view?: Pick<HomeView, 'worktrees' | 'desks' | 'projects'>): OverviewWorktree[] {
+   const mains = new Set(view?.projects?.flatMap(({ repos }) => repos.map(({ main }) => main)));
+   const rank = ({ id }: OverviewWorktree) => (id === view?.desks?.shown ? 0 : mains.has(id) ? 1 : 2);
+   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK).sort((one, other) => rank(one) - rank(other));
+   return trees.filter((tree, index) => trees.findIndex((one) => repoOf(one.id) === repoOf(tree.id)) === index);
 }
 
 // The tasks a search and "Mine" leave, in their columns. VI: Các task còn lại sau khi tìm và lọc "Của tôi", vẫn theo cột.
@@ -787,16 +958,29 @@ export const taskColumns = (columns: PhoneTaskColumn[], words: string, mine: boo
 const GIVEN = /^(?:Do task|Thực hiện task) ([A-Z][A-Z0-9]{1,9}-\d{1,6})$/m;
 export const taskIn = (text: string) => GIVEN.exec(text)?.[1];
 export const taskDraft = (id: string, text = '') => [t('Do task {0}', id), text.replace(GIVEN, '').trim()].filter(Boolean).join('\n');
+// What a chat's own branch is named by: its task, and the first line that says something else. VI: Nhánh riêng của chat được đặt tên theo: task của nó, và
+// VI: dòng đầu tiên nói điều khác.
+export const chatName = (text: string) => {
+   const given = taskIn(text);
+   const line = text.split('\n').map((one) => one.trim()).find((one) => one && !(given && taskIn(one) === given));
+   return [given, line].filter(Boolean).join(' ').slice(0, 60);
+};
 // A branch named after its task, as the computer reads it back. VI: Nhánh đặt tên theo task, để máy tính đọc ngược lại được.
-export const taskBranch = (id: string, title: string) => [id.toLowerCase(), ...folded(title).split(/[^a-z0-9]+/).filter(Boolean).slice(0, 5)].join('-').slice(0, 60);
+export const taskBranch = (id: string, title: string) => [id.toLowerCase(), wordsBranch(title)].filter(Boolean).join('-').slice(0, 60);
+export const wordsBranch = (words: string) => folded(words).split(/[^a-z0-9]+/).filter(Boolean).slice(0, 5).join('-').slice(0, 60);
+// What Git takes for the name of a branch; the computer looks again. VI: Tên nhánh mà Git chấp nhận; máy tính kiểm tra lại.
+export const isBranchName = (name: string) => !!name && !/[\s~^:?*\\[]|\.\.|^[-/.]|[/.]$|\.lock$|@\{/.test(name);
+
+// The line in a chat where it went on in another worktree (DTD-2403). VI: Dòng trong chat ở chỗ nó sang làm tiếp ở worktree khác (DTD-2403).
+export const movedWords = (text: string, { keep, count, back }: { keep: string; count: number; back?: boolean }) =>
+   [text, back ? t('taken back') : count && keep === 'take' ? t('brought {0}', many(count, 'file')) : count && keep === 'commit' ? t('committed {0}', many(count, 'file')) : ''].filter(Boolean).join(' · ');
 
 // What the search box can do besides finding (DTD-2172). `words` also find it, in both languages. A commit, a push and a merge lead to
 // their screen, which asks first. VI: Những việc ô tìm làm được ngoài việc tìm (DTD-2172). `words` cũng giúp tìm ra nó, bằng cả hai ngôn
 // VI: ngữ. Commit, push và merge chỉ dẫn tới màn của chúng, nơi luôn hỏi trước.
 export type Command = { key: string; label: string; about?: string; words: string; go: Route | 'new' | 'tree' };
 export function commandsFor(query: string, hostId: string, view?: HomeView): Command[] {
-   const trees = view ? [...view.worktrees.filter(({ id }) => id !== DESK), ...projectsOf(view)] : [];
-   const places = trees.filter(({ id }, index) => trees.findIndex((one) => one.id === id) === index);
+   const places = view ? view.worktrees.filter(({ id }) => id !== DESK) : [];
    const all: Command[] = [
       { key: 'new', label: t('Open an agent or a terminal'), words: 'new open agent chat terminal mở mới', go: 'new' },
       ...(view?.git && places.length ? [{ key: 'tree', label: t('New worktree'), words: 'new worktree branch tạo mở nhánh mới', go: 'tree' as const }] : []),

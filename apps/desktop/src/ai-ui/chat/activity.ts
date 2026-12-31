@@ -1,9 +1,9 @@
 // What an agent is doing and has done, in few words: consecutive steps fold into "Ran 4
 // commands · 1 failed" ("Running 2 commands" while one runs), worker updates into "3 updates", and the
-// step running now, with how long, becomes the line the sidebar, the "N running" list and Activity show.
+// step running now, with how long, becomes the line the sidebar, the "N workers running" list and Activity show.
 // VI: Agent đang làm gì và đã làm gì, nói ngắn gọn: các bước liên tiếp gộp thành "Ran 4 commands ·
 // VI: 1 failed" ("Running 2 commands" khi còn lệnh đang chạy), cập nhật của worker gộp thành "3 updates", và bước đang chạy
-// VI: cùng thời gian của nó thành dòng mà sidebar, danh sách "N running" và Activity hiện.
+// VI: cùng thời gian của nó thành dòng mà sidebar, danh sách "N workers running" và Activity hiện.
 import { browserStep } from '../../ai/local-page';
 import type { ChatRecord } from '../../ai/types';
 
@@ -43,7 +43,8 @@ const isStep = (record: ChatRecord) => topLevel(record) && ((record.kind === 'to
 // what it was asked to do; only workers' updates and notes fold together.
 // VI: Worker vừa mở giữ thẻ riêng, kèm trạng thái trực tiếp, và task giao cho worker luôn hiện như việc nó được giao; chỉ
 // VI: cập nhật của worker và ghi chú được gộp lại với nhau.
-const isUpdate = (record: ChatRecord) => (record.kind === 'orchestration' && record.event === 'update') || record.kind === 'note';
+// Where the chat went to work is never folded: what follows it is about other files. VI: Lần chat chuyển nơi làm việc thì không gộp: phần sau đó nói về những file khác.
+const isUpdate = (record: ChatRecord) => (record.kind === 'orchestration' && record.event === 'update') || (record.kind === 'note' && record.event !== 'moved');
 
 // Records grouped as a turn shows them: runs of two or more tool steps, and of two or more updates.
 // VI: Bản ghi gom theo cách một lượt hiện chúng: chuỗi từ hai bước tool trở lên, và từ hai cập nhật trở lên.
@@ -98,8 +99,8 @@ export function stepsSummary(records: ChatRecord[]) {
    };
 }
 
-// The step running now in a chat, for the sidebar and "N running": what, and since when.
-// VI: Bước đang chạy trong một chat, cho sidebar và "N running": làm gì, từ lúc nào.
+// The step running now in a chat, for the sidebar and "N workers running": what, and since when.
+// VI: Bước đang chạy trong một chat, cho sidebar và "N workers running": làm gì, từ lúc nào.
 export function runningStep(records: ChatRecord[]): Tool | undefined {
    for (let at = records.length - 1; at >= 0; at -= 1) {
       const record = records[at];

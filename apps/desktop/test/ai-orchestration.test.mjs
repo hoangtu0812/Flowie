@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { deskLine, goToDesk, newWorktree, pressTile, showTab, tabRows, until } from './wait.mjs';
+import { branchMenu, openBranches, goToDesk, newWorktree, pressTile, showTab, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -271,7 +271,7 @@ async function showLead(words) {
    });
 }
 
-test('a worker waiting for approval opens from "1 running", and worker stop ends it', async () => {
+test('a worker waiting for approval opens from "1 worker running", and worker stop ends it', async () => {
    await goToDesk(pane, 'Lead');
    await send('start a held worker');
    // Its tab comes up in this worktree once its chat opens, which can be after the coordinator says it started.
@@ -279,7 +279,7 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    await tabRows(pane, 'agent-session', 'held-part').waitFor();
    await showLead('Held held-part started.');
    const running = coordinator().locator('[data-running-workers]');
-   await running.getByRole('button', { name: '1 running' }).click();
+   await running.getByRole('button', { name: '1 worker running' }).click();
    await running.getByRole('button', { name: /held-part/ }).click();
    // The worker's chat is on screen with the request it waits on. VI: Chat của worker hiện lên cùng yêu cầu nó đang chờ.
    await pane.locator('[data-chat]:visible [data-approval]').waitFor();
@@ -300,6 +300,30 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    await until('held worker ended', async () => (await held()).status === 'ended');
    await pane.locator('[data-approval]').waitFor({ state: 'detached' });
    await pane.locator('[data-running-workers]').waitFor({ state: 'detached' });
+});
+
+test('a Codex worker that may edit files still waits for the person, who sees it under Needs you', async () => {
+   await coordinator().getByRole('button', { name: /Ask for approval/ }).click();
+   await pane.getByRole('button', { name: /Accept edits/ }).last().click();
+   await send('start a held worker named codex-part with codex');
+   await showLead('Held codex-part started.');
+   // The list holds still under the pointer. VI: Danh sách đứng yên khi con trỏ ở trên.
+   await coordinator().hover();
+   const needs = pane.locator('[data-needs]', { hasText: 'codex-part' });
+   await needs.waitFor();
+   const { worktreeId } = (await saved()).workers.find(({ name }) => name === 'codex-part');
+   const notes = join(worktreeId.slice(worktreeId.indexOf('::') + 2), 'notes.md');
+   assert.equal(existsSync(notes), false);
+   await needs.click();
+   await pane.locator('[data-chat]:visible [data-approval]').getByRole('button', { name: 'Deny', exact: true }).click();
+   await pane.locator('[data-chat]:visible').getByText('Not edited.').waitFor();
+   assert.equal(existsSync(notes), false);
+   await showLead('Held codex-part started.');
+   await send('stop the worker codex-part');
+   await until('the Codex worker ended', async () => (await saved()).workers.find(({ name }) => name === 'codex-part').status === 'ended');
+   await coordinator().getByRole('button', { name: 'Accept edits' }).click();
+   await pane.getByRole('button', { name: /Ask for approval/ }).last().click();
+   await coordinator().getByRole('button', { name: /Ask for approval/ }).waitFor();
 });
 
 test("a worker's request nobody answers reaches the coordinator, which approves it only once the person allows that", async () => {
@@ -361,7 +385,7 @@ test('removing the worktree of a worker waiting for approval ends it, and no row
    await send('start a held worker in a child');
    await showLead('Held held-child started.');
    const running = coordinator().locator('[data-running-workers]');
-   await running.getByRole('button', { name: '1 running' }).waitFor();
+   await running.getByRole('button', { name: '1 worker running' }).waitFor();
    const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-child'));
    // Someone else cannot remove it: nothing is stopped and the worker stays open.
    // VI: Người khác không xoá được: không gì bị dừng và worker vẫn mở.
@@ -369,7 +393,7 @@ test('removing the worktree of a worker waiting for approval ends it, and no row
    assert.throws(() => cli('worktree', 'rm', worktreeId), /cannot tell which chat or terminal/);
    assert.ok(existsSync(worktreeId.slice(worktreeId.indexOf('::') + 2)));
    assert.equal((await held()).status, 'running');
-   await running.getByRole('button', { name: '1 running' }).waitFor();
+   await running.getByRole('button', { name: '1 worker running' }).waitFor();
    await send('remove the worktree of held-child');
    await until('held child destroyed', async () => (await held()).status === 'destroyed');
    await running.waitFor({ state: 'detached' });
@@ -485,9 +509,8 @@ test('a worker waiting on background tests is still woken after the app closes',
 });
 
 test('deleting the parent offers to delete its children too', async () => {
-   const lead = deskLine(pane, 'Lead');
-   await lead.hover();
-   await lead.getByRole('button', { name: 'Worktree actions' }).click();
+   await openBranches(pane, 'acme-web');
+   await branchMenu(pane, 'Lead');
    await pane.getByRole('button', { name: 'Delete worktree…' }).click();
    await pane.getByRole('button', { name: 'Delete this and 2 child worktree(s)' }).click();
    await until(
