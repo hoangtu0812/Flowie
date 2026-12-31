@@ -161,6 +161,7 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                </span>
             </div>
             <CommandsChoice value={room.commands} busy={busy} onChoose={(choice) => run(api.pm.commands(desk, choice))} />
+            <p className="m-0 text-[13px] text-muted-foreground">{say({ vi: 'Chuyển sang hỏi có tác dụng ngay. Chuyển sang tự chạy dùng từ việc sau.', en: 'Asking takes effect at once. Running by themselves is used from the next job on.' })}</p>
             <div className="my-2 h-px shrink-0 bg-border" />
             {rows.map((role) => {
                const lead = role.kind === 'in';
@@ -186,7 +187,7 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                            {role.agent && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">Agent</span><select disabled={busy} value={role.agent} onChange={({ target }) => (lead ? run(opened(desk).then(() => api.pm.choose(desk, target.value as AgentId))) : set({ agent: target.value as AgentId, model: undefined }))} className={SELECT}>{choices(role.agent, agents.map(({ id }) => id).filter((id) => !lead || id === 'claude' || id === 'codex'))}</select></label>}
                            {!lead && <label className="grid gap-[3px]"><span className="text-xs text-muted-foreground">{say({ vi: 'Quyền', en: 'Access' })}</span><select disabled={busy} value={role.access} onChange={({ target }) => set({ access: target.value as StepAccess })} className={SELECT}>{(Object.keys(ACCESS_WORDS) as StepAccess[]).map((one) => <option key={one} value={one} className="bg-popover">{say(ACCESS_WORDS[one][0])}</option>)}</select></label>}
                            {'asks' in role && role.asks && <p className="m-0 text-agent-question">{say({ vi: 'Agent này vẫn hỏi trước từng lệnh: nó không có mức quyền nào vừa tự chạy vừa bị giới hạn.', en: 'This agent still asks before each command: it has no access that both runs alone and stays limited.' })}</p>}
-                           <p className="m-0 text-muted-foreground">{lead ? say({ vi: 'PM chỉ đọc code. Nó không sửa file và không duyệt thay bạn.', en: 'The PM only reads code. It changes no files and approves nothing for you.' }) : role.kind === 'dep' ? say({ vi: 'Dù chọn gì, gộp và deploy vẫn chờ bạn bấm.', en: 'Whatever you choose, merge and deploy still wait for your press.' }) : say({ vi: 'Dùng từ việc sau, việc đang chạy giữ như cũ.', en: 'Used from the next job on; running ones stay as they are.' })}</p>
+                           <p className="m-0 text-muted-foreground">{lead ? say({ vi: 'PM chỉ đọc code. Nó không sửa file và không duyệt thay bạn.', en: 'The PM only reads code. It changes no files and approves nothing for you.' }) : role.kind === 'dep' ? say({ vi: 'Dù chọn gì, gộp và deploy vẫn chờ bạn bấm.', en: 'Whatever you choose, merge and deploy still wait for your press.' }) : say({ vi: 'Hạ quyền có tác dụng ngay. Tăng quyền, đổi agent hay model dùng từ việc sau.', en: 'Lower access takes effect at once. Higher access, another agent or model are used from the next job on.' })}</p>
                         </div>
                      )}
                   </div>

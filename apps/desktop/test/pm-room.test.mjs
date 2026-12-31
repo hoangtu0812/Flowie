@@ -347,6 +347,7 @@ test('the team: how many jobs at once, and the access of a bot', async () => {
    const [, role, set] = await told('pm.team');
    assert.equal(role, 'code');
    assert.equal(set.access, 'ask');
+   await side().locator('[data-pm-role="code"]').getByText('Lower access takes effect at once.').waitFor();
    await side().locator('[data-pm-commands]').getByRole('button', { name: /^Run them alone/ }).click();
    assert.deepEqual(await told('pm.commands'), [work.worktreeId, 'alone']);
    await side().locator('[data-pm-role="@lead"]').getByRole('button').first().click();
