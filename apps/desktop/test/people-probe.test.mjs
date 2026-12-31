@@ -31,7 +31,7 @@ let work, base;
 before(async () => {
    await new Promise((done) => web.listen(0, '127.0.0.1', done));
    base = `http://127.0.0.1:${web.address().port}/f`;
-   work = await openWorkspaceApp({});
+   work = await openWorkspaceApp({ make: async (_repository, git) => void git('commit', '-q', '--allow-empty', '-m', 'first') });
 });
 after(async () => {
    await work?.end();
