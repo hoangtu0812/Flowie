@@ -315,7 +315,8 @@ export class Daemon {
    // VI: chờ lời gọi kế tiếp, để daemon không sống nổi không bị mở lại mãi.
    private linkAgain(postponed = false) {
       if (this.stopped || this.linking) return;
-      const wait = this.triedAt + AGAIN - Date.now();
+      // The timer below has done its waiting: it can fire a millisecond early, and the clock can be set back meanwhile. VI: Bộ hẹn giờ bên dưới đã chờ đủ: nó có thể nổ sớm một mili giây, và đồng hồ có thể bị chỉnh lùi trong lúc đó.
+      const wait = postponed ? 0 : this.triedAt + AGAIN - Date.now();
       if (wait > 0) {
          const more = !this.postponed;
          this.postponed = true;
