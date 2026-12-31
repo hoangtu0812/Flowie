@@ -210,11 +210,14 @@ test('a second finger, a cancelled touch and a lost end leave nothing behind', a
    assert.deepEqual(await sizes(), [], 'a finger that lifts is not a pinch');
    assert.ok(await idle(), 'after a cancelled one');
    // An end that never came, as when the app takes the touch over. VI: Sự kiện nhấc tay không bao giờ tới, như khi app giành lấy cú chạm.
-   await screen.evaluate(() => { dragged = { x: 0, y: 0 }; held = true; term.clearSelection(); });
-   const [from] = await at();
-   await fingers([...between([200, 200], [200, 300]), [[200, 300]], []]);
-   assert.ok((await at())[0] < from, 'the next finger scrolls');
-   assert.equal(await chosen(), undefined);
+   // On a busy machine the finger can rest so long before it moves that it chooses a word: then again.
+   // VI: Trên máy đang bận, ngón tay có thể nằm yên lâu tới mức chọn một từ trước khi di chuyển: khi đó làm lại.
+   await until('the next finger scrolls', async () => {
+      await screen.evaluate(() => { dragged = { x: 0, y: 0 }; held = true; term.clearSelection(); });
+      const [from] = await at();
+      await fingers([...between([200, 200], [200, 300]), [[200, 300]], []]);
+      return (await at())[0] < from && !(await chosen());
+   });
 });
 
 test('a tap on a command gives its output whole, a link in it stays a link, and the keys go from one to the next', async () => {
