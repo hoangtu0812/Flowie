@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie Desktop keeps, for each paired phone, which web pages of this computer (localhost) it may see. The person allows one port at a time on the phone; the Mobile page lists them, takes each back, and has a switch for all. A port is forgotten when it is taken back, the phone is removed, phones or the switch are turned off, or Desktop's background part starts again. Flowie's own ports are always refused, and agents cannot allow one. The phone app cannot open these pages yet, so nothing changes for people until it can. (DTD-2415, #796)
+  VI: Flowie Desktop giữ, cho từng điện thoại đã ghép, danh sách trang web của máy này (localhost) mà điện thoại được xem. Người dùng cho phép từng cổng một trên điện thoại; trang Mobile liệt kê các cổng, tắt được từng cổng, và có một công tắc chung. Cổng bị xoá khi tắt nó, gỡ điện thoại, tắt kết nối điện thoại hay tắt công tắc, hoặc khi phần chạy nền của Desktop khởi động lại. Cổng của chính Flowie luôn bị từ chối, và agent không cho phép được cổng nào. App điện thoại chưa mở được các trang này, nên người dùng chưa thấy khác gì.
+
 ### Changed
 
 - Releases of Flowie Desktop wait less for GitHub's macOS machines: one full run per release, on the commit that is released, and pull requests that touch nothing particular to macOS are tested on Windows with `windows_only`. A version is still published only after the full tests and the installers passed on both systems. Nothing in the app or on the server changes. (#797)

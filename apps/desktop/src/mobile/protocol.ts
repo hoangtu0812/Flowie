@@ -337,6 +337,13 @@ export type PhoneRunLog = { lines: string[]; cut: boolean };
 export type PhoneProcess = { pid: number; startedAt: string; name: string; file?: string; in?: number; what?: 'agent' | 'shell'; own?: boolean; cpu: number; memory: number; forMs: number; worktreeId?: string; chatId?: string; ptyId?: string; agent?: string };
 export type PhoneProcesses = { rows: PhoneProcess[]; totalMemory: number; mayStop: boolean };
 
+// The web pages of this computer (DTD-2415). `mobile.pages`, `mobile.allowPage(port)` and `mobile.forbidPage(port)` answer the ports this phone may
+// see; `may` is false while the computer lets no phone see any. The person allows each port on the phone, and it holds until it is taken back or the
+// computer's background part starts again. VI: Các trang web của máy tính (DTD-2415). `mobile.pages`, `mobile.allowPage(cổng)` và
+// VI: `mobile.forbidPage(cổng)` trả về các cổng điện thoại này được xem; `may` là false khi máy tính không cho điện thoại nào xem. Người dùng cho phép
+// VI: từng cổng trên điện thoại, và quyền giữ tới khi bị tắt hoặc phần chạy nền của máy tính khởi động lại.
+export type PhonePages = { may: boolean; ports: number[] };
+
 // The commits of the branch a worktree is on, and one of them with its files (phone.ts); `refs` are the branches and tags on it.
 // `hidden` counts the files left out because they may hold secrets.
 // VI: Các commit của nhánh mà worktree đang mở, và một commit kèm các file (phone.ts); `refs` là nhánh và tag nằm trên commit.

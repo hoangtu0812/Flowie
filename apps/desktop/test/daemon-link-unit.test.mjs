@@ -49,7 +49,7 @@ before(async () => {
    const electron = join(folder, 'electron.cjs');
    writeFileSync(
       electron,
-      `exports.app = { getPath: () => globalThis.profile, getVersion: () => '1.0.0', getAppPath: () => ${JSON.stringify(FAKE)}, isPackaged: false };
+      `exports.app = { getPath: () => globalThis.profile, getVersion: () => '1.0.0', getAppPath: () => ${JSON.stringify(FAKE)}, isPackaged: false, commandLine: { hasSwitch: () => false } };
        exports.safeStorage = globalThis.keychain;`
    );
    const bundle = async (entry) => {

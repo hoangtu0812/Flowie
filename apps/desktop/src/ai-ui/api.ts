@@ -254,6 +254,8 @@ export const api = {
       allowPush: (on: boolean) => call<MobileStatus>('mobile:allow-push', on),
       allowDeploy: (on: boolean) => call<MobileStatus>('mobile:allow-deploy', on),
       allowStop: (on: boolean) => call<MobileStatus>('mobile:allow-stop', on),
+      allowPages: (on: boolean) => call<MobileStatus>('mobile:allow-pages', on),
+      forbidPage: (deviceId: string, port: number) => call<MobileStatus>('mobile:forbid-page', deviceId, port),
    },
    usage: {
       get: () => call<ProviderUsage[]>('usage:get'),
