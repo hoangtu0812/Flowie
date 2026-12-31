@@ -19,7 +19,7 @@ const { commandReads, onlyReads, refused, runReading } = require('../dist/ai/rea
 const { PM_COMMANDS } = require('../dist/ai/flow-plan.js');
 const { isOneOf, textOf } = require('../dist/ai/attachments.js');
 const REFUSED = refused();
-const { holdTo } = require('../dist/ai/chat-claude.js');
+const { beforeTools, holdTo } = require('../dist/ai/chat-claude.js');
 const { CodexEngine } = require('../dist/ai/chat-codex.js');
 const { OpenCodeEngine } = require('../dist/ai/chat-opencode.js');
 const { AntigravityEngine } = require('../dist/ai/chat-antigravity.js');
@@ -233,4 +233,17 @@ test('Claude Code: its hook answers for every tool, and a rule that breaks refus
    assert.deepEqual(await ask(rules(), 'Write', { file_path: 'x', content: '' }), { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: REFUSED });
    assert.equal((await ask({ allow: () => { throw new Error('x'); } }, 'Read', {})).permissionDecision, 'deny');
    assert.equal((await ask({}, 'Read', {})).permissionDecision, 'deny');
+});
+
+test('a job’s step that may only read keeps both rules before each tool, and one that may write keeps the one about merging', async () => {
+   const barred = (tool, { command }) => tool === 'Bash' && command.startsWith('gh pr merge');
+   const said = async (given, tool_name, tool_input) =>
+      (await Promise.all(beforeTools(given).map((hook) => hook({ hook_event_name: 'PreToolUse', tool_name, tool_input }, 't1', {})))).map(({ hookSpecificOutput: out }) => out?.permissionDecision);
+   const reads = { readOnly: true, barred, allow: (tool) => tool === 'Read' || 'never' };
+   assert.deepEqual(await said(reads, 'Read', { file_path: 'x' }), ['allow', undefined]);
+   assert.deepEqual(await said(reads, 'Write', { file_path: 'x' }), ['deny', undefined]);
+   assert.deepEqual(await said({ ...reads, allow: () => true }, 'Bash', { command: 'gh pr merge 7' }), ['allow', 'deny'], 'a refusal wins in Claude Code');
+   assert.deepEqual(await said({ barred }, 'Bash', { command: 'gh pr merge 7' }), ['deny']);
+   assert.deepEqual(await said({ barred }, 'Bash', { command: 'npm test' }), [undefined]);
+   assert.deepEqual(await said({}, 'Bash', { command: 'gh pr merge 7' }), []);
 });

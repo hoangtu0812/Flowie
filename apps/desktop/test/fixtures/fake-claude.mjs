@@ -559,6 +559,18 @@ async function turn(prompt) {
          tell('flow', 'answer', 'g2', '--yes');
       }
       await say('Led on.');
+   } else if (/It is port 8080/.test(prompt) || /carry on from there\.[\s\S]*Ask which port first/.test(prompt)) {
+      // That step with its answer (DTD-2427), also told to go on after a stop. It waits while the test holds it, and leaves its file for Flowie to commit.
+      // VI: Bước đó khi đã có câu trả lời (DTD-2427), kể cả khi được bảo làm tiếp sau lần dừng. Nó chờ khi test đang giữ, và để file lại cho Flowie commit.
+      while (!interrupted && existsSync(process.env.FAKE_FLOW_HOLD ?? '')) await wait(100);
+      if (!interrupted) {
+         writeFileSync('port.md', '8080\n');
+         flowie('worker', 'done', '--summary', 'It listens on 8080');
+         await say('The port is set.');
+      }
+   } else if (/You do the step "[\s\S]*Ask which port first/.test(prompt)) {
+      flowie('send', '--to', 'coordinator', '--type', 'question', '--text', 'Which port should it use?');
+      await say('Asked.');
    } else if (/You do the step "/.test(prompt)) {
       const [, step] = /You do the step "([^"]+)"/.exec(prompt);
       // The worker of a step. It waits while the test holds it; a name written in that file lets its step go on. VI: Worker của một bước. Nó chờ khi test đang giữ; tên ghi trong file đó cho bước ấy đi tiếp.
