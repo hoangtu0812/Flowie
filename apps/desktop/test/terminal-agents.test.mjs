@@ -20,7 +20,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp, stopApp, stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { bellCount, callDaemon, goToDesk, newWorktree, openMenu, scrollUntil, tabRows, until } from './wait.mjs';
+import { bellCount, callDaemon, newWorktree, openMenu, scrollUntil, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -194,7 +194,8 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
    stopDaemon(profile);
    // Its daemon waits one millisecond for a terminal to end, so most are late. VI: Daemon này chỉ chờ một mili giây cho terminal dừng, nên phần lớn terminal đều trễ.
    await launch({ FLOWIE_TERMINAL_STOP_MS: '1' });
-   await goToDesk(pane, 'Hooks');
+   // The tab of the agent is the one opened last. VI: Tab của agent là tab mở sau cùng.
+   await tabRows(pane, 'terminal').last().locator('[data-row-open]').click();
    await scrollUntil('the restored screen', pane, /Wrote notes\.md[\s\S]*Restored from/, -100);
    await scrollUntil('the resumed session', pane, new RegExp(`resumed session ${sessionId}`), 100);
    await until('the hook again', async () => (await statusOf())?.sessionId === sessionId);

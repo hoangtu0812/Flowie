@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, newWorktree, painted, readJson, tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, newWorktree, painted, projectMenu, readJson, tabRows, until } from './wait.mjs';
 
 const LEAD = '50000000-0000-4000-8000-000000002275';
 let work, bin, say;
@@ -34,8 +34,7 @@ const layout = async (name) => {
    await pane().keyboard.press('Enter');
 };
 const settings = async () => {
-   await pane().getByText('Checkout', { exact: true }).first().hover();
-   await pane().getByRole('button', { name: 'Project actions' }).first().click();
+   await projectMenu(pane(), 'Checkout');
    await pane().getByText('Set up new worktrees…').click();
    await dialog().waitFor();
 };
@@ -157,13 +156,15 @@ test('a worker waits, its coordinator hears of a failure, and it starts by itsel
 });
 
 test('quitting stops the command; opened again, the worktree says so and the waiting agent still has its request', async () => {
+   // The project's desk may still tell of other branches. VI: Bàn của dự án có thể vẫn đang báo về các nhánh khác.
+   const bar = () => pane().locator('[data-prepare]:visible', { hasText: 'Count-the-stock' });
    tell('');
    await create('Count the stock');
    await bar().getByText('Setting up the worktree').waitFor();
    await until('it is saved', () => made('Count-the-stock'));
    await work.reopen();
    pane().setDefaultTimeout(20_000);
-   await until('its desk', async () => (await bar().count()) || void (await goToDesk(pane(), 'Count-the-stock').catch(() => {})));
+   await until('its desk', async () => (await bar().count()) || void (await goToDesk(pane(), 'Checkout').catch(() => {})));
    await bar().getByText('The setup command was stopped').waitFor();
    assert.equal(await bar().getByRole('button', { name: 'Close' }).count(), 0, 'closing would lose the request');
    await press(bar(), 'Open Claude now');

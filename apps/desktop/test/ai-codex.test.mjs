@@ -64,8 +64,9 @@ async function quit() {
    await ended;
 }
 
-const chat = () => pane.locator('[data-chat]:visible').first();
-const input = () => pane.locator('[data-chat]:visible [data-chat-input]').first();
+// The chat in front: those of every branch of a project share one desk. VI: Chat ở trước: chat của mọi nhánh trong một dự án dùng chung một bàn.
+const chat = () => pane.locator('[data-tile][data-front]:visible [data-chat]');
+const input = () => chat().locator('[data-chat-input]');
 async function send(text) {
    await input().fill(text);
    await input().press('Enter');
@@ -155,7 +156,8 @@ test('Create worktree with Codex opens a chat that streams the answer from a new
    const log = await readFile(join(home, 'codex.log'), 'utf8');
    assert.match(log, /"clientInfo":\{"name":"flowie_desktop"/);
    assert.match(log, /"experimentalApi":true/);
-   assert.match(log, /"method":"thread\/start".*"sandbox":"read-only"/);
+   assert.match(log, /"method":"thread\/start".*"approvalsReviewer":"user".*"sandbox":"read-only"/);
+   assert.match(log, /"method":"turn\/start".*"approvalsReviewer":"user"/);
    // The daemon's journal names the running app-server, so a daemon after a crash can report it. On a busy computer each
    // may come late: it is asked for again until the system answers (process-tree.ts).
    // VI: Journal của daemon ghi app-server đang chạy, để daemon sau một lần sập báo được nó. Trên máy đang bận, cả hai có thể
@@ -314,7 +316,7 @@ test('Continue in terminal forks the Codex thread in a terminal tab', async () =
    const shownNow = () => pane.locator('.xterm-rows').last().innerText().catch(() => '');
    // Up to 60 s: on a loaded Windows runner PowerShell and the stand-in agent took 6 to 19 s, and a wait of 20 s ran out.
    // VI: Tối đa 60 giây: trên runner Windows bận, PowerShell và agent giả mất 6 đến 19 giây, nên mức chờ 20 giây đã cạn.
-   await until('the fork', async () => (await shownNow()).replace(/\r?\n/g, '').includes(`forked ${threadId} with notify`), 60_000).catch(async (error) => {
+   await until('the fork', async () => (await shownNow()).replace(/\r?\n/g, '').includes(`forked ${threadId} with notify, asks you`), 60_000).catch(async (error) => {
       const ran = await readFile(join(home, 'codex.log.terminal'), 'utf8').catch(() => 'no');
       throw new Error(`${error.message} after ${Date.now() - clicked} ms; command ran: ${ran.trim() || 'no'}\nterminal shows:\n${await shownNow()}`);
    });
@@ -327,11 +329,15 @@ test('after a restart the Codex chat resumes the same thread', async () => {
    await chat()
       .getByText(/Echo: Say hello/)
       .waitFor();
+   // Off Full access, which asks nobody. VI: Rời Full access, chế độ không hỏi ai.
+   await chat().getByRole('button', { name: /Full access/ }).click();
+   await pane.getByRole('button', { name: /Ask for approval/ }).last().click();
+   await chat().getByRole('button', { name: /Ask for approval/ }).waitFor();
    await send('after restart');
    await chat()
       .getByText(/Echo: after restart \| model gpt-mini .* resumed/)
       .waitFor();
-   assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"thread\/resume"/);
+   assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"thread\/resume".*"approvalsReviewer":"user"/);
    await until('what the resumed turn used', async () => (await chat().locator('[data-turn-use] > button').last().innerText()) === '2k in · 80% cache · 200 out');
 });
 
@@ -402,9 +408,9 @@ test('a Claude chat moves to Codex with the conversation so far', async () => {
    await pane.getByRole('button', { name: 'GPT Fake', exact: true }).click();
    await pane.getByText('Switches to Codex for your next message').waitFor();
    await send('what did I say');
-   // Only the shown worktree's chat is visible, though both are open.
-   // VI: Chỉ chat của worktree đang hiện là thấy được, dù cả hai đều đang mở.
-   assert.equal(await pane.locator('[data-chat]:visible').count(), 1);
+   // The chat of another branch stands beside it and is not the one asked. VI: Chat của nhánh khác đứng cạnh nó và không phải chat được hỏi.
+   assert.ok((await pane.locator('[data-chat]:visible').count()) > 1);
+   assert.equal(await pane.locator('[data-chat]:visible', { hasText: 'what did I say' }).count(), 1);
    await chat().getByText('Switched from Claude Code to Codex').waitFor();
    await chat()
       .getByText(/Echo: what did I say \| model gpt-fake .* new .* \| carried \| knew claude/)

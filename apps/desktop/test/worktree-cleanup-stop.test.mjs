@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, projectMenu, until } from './wait.mjs';
 
 const CHAT = '50000000-0000-4000-8000-000000002319';
 const NAMES = ['done-one', 'done-two'];
@@ -20,7 +20,7 @@ let work, pane, bin, folders, hold;
 const daemon = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
 const idOf = (name) => `repo::${folders[name].replaceAll('\\', '/')}`;
 const agents = async () => JSON.stringify((await daemon('sessions.processes')).roots);
-const dialog = () => pane.getByRole('dialog').filter({ hasText: 'Clean up merged worktrees?' });
+const dialog = () => pane.getByRole('dialog').filter({ hasText: 'Tidy merged branches of' });
 const step = (text) => pane.locator('[data-clean-step]').getByText(text).waitFor();
 const allThere = () => assert.deepEqual(NAMES.filter((name) => existsSync(join(folders[name], 'notes.md'))), NAMES);
 
@@ -89,9 +89,8 @@ after(async () => {
 });
 
 async function openDialog() {
-   await pane.getByText('Checkout', { exact: true }).first().hover();
-   await pane.getByRole('button', { name: 'Project actions' }).click();
-   const clean = pane.getByRole('button', { name: /Clean up merged worktrees/ });
+   await projectMenu(pane, 'Checkout');
+   const clean = pane.getByRole('button', { name: /^Tidy merged branches/ });
    await until('both worktrees offered', async () => /2/.test(await clean.textContent()));
    await clean.click();
    await dialog().waitFor();
@@ -108,7 +107,7 @@ test('while it only checks, Cancel closes the dialog at once and the idle chat s
 
    await openDialog();
    writeFileSync(hold, '');
-   await press('Delete 2 worktree(s)');
+   await press('Delete 2 branches');
    await step('Checking 1/2…');
    await press('Cancel');
    await closed();
@@ -129,7 +128,7 @@ test('once a worktree is reserved, Cancel does not wait for git either, and the 
       };
    }, hold);
    await openDialog();
-   await press('Delete 2 worktree(s)');
+   await press('Delete 2 branches');
    await step('Deleting 1/2…');
    await press('Cancel');
    await closed();
@@ -151,7 +150,7 @@ test('Cancel while a file is being saved: it is saved, the next one is not asked
       globalThis.saving = new Promise((done) => (globalThis.saved = done));
       return globalThis.prunes;
    });
-   await press('Delete 2 worktree(s)');
+   await press('Delete 2 branches');
    await pane.getByRole('dialog').filter({ hasText: 'Save changes to notes.md?' }).getByRole('button', { name: 'Save', exact: true }).click();
    await press('Cancel');
    await step('Stopping…');

@@ -84,7 +84,7 @@ test('a dialog can be read from its first frame and fades out in 150 ms, out of 
 test('a menu goes the same way, from where it stood', async () => {
    const head = pane.locator('[data-desk-list] [data-desk-section]').last();
    await head.locator('button').first().hover();
-   await head.getByRole('button', { name: /^(Worktree|Desk) actions$/ }).click();
+   await head.getByRole('button', { name: /^(Project|Shared desk) actions$/ }).click();
    const menu = pane.locator('.pop-in');
    await menu.waitFor();
    await pane.waitForTimeout(350);
@@ -148,6 +148,8 @@ test('a tile put on the shelf flies to its chip, and the others wait for it', as
 });
 
 test('it grows back out of its chip', async () => {
+   // Pointed at, it grows by its close button. VI: Khi được trỏ vào, thẻ rộng thêm bằng nút đóng.
+   await pane.locator('[data-shelved]').getByRole('button').first().hover();
    const chip = await pane.locator('[data-shelved]').boundingBox();
    await watch();
    await pane.locator('[data-shelved]').getByRole('button').first().click();

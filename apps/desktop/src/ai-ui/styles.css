@@ -994,6 +994,21 @@ body:has(> [data-dim]) [data-dock-neck] {
       animation: list-row 260ms var(--ease-out);
    }
 }
+/* The chat just made or asked for: a ring that goes by itself. VI: Chat vừa tạo hoặc vừa được tìm: một vòng sáng tự tắt. */
+.row-glow::after {
+   content: '';
+   position: absolute;
+   inset: 0;
+   border-radius: inherit;
+   box-shadow: 0 0 0 2px var(--hot);
+   pointer-events: none;
+   animation: row-glow 2.4s 1s forwards;
+}
+@keyframes row-glow {
+   to {
+      opacity: 0;
+   }
+}
 @keyframes list-row {
    from {
       height: 0;

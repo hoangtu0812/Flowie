@@ -65,8 +65,9 @@ async function quit() {
    await ended;
 }
 
-const chat = () => pane.locator('[data-chat]:visible').first();
-const input = () => pane.locator('[data-chat]:visible [data-chat-input]').first();
+// The chat in front: those of every branch of a project share one desk. VI: Chat ở trước: chat của mọi nhánh trong một dự án dùng chung một bàn.
+const chat = () => pane.locator('[data-tile][data-front]:visible [data-chat]');
+const input = () => chat().locator('[data-chat-input]');
 async function send(text) {
    await input().fill(text);
    await input().press('Enter');

@@ -5,9 +5,9 @@
 // VI: Thanh Dock (DTD-2278), theo bản mẫu đã duyệt: một thanh ở đáy cửa sổ thay cho thanh trên và khay. Nó chứa các bàn, tab của bàn đang
 // VI: xem dưới dạng icon, ô lệnh, việc cần người dùng và mọi thứ khác của thanh trên; menu của nó mở lên từ thanh. Nút cửa sổ nằm trong
 // VI: thanh của ô ở góc, và thanh của các ô trên cùng dời được cửa sổ (styles.css, TileBoard.tsx).
-import { Activity, AppWindow, Bell, CalendarClock, Layers, LayoutGrid, MessagesSquare, PanelLeft, PanelRight, Plus, RefreshCw, Search, Settings, Smartphone, SquareTerminal, Workflow, X } from 'lucide-react';
+import { Activity, AppWindow, Bell, CalendarClock, Layers, LayoutGrid, MessagesSquare, PanelLeft, PanelRight, RefreshCw, Search, Settings, Smartphone, Workflow, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { DESK, type Tab, type Worktree } from '../ai/types';
+import { DESK, type Tab } from '../ai/types';
 import { openAgent, openNextWaiting, openResult, resultTitle, useTodos } from './Activity';
 import { api } from './api';
 import { useResults } from './automation-store';
@@ -15,13 +15,16 @@ import { useBlocks, useGroups, type Block } from './Blocks';
 import { ApprovalCard } from './chat/Approval';
 import { FlowieMark } from './Chrome';
 import { tabsByDesk } from './desk-of';
-import { useDeskOpen, useDeskStates, useShelved, useStates } from './Desks';
+import { useFinished } from './finished';
+import { NewChatButton } from './NewChat';
+import { projectsOf } from './project-desks';
+import { useDesks, useDeskStates, useShelved, useStates, useTabPlace } from './Desks';
 import { hotkey } from './keys';
 import { glide, move, TIMES } from './motion';
 import { Opened } from './Palette';
 import { useRequests } from './ReplyCard';
-import { DeskItems, DeskQuestion, type DeskAsk } from './Sidebar';
-import { AGENT_NAMES, closeTab, inSight, newTab, openActivity, openContentTab, openSettings, placeOf, rightShows, selectWorktree, showProblem, SLIM, toggleRight, toggleSidebar, useApp, useSay, workOf } from './store';
+import { CloseAll, DeskQuestion, ProjectItems, type DeskAsk } from './Sidebar';
+import { AGENT_NAMES, closeTab, inSight, openActivity, openContentTab, openSettings, placeOf, rightShows, selectWorktree, SLIM, toggleRight, toggleSidebar, useApp, useSay, workOf } from './store';
 import { openIntoTile, splitTile, toggleOverview } from './tile-actions';
 import { TabIcon, useTabName } from './Tile';
 import { isEmpty, leaves } from './tiles';
@@ -30,7 +33,7 @@ import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, Running, short
 import { useFlowAsks } from './flows';
 import { openPeople, usePeople } from './people';
 import { mostUsed, outOf, RunsOut, sessionOf, sessionsText, shown, summary, tone, UpdatePill, UsagePanel, useSessions } from './UsageBar';
-import { showTab, useReports, useWorkers } from './workers';
+import { showTab, useNest, useReports, useWorkers } from './workers';
 
 // What leaves the bar, in this order, while the desks have less room than the number beside it. Each is still in the Flowie menu or has
 // its keys, and a tab that is put away is in the menu of its desk.
@@ -97,22 +100,17 @@ export function Dock() {
    const view = useApp((state) => state.view);
    const open = useApp((state) => state.dockOpen);
    const typing = useApp((state) => state.palette === true);
-   const listings = useApp((state) => state.listings);
    const listed = useApp((state) => state.sidebarOpen && state.view !== 'settings');
    const rightShown = useApp(rightShows);
    const overview = useApp((state) => state.overview);
    const usage = useApp((state) => state.usage);
    const left = useApp((state) => state.settings?.usage?.show === 'left');
    const tabs = useApp((state) => tabsByDesk(state)[placeOf(state)]) ?? NO_TABS;
-   const isOpen = useDeskOpen();
    const sessions = useSessions();
    const needs = useTodos().length + useReports().length + useFlowAsks().length;
    const unseen = useResults().filter(({ read }) => !read).length;
    const [asked, setAsked] = useState<{ id: string; ask: DeskAsk }>();
-   const desks: { id: string; name: string; worktree?: Worktree }[] = [
-      { id: DESK, name: say({ vi: 'Bàn chung', en: 'Shared desk' }) },
-      ...listings.flatMap(({ worktrees }) => worktrees).filter(({ id }) => isOpen(id)).map((worktree) => ({ id: worktree.id, name: worktree.displayName || worktree.name, worktree })),
-   ];
+   const desks = useDesks();
    const most = mostUsed(usage)[0];
    const session = most && sessionOf(most);
 
@@ -222,7 +220,7 @@ export function Dock() {
                   </div>
                   {has('overview') && <IconButton label={say({ vi: `Toàn cảnh các bàn (${hotkey('Ctrl Shift O')})`, en: `All desks (${hotkey('Ctrl Shift O')})` })} active={overview} onClick={() => (show(), toggleOverview())} className={BUTTON}><Layers /></IconButton>}
                   <span data-dock-plus className="relative inline-flex">
-                     <IconButton label={say({ vi: 'Mở một ô, chia ô', en: 'Open a tile, split' })} why={why} expanded={open === 'plus'} active={open === 'plus'} onClick={toggle('plus')} className={BUTTON}><Plus /></IconButton>
+                     <NewChatButton className={BUTTON} open="bottom-[44px] left-1/2 -ml-[172px]" more={why ? undefined : () => show('plus')} />
                      <Rise name="plus" className="left-1/2 -ml-[150px] w-[300px]">{() => <OpenMenu />}</Rise>
                   </span>
                </>
@@ -263,7 +261,7 @@ export function Dock() {
                </>
             )}
          </div>
-         {asked && <DeskQuestion name={desks.find(({ id }) => id === asked.id)?.name ?? ''} worktree={desks.find(({ id }) => id === asked.id)?.worktree} ask={asked.ask} onClose={() => setAsked(undefined)} />}
+         {asked && <DeskQuestion name={desks.find(({ id }) => id === asked.id)?.name ?? ''} ask={asked.ask} onClose={() => setAsked(undefined)} />}
       </div>
    );
 }
@@ -274,15 +272,22 @@ const STATES = {
    done: { vi: 'Agent đã xong', en: 'An agent has finished' },
    failed: { vi: 'Agent gặp lỗi', en: 'An agent failed' },
 };
+const MOST_ICONS = 7;
 // A desk; the one in sight has its tabs beside its name. Pressed again, or with the other button, it opens its menu.
 // VI: Một bàn; bàn đang xem có các tab cạnh tên. Bấm lại, hoặc bấm nút chuột phải, thì mở menu của nó.
-function Desk({ id, name, worktree, on, here, tabs, all, onAsk }: { id: string; name: string; worktree?: Worktree; on: boolean; here: boolean; tabs: Tab[]; all: boolean; onAsk: (ask: DeskAsk) => void }) {
+function Desk({ id, name, on, here, tabs, all, onAsk }: { id: string; name: string; on: boolean; here: boolean; tabs: Tab[]; all: boolean; onAsk: (ask: DeskAsk) => void }) {
    const say = useSay();
    const state = useDeskStates()(id);
    const tiles = useApp((state) => state.tiles[id]);
    const overview = useApp((state) => state.overview);
    const menu = `desk:${id}`;
    const inTiles = new Set(tiles && leaves(tiles.root));
+   // Those in tiles always, then the others up to seven; a worker is under its chat in the list, a finished one is folded there.
+   // VI: Tab trong ô thì luôn có, rồi tới các tab khác cho đủ bảy; worker nằm dưới chat của nó trong danh sách, chat đã xong thì được cất ở đó.
+   const done = useFinished((state) => state.ids);
+   const { nested } = useNest();
+   const others = all ? tabs.filter((tab) => !inTiles.has(tab.id) && !done.has(tab.id) && !nested.has(tab.id)).slice(0, Math.max(0, MOST_ICONS - inTiles.size)) : [];
+   const shownTabs = tabs.filter((tab) => inTiles.has(tab.id) || others.includes(tab));
    const away = new Set(useShelved(id).map(({ tab }) => tab.id));
    // A tab put away lands on its icon. VI: Tab vừa cất thì đáp xuống icon của nó.
    const icons = useRef<HTMLSpanElement>(null);
@@ -316,11 +321,11 @@ function Desk({ id, name, worktree, on, here, tabs, all, onAsk }: { id: string; 
          </button>
          {here && on && !!tabs.length && (
             <span ref={icons} role="group" aria-label={say({ vi: 'Tab của bàn này', en: 'Tabs of this desk' })} className="flex items-center gap-px pr-[3px]">
-               {tabs.filter((tab) => all || inTiles.has(tab.id)).map((tab) => <TabButton key={tab.id} tab={tab} away={away.has(tab.id)} front={tiles?.active === tab.id} />)}
+               {shownTabs.map((tab) => <TabButton key={tab.id} tab={tab} away={away.has(tab.id)} front={tiles?.active === tab.id} />)}
             </span>
          )}
          <Rise name={menu} className="left-0 w-[270px]">
-            {() => <DeskMenu id={id} name={name} worktree={worktree} onAsk={onAsk} />}
+            {() => <DeskMenu id={id} name={name} onAsk={onAsk} />}
          </Rise>
       </span>
    );
@@ -330,8 +335,9 @@ function TabButton({ tab, away, front }: { tab: Tab; away: boolean; front: boole
    const say = useSay();
    const name = useTabName(tab);
    const state = useStates()(tab);
+   const label = useTabPlace(tab);
    const seen = useApp((state) => inSight(state, tab.id));
-   const words = `${name}, ${away ? say({ vi: 'đang cất, vẫn chạy', en: 'put away, still running' }) : seen ? say({ vi: 'đang hiện', en: 'showing' }) : say({ vi: 'trong ô khác của bàn', en: 'in another tile of the desk' })}`;
+   const words = `${[name, label?.text].filter(Boolean).join(' · ')}, ${away ? say({ vi: 'đang cất, vẫn chạy', en: 'put away, still running' }) : seen ? say({ vi: 'đang hiện', en: 'showing' }) : say({ vi: 'trong ô khác của bàn', en: 'in another tile of the desk' })}`;
    return (
       <button
          type="button"
@@ -362,17 +368,17 @@ const Line = ({ icon, children, note, onClick, label }: { icon: ReactNode; child
 );
 const Rule = () => <hr className="my-1 border-border" />;
 
-function DeskMenu({ id, name, worktree, onAsk }: { id: string; name: string; worktree?: Worktree; onAsk: (ask: DeskAsk) => void }) {
+function DeskMenu({ id, name, onAsk }: { id: string; name: string; onAsk: (ask: DeskAsk) => void }) {
    const say = useSay();
    const tabs = useApp((state) => tabsByDesk(state)[id]) ?? NO_TABS;
    const away = new Set(useShelved(id).map(({ tab }) => tab.id));
+   const project = useApp((state) => projectsOf(state.listings).find((one) => one.id === id));
    return (
       <div role="group" aria-label={say({ vi: `Menu của ${name}`, en: `Menu of ${name}` })} data-dock-desk-menu={id}>
-         <MenuLabel>{[name, worktree?.branch].filter(Boolean).join(' · ')}</MenuLabel>
+         <MenuLabel>{name}</MenuLabel>
          {tabs.map((tab) => <DeskTab key={tab.id} tab={tab} away={away.has(tab.id)} />)}
          {!!tabs.length && <Rule />}
-         <Line icon={<SquareTerminal />} onClick={leave(() => (selectWorktree(id), void newTab(id).catch(showProblem)))}>{say({ vi: 'Terminal mới', en: 'New terminal' })}</Line>
-         <DeskItems id={id} worktree={worktree} onPick={show} onAsk={onAsk} />
+         {project ? <ProjectItems project={project} onPick={show} onAsk={onAsk} /> : <CloseAll id={id} onPick={show} onAsk={onAsk} />}
       </div>
    );
 }

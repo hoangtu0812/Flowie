@@ -262,7 +262,9 @@ test('a chat or terminal opened from elsewhere waits on the shelf, and the typin
    await pane.keyboard.press('Enter');
    await until('one command', async () => (await screen()).split('before-and-after').length >= 3);
    assert.equal(await kinds(), before);
-   await shelf().getByRole('button', { name: /^Close/ }).click({ force: true });
+   // Its close button comes when it is pointed at. VI: Nút đóng của thẻ hiện khi được trỏ vào.
+   await shelf().hover();
+   await shelf().getByRole('button', { name: /^Close/ }).click();
    await until('gone', async () => (await shelf().count()) === 0);
 });
 

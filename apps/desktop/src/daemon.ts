@@ -54,7 +54,7 @@ import { Ptys } from './ai/pty';
 import { endProcess, listProcesses, type Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { claudeIn } from './ai/claude-running';
-import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
+import { asksPerson, resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
 import type { Setup } from './ai/prepare';
 import { DESK, inWorktree, type AgentId, type ChatState, type ProcessList, type Settings, type WorkspaceSession } from './ai/types';
 import type {
@@ -361,7 +361,10 @@ function serve(home: string, appKey: string, pipe: string) {
             terminalImages.forget(id);
          },
          sessionOf: (id) => agents.sessionOf(id),
-         prepare: (command) => (agentsSettings().hooks ? withHooks(command, hookFiles) : command),
+         prepare: (command, agent) => {
+            const asked = agent === 'codex' ? asksPerson(command) : command;
+            return agentsSettings().hooks ? withHooks(asked, hookFiles) : asked;
+         },
          resume: resumeCommand,
       },
       join(home, 'terminal-history')
@@ -740,7 +743,7 @@ function serve(home: string, appKey: string, pipe: string) {
       const words = [task.identifier, task.title].filter(Boolean).join(': ').slice(0, 340);
       const place = (
          !known && (given.fresh === true || taken)
-            ? await ask('worktree.create', [{ from, name: words.slice(0, 60) }])
+            ? await ask('worktree.create', [{ from, name: words.slice(0, 60), fresh: true }])
             : await ask('worktree.show', [from])
       ) as { id: string; path: string };
       const chatId = known ? String(given.chatId) : randomUUID();
