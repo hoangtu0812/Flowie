@@ -6,10 +6,10 @@
 // VI: lại cách chúng được mở.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
@@ -95,6 +95,24 @@ test('each agent is started in an empty folder with nothing it could act with', 
          assert.deepEqual(permissions, { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] });
       }
    }
+});
+
+test('a Codex that npm installed answers, with a Node that is not on PATH', { skip: process.platform !== 'win32' && 'npm writes this shim on Windows' }, async (t) => {
+   const names = ['PATH', 'ProgramFiles', 'LOCALAPPDATA', 'USERPROFILE'];
+   const were = names.map((name) => [name, process.env[name]]);
+   t.after(() => were.forEach(([name, value]) => (process.env[name] = value)));
+   stub('codex');
+   const [npm, node] = [join(folder, 'npm'), join(folder, 'Program Files', 'nodejs')];
+   const bin = join(npm, 'node_modules', '@openai', 'codex', 'bin');
+   for (const one of [bin, node]) mkdirSync(one, { recursive: true });
+   copyFileSync(process.env.FLOWIE_CODEX_PATH, join(bin, 'codex.js'));
+   writeFileSync(join(bin, '..', 'package.json'), '{"type":"module"}');
+   writeFileSync(join(npm, 'codex.cmd'), '@ECHO off\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n)\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n');
+   copyFileSync(process.execPath, join(node, 'node.exe'));
+   delete process.env.FLOWIE_CODEX_PATH;
+   Object.assign(process.env, { PATH: [npm, join(process.env.SystemRoot, 'System32')].join(delimiter), ProgramFiles: join(folder, 'Program Files'), LOCALAPPDATA: folder, USERPROFILE: folder });
+   assert.equal(await once.answerOnce('codex', 'A question', { limit: 30_000 }), 'An answer');
+   has(started().argv, '--ignore-user-config');
 });
 
 test('a commit message is asked for in the same way, outside the project', async () => {

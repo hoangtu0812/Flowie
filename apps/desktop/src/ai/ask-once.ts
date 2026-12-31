@@ -13,6 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findAntigravity, findClaude, findCodex } from './agent-path';
+import { pathOfPerson } from './agents';
 import { readCodexConfig } from './chat-codex';
 import { Problem } from './git';
 import { nodeOn } from './node-path';
@@ -22,13 +23,14 @@ type Once = { limit: number; signal?: AbortSignal };
 type Json = Record<string, unknown>;
 
 // Runs an agent for one answer, stopped after `limit` or by `signal`. VI: Chạy agent lấy một câu trả lời, dừng sau `limit` hoặc theo `signal`.
-function runOnce(program: string, args: string[], cwd: string, input: string, { limit, signal, env }: Once & { env?: Record<string, string> }) {
+async function runOnce(program: string, args: string[], cwd: string, input: string, { limit, signal, env }: Once & { env?: Record<string, string> }) {
    const js = /\.[cm]?js$/i.test(program);
+   const PATH = await pathOfPerson();
    return new Promise<string>((resolve, reject) => {
-      const child = spawn(js ? nodeOn() : program, js ? [program, ...args] : args, {
+      const child = spawn(js ? nodeOn(PATH) : program, js ? [program, ...args] : args, {
          cwd,
          windowsHide: true,
-         env: { ...process.env, CLAUDECODE: '', ...env },
+         env: { ...process.env, PATH, CLAUDECODE: '', ...env },
       });
       let out = '';
       let err = '';

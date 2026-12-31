@@ -26,6 +26,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop on Windows finds Codex installed with npm, and other agents npm installs as a script. When Node.js was installed after Flowie was opened, chats and terminals use it from its usual folder; without Node.js the message says that Node.js is missing. (DTD-2432, #817)
+  VI: Flowie Desktop trên Windows tìm thấy Codex cài bằng npm, và các agent khác mà npm cài dưới dạng script. Nếu Node.js được cài sau khi mở Flowie, chat và terminal dùng nó từ thư mục cài thường gặp; không có Node.js thì thông báo nói rõ là thiếu Node.js. (DTD-2432, #817)
 - Flowie Desktop: a very long chat that stays open keeps less memory. The window keeps the newest 3,000 entries or so, as the session service always did, and the words that began the turn at work; before, older ones went only when the chat was opened again. Measured with about 11,000 entries, the data held went from 60.5 to 36.2 MB. A chat of fewer than about 3,000 entries is as before, and the window still grows by about 1 to 1.6 MB a minute in long use; that is not solved here. (DTD-2390, #775)
   VI: Flowie Desktop: chat rất dài để mở lâu giữ ít bộ nhớ hơn. Cửa sổ giữ khoảng 3.000 mục mới nhất, như tiến trình nền vẫn làm, cùng câu mở đầu của lượt đang chạy; trước đây mục cũ hơn chỉ mất khi mở lại chat. Đo với khoảng 11.000 mục, dữ liệu giữ lại giảm từ 60,5 xuống 36,2 MB. Chat dưới khoảng 3.000 mục thì như cũ, và khi dùng lâu cửa sổ vẫn tăng khoảng 1 đến 1,6 MB mỗi phút; việc đó chưa được xử lý ở đây.
 - Tests of Flowie Desktop only: the test that scrolls through a very long turn no longer runs into its time limit on slow machines; it scrolls further each time and still sees every step. The app does not change. (DTD-2390, #775)
