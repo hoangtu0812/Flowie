@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { ACCESS, after, before, changes, checkFlow, checks, find, from, gatesFor, into, KINDS, nameOf, onCommit, type Flow, type FlowStep, type StepAccess, type StepKind, type Words } from './flow';
 import { hashOf } from './flow-hash';
 import type { Changed, NewEntry } from './flow-log';
-import { accessFor, roleOf, type Agreed, type Commands, type Consent, type NewLine, type PmSide, type Team } from './flow-plan';
+import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, type PmSide, type Team } from './flow-plan';
 import { Problem, type GitWork } from './git';
 import { sealHolds, sealOf } from './sealed';
 import type { AgentId, ChatPermissionMode } from './types';
@@ -201,6 +201,7 @@ const MOST_TOLD = 20;
 const same = (text: string): Words => ({ vi: text, en: text });
 const text = (value: unknown, most = 8000) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
 const short = (commit?: string) => (commit ?? '').slice(0, 7);
+const OPEN_MERGE = { vi: 'Một lần gộp nhánh còn dở trong worktree của việc này và Flowie chưa huỷ được. Hãy kết thúc hoặc huỷ nó (git merge --abort)', en: 'A merge is still open in the worktree of this job and Flowie could not undo it. Finish it or undo it (git merge --abort)' };
 const saidBy = ({ by }: Pick<Told, 'by'>) => (by ? 'The PM passes this on from the person. Take it into account; it approves nothing:' : 'The person wrote this to you before you began. Take it into account; it approves nothing:');
 const settled = ({ state }: StepRun) => state === 'done' || state === 'skip';
 // Runs of one project deploy to the same places. VI: Các lần chạy của một dự án deploy vào cùng những nơi.
@@ -1317,7 +1318,7 @@ export class FlowRuns {
       if (plan.steps.length !== steps.length || !steps.every(shown)) throw new Problem('Kế hoạch không khớp với quy trình.', 'The plan does not match its flow.');
       const forced = steps.find((step) => shown(step)!.skip && step.when !== 'lead' && !into(flow, step.id).some(({ kind }) => kind === 'if'));
       if (forced) throw new Problem(`Không được bỏ qua ${nameOf(forced).vi}.`, `${nameOf(forced).en} cannot be passed over.`);
-      if (!this.teamAt(desk).commands && plan.steps.some(({ kind, skip }) => kind === 'code' && !skip)) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh trước, rồi mới bắt đầu sửa code.', 'Choose first whether the bots run commands by themselves or ask each time; then the code may be changed.');
+      if (needsChoice(plan.steps, this.teamAt(desk).commands)) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh trước, rồi mới bắt đầu sửa code.', 'Choose first whether the bots run commands by themselves or ask each time; then the code may be changed.');
       const by = <T>(value: (step: (typeof plan.steps)[number]) => T) => Object.fromEntries(plan.steps.map((step) => [step.id, value(step)]));
       return { consent, goal: plan.goal, briefs: by(({ brief }) => brief), access: by(({ access }) => access), notes: {}, tries: {} };
    }
@@ -1618,7 +1619,13 @@ export class FlowRuns {
       }
       // One Flowie was closed in the middle of. VI: Lần gộp mà Flowie bị đóng giữa chừng.
       const half = apart.length ? (await this.git(run, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').catch(() => '')).trim() : '';
-      if (half && [...tips.values()].includes(half)) await this.git(run, 'merge', '--abort');
+      if (half && [...tips.values()].includes(half)) {
+         const open = await this.undo(run);
+         if (open) {
+            this.stuck(run, step, OPEN_MERGE, open);
+            return false;
+         }
+      }
       const left = await this.dirty(this.host.folderOf(run.worktreeId));
       if (left) {
          const by = early.filter((one) => !apart.includes(one)).toSorted((one, other) => (steps[other.id]!.endedAt ?? 0) - (steps[one.id]!.endedAt ?? 0))[0];
@@ -1638,7 +1645,11 @@ export class FlowRuns {
          const failed = await this.failed(this.host.folderOf(run.worktreeId), await this.host.work!(this.host.folderOf(run.worktreeId), 'merge', '--no-ff', '-m', `Merge ${name.en}`, tip));
          if (!failed) continue;
          const clash = (await this.unmerged(this.host.folderOf(run.worktreeId))).length > 0;
-         await this.git(run, 'merge', '--abort').catch(() => {});
+         const open = await this.undo(run);
+         if (open) {
+            this.stuck(run, step, OPEN_MERGE, `${open}\n\n${failed.said}`);
+            return false;
+         }
          // The same merge the other way round, left open in the worktree of the step, which then settles it. VI: Chính lần gộp đó theo chiều ngược lại, để mở trong worktree của bước để nó giải quyết.
          const folder = this.host.folderOf(placeOf(one)!);
          if (clash) await this.host.git(folder, 'merge', '--no-ff', '--no-commit', await this.head(run)).catch(() => {});
@@ -1651,6 +1662,15 @@ export class FlowRuns {
          return false;
       }
       return true;
+   }
+   // Takes back a merge in the worktree of the run. Why it is still open, when that did not work: nothing may be built on it then.
+   // VI: Huỷ một lần gộp trong worktree của lần chạy. Trả về lý do nó còn dở khi không huỷ được: khi đó không gì được làm tiếp trên nó.
+   private async undo(run: Run) {
+      // What `merge --abort` does, and it also works when git was stopped in a hook, before it wrote down that it merges.
+      // VI: Đúng việc của `merge --abort`, và vẫn được khi git bị dừng trong hook, lúc nó chưa ghi rằng đang gộp.
+      const said = await this.git(run, 'reset', '--merge').then(() => '', (cause: unknown) => String((cause as Error)?.message ?? cause) || 'git reset --merge failed.');
+      const open = await this.git(run, 'rev-parse', '-q', '--verify', 'MERGE_HEAD').then((head) => !!head.trim(), () => false);
+      return said || (open ? 'The merge is still open.' : '');
    }
    private unmerged = async (folder: string) => (await this.host.git(folder, 'diff', '--name-only', '--diff-filter=U').catch(() => '')).split('\n').map((file) => file.trim()).filter(Boolean);
    // Commits what a step left, so no agent stops to ask whether it may: in a linked worktree a commit writes outside its folder. The hooks of
@@ -1666,8 +1686,16 @@ export class FlowRuns {
          if (marked.trim()) return { said: `These files still have conflict marks:\n${marked.trim()}` };
          const merging = (await git('rev-parse', '-q', '--verify', 'MERGE_HEAD').catch(() => '')).trim();
          if (!merging && !(await this.dirty(folder))) return undefined;
-         const secrets = (await git('ls-files', '--others', '--exclude-standard', '-z')).split('\0').filter((file) => file && this.host.secret?.(file));
+         const listed = async (...args: string[]) => (await git(...args, '-z')).split('\0').filter((file) => file && this.host.secret?.(file));
+         // New ones may stand in the index already: a commit that failed left them there, or the bot added them. What a merge brings along was
+         // committed before. VI: File mới có thể đã nằm trong index: lần commit hỏng để lại, hoặc bot tự thêm. Những gì lần gộp mang tới thì đã được commit từ trước.
+         const staged = ['diff', '--cached', '--name-only', '--no-renames', '--diff-filter=A'];
+         const merged = merging ? await listed(...staged, 'MERGE_HEAD') : undefined;
+         const added = (await listed(...staged)).filter((file) => !merged || merged.includes(file));
+         const secrets = [...(await listed('ls-files', '--others', '--exclude-standard')), ...added];
          if (secrets.length) {
+            // Out of the index, the files stay: so .gitignore holds for them. VI: Bỏ khỏi index, file vẫn còn: để .gitignore có tác dụng với chúng.
+            if (added.length) await git('--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...added);
             const some = secrets.slice(0, 5).join(', ');
             return { ask: true, said: secrets.join('\n'), why: { vi: `Có file mới trông như chứa bí mật nên chưa commit: ${some}. Hãy xoá, thêm vào .gitignore, hoặc tự commit`, en: `New files look like they hold secrets, so nothing was committed: ${some}. Delete them, add them to .gitignore, or commit them yourself` } };
          }

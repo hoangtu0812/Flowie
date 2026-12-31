@@ -302,6 +302,8 @@ test('a desk keeps what was said in its tasks, and a second task waits until the
    await writeFile(hold, '');
    const [, short] = await callDaemon(work.profile, work.app, 'flow.list', 'en', place);
    const give = (title) => callDaemon(work.profile, work.app, 'flow.give', place, { flow: short, task: { title }, agent: 'claude', permissionMode: 'acceptEdits' });
+   // One at a time, as the person sets it. VI: Mỗi lúc một task, như người dùng đặt.
+   await callDaemon(work.profile, work.app, 'flow.most', place, 1);
    const { run } = await give('Round the tax');
    assert.deepEqual([run.desk, run.worktreeId, run.state], [place, place, 'run']);
    assert.ok((await give('Sort the orders')).waiting);

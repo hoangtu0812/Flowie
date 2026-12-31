@@ -154,6 +154,8 @@ test('a task a phone gives waits in the queue of its desk, says why, and goes on
    const saved = await phone.call('mobile.flows', main.id, 'en');
    const give = (title, from = main.id) => phone.call('mobile.startFlow', from, { flow: 0, rev: saved.rev, task: { title }, fresh: true, lang: 'en' });
    const waits = async () => (await home()).flows.runs.filter(({ waiting }) => waiting).map(({ id, task, steps }) => [id, task.title, steps[0].note.en]);
+   // One at a time, as the person sets it on the computer. VI: Mỗi lúc một task, như người dùng đặt trên máy tính.
+   await daemon('flow.most', main.id, 1);
    await holdSaves(true);
    const first = await give('Round the tax');
    assert.equal(first.waiting, undefined);

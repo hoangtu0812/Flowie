@@ -69,9 +69,9 @@ export type RoleId = string;
 export type RoleSet = { agent?: AgentId; model?: string; access?: StepAccess };
 export type Team = Record<RoleId, RoleSet>;
 // Whether the bots that write and test code ask before each command, or run commands by themselves in the branch of their job. The person
-// chooses once for each project, in the window; until then no job that changes code begins.
+// chooses once for each project, in the window; until then no job that writes or tests code begins.
 // VI: Các bot viết và thử code hỏi trước từng lệnh, hay tự chạy lệnh trong nhánh của việc. Người dùng chọn một lần cho mỗi dự án, trong cửa
-// VI: sổ; chưa chọn thì không việc nào có sửa code được bắt đầu.
+// VI: sổ; chưa chọn thì không việc nào có viết hay thử code được bắt đầu.
 export type Commands = 'ask' | 'alone';
 // The narrowest access with which an agent runs a test without stopping to ask: Claude Code judges each command itself, Codex runs them
 // inside its sandbox. The others have none below full access, which is never taken for the person, so they go on asking.
@@ -79,6 +79,9 @@ export type Commands = 'ask' | 'alone';
 // VI: khác không có mức nào dưới toàn quyền, và app không bao giờ tự lấy mức đó thay người dùng, nên chúng vẫn hỏi.
 const ALONE: Partial<Record<AgentId, StepAccess>> = { claude: 'auto', codex: 'edit' };
 const RUNS_CODE: StepKind[] = ['code', 'test'];
+// Whether a plan has to wait for that choice: the card, the yes and the start all ask this, so they answer alike.
+// VI: Kế hoạch có phải đợi lựa chọn đó không: thẻ, lời đồng ý và lúc bắt đầu đều hỏi ở đây, nên trả lời giống nhau.
+export const needsChoice = (steps: Pick<PlanStep, 'kind' | 'skip'>[], commands?: Commands) => !commands && steps.some(({ kind, skip }) => RUNS_CODE.includes(kind) && !skip);
 // The most a bot may have now. What the person set for this very bot goes before what they chose for the project. A plan is made with
 // this, and each step is held to it again when it begins.
 // VI: Mức quyền cao nhất một bot được có lúc này. Mức người dùng đặt cho riêng bot đó đi trước lựa chọn cho cả dự án. Kế hoạch được lập theo

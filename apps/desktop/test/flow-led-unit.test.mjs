@@ -58,7 +58,7 @@ async function begin(flow, { set = { team: {}, commands: 'ask' }, start = true, 
    git(main, 'worktree', 'add', '-q', '-b', 'kv-7', root);
    const all = { main, root, workers: new Map(), opened: [], told: [], wentOn: [], halted: [], notes: [], woken: [], lowered: [], leads: [], set, window: true, git: NAMED };
    const host = {
-      git: async (at, ...args) => execFileSync('git', [...all.git, ...args], { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
+      git: async (at, ...args) => all.stays && args.includes('--merge') ? assert.fail('cannot undo') : execFileSync('git', [...all.git, ...args], { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
       work: (at, ...args) => gits.gitWork(at, [...all.git, ...args], all.limit),
       secret: (path) => /(^|\/)\.env$/.test(path),
       folderOf: (id) => id,
@@ -292,6 +292,12 @@ test('what Flowie does not commit: a file that may hold secrets, on another bran
    assert.deepEqual(all.ask().options.map(({ id }) => id), ['again', 'stop']);
 
    // The person ignores it, but the worktree is on another branch by now. VI: Người dùng cho file vào ignore, nhưng worktree lúc này đã ở nhánh khác.
+   // Added to the index meanwhile, as a commit that failed leaves it, it is still seen. VI: Đã vào index trong lúc đó, như lần commit hỏng để lại, thì vẫn bị thấy.
+   git(all.root, 'add', '-A');
+   await all.say('again');
+   assert.match(all.ask().text.en, /\.env/);
+   assert.deepEqual([git(all.root, 'diff', '--cached', '--name-only'), existsSync(join(all.root, '.env'))], ['order.ts', true]);
+   git(all.root, 'reset', '-q');
    writeFileSync(join(all.root, '.gitignore'), '.env\n');
    git(all.root, 'checkout', '-q', '-b', 'elsewhere');
    await all.say('again');
@@ -349,6 +355,42 @@ test('a hook that refuses sends the step back with its words; one that never end
    hook(slow, 'exit 0');
    await slow.done(await slow.bot('c1', 2));
    assert.equal(slow.at('c1').state, 'done');
+});
+
+test('a hook of a merge that never ends: the merge is undone, no lock is left, and the person’s word starts it again', async () => {
+   const all = await begin(twin());
+   const file = join(all.main, '.git', 'hooks', 'pre-merge-commit');
+   writeFileSync(file, '#!/bin/sh\necho checking the merge\nsleep 5\n');
+   chmodSync(file, 0o755);
+   const [one, two] = [await all.bot('c1'), await all.bot('c2')];
+   all.write(one, 'a.ts', 'a');
+   all.write(two, 'b.ts', 'b');
+   await all.done(one);
+   all.limit = 2000;
+   await all.done(two);
+   await until(() => all.ask(), 'the question');
+   assert.deepEqual([all.ask().why, /too long/.test(all.ask().text.en), /checking the merge/.test(all.ask().said)], ['stuck', true, true]);
+   assert.equal(git(all.root, 'status', '--porcelain'), '');
+   assert.throws(() => git(all.root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'));
+   assert.ok(!existsSync(git(all.root, 'rev-parse', '--path-format=absolute', '--git-path', 'index.lock')));
+   writeFileSync(file, '#!/bin/sh\nexit 0\n');
+   await all.say('again');
+   await all.bot('rc');
+   git(all.root, 'merge-base', '--is-ancestor', 'w2', 'HEAD');
+
+   // One that cannot be undone is said, and nothing goes on over it. VI: Lần gộp không huỷ được thì nói rõ, và không gì đi tiếp trên nó.
+   const bad = await begin(twin());
+   writeFileSync(join(bad.main, '.git', 'hooks', 'pre-merge-commit'), '#!/bin/sh\nexit 1\n');
+   chmodSync(join(bad.main, '.git', 'hooks', 'pre-merge-commit'), 0o755);
+   const [three, four] = [await bad.bot('c1'), await bad.bot('c2')];
+   bad.write(three, 'a.ts', 'a');
+   bad.write(four, 'b.ts', 'b');
+   await bad.done(three);
+   bad.stays = true;
+   await bad.done(four);
+   await until(() => bad.ask(), 'the question');
+   assert.match(bad.ask().text.en, /still open in the worktree/);
+   assert.equal(bad.opened.length, 2);
 });
 
 test('paused, words of the person, and a question of a bot', async () => {
