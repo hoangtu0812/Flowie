@@ -22,7 +22,7 @@ import { openLink } from './links';
 import { giveCaret, hardKey, useCaret, useEmptied, useFront, useKeysOf, type HardKey } from './keyboard';
 import { Covered, mayMove, OPEN_MS } from './motion';
 import { chooseWords } from './overlay';
-import { isLocalAddress, TERM_LINK, underRoot } from './places';
+import { fileAt, isLocalAddress, TERM_LINK } from './places';
 import { Pressable } from './press';
 import { question } from './question';
 import { ChatPicker } from './share';
@@ -653,7 +653,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                            label={t('View file')}
                            onPress={() => {
                               setLink(undefined);
-                              navigate({ name: 'file', hostId, worktreeId, path: underRoot(worktreeId, link.replace(/(:\d+)+$/, '')), line: Number(/:(\d+)/.exec(link.slice(2))?.[1]) || undefined });
+                              navigate({ name: 'file', hostId, worktreeId, ...fileAt(worktreeId, link)! });
                            }}
                         />
                      )

@@ -1211,8 +1211,8 @@ function WorkerNow({ chatId }: { chatId: string }) {
    );
 }
 
-// "N running" above the box: the workers this chat started that are still at it, each with what
-// it is doing now; one opens its chat. VI: "N running" phía trên ô nhập: các worker chat này đã mở và vẫn đang làm,
+// "N workers running" above the box: the workers this chat started that are still at it, each with what
+// it is doing now; one opens its chat. VI: "N workers running" phía trên ô nhập: các worker chat này đã mở và vẫn đang làm,
 // VI: mỗi worker kèm việc đang làm; bấm một worker để mở chat của nó.
 function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
    const say = useSay();
@@ -1234,7 +1234,7 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
             className="inline-flex h-7 items-center gap-2 rounded-full border border-border bg-background px-3 text-[13px] shadow-sm hover:bg-foreground/4"
          >
             <Running />
-            {rows.length} running
+            {say({ vi: `${rows.length} worker đang chạy`, en: `${rows.length} ${rows.length === 1 ? 'worker' : 'workers'} running` })}
             {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
          </button>
          {open && (

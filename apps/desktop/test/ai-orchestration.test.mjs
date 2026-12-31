@@ -271,7 +271,7 @@ async function showLead(words) {
    });
 }
 
-test('a worker waiting for approval opens from "1 running", and worker stop ends it', async () => {
+test('a worker waiting for approval opens from "1 worker running", and worker stop ends it', async () => {
    await goToDesk(pane, 'Lead');
    await send('start a held worker');
    // Its tab comes up in this worktree once its chat opens, which can be after the coordinator says it started.
@@ -279,7 +279,7 @@ test('a worker waiting for approval opens from "1 running", and worker stop ends
    await tabRows(pane, 'agent-session', 'held-part').waitFor();
    await showLead('Held held-part started.');
    const running = coordinator().locator('[data-running-workers]');
-   await running.getByRole('button', { name: '1 running' }).click();
+   await running.getByRole('button', { name: '1 worker running' }).click();
    await running.getByRole('button', { name: /held-part/ }).click();
    // The worker's chat is on screen with the request it waits on. VI: Chat của worker hiện lên cùng yêu cầu nó đang chờ.
    await pane.locator('[data-chat]:visible [data-approval]').waitFor();
@@ -385,7 +385,7 @@ test('removing the worktree of a worker waiting for approval ends it, and no row
    await send('start a held worker in a child');
    await showLead('Held held-child started.');
    const running = coordinator().locator('[data-running-workers]');
-   await running.getByRole('button', { name: '1 running' }).waitFor();
+   await running.getByRole('button', { name: '1 worker running' }).waitFor();
    const held = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'held-child'));
    // Someone else cannot remove it: nothing is stopped and the worker stays open.
    // VI: Người khác không xoá được: không gì bị dừng và worker vẫn mở.
@@ -393,7 +393,7 @@ test('removing the worktree of a worker waiting for approval ends it, and no row
    assert.throws(() => cli('worktree', 'rm', worktreeId), /cannot tell which chat or terminal/);
    assert.ok(existsSync(worktreeId.slice(worktreeId.indexOf('::') + 2)));
    assert.equal((await held()).status, 'running');
-   await running.getByRole('button', { name: '1 running' }).waitFor();
+   await running.getByRole('button', { name: '1 worker running' }).waitFor();
    await send('remove the worktree of held-child');
    await until('held child destroyed', async () => (await held()).status === 'destroyed');
    await running.waitFor({ state: 'detached' });

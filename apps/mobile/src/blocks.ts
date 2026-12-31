@@ -2,6 +2,7 @@
 // scripts/check-blocks.mjs can test it in Node.
 // VI: Đọc Markdown mà agent viết thành các khối để markdown.tsx vẽ. Không phụ thuộc React Native, để
 // VI: scripts/check-blocks.mjs kiểm thử được bằng Node.
+import { linkPieces } from './places.ts';
 import { tableHeader, tableRow } from './table.ts';
 
 export type ListItem = { text: string; depth: number; mark: string };
@@ -16,14 +17,23 @@ export type Block =
 // The words of a line by how they are drawn. Bold, italic and link words may hold code, so what draws them reads their own words again.
 // VI: Chữ của một dòng theo cách vẽ. Chữ đậm, nghiêng và liên kết có thể chứa mã, nên nơi vẽ sẽ đọc tiếp chữ bên trong chúng.
 export type Span = { kind: 'text' | 'code' | 'bold' | 'italic' | 'link'; text: string; to?: string };
-export const spansOf = (line: string): Span[] =>
-   line.split(/(`[^`]+`|\*\*(?:`[^`]*`|[^*`])+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)]+\))/).flatMap((text, at): Span[] => {
-      if (at % 2 === 0) return text ? [{ kind: 'text', text }] : [];
-      if (text.startsWith('`')) return [{ kind: 'code', text: text.slice(1, -1) }];
+// `to` is where a press goes: the target of a link, a bare address, or, where `worktreeId` tells whose files are meant, a path. Code has one only
+// when it is nothing but an address or a path, so a command stays code.
+// VI: `to` là nơi sẽ mở khi chạm: đích của liên kết, địa chỉ viết trần, hoặc đường dẫn khi `worktreeId` cho biết đó là file của đâu. Chữ mã chỉ có
+// VI: `to` khi nó chỉ gồm một địa chỉ hay một đường dẫn, nên câu lệnh vẫn là chữ mã.
+export const spansOf = (line: string, worktreeId?: string): Span[] =>
+   line.split(/(`[^`]+`|\*\*(?:`[^`]*`|[^*`])+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\((?:[^()]|\([^()]*\))+\))/).flatMap((text, at): Span[] => {
+      if (at % 2 === 0) return linkPieces(text, worktreeId).map(({ text, isLink }) => (isLink ? { kind: 'link', text, to: text } : { kind: 'text', text }));
+      if (text.startsWith('`')) {
+         const code = text.slice(1, -1);
+         const pieces = linkPieces(code, worktreeId);
+         return [pieces.length === 1 && pieces[0].isLink ? { kind: 'code', text: code, to: code } : { kind: 'code', text: code }];
+      }
       if (text.startsWith('**')) return [{ kind: 'bold', text: text.slice(2, -2) }];
       if (text.startsWith('*')) return [{ kind: 'italic', text: text.slice(1, -1) }];
-      const [, words, to] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(text)!;
-      return [{ kind: 'link', text: words, to }];
+      const [, words, to] = /^\[([^\]]+)\]\(([^]+)\)$/.exec(text)!;
+      // A target with spaces stands in `<>`. VI: Đích có dấu cách nằm trong `<>`.
+      return [{ kind: 'link', text: words, to: to.replace(/^<(.+)>$/, '$1') }];
    });
 
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;

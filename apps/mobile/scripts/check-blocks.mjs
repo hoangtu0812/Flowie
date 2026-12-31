@@ -17,4 +17,12 @@ assert.deepEqual(spans('**`total()`** is `a*b` and *so* [`x`](http://y)'), ['bol
 assert.deepEqual(spans('`total()`'), ['code:total()']);
 assert.deepEqual(spans('**a `b*c` d**'), ['bold:a `b*c` d']);
 assert.deepEqual(spans('2 * 3 ** 4 `open'), ['text:2 * 3 ** 4 `open']);
+// What a press opens: a bare address, a path bare or as code, and the target of a link. A command stays code, and without a worktree a path does.
+// VI: Chạm vào thì mở gì: địa chỉ viết trần, đường dẫn viết trần hoặc trong dấu mã, và đích của liên kết. Câu lệnh vẫn là chữ mã, và khi không có
+// VI: worktree thì đường dẫn cũng vậy.
+const opens = (line, tree = 'r::/work/app') => spansOf(line, tree).flatMap(({ kind, to }) => (to ? [`${kind}:${to}`] : []));
+assert.deepEqual(opens('See src/a.ts:4, `src/b.ts:5:6`, `https://a.vn` and https://b.vn.'), ['link:src/a.ts:4', 'code:src/b.ts:5:6', 'code:https://a.vn', 'link:https://b.vn']);
+assert.deepEqual(opens('[a](src/a.ts:4) [b](app/(auth)/b.tsx) [c](</work/app/my file.ts>)'), ['link:src/a.ts:4', 'link:app/(auth)/b.tsx', 'link:/work/app/my file.ts']);
+assert.deepEqual(opens('`npm run build`, `node scripts/a.mjs`, `a/b` and a/b'), []);
+assert.deepEqual(spansOf('`src/b.ts` https://a.vn').map(({ kind, to }) => [kind, to].join(':')), ['code:', 'text:', 'link:https://a.vn']);
 console.log('ok: blocks');
