@@ -31,10 +31,11 @@ export type FlowEntry = { n: number; at: number } & (
    | { kind: 'unsent'; step: string; text: string }
    | { kind: 'end'; how: 'done' | 'stopped' }
 );
-type Bare<T> = T extends unknown ? Omit<T, 'n' | 'at'> : never;
+export type Bare<T> = T extends unknown ? Omit<T, 'n' | 'at'> : never;
 export type NewEntry = Bare<FlowEntry>;
 
-export class FlowLogs {
+// Another journal of the same kind has entries of its own: the room of a project's PM (flow-pm.ts). VI: Nhật ký khác cùng kiểu có các mục riêng: phòng PM của một dự án (flow-pm.ts).
+export class FlowLogs<Entry extends { n: number; at: number } = FlowEntry> {
    private key = '';
    private readonly last = new Map<string, number>();
 
@@ -55,7 +56,7 @@ export class FlowLogs {
    // VI: Các mục sau số `after`. Dòng không mang đúng dấu, của đúng lần chạy này và đúng thứ tự, thì bị bỏ.
    // shortcut: reads the whole file each time; keep an offset once one run's log grows past a few megabytes.
    // VI: shortcut: mỗi lần đọc cả file; khi nhật ký của một lần chạy lớn hơn vài megabyte thì giữ vị trí đã đọc.
-   read(runId: string, after = 0): FlowEntry[] {
+   read(runId: string, after = 0): Entry[] {
       if (!this.key) return [];
       let lines: string[];
       try {
@@ -64,11 +65,11 @@ export class FlowLogs {
          if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return [];
          throw cause;
       }
-      const entries: FlowEntry[] = [];
+      const entries: Entry[] = [];
       for (const line of lines) {
          const [seal, words] = [line.slice(0, 64), line.slice(65)];
          if (!words || !sealHolds(seal, this.key, `flow-log ${runId}`, words)) continue;
-         const entry = JSON.parse(words) as FlowEntry;
+         const entry = JSON.parse(words) as Entry;
          if (entry.n > (entries.at(-1)?.n ?? 0)) entries.push(entry);
       }
       return entries.filter(({ n }) => n > after);
@@ -76,7 +77,7 @@ export class FlowLogs {
 
    // A run goes on also when this cannot be written. Each entry begins its own line, so one cut off by a crash spoils no other.
    // VI: Không ghi được thì lần chạy vẫn đi tiếp. Mỗi mục tự mở dòng của nó, nên mục bị cắt ngang khi sập không làm hỏng mục nào khác.
-   add(runId: string, entries: NewEntry[], at = Date.now()) {
+   add(runId: string, entries: Bare<Entry>[], at = Date.now()) {
       if (!this.key || !entries.length) return;
       try {
          let n = this.last.get(runId) ?? this.read(runId).at(-1)?.n ?? 0;
@@ -87,6 +88,7 @@ export class FlowLogs {
          mkdirSync(this.folder, { recursive: true });
          appendFileSync(this.fileOf(runId), lines.join(''), { mode: 0o600 });
          this.last.set(runId, n);
+         return n;
       } catch (cause) {
          console.error('[daemon] flow log:', cause);
       }

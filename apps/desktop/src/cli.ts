@@ -22,6 +22,8 @@ export const USAGE = `flowie — Flowie orchestration
   flowie worker list [--all]
   flowie run start --task "<DTD-123 or what is to be done>" [--flow "<name>"]   (when the user asks in this chat to run the project's flow for a task)
   flowie run show | skip <step> --why "<reason>" | done <step> --summary "<what you decided>" | open <gate>   (from a chat that leads a flow; its steps start with: flowie worker start --step <step> --task "<brief>")
+  flowie room show   (from the PM of a project's room)
+  flowie plan propose --task "<id or words>" --goal "<what will be done>" --brief "<step>: <what it does>"... | drop <plan>   (from the PM of a project's room, which Flowie tells how)
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]
   flowie inbox
@@ -98,7 +100,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
          },
       };
    }
-   if (first === 'job' && second) return { command: `job.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
+   if ((first === 'room' || first === 'plan' || first === 'job') && second) return { command: `${first}.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    if (first === 'run' && second) return { command: `run.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
       return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
