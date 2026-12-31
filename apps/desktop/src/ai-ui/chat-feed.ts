@@ -89,6 +89,37 @@ export function chatFeed() {
    };
 }
 
+// Events that may wait are put together and shown at most once in `wait` ms, whatever number of chats they come from: each showing draws the page
+// (DTD-2397). The first after a rest is shown at once. One that may not wait takes all before it along, so the order they came in stays.
+// VI: Các sự kiện chờ được thì được gom lại và hiện nhiều nhất một lần trong `wait` ms, dù đến từ bao nhiêu chat: mỗi lần hiện là một lần vẽ trang
+// VI: (DTD-2397). Sự kiện đầu tiên sau lúc yên thì hiện ngay. Sự kiện không chờ được kéo theo mọi thứ trước nó, nên thứ tự tới được giữ nguyên.
+export function gathered<T>(show: (all: T[]) => void, wait = 100) {
+   let waiting: T[] = [];
+   let timer: ReturnType<typeof setTimeout> | undefined;
+   let last = -wait;
+   const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!waiting.length) return;
+      const all = waiting;
+      waiting = [];
+      last = performance.now();
+      show(all);
+   };
+   return {
+      flush,
+      add(one: T, mayWait: boolean) {
+         waiting.push(one);
+         const rest = last + wait - performance.now();
+         if (!mayWait || rest <= 0) flush();
+         else timer ??= setTimeout(flush, rest);
+      },
+   };
+}
+// The words and steps of a turn at work; a request, an end, a failure and what the person said are shown at once.
+// VI: Chữ và các bước của lượt đang làm; yêu cầu xin quyền, lúc kết thúc, lỗi và lời của người dùng thì hiện ngay.
+export const mayWait = ({ kind }: ChatRecord) => kind === 'text' || kind === 'thinking' || kind === 'tool';
+
 // A record replaces the one of its kind with its id, or comes last; a new list, the given one is left as it is. By id alone a
 // request of Claude Code, which has the id of its tool call, would write over that call.
 // VI: Bản ghi thay bản cùng loại, cùng id, hoặc thêm vào cuối; trả danh sách mới, danh sách đưa vào giữ nguyên. Nếu chỉ theo id thì

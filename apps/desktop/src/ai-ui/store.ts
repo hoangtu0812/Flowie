@@ -5,7 +5,7 @@
 // VI: ô theo worktree, trạng thái agent theo khung, và những gì màn hình đang hiện. Phần tab
 // VI: được lưu thành phiên và có lại sau khi mở lại app.
 import { create } from 'zustand';
-import { chatFeed, upsert, type ChatView } from './chat-feed';
+import { chatFeed, gathered, mayWait, upsert, type ChatView } from './chat-feed';
 import { agentsOf, type AgentsSettings } from '../ai/agent-settings';
 import { isCustom } from '../ai/custom-agent';
 import type { Pm } from '../ai/flow-saved';
@@ -17,6 +17,7 @@ import type {
    ChatAttachment,
    AgentStatus,
    AgentVersions,
+   ChatOrder,
    ChatRecord,
    ChatState,
    OpenedContent,
@@ -1097,6 +1098,8 @@ export async function openChat(chatId: string, worktreeId: string, agent?: Agent
       feed.fail(chatId, opening);
       throw cause;
    }
+   // What waits is older than the snapshot or part of it, and must not come over it. VI: Thứ đang chờ thì cũ hơn snapshot hoặc đã nằm trong nó, và không được đè lên nó.
+   coming.flush();
    const view = feed.end(chatId, opening, opened);
    if (view) useChats.setState({ [chatId]: view });
 }
@@ -1151,6 +1154,7 @@ export function resync(relinked: boolean) {
 // VI: Daemon tự kết thúc khi còn việc đang chạy. Từ đây mọi việc đang làm hiện là bị ngắt, trước khi daemon mới nói rằng nó đang nghỉ,
 // VI: vốn sẽ bị đọc như đã xong; chat được đọc lại từ file khi đã có daemon mới. `failure` cho biết vì sao chưa có.
 export function sessionsGone(failure?: { vi: string; en: string }) {
+   coming.flush();
    const at = Date.now();
    for (const [chatId, { state, records, ...chat }] of Object.entries(useChats.getState())) {
       if (state.status === 'idle' || state.status === 'failed') continue;
@@ -1179,21 +1183,31 @@ export function sessionsGone(failure?: { vi: string; en: string }) {
    });
 }
 
+// What the daemon says of the chats, on its way to the screen. Whether a snapshot has it already is asked when it is shown, since one may come
+// while it waits. VI: Những gì daemon báo về các chat, trên đường tới màn hình. Snapshot đã có nó hay chưa thì hỏi lúc hiện, vì snapshot có thể tới trong lúc nó chờ.
+type Coming = { chatId: string; order?: ChatOrder } & ({ state: ChatState; record?: undefined } | { record: ChatRecord; state?: undefined });
+const coming = gathered<Coming>((all) =>
+   useChats.setState((chats) => {
+      const now: Record<string, ChatView> = {};
+      for (const { chatId, order, state, record } of all) {
+         if (feed.stale(chatId, order)) continue;
+         const chat = now[chatId] ?? chats[chatId];
+         if (state) now[chatId] = chat ? { ...chat, state } : { records: [], state, partial: true };
+         else if (chat) now[chatId] = { ...chat, records: upsert(chat.records, record) };
+      }
+      return now;
+   })
+);
 export function listenToChats() {
    // A chat not opened here is still followed from what the daemon says, with the records from then on.
    // VI: Chat chưa mở ở đây vẫn được theo dõi từ những gì daemon báo, với các bản ghi từ lúc đó trở đi.
    api.chat.onState((chatId, state, order) => {
       feed.state(chatId, state, order);
-      if (feed.stale(chatId, order)) return;
-      useChats.setState((chats) => ({ [chatId]: chats[chatId] ? { ...chats[chatId], state } : { records: [], state, partial: true } }));
+      coming.add({ chatId, order, state }, false);
    });
    api.chat.onRecord((chatId, record, order) => {
       feed.record(chatId, record, order);
-      if (feed.stale(chatId, order)) return;
-      useChats.setState((chats) => {
-         const chat = chats[chatId];
-         return chat ? { [chatId]: { ...chat, records: upsert(chat.records, record) } } : {};
-      });
+      coming.add({ chatId, order, record }, mayWait(record));
    });
 }
 
