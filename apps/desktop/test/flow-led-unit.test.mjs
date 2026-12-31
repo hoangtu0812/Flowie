@@ -47,7 +47,7 @@ function agree(flow, more = {}) {
    return { plan, consent: { plan: { id: plan.id, rev: plan.rev, hash: plan.hash }, how: 'words', words: 'go', by: 'desktop', at: 2 } };
 }
 
-async function begin(flow, { hosted = false, beside, set = { team: {}, commands: 'ask' }, start = true, agreed = agree(flow) } = {}) {
+async function begin(flow, { hosted = false, shared = hosted, beside, set = { team: {}, commands: 'ask' }, start = true, agreed = agree(flow) } = {}) {
    // `beside`: another job of the same project. VI: `beside`: một việc khác của cùng dự án.
    count += 1;
    const main = beside?.main ?? join(folder, `p${count}`);
@@ -66,7 +66,7 @@ async function begin(flow, { hosted = false, beside, set = { team: {}, commands:
    }
    const root = `${main}-job${beside ? '-2' : ''}`;
    // Worktrees of one project share what comes before `::`. VI: Các worktree của một dự án có chung phần trước `::`.
-   const idOf = (path) => (hosted ? `${main}::${path}` : path);
+   const idOf = (path) => (shared ? `${main}::${path}` : path);
    const pathOf = (id) => id.split('::').at(-1);
    git(main, 'worktree', 'add', '-q', '-b', beside ? 'kv-8' : 'kv-7', root);
    const all = { main, root, workers: new Map(), opened: [], told: [], wentOn: [], halted: [], notes: [], woken: [], lowered: [], leads: [], set, window: true, git: NAMED };
@@ -698,6 +698,26 @@ test('two jobs that change the same lines are told of once, and nobody is stoppe
    await one.it.tick();
    assert.equal(one.woken.filter(({ why }) => why === 'overlap').length, 1);
    assert.ok([one, two].every((all) => all.view().state === 'run'));
+});
+
+test('a job that only waits until another one is deployed takes no place, and is asked about its own deploy after that', async () => {
+   const one = await begin(ships(), { shared: true });
+   const two = await begin(ships(), { shared: true, beside: one });
+   await work(one, 'a.ts');
+   await until(() => one.ask()?.deploy, 'the first is asked about');
+   await work(two, 'b.ts');
+   await until(() => /Waits until KV-7/.test(two.at('g').note?.en), 'the second is held');
+   assert.deepEqual([one.view().rests, two.view().rests, two.view().asks], [true, true, []]);
+   await one.say('yes');
+   const ship = await one.bot('dep');
+   assert.deepEqual([one.view().rests, two.view().rests], [undefined, true]);
+   await one.it.finished(ship.id, { summary: 'out' });
+   await one.it.tick();
+   await until(() => two.ask()?.deploy, 'now the second is asked about');
+   assert.equal(two.view().rests, true);
+   await one.it.answer(two.id, two.ask().id, 'yes', two.ask().commit);
+   await two.bot('dep');
+   assert.equal(two.view().rests, undefined, 'it works, so it takes a place');
 });
 
 test('a project on no service ends with its branch: nothing is merged or deployed, and the PM says so', async () => {

@@ -171,8 +171,8 @@ export type RunView = {
    links: { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string }[];
    asks: Ask[];
    told?: Told[];
-   // Flowie leads it; `rests`: nothing works and only the person can let a deploy go or a stuck step go on, so it takes no place; `broken` is not used then, its question says it.
-   // VI: Flowie dẫn nó; `rests`: không gì đang chạy và chỉ người dùng mới cho deploy hoặc cho bước đang kẹt đi tiếp được, nên không chiếm chỗ; khi đó không dùng `broken`, câu hỏi của nó đã nói.
+   // Flowie leads it; `rests`: nothing works, and it waits for the person or for the deploy of another job, so it takes no place; `broken` is not used then, its question says it.
+   // VI: Flowie dẫn nó; `rests`: không gì đang chạy, và nó chờ người dùng hoặc chờ việc khác deploy xong, nên không chiếm chỗ; khi đó không dùng `broken`, câu hỏi của nó đã nói.
    led?: true;
    paused?: 'person' | 'room';
    rests?: true;
@@ -2126,7 +2126,7 @@ export class FlowRuns {
          ...(run.led && { led: true, ...(!run.endedAt && run.led.paused && { paused: run.led.paused }) }),
          ...(run.led?.merge?.pull && { pull: run.led.merge.pull }),
          ...(!run.endedAt && this.overlaps.has(run.id) && { overlaps: this.overlaps.get(run.id) }),
-         ...(run.led && !run.endedAt && (run.asks.length || run.led.merge?.commit) && run.asks.every((one) => one.deploy || one.merge || (one.why === 'stuck' && one.options.some(({ id }) => id === 'again'))) && !run.flow.steps.some(({ id }) => id !== MERGE && ['run', 'limit'].includes(run.steps[id]!.state)) && { rests: true }),
+         ...(run.led && !run.endedAt && (run.asks.length || run.led.merge?.commit || Object.values(run.steps).some(({ held }) => held)) && run.asks.every((one) => one.deploy || one.merge || (one.why === 'stuck' && one.options.some(({ id }) => id === 'again'))) && !run.flow.steps.some(({ id }) => id !== MERGE && ['run', 'limit'].includes(run.steps[id]!.state)) && { rests: true }),
       };
    }
    // Whether the work a check sent back is still being put right. VI: Phần việc bị bước kiểm trả lại có còn đang được sửa không.
