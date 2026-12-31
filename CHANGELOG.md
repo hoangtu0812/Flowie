@@ -19,19 +19,22 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+## [0.48.0] — 2026-12-31 14:26 +07
+
 ### Added
 
-- Chat with your colleagues inside Flowie Desktop. A Chat button beside Activity, Automations and Mobile opens the chat of Flowie web and shows how many messages are unread. The first time you enter your server's address and sign in, with Microsoft too; after that the app connects by itself when it opens. Nothing connects before you sign in, and Sign out of Chat in the gear menu ends it and clears the session from the computer. The computer tells you of a direct message or a mention, never with the message's words; a switch in Settings › Notifications turns that off. With a server older than v0.47.0, browser notifications must also be on in your Flowie account. If they are on there, Flowie's Inbox notices show too while Chat is out of sight. The chat page gets no camera, microphone or location. Needs a new Desktop version; no server change. (DTD-2335, #779)
+- Chat with your colleagues inside Flowie Desktop. A Chat button beside Activity, Automations and Mobile opens the chat of Flowie web and shows how many messages are unread. The first time you enter your server's address and sign in, with Microsoft too; after that the app connects by itself when it opens. Nothing connects before you sign in, and Sign out of Chat in the gear menu ends it and clears the session from the computer. The computer tells you of a direct message or a mention, never with the message's words; a switch in Settings › Notifications turns that off. With a server older than v0.47.0, browser notifications must also be on in your Flowie account. If they are on there, Flowie's Inbox notices show too while Chat is out of sight. The chat page gets no camera, microphone or location. Needs a new Desktop version; no server change. (DTD-2335, #779, 86b4972e)
   VI: Nhắn tin với đồng nghiệp ngay trong Flowie Desktop. Nút Chat cạnh Activity, Automations và Mobile mở trang chat của Flowie web và hiện số tin chưa đọc. Lần đầu bạn nhập địa chỉ máy chủ rồi đăng nhập, kể cả bằng Microsoft; các lần sau app tự kết nối khi mở. Chưa đăng nhập thì không có kết nối nào; mục Đăng xuất Chat trong menu bánh răng sẽ ngắt kết nối và xoá phiên khỏi máy. Máy tính báo khi có tin riêng hoặc tin nhắc tên bạn, không kèm nội dung tin; tắt được ở Settings › Thông báo. Với máy chủ cũ hơn v0.47.0, tài khoản Flowie còn phải bật thông báo trình duyệt. Nếu tài khoản đang bật mục đó thì thông báo Inbox của Flowie cũng hiện khi Chat đang khuất. Trang chat không dùng được camera, micro hay vị trí. Cần bản Desktop mới; máy chủ không đổi.
+
+### Fixed
+
+- Flowie Desktop: a git submodule, or a repository whose git files are kept in another folder, now opens in its own folder, also inside WSL. Its files, chats and terminals used to open among git's own files. Tabs left open there are not shown any more; open those chats again from Session history, with all projects shown. (DTD-2400, #781, 22315b93)
+  VI: Flowie Desktop: git submodule, hoặc repository để file của git ở thư mục khác, nay mở đúng thư mục của nó, kể cả trong WSL. Trước đây file, chat và terminal của nó mở nhầm vào chỗ git giữ file riêng. Các tab còn mở ở chỗ cũ không hiện nữa; hãy mở lại các chat đó từ Lịch sử phiên, chọn xem mọi dự án. (DTD-2400, #781, 22315b93)
 
 ### Security
 
-- Flowie Desktop encrypts new cookies on the computer's disk with the system's own key: the sign-in of Chat, and those of the browser tabs inside the app. A cookie a browser tab already had still works, and is encrypted once its site writes it again. After going back to an older version you sign in again. On a Mac, the system may ask once after an update to let Flowie use its key; if you refuse, you sign in again, and updates still arrive. (DTD-2335, #779)
+- Flowie Desktop encrypts new cookies on the computer's disk with the system's own key: the sign-in of Chat, and those of the browser tabs inside the app. A cookie a browser tab already had still works, and is encrypted once its site writes it again. After going back to an older version you sign in again. On a Mac, the system may ask once after an update to let Flowie use its key; if you refuse, you sign in again, and updates still arrive. (DTD-2335, #779, 86b4972e)
   VI: Flowie Desktop mã hoá cookie mới trên đĩa bằng khoá của chính hệ điều hành: phiên đăng nhập Chat và phiên trong các tab trình duyệt của app. Cookie tab trình duyệt đã có vẫn dùng được, và được mã hoá khi trang web ghi lại nó. Quay về bản cũ hơn thì phải đăng nhập lại. Trên máy Mac, hệ thống có thể hỏi một lần sau khi cập nhật để cho Flowie dùng khoá; nếu từ chối thì bạn đăng nhập lại, còn bản cập nhật vẫn nhận được.
-### Fixed
-
-- Flowie Desktop: a git submodule, or a repository whose git files are kept in another folder, now opens in its own folder, also inside WSL. Its files, chats and terminals used to open among git's own files. Tabs left open there are not shown any more; open those chats again from Session history, with all projects shown. (DTD-2400, #781)
-  VI: Flowie Desktop: git submodule, hoặc repository để file của git ở thư mục khác, nay mở đúng thư mục của nó, kể cả trong WSL. Trước đây file, chat và terminal của nó mở nhầm vào chỗ git giữ file riêng. Các tab còn mở ở chỗ cũ không hiện nữa; hãy mở lại các chat đó từ Lịch sử phiên, chọn xem mọi dự án. (DTD-2400, #781)
 
 ## [0.47.1] — 2026-12-31 12:51 +07
 
