@@ -77,10 +77,11 @@ async function launch() {
    await pane.waitForURL('**/ai.html');
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
-   await pane.getByText('data-pipeline', { exact: true }).first().waitFor();
    raw = (...args) => callDaemon(profile, app, ...args);
    me = await connect(PORT, P.decodeOffer((await raw('mobile.offer')).url));
    d = (...args) => me.call(...args);
+   await until('the projects', async () => (await d('mobile.home', undefined, { desks: true, projects: true })).projects?.length > 5);
+   console.log('window', JSON.stringify((await pane.locator('body').innerText()).slice(0, 700)));
 }
 const chats = {};
 const home2 = () => d('mobile.home', undefined, { desks: true, projects: true });
