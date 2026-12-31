@@ -10,7 +10,6 @@ import type { ChatMove, ChatRecord, ChatState, MoveFile, MoveLook, MoveMisfit, T
 import { api } from './api';
 import { labelOf } from './branch-label';
 import { branchName } from './chat/Start';
-import { describeTool } from './chat/tools';
 import { reasonOf } from './CodeView';
 import { deskFor } from './desk-of';
 import { useFinished } from './finished';
@@ -406,7 +405,9 @@ function GoneStrip({ tab }: { tab: Tab }) {
    );
 }
 
-const editsIn = (records: ChatRecord[] = []) => records.filter((one) => one.kind === 'tool' && one.done && ['Edited', 'Wrote'].includes(describeTool(one.name, one.input ?? {}).verb)).length;
+// Told by name alone: this runs over every record of both chats at every event. VI: Chỉ xét theo tên: phép đếm này chạy qua mọi bản ghi của cả hai chat ở mỗi sự kiện.
+const WRITES = new Set(['Edit', 'MultiEdit', 'NotebookEdit', 'Patch', 'Write']);
+const editsIn = (records: ChatRecord[] = []) => records.reduce((sum, one) => sum + Number(one.kind === 'tool' && !!one.done && WRITES.has(one.name)), 0);
 function BesideStrip({ tab, records }: { tab: Tab; records: ChatRecord[] }) {
    const say = useSay();
    const near = useBeside(tab);

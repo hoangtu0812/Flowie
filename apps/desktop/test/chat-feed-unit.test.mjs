@@ -11,12 +11,12 @@ import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
 let folder;
-let chatFeed;
+let chatFeed, gathered, mayWait;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-chat-feed-unit-'));
    const file = join(folder, 'chat-feed.mjs');
    await build({ entryPoints: ['src/ai-ui/chat-feed.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
-   ({ chatFeed } = await import(pathToFileURL(file).href));
+   ({ chatFeed, gathered, mayWait } = await import(pathToFileURL(file).href));
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
@@ -150,4 +150,32 @@ test('an event that arrives after the snapshot that already has it is stale', ()
    assert.equal(feed.stale('c', undefined), false);
    feed.close('c');
    assert.equal(feed.stale('c', at(8)), false);
+});
+
+const later = (ms) => new Promise((done) => setTimeout(done, ms));
+
+test('events that may wait are shown together, the first at once and none lost or out of order', async () => {
+   const shown = [];
+   const coming = gathered((all) => shown.push(all), 80);
+   coming.add('a1', true);
+   assert.deepEqual(shown, [['a1']], 'the first after a rest does not wait');
+   for (const one of ['b1', 'a2', 'c1']) coming.add(one, true);
+   assert.equal(shown.length, 1);
+   await later(200);
+   assert.deepEqual(shown, [['a1'], ['b1', 'a2', 'c1']], 'all chats in one showing');
+   coming.add('a3', true);
+   coming.add('a4', true);
+   coming.add('asks', false);
+   assert.deepEqual(shown.slice(2), [['a3'], ['a4', 'asks']], 'a request takes what waits along, before it');
+   await later(200);
+   assert.equal(shown.length, 4, 'and nothing is shown twice');
+   coming.add('a5', true);
+   coming.add('a6', true);
+   coming.flush();
+   assert.deepEqual(shown.at(-1), ['a6']);
+});
+
+test('only the words and steps of a turn may wait', () => {
+   const kinds = ['user', 'text', 'thinking', 'tool', 'approval', 'turn', 'notice', 'note', 'switch', 'orchestration'];
+   assert.deepEqual(kinds.filter((kind) => mayWait({ kind })), ['text', 'thinking', 'tool']);
 });
