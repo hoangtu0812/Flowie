@@ -282,6 +282,10 @@ export type Settings = {
    // asks Flowie nothing. VI: Server Flowie người dùng đã kết nối (flowie-link.ts), không bao giờ có token; thiếu nghĩa là chưa
    // VI: kết nối, và khi đó app không hỏi Flowie gì.
    flowie?: FlowieConnection;
+   // Chat between people (src/people.ts): its server, the workspace it opens, and whether the person is signed in; the session itself is
+   // in the page's cookies. VI: Chat giữa người với người (src/people.ts): máy chủ, workspace được mở, và người dùng có đang đăng nhập không;
+   // VI: bản thân phiên nằm trong cookie của trang.
+   people?: { address: string; workspace?: string; signedIn?: boolean };
 };
 
 export type PromptStyle = 'flowie' | 'plain' | 'mine';
@@ -326,10 +330,18 @@ export type FlowieComment = { id: string; author?: string; at: number; text: str
 export type FlowieRights = { move: boolean; comment: boolean; create: boolean };
 export type NewFlowieTask = Pick<FlowieTask, 'title' | 'priority' | 'assigneeId' | 'dueDate' | 'teamId'> & { projectId: string; description: string };
 
+// `off`: signed out, and nothing is connected (`ended`: the server ended the session). `page`: a page of the server or of Microsoft
+// (`host`) to act on, such as the sign-in. `stopped`: it led to `host`, which is not allowed.
+// VI: `off`: đã đăng xuất, không có kết nối nào (`ended`: máy chủ đã kết thúc phiên). `page`: một trang của máy chủ hoặc của Microsoft
+// VI: (`host`) cần người dùng thao tác, như trang đăng nhập. `stopped`: nó dẫn tới `host`, nơi không được phép.
+export type PeopleState = { stage: 'off' | 'opening' | 'page' | 'open' | 'failed' | 'stopped'; address: string; unread: number; host?: string; ended?: boolean };
+
 export type NoticeSettings = {
    needs: boolean;
    done: boolean;
    failed: boolean;
+   // A message in Chat between people. VI: Tin nhắn trong Chat giữa người với người.
+   people: boolean;
    quietFrom: string;
    quietTo: string;
 };

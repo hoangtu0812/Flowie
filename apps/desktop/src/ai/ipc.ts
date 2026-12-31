@@ -45,6 +45,7 @@ import { undoable, undoLast, undoOf } from './undo';
 import { openFile, realInside, saveFile } from './file-edit';
 import { checkSettingsChange } from './settings-check';
 import { barAction, keepBrowser, markElements, pickElement } from '../browser';
+import { connectPeople, keepPeople, peopleState, reopenPeople, signOutPeople } from '../people';
 import type { Mark } from './page-notes';
 import { showPdf } from '../guests';
 import type { Usage } from './usage';
@@ -730,6 +731,11 @@ export function answerPane(
    // A daemon kept from an older version has no such method. VI: Daemon còn giữ từ bản cũ không có method này.
    handle('browser:access', () => chats.browserAccess().catch(() => []));
    handle('browser:stop', (chatId) => chats.stopBrowser(text(chatId, 64)));
+   handle('people:state', peopleState);
+   handle('people:keep', (key) => keepPeople(contents, text(key, 64)));
+   handle('people:connect', (address) => connectPeople(text(address, 2000)));
+   handle('people:reopen', reopenPeople);
+   handle('people:sign-out', signOutPeople);
    handle('chat:configure', (chatId, change) =>
       chats.configure(text(chatId, 64), {
          model: text(change?.model, 200) || undefined,

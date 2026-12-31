@@ -15,6 +15,7 @@ import { agentsOf } from './ai/agent-settings';
 import { drawDiagram } from './diagram';
 import { answerBrowser } from './browser';
 import { allowGuests } from './guests';
+import { startPeople } from './people';
 import { callsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { ChatState, UpdateNotice } from './ai/types';
@@ -489,6 +490,7 @@ export async function stopDaemon() {
 }
 
 function createPane() {
+   startPeople({ store: settingsStore(), tell: (channel, value) => liveContents(pane)?.send(channel, value), show: () => showWindow() });
    const view = new WebContentsView({
       webPreferences: {
          preload: join(__dirname, 'ai-pane.js'),

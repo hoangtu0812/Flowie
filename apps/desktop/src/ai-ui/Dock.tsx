@@ -5,7 +5,7 @@
 // VI: Thanh Dock (DTD-2278), theo bản mẫu đã duyệt: một thanh ở đáy cửa sổ thay cho thanh trên và khay. Nó chứa các bàn, tab của bàn đang
 // VI: xem dưới dạng icon, ô lệnh, việc cần người dùng và mọi thứ khác của thanh trên; menu của nó mở lên từ thanh. Nút cửa sổ nằm trong
 // VI: thanh của ô ở góc, và thanh của các ô trên cùng dời được cửa sổ (styles.css, TileBoard.tsx).
-import { Activity, AppWindow, Bell, CalendarClock, Layers, LayoutGrid, PanelLeft, PanelRight, Plus, RefreshCw, Search, Settings, Smartphone, SquareTerminal, Workflow, X } from 'lucide-react';
+import { Activity, AppWindow, Bell, CalendarClock, Layers, LayoutGrid, MessagesSquare, PanelLeft, PanelRight, Plus, RefreshCw, Search, Settings, Smartphone, SquareTerminal, Workflow, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { DESK, type Tab, type Worktree } from '../ai/types';
 import { openAgent, openNextWaiting, openResult, resultTitle, useTodos } from './Activity';
@@ -28,6 +28,7 @@ import { isEmpty, leaves } from './tiles';
 import { useWindowWidth } from './TopBar';
 import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, Running, shortTimeAgo, StatusGlyph } from './ui';
 import { useFlowAsks } from './flows';
+import { openPeople, usePeople } from './people';
 import { mostUsed, outOf, RunsOut, sessionOf, sessionsText, shown, summary, tone, UpdatePill, UsagePanel, useSessions } from './UsageBar';
 import { showTab, useReports, useWorkers } from './workers';
 
@@ -163,7 +164,7 @@ export function Dock() {
    }, [open, needs, typing]);
    useEffect(() => () => show(), []);
 
-   const pages = { settings: say({ vi: 'Cài đặt', en: 'Settings' }), activity: 'Activity', automations: 'Automations', mobile: 'Mobile' };
+   const pages = { settings: say({ vi: 'Cài đặt', en: 'Settings' }), activity: 'Activity', automations: 'Automations', mobile: 'Mobile', people: 'Chat' };
    const why = view === 'workspace' ? undefined : say({ vi: `Mở một bàn để dùng nút này. Trang ${pages[view]} không có ô nào.`, en: `Open a desk to use this. The ${pages[view]} page has no tiles.` });
    const openProcesses = leave(() => {
       if (view !== 'workspace') selectWorktree(place);
@@ -389,6 +390,7 @@ function DeskTab({ tab, away }: { tab: Tab; away: boolean }) {
 
 function FlowieMenu({ has, sessions, usage, why, onProcesses, onUsage }: { has: (one: Leaves) => boolean; sessions: number; usage?: string; why?: string; onProcesses: () => void; onUsage: () => void }) {
    const say = useSay();
+   const unread = usePeople((state) => state.unread);
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
    const percent = useApp((state) => state.update.percent);
    const here = useRef<HTMLDivElement>(null);
@@ -403,6 +405,7 @@ function FlowieMenu({ has, sessions, usage, why, onProcesses, onUsage }: { has: 
          {!has('list') && <Line icon={<PanelLeft />} note={hotkey('Ctrl B')} onClick={leave(toggleSidebar)}>{say({ vi: 'Danh sách', en: 'List' })}</Line>}
          <Rule />
          <Line icon={<Bell />} onClick={leave(openActivity)}>Activity</Line>
+         <Line icon={<MessagesSquare />} note={unread ? String(unread) : undefined} onClick={leave(openPeople)}>Chat</Line>
          <Line icon={<CalendarClock />} onClick={leave(() => useApp.setState({ view: 'automations' }))}>Automations</Line>
          <Line icon={<Smartphone />} onClick={leave(() => useApp.setState({ view: 'mobile' }))}>Mobile</Line>
          <Rule />
