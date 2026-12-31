@@ -3,11 +3,13 @@
 // VI: Bàn làm việc trên máy tính bảng (DTD-2144): thanh phía trên, các ô cùng vạch chia giữa chúng, và thứ đang được mang qua. View của các ô không
 // VI: bao giờ đổi thứ tự hay đổi cha, dù các ô ra sao: nếu không Android sẽ gỡ webview của terminal rồi dựng lại.
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Animated, Keyboard, PanResponder, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Keyboard, PanResponder, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaFrame } from 'react-native-safe-area-context';
 import { barsOf, boxesOf, EVEN, fills, MOST_TILES, overKeyboard, PAD, sized, splitBy, type Box, type Pane } from './board';
 import { carried, ground } from './carry';
 import { useDesks } from './desks';
 import { moveCaret, wasGiven } from './keyboard';
+import { useCovered } from './overlay';
 import { groupOf, rowsOf, spotOf, type Desk } from './places';
 import { Pressable } from './press';
 import { chooseTile, getState, openDesk, openProject, setSplit, setTiles, show, toggleList, useStore, useTablet } from './store';
@@ -28,14 +30,16 @@ export const sizeTile = (at: number, larger: boolean) => {
    setSplit(sized(panes.length, at, room, split, larger ? STEP : -STEP));
 };
 
-// Where the keyboard begins, or nothing while there is none. VI: Bàn phím bắt đầu từ đâu, hoặc không có gì khi không có bàn phím.
+// Where in the window the keyboard begins, or nothing while there is none. VI: Bàn phím bắt đầu từ đâu trong cửa sổ, hoặc không có gì khi không có bàn phím.
 function useKeyboardTop() {
    const [top, setTop] = useState<number>();
+   const covered = useCovered();
+   const { height } = useSafeAreaFrame();
    useEffect(() => {
       const on = [Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) => setTop(endCoordinates.screenY)), Keyboard.addListener('keyboardDidHide', () => setTop(undefined))];
       return () => on.forEach((one) => one.remove());
    }, []);
-   return top;
+   return Platform.OS === 'ios' ? top : covered ? height - covered : undefined;
 }
 
 // `page` draws the pages of one tile; a phone shows the chosen one only, over all the room.

@@ -8,7 +8,6 @@ import {
    Animated,
    Image,
    Keyboard,
-   KeyboardAvoidingView,
    PanResponder,
    RefreshControl,
    ScrollView,
@@ -27,7 +26,7 @@ import { useSpot } from './desks';
 import { Falling, Gifts, Ledge } from './effects';
 import { useCaret, useEmptied, useEnter } from './keyboard';
 import { Covered, useBeat } from './motion';
-import { Overlay, uncoveredSince } from './overlay';
+import { Overlay, OverKeyboard, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, deskAt, groupOf, ranFor, routeName, whereAt, type Mood, type Row } from './places';
 import { Pressable } from './press';
@@ -667,10 +666,9 @@ export function Screen({
    const strip = !!spot && spot.among.length > 1 && !tile && <TabStrip among={spot.among} current={spot.row} side={side} />;
    const nameStyle = { flexGrow: side && strip ? 0 : 1, flexShrink: 1, flexBasis: side && strip ? 'auto' : 0, maxWidth: side && strip ? 230 : undefined, flexDirection: 'row', alignItems: 'center', gap: inTile ? 8 : 10, minHeight: inTile ? 40 : 48, paddingHorizontal: 8, borderRadius: 12 } as const;
    return (
-      <KeyboardAvoidingView
+      <OverKeyboard
          // The tile itself makes room for the keyboard. VI: Chính ô đó nhường chỗ cho bàn phím.
          enabled={!tile}
-         behavior="padding"
          style={[
             styles.fill,
             { backgroundColor: page ? colors.page : colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
@@ -710,7 +708,7 @@ export function Screen({
             <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
             {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? (fall ? undefined : colors.page) : colors.card }}>{footer}</View>}
          </View>
-      </KeyboardAvoidingView>
+      </OverKeyboard>
    );
 }
 

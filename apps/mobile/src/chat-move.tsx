@@ -250,9 +250,13 @@ function BranchTag({ before, branch, own, gone, shared, next, press }: { before:
    const { colors } = useColors();
    const tile = useContext(InTile);
    const ink = gone ? colors.error : shared ? colors.attention : colors.text;
+   const isInline = !!tile && !tile.page;
+   // Of a project with several repositories the branch is told with its repository; one just named beside it is not told twice.
+   // VI: Với dự án nhiều repo, nhánh được nêu kèm repo; repo vừa nêu ngay bên cạnh thì không nêu lại.
+   const words = next ? `→ ${next}` : isInline || !branch.startsWith(`${before} · `) ? branch : branch.slice(before.length + 3);
    return (
       <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-         {!(tile && !tile.page) && <Text numberOfLines={1} style={{ flexShrink: 1, maxWidth: '45%', fontSize: 13, lineHeight: 18, color: colors.muted }}>{before}</Text>}
+         {!isInline && <Text numberOfLines={1} style={{ flexShrink: 1, maxWidth: '45%', fontSize: 13, lineHeight: 18, color: colors.muted }}>{before}</Text>}
          <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Branch {0}', next ? `${branch}, ${t('moves to {0} when this turn ends', next)}` : shared ? `${branch}, ${t('another agent works there too')}` : branch)}
@@ -262,7 +266,8 @@ function BranchTag({ before, branch, own, gone, shared, next, press }: { before:
             style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 26, paddingHorizontal: 8, borderRadius: 8, backgroundColor: gone ? colors.error + '1f' : shared ? colors.attention + '1f' : own ? colors.link + '1f' : colors.subtle }}
          >
             <Icon name={gone ? 'CircleAlert' : next ? 'Timer' : 'GitBranch'} size={13} color={ink} />
-            {!(tile && !tile.page && tile.tight === 2) && <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: ink }}>{next ? `→ ${next}` : branch}</Text>}
+            {/* Cut at its start, so the repository goes before the branch does. VI: Cắt từ đầu, nên tên repo mất trước tên nhánh. */}
+            {!(isInline && tile.tight === 2) && <Text numberOfLines={1} ellipsizeMode="head" style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: ink }}>{words}</Text>}
             <Icon name="ChevronDown" size={12} color={colors.muted} />
          </Pressable>
       </View>
