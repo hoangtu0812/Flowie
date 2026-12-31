@@ -691,6 +691,41 @@ test('a chat made anew is told the newest of a long talk, all of what the person
    assert.ok(!small.sent.at(-1).text.includes('Older parts'));
 });
 
+test('the PM may read what the person attached in this room, also after its chat is made anew, and nothing that was only named', async () => {
+   const room = begin();
+   const place = join(room.file, '..');
+   const [need, scan, beside] = ['need.md', 'scan.pdf', 'beside.md'].map((name) => join(place, name));
+   writeFileSync(need, 'Lọc đơn');
+   writeFileSync(scan, Buffer.from([0x25, 0, 0xff]));
+   writeFileSync(beside, 'x');
+   const file = (path) => ({ name: path.split(/[\\/]/).at(-1), mime: 'application/octet-stream', path, size: 1 });
+   await room.says(`Đọc file này, đừng đọc ${beside}`, undefined, [file(need)]);
+   await room.ends();
+   room.it.wake(DESK, 'question', `Read ${beside}`, 'job-1');
+   await soon();
+   await room.ends();
+   const may = () => [need, beside, scan, place].map((path) => room.it.given(DESK, path));
+   assert.deepEqual(may(), [true, false, false, false]);
+   assert.equal(room.it.given('repo::C:/work/other', need), false, 'not in another room');
+   room.again();
+   await room.it.open(DESK);
+   assert.deepEqual(may(), [true, false, false, false]);
+   await room.says('Tiếp đi nhé');
+   const { text } = room.sent.at(-1);
+   assert.match(text, /Files the person attached earlier/);
+   assert.ok(text.includes(`- need.md: ${need}`) && !text.includes('- beside.md'));
+   await room.ends();
+   // Codex can take the words of a plain file only, and the person is told at once. VI: Codex chỉ đọc được chữ của file văn bản thường, và người dùng được báo ngay.
+   const notes = async () => (await room.lines()).filter(({ kind }) => kind === 'note').length;
+   await room.says('Xem file quét', undefined, [file(scan)]);
+   await room.ends();
+   assert.equal(await notes(), 0);
+   await room.it.choose(DESK, 'codex');
+   await room.says('Xem lại', undefined, [file(need), file(scan)]);
+   const said = (await room.lines()).filter(({ kind }) => kind === 'note').map(({ words }) => words.en);
+   assert.deepEqual([said.length, /cannot read: scan\.pdf\./.test(said[0])], [1, true]);
+});
+
 test('a task is given again only when it changed or the chat is a new one', async () => {
    const room = begin();
    const given = async () => {
