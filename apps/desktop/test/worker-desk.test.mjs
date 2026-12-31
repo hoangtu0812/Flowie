@@ -11,8 +11,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, openMenu, openRight, readJson, tabRows, until } from './wait.mjs';
+import { APP, claudeOnPath, deskOf, openWorkspaceApp } from './workspace-app.mjs';
+import { callDaemon, goToDesk, openMenu, openRight, pressTile, readJson, tabRows, until } from './wait.mjs';
 
 const LAYOUTS = ['Loose tiles', 'Joined', 'Tabs at the side'];
 const LEAD = '50000000-0000-4000-8000-000000002195';
@@ -61,6 +61,7 @@ before(async () => {
          FAKE_GH_STATE: hosted,
       },
       settings: { defaultAgent: 'claude', usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      projects: ['stock'],
       tabs: [{ contentType: 'agent-session', launchAgent: 'claude', chatId: LEAD, label: 'Lead', customLabel: 'Lead' }],
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -207,6 +208,37 @@ test('the right column follows the tile in front, and what it asks about stays w
    assert.ok(await pane().locator('[data-worktree-tab]').count() === 1, 'no other desk was opened');
    await tabRows(pane(), 'git', 'first-part').first().hover();
    await tabRows(pane(), 'git', 'first-part').first().getByRole('button', { name: /^Close/ }).click();
+});
+
+// Only a worker of another project has a desk to go to: one of the same project is on it already.
+// VI: Chỉ worker của dự án khác mới có bàn để về: worker cùng dự án thì đã ở trên bàn đó.
+test('a worker in another project comes beside the chat, says where it works, and goes to the desk of its project on request', async () => {
+   const stock = deskOf(work.worktreeId, 'stock');
+   await goToDesk(pane(), 'Checkout');
+   await callDaemon(work.profile, work.app, 'orch.person', 'worker.start', { task: 'hold for approval', name: 'far-part', worktree: stock }, `chat:${LEAD}`);
+   await pane().locator('[data-worker-row]', { hasText: 'far-part' }).waitFor();
+   await go('far-part');
+   await until('beside the chat', async () => (await shows('Lead')) && (await shows('far-part')));
+   assert.equal(await front().locator('[data-works-in]').getAttribute('data-works-in'), stock);
+   assert.match(await front().locator('[data-works-in]').getAttribute('title'), /^Works in the worktree stock\nBranch ./);
+   await front().locator('[data-chat-input]').fill('Half a thought');
+   // Pressed until the desk is there: the button goes with the first press. VI: Bấm tới khi có bàn đó: nút mất ngay sau cú bấm đầu.
+   await until('the desk of its project', async () => (await pane().locator('[data-worktree-tab]').count()) === 2 || void (await front().getByRole('button', { name: 'Open its own desk' }).click({ timeout: 2_000 }).catch(() => {})));
+   await until('it is alone there', async () => (await tiles().count()) === 1 && (await shows('far-part')));
+   assert.equal(await front().locator('[data-chat-input]').inputValue(), 'Half a thought');
+   assert.equal(await front().locator('[data-works-in]').count(), 0);
+   assert.equal((await workerOf('far-part')).status, 'running');
+   await goToDesk(pane(), 'Checkout');
+   await until('back at the chat', () => shows('Lead'));
+   assert.equal(await shows('far-part'), false);
+   await go('far-part');
+   await until('at the desk of its project again', async () => (await tiles().count()) === 1 && (await shows('far-part')));
+   await work.reopen();
+   pane().setDefaultTimeout(20_000);
+   await until('there after a restart too', async () => (await tiles().count()) === 1 && (await shows('far-part')));
+   await pressTile(front(), /^Close/);
+   await until('its desk is gone', async () => (await pane().locator('[data-worktree-tab]').count()) === 1);
+   await goToDesk(pane(), 'Checkout');
 });
 
 test('in each layout a file, Git and a terminal opened from a worker are its own, and the desk outlives a restart', async () => {

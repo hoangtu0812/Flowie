@@ -102,6 +102,22 @@ test('Ctrl L opens the history alone on the shared desk, and nothing on a page o
    assert.equal(await right.count(), 0);
 });
 
+test('with an empty tile in front the list still shows where that desk is', async () => {
+   await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 330));
+   const seen = (locator) => locator.evaluate((one) => {
+      const [box, room] = [one.getBoundingClientRect(), one.closest('[data-desk-list]').getBoundingClientRect()];
+      return box.top >= room.top && box.bottom <= room.bottom - 40;
+   });
+   await list().locator('[data-tab-row]').last().scrollIntoViewIfNeeded();
+   await work.pane.getByRole('button', { name: 'Split down' }).click();
+   await work.pane.locator('[data-desk-tab]').click();
+   await until('the shared desk in sight', () => seen(list().locator('[aria-current]').first()));
+   await work.pane.locator('[data-worktree-tab]', { hasText: 'Checkout' }).click();
+   await until('the desk of the empty tile in sight', () => seen(list().locator('[aria-current]').first()));
+   assert.equal(await list().locator('[data-row-on]').count(), 0);
+   await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 800));
+});
+
 test('a menu closes when a smaller window hides the row it belongs to', async () => {
    await projectMenu(work.pane, 'Checkout');
    await work.pane.locator('.pop-in').waitFor();
