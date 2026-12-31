@@ -336,9 +336,9 @@ export const useTablet = () => isTablet(useWindowDimensions());
 export function useListed() {
    const away = useStore((now) => !!now.settings.noList);
    const size = useWindowDimensions();
-   return useStore(({ stack }) => hasBeside(size, stack)) && !away;
+   return useStore(({ stack, board }) => hasBeside(size, stack, board.panes.length)) && !away;
 }
-const besideNow = () => hasBeside(Dimensions.get('window'), state.stack);
+const besideNow = () => hasBeside(Dimensions.get('window'), state.stack, state.board.panes.length);
 const onTablet = () => isTablet(Dimensions.get('window'));
 
 // ---- The tiles of a tablet. VI: Các ô của máy tính bảng.

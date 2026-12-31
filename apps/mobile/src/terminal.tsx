@@ -15,6 +15,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { PanResponder, PixelRatio, Platform, ScrollView, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
+import { LEAST_TILE } from './board';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
 import { follow, press, retyped, typedChar, type Held } from './keys';
@@ -421,7 +422,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    );
    // In a narrow tile the keys move sideways under the finger, and this switch is among them, so the box has room for a command.
    // VI: Ở ô hẹp, hàng phím trượt ngang theo ngón tay và nút này nằm trong đó, để ô nhập đủ chỗ cho một lệnh.
-   const tight = !side && across > 0 && across < 270;
+   const tight = !side && across > 0 && across < LEAST_TILE;
    const liveSwitch = (
       <Pressable
          accessibilityRole="switch"
