@@ -26,8 +26,8 @@ pull request and commit references, which are for us.
 
 ### Security
 
-- Flowie Desktop keeps cookies encrypted on the computer's disk with the system's own key: the sign-in of Chat, and those of the browser tabs inside the app. Sign-ins you already have stay, and are encrypted when their site next renews them. After going back to an older version you sign in again. On a Mac, the system may ask once after an update to let Flowie use its key; if you refuse, you sign in again, and updates still arrive. (DTD-2335)
-  VI: Flowie Desktop mã hoá cookie trên đĩa bằng khoá của chính hệ điều hành: phiên đăng nhập Chat và phiên trong các tab trình duyệt của app. Phiên đang có vẫn giữ nguyên và được mã hoá khi trang web gia hạn lần tới. Quay về bản cũ hơn thì phải đăng nhập lại. Trên máy Mac, hệ thống có thể hỏi một lần sau khi cập nhật để cho Flowie dùng khoá; nếu từ chối thì bạn đăng nhập lại, còn bản cập nhật vẫn nhận được.
+- Flowie Desktop encrypts new cookies on the computer's disk with the system's own key: the sign-in of Chat, and those of the browser tabs inside the app. A cookie a browser tab already had still works, and is encrypted once its site writes it again. After going back to an older version you sign in again. On a Mac, the system may ask once after an update to let Flowie use its key; if you refuse, you sign in again, and updates still arrive. (DTD-2335)
+  VI: Flowie Desktop mã hoá cookie mới trên đĩa bằng khoá của chính hệ điều hành: phiên đăng nhập Chat và phiên trong các tab trình duyệt của app. Cookie tab trình duyệt đã có vẫn dùng được, và được mã hoá khi trang web ghi lại nó. Quay về bản cũ hơn thì phải đăng nhập lại. Trên máy Mac, hệ thống có thể hỏi một lần sau khi cập nhật để cho Flowie dùng khoá; nếu từ chối thì bạn đăng nhập lại, còn bản cập nhật vẫn nhận được.
 
 ## [0.47.0] — 2026-12-31 12:05 +07
 
