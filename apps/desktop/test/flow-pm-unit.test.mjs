@@ -279,6 +279,22 @@ test('while nothing is chosen the card has the access of both choices, as it wil
    assert.deepEqual([plan.steps[0].access, 'alone' in plan.steps[0], ran.steps.find(({ id }) => id === 'c1').access], ['auto', false, 'auto']);
 });
 
+test('either button is taken at once, whoever writes the code', async () => {
+   const wanted = { claude: ['edit', 'auto'], codex: ['ask', 'edit'], antigravity: ['edit', 'edit'], opencode: ['edit', 'edit'] };
+   for (const [agent, accesses] of Object.entries(wanted)) {
+      for (const [at, choice] of ['ask', 'alone'].entries()) {
+         const room = begin();
+         Object.assign(room, { commands: undefined, team: { code: { agent } } });
+         await room.start();
+         const [{ access, alone, asks }] = room.plans()[0].steps;
+         assert.deepEqual([[access, alone ?? access][at], !!asks], [accesses[at], ['antigravity', 'opencode'].includes(agent)], `the card of ${agent}, ${choice}`);
+         await room.it.agree(DESK, room.shown(), choice);
+         await soon();
+         assert.deepEqual([room.begun.length, room.commands, room.begun[0].plan.steps[0].access], [1, choice, accesses[at]], `${agent}, ${choice}`);
+      }
+   }
+});
+
 test('a press may bring the choice of how commands run, and agrees to nothing else that is not on the card', async () => {
    const room = begin();
    room.commands = undefined;
