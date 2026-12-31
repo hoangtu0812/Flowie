@@ -6,9 +6,10 @@
 // VI: gì không phụ thuộc vào nó.
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as ScreenCapture from 'expo-screen-capture';
-import { useEffect, useState } from 'react';
-import { AppState, Image, Modal, PixelRatio, Platform, View } from 'react-native';
+import { useEffect } from 'react';
+import { AppState, Modal, PixelRatio, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Cover, Mark, useAway } from './cover';
 import { getState, setLocked, setSettings, toast, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
@@ -112,15 +113,6 @@ export async function turnLock(on: boolean) {
    if (await prove(on ? t('Lock Flowie AI') : t('Turn off the app lock'))) await setSettings({ lock: { ...getState().settings.lock, on } });
 }
 
-function Mark() {
-   const { colors } = useColors();
-   return (
-      <View style={{ width: 88, height: 88, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-         <Image accessible={false} source={require('../assets/adaptive-icon-monochrome.png')} style={{ width: 176, height: 176, tintColor: colors.text }} />
-      </View>
-   );
-}
-
 // Shown in place of the screens, so nothing of them is left to read or type into.
 // VI: Hiện thay cho các màn, nên không còn gì của chúng để đọc hay gõ vào.
 export function LockScreen() {
@@ -162,24 +154,18 @@ export function LockScreen() {
 export function LockWatch() {
    const { colors } = useColors();
    const on = useStore((state) => state.settings.lock.on);
-   const locked = useStore((state) => state.locked);
-   const [covered, setCovered] = useState(left !== undefined);
+   const away = useAway(left !== undefined);
    useEffect(() => {
       if (!on) return;
       void ScreenCapture.preventScreenCaptureAsync('lock').catch(() => {});
       if (Platform.OS === 'ios') void ScreenCapture.enableAppSwitcherProtectionAsync().catch(() => {});
-      const watch = AppState.addEventListener('change', (now) => {
-         if (now === 'background') setCovered(true);
-         else if (now === 'active') setCovered(false);
-      });
       return () => {
-         watch.remove();
-         setCovered(false);
          void ScreenCapture.allowScreenCaptureAsync('lock').catch(() => {});
          if (Platform.OS === 'ios') void ScreenCapture.disableAppSwitcherProtectionAsync().catch(() => {});
       };
    }, [on]);
-   if (!on || !covered || locked) return null;
+   if (Platform.OS === 'ios') return <Cover />;
+   if (!away) return null;
    return (
       <Modal visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => {}}>
          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>

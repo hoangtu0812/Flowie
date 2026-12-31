@@ -266,7 +266,7 @@ export function Composer({
          ))}
          <div
             className={cn(
-               'relative border bg-card shadow-sm focus-within:border-indigo-300 focus-within:ring-3 focus-within:ring-indigo-500/10',
+               'relative border bg-card shadow-sm focus-within:border-indigo-300 focus-within:ring-3 focus-within:ring-indigo-500/10 dark:focus-within:border-primary/50 dark:focus-within:ring-primary/15',
                narrow ? 'rounded-[1.4rem] px-1.5 py-1' : 'rounded-[18px] px-2.5 pt-2 pb-1.5'
             )}
          >

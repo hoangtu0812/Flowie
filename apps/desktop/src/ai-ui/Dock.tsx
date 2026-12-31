@@ -26,7 +26,7 @@ import { openIntoTile, splitTile, toggleOverview } from './tile-actions';
 import { TabIcon, useTabName } from './Tile';
 import { isEmpty, leaves } from './tiles';
 import { useWindowWidth } from './TopBar';
-import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, shortTimeAgo, StatusGlyph } from './ui';
+import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, Running, shortTimeAgo, StatusGlyph } from './ui';
 import { useFlowAsks } from './flows';
 import { mostUsed, outOf, RunsOut, sessionOf, sessionsText, shown, summary, tone, UpdatePill, UsagePanel, useSessions } from './UsageBar';
 import { showTab, useReports, useWorkers } from './workers';
@@ -346,7 +346,7 @@ function TabButton({ tab, away, front }: { tab: Tab; away: boolean; front: boole
       >
          <TabIcon tab={tab} />
          {state === 'waiting' && <span aria-hidden className="beat absolute top-px right-px size-[7px] rounded-full bg-agent-question" />}
-         {state === 'working' && <span aria-hidden className="absolute top-px right-px size-2 rounded-full border-[1.5px] border-agent-working border-r-transparent motion-safe:animate-[spin_1s_linear_infinite]" />}
+         {state === 'working' && <Running className="absolute top-0 right-0 size-2.5 text-agent-working" />}
       </button>
    );
 }

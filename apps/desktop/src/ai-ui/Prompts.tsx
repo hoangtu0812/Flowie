@@ -14,7 +14,7 @@ import { took } from './chat/activity';
 import { useShells, type Commands, type Prompt } from './commands';
 import { useHead, worktreeOf } from './git-status';
 import { useApp, useSay } from './store';
-import { cn, useSteady } from './ui';
+import { cn, Running, useSteady } from './ui';
 
 const HEIGHTS = { flowie: 24, plain: 20 };
 // The colour that ai/shell-marks.ts gives the folder: 0x2090a0 and, in its low bits, the number. VI: Màu mà ai/shell-marks.ts đặt cho thư mục: 0x2090a0 cùng số thứ tự ở các bit thấp.
@@ -135,7 +135,7 @@ export function PromptLine({ style, state, folder, parts, branch, changed, took:
          {ms !== undefined && <span data-prompt-took className={cn(tag, quiet, '@max-[350px]/tile:hidden')}>{ms < 59_950 ? `${Math.max(0.1, ms / 1000).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s` : took(ms)}</span>}
          {state === 'runs' && (
             <span data-prompt-runs className={cn(tag, strong, 'shrink-0 [--c:var(--terminal-yellow)]')}>
-               <span className="size-[9px] rounded-full border-2 border-current border-r-transparent motion-safe:animate-[spin_1s_linear_infinite]" />
+               <Running className="-m-px size-3" />
                <span className="@max-[350px]/tile:sr-only">{say({ vi: 'đang chạy', en: 'running' })}</span>
             </span>
          )}

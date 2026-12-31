@@ -4,8 +4,9 @@
 // VI: đã vẽ. Chạm để mở lớn, dùng hai ngón để phóng to. Thứ không phải sơ đồ thì hiện mã nguồn.
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, useWindowDimensions, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView as NativeWebView, type WebViewProps } from 'react-native-webview';
+import { Cover } from './cover';
 import { MERMAID_SCRIPT } from './diagram-engine.generated';
 import { Pressable } from './press';
 import { Text } from './text';
@@ -55,7 +56,6 @@ const picture = ({ svg }: Drawn, zoom: boolean) => `<!doctype html><html><head>$
 export function Diagram({ code, source }: { code: string; source: ReactNode }) {
    const { colors, dark } = useColors();
    const { height: tall } = useWindowDimensions();
-   const insets = useSafeAreaInsets();
    const key = `${dark}:${code}`;
    const [, redraw] = useState(0);
    const [wide, setWide] = useState(0);
@@ -102,14 +102,29 @@ export function Diagram({ code, source }: { code: string; source: ReactNode }) {
             </View>
          </Pressable>
          <Modal visible={open} animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setOpen(false)}>
-            <View style={{ flex: 1, backgroundColor: colors.page, paddingTop: insets.top, paddingBottom: insets.bottom }}>
-               <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
-                  <Text style={{ flex: 1, paddingLeft: 8, color: colors.text, fontSize: 17, fontWeight: '600' }}>{t('Diagram')}</Text>
-                  <IconButton name="X" label={t('Close')} onPress={() => setOpen(false)} />
-               </View>
-               <WebView {...page} javaScriptEnabled={false} scalesPageToFit setBuiltInZoomControls setDisplayZoomControls={false} source={{ html: picture(done, true) }} />
-            </View>
+            {/* A tile on a tablet has no safe edges of its own; this covers the whole screen, so it measures them again.
+                VI: Ô trên máy tính bảng không có lề an toàn riêng; phần này phủ cả màn hình nên đo lại. */}
+            <SafeAreaProvider>
+               <Large close={() => setOpen(false)}>
+                  <WebView {...page} javaScriptEnabled={false} scalesPageToFit setBuiltInZoomControls setDisplayZoomControls={false} source={{ html: picture(done, true) }} />
+               </Large>
+            </SafeAreaProvider>
+            <Cover />
          </Modal>
       </>
+   );
+}
+
+function Large({ close, children }: { close: () => void; children: ReactNode }) {
+   const { colors } = useColors();
+   const { top, right, bottom, left } = useSafeAreaInsets();
+   return (
+      <View style={{ flex: 1, backgroundColor: colors.page, paddingTop: top, paddingRight: right, paddingBottom: bottom, paddingLeft: left }}>
+         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
+            <Text style={{ flex: 1, paddingLeft: 8, color: colors.text, fontSize: 17, fontWeight: '600' }}>{t('Diagram')}</Text>
+            <IconButton name="X" label={t('Close')} onPress={close} />
+         </View>
+         {children}
+      </View>
    );
 }

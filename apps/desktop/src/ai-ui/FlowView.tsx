@@ -1,6 +1,6 @@
 // The Team tile (DTD-2281, DTD-2329): the room of the desk's team (TeamRoom.tsx), and the board where the flows of its project are set up.
 // VI: Ô Đội (DTD-2281, DTD-2329): phòng của đội ở bàn này (TeamRoom.tsx), và bảng thiết lập các quy trình của dự án.
-import { Check, ChevronLeft, LoaderCircle, TriangleAlert, Workflow, X } from 'lucide-react';
+import { Check, ChevronLeft, TriangleAlert, Workflow, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Words } from '../ai/flow';
 import { DESK, type Tab } from '../ai/types';
@@ -11,7 +11,7 @@ import { allWorktrees, isGit, showProblem, useApp, useSay, worktreeById } from '
 import { TeamRoom } from './TeamRoom';
 import { PaneBar } from './Tile';
 import { isZoomed, zoomOn } from './tile-actions';
-import { Button, IconButton } from './ui';
+import { Button, IconButton, Running } from './ui';
 
 export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const say = useSay();
@@ -130,7 +130,7 @@ function Board({ desk, team, onTeam, places, place, onPlace, visible, views }: {
                <p className="m-0 text-destructive">{say({ vi: 'Chưa đọc được quy trình của dự án.', en: 'The flows of the project could not be read.' })} {say(failed.why)}</p>
                <Button onClick={read}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
             </div>
-         ) : <p role="status" className="m-0 flex items-center gap-2 px-4 pt-4 text-muted-foreground"><LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />{say({ vi: 'Đang tải đội và quy trình…', en: 'Loading the team and the flows…' })}</p>) : <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
+         ) : <p role="status" className="m-0 flex items-center gap-2 px-4 pt-4 text-muted-foreground"><Running className="size-4" />{say({ vi: 'Đang tải đội và quy trình…', en: 'Loading the team and the flows…' })}</p>) : <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
          {fresh && <p role="status" data-flow-saved className="glass absolute bottom-[18px] left-1/2 z-20 m-0 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-[11px] px-[15px] py-[9px]"><Check className="size-4 text-agent-done" />{say({ vi: 'Đã lưu. Áp dụng từ task kế tiếp.', en: 'Saved. It is used from the next task on.' })}</p>}
       </>
    );

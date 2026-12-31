@@ -19,6 +19,36 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+## [0.46.0] — 2026-12-30 11:58 +07
+
+### Changed
+
+- Flowie Desktop: the mark of something that is running is now a ring of eight dots whose light moves from one to the next, instead of a ring that was seen to jump. It is the same everywhere: steps in a chat, the list, the Dock, terminals, flows and checks. It still moves eight times a second and stands still when it cannot be seen or when the system asks for less motion. (DTD-2363) (#770, 39f58683)
+  VI: Flowie Desktop: dấu báo có thứ đang chạy giờ là vòng tám chấm với điểm sáng chuyển lần lượt, thay cho vòng xoay nhìn bị giật. Mọi nơi đều giống nhau: bước trong chat, danh sách, Dock, terminal, quy trình và checks. Dấu vẫn đổi tám lần mỗi giây, và đứng yên khi không nhìn thấy hoặc khi hệ thống yêu cầu giảm chuyển động.
+
+### Fixed
+
+- Desktop checks: the flow test of an agent out of usage no longer fails since 30 December 2026; it had a fixed day in it. The app itself was right. (#772, 2423307a)
+  VI: Kiểm tra Desktop: bài thử quy trình khi agent hết hạn mức không còn hỏng từ ngày 30/12/2026; bài đó ghi cứng một ngày. Bản thân app vẫn đúng.
+- Messages in the corner of the web app are no longer lost: one that arrived just as an earlier message went away was never shown, for example the answer of "Test webhook" in News. Rebuild `web`. (DTD-2360, #771, ef2cce32)
+  VI: Thông báo ở góc màn hình của web không còn bị mất: trước đây thông báo tới đúng lúc thông báo cũ vừa biến mất thì không bao giờ hiện, ví dụ câu trả lời của nút "Test webhook" ở trang Tin tức. Cần dựng lại `web`.
+
+## [0.45.3] — 2026-12-30 09:06 +07
+
+### Fixed
+
+- Flowie AI on iPad: a diagram opened large can be closed again. Its close button lay under the status bar, where no touch reached it. On Android tablets its title and button no longer lie under the clock either. (DTD-2366, #769, bc00d917)
+  VI: Flowie AI trên iPad: sơ đồ mở lớn nay đóng lại được. Nút đóng trước đây nằm dưới thanh trạng thái, chạm không tới. Trên máy tính bảng Android, tiêu đề và nút đóng cũng không còn nằm dưới đồng hồ.
+- Flowie AI on iPad and iPhone, with the app lock on: coming back while a panel, the photo library or a large diagram was open no longer shows your chats before the lock does; with a panel they stood there for about a second. (DTD-2365, #768, 36c81704)
+  VI: Flowie AI trên iPad và iPhone, khi bật khoá app: quay lại lúc đang mở một bảng, thư viện ảnh hay sơ đồ lớn thì chat không còn hiện ra trước màn khoá; với bảng thì trước đây chat hiện khoảng một giây.
+
+## [0.45.2] — 2026-12-30 08:10 +07
+
+### Fixed
+
+- Chat on the web in dark themes: your own messages are a soft tint of the theme colour instead of a solid white or bright blue block, message bubbles stay rounded in the Technical themes too, and @mentions no longer sit on a white patch. (DTD-2334) (#767, e4445725)
+  VI: Chat trên web ở giao diện tối: tin của bạn có nền nhạt theo màu của giao diện thay cho khối trắng hoặc xanh chói, bong bóng tin vẫn bo tròn ở cả theme Kỹ thuật, và nhãn @nhắc không còn nằm trên mảng trắng. (DTD-2334) (#767, e4445725)
+
 ## [0.45.1] — 2026-12-30 06:39 +07
 
 ### Fixed

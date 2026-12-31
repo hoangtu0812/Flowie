@@ -87,13 +87,30 @@ export function AgentLogo({ agent, className }: { agent?: AgentId; className?: s
 // VI: Ánh sáng quanh thứ đang chờ người dùng hoặc đang được làm; styles.css quyết định nó hiện ở đâu.
 export const Light = () => <span aria-hidden className="light"><i /></span>;
 
-// Status glyphs: a yellow arc spinning while working, an orange question while it needs you, a
+// Something is running: a ring of eight dots, of which the bright one moves on to the next (DTD-2363). A step of the shared beat (beat.ts) is an
+// eighth of a turn, so the dots stay where they are: a ring with a gap was seen to jump, and more steps a second cost too much.
+// The colour is that of the words around it unless `className` says otherwise. `label` is for one that no words stand beside.
+// VI: Có thứ đang chạy: vòng tám chấm, chấm sáng chuyển dần sang chấm kế tiếp (DTD-2363). Một nấc của nhịp chung (beat.ts) là một phần tám vòng
+// VI: nên các chấm đứng yên tại chỗ: vòng khuyết trước đây nhìn thấy giật, còn đi nhiều nấc hơn mỗi giây thì quá tốn.
+// VI: Màu lấy theo chữ xung quanh, trừ khi `className` nói khác. `label` dành cho dấu không có chữ nào bên cạnh.
+const DOTS = [0.14, 0.18, 0.24, 0.32, 0.44, 0.6, 0.8, 1];
+export function Running({ className = '-m-px size-3.5 text-agent-working', label }: { className?: string; label?: string }) {
+   return (
+      <svg data-running viewBox="0 0 16 16" fill="currentColor" role={label && 'img'} aria-label={label} aria-hidden={!label || undefined} className={cn('shrink-0 motion-safe:animate-[spin_1s_steps(8)_infinite]', className)}>
+         {DOTS.map((opacity, at) => (
+            <circle key={at} cx={8 + 6 * Math.cos((at * Math.PI) / 4)} cy={8 + 6 * Math.sin((at * Math.PI) / 4)} r="1.55" opacity={opacity} />
+         ))}
+      </svg>
+   );
+}
+
+// Status glyphs: a ring of yellow dots while working, an orange question while it needs you, a
 // green check when done, a red cross when it failed, a grey dot otherwise.
-// VI: Dấu trạng thái: vòng vàng xoay khi đang làm, dấu hỏi cam khi cần bạn, tích xanh khi xong,
+// VI: Dấu trạng thái: vòng chấm vàng khi đang làm, dấu hỏi cam khi cần bạn, tích xanh khi xong,
 // VI: dấu ✕ đỏ khi lỗi, chấm xám trong các trường hợp khác.
 export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
    if (state === 'working') {
-      return <span className="size-3 shrink-0 motion-safe:animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />;
+      return <Running />;
    }
    if (state === 'blocked' || state === 'waiting') {
       return <CircleHelp className="size-3 shrink-0 text-agent-question" strokeWidth={2.4} />;

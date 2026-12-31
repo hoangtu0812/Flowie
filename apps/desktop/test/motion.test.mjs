@@ -258,7 +258,8 @@ test('rings turn on one beat, and stand still when nobody can see them', async (
       const ring = (id, more = '') => `<span id="${id}" class="animate-spin" style="position:fixed;top:0;left:0;width:12px;height:12px;${more}"></span>`;
       document.body.insertAdjacentHTML('beforeend', `<div id="rings">${ring('ring')}${ring('other')}${ring('hidden', 'visibility:hidden')}<div id="asks" data-ask><span class="light"><i></i></span></div></div>`);
    });
-   await pane.waitForTimeout(400);
+   // Until the first beat takes them they go on by themselves, out of sight or not. VI: Trước khi nhịp đầu tiên giữ chúng lại thì chúng tự chạy, dù thấy được hay không.
+   await until('the beat has them', () => pane.evaluate(() => ['ring', 'other', 'hidden'].every((id) => document.getElementById(id).getAnimations().every((one) => one.playState === 'paused' && !one.pending))));
    const seen = await turns();
    // Eight a second, fewer on a busy machine; every frame would be about ninety. VI: Tám lần mỗi giây, ít hơn khi máy bận; mỗi khung hình thì sẽ khoảng chín mươi.
    assert.ok(seen.ring >= 2 && seen.ring <= 14, `${seen.ring} steps`);

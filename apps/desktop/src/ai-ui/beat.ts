@@ -9,7 +9,6 @@
 import { useApp } from './store';
 
 const BEAT = 125;
-const begun = new WeakMap<Animation, number>();
 const steps = new Map<() => void, number>();
 let beats = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -18,22 +17,22 @@ function beat() {
    // The pane is never throttled, so it must stand still by itself while the window is put away.
    // VI: Pane không bao giờ bị giảm tốc nên phải tự đứng yên khi cửa sổ được cất đi.
    const seen = useApp.getState().shown !== false;
-   const now = performance.now();
    beats += 1;
    const endless = document.getAnimations().filter((one) => one instanceof CSSAnimation && one.effect?.getTiming().iterations === Infinity);
+   // Each goes on by one step and not to the time on the clock: a beat that comes a little late would now and then skip one of the eight
+   // dots of `Running`, or leave it where it was.
    // All are looked at before any is moved: a look after a move makes the page work out its styles once more for each of them.
+   // VI: Mỗi thứ tiến đúng một nấc chứ không theo giờ đồng hồ: nhịp tới trễ một chút thì thỉnh thoảng sẽ bỏ qua một trong tám chấm của
+   // VI: `Running`, hoặc để nó đứng nguyên.
    // VI: Xem hết rồi mới cho tiến: xem sau khi đã có thứ tiến thì trang phải tính lại kiểu dáng thêm một lần cho từng thứ.
    const due: [Animation, number][] = [];
    const fresh: Animation[] = [];
    for (const one of endless) {
       const on = (one.effect as KeyframeEffect).target;
       if (!on || on.matches('[data-ask] > .light > i')) continue;
-      if (one.playState === 'running') {
-         begun.set(one, now - Number(one.currentTime ?? 0));
-         fresh.push(one);
-      }
+      if (one.playState === 'running') fresh.push(one);
       const every = Number(on.closest<HTMLElement>('[data-beat]')?.dataset.beat ?? 1);
-      if (seen && beats % every === 0 && !on.closest('[data-still]') && on.checkVisibility({ visibilityProperty: true })) due.push([one, every === 1 ? now - (begun.get(one) ?? 0) : Number(one.currentTime ?? 0) + BEAT]);
+      if (seen && beats % every === 0 && !on.closest('[data-still]') && on.checkVisibility({ visibilityProperty: true })) due.push([one, Number(one.currentTime ?? 0) + BEAT]);
    }
    for (const one of fresh) one.pause();
    for (const [one, time] of due) one.currentTime = time;
