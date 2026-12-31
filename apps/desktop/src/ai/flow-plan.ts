@@ -24,6 +24,9 @@ export type PlanStep = {
    // VI: Quyền của bước nếu người dùng cho tự chạy lệnh (`Commands`), để thẻ hiện ra trước khi họ bấm. Chỉ có khi dự án chưa chọn, và chỉ khi
    // VI: khác `access`; lúc đó `access` chính là quyền khi chọn hỏi từng lệnh.
    alone?: StepAccess;
+   // It would go on asking before each command even then, as `Role.asks` says of its bot. Only while the project has not chosen.
+   // VI: Kể cả khi đó nó vẫn hỏi trước từng lệnh, như `Role.asks` nói về bot của nó. Chỉ có khi dự án chưa chọn.
+   asks?: true;
    // What the PM asks of this bot; Flowie adds the rules of the step to it. Empty for a gate. VI: PM giao gì cho bot này; Flowie thêm các luật của bước. Chốt thì để trống.
    brief: string;
    // Why this job goes without the step; only one the flow marks as optional. VI: Vì sao việc này không cần bước đó; chỉ với bước quy trình cho phép bỏ.
@@ -83,6 +86,11 @@ export type Commands = 'ask' | 'alone';
 // VI: Mức quyền hẹp nhất mà agent chạy test không dừng lại hỏi: Claude Code tự xét từng lệnh, Codex chạy lệnh trong sandbox của nó. Các agent
 // VI: khác không có mức nào dưới toàn quyền, và app không bao giờ tự lấy mức đó thay người dùng, nên chúng vẫn hỏi.
 const ALONE: Partial<Record<AgentId, StepAccess>> = { claude: 'auto', codex: 'edit' };
+// And the widest with which one that would not ask by itself does: Codex runs commands in its sandbox as soon as it may change files, so it
+// asks before each only when it asks before a change of a file too.
+// VI: Còn đây là mức rộng nhất mà agent vốn không tự hỏi vẫn chịu hỏi: Codex chạy lệnh trong sandbox ngay khi được sửa file, nên nó chỉ hỏi
+// VI: từng lệnh khi cũng hỏi trước mỗi lần sửa file.
+const ASKING: Partial<Record<AgentId, StepAccess>> = { codex: 'ask' };
 const RUNS_CODE: StepKind[] = ['code', 'test'];
 // Whether a plan has to wait for that choice: the card, the yes and the start all ask this, so they answer alike.
 // VI: Kế hoạch có phải đợi lựa chọn đó không: thẻ, lời đồng ý và lúc bắt đầu đều hỏi ở đây, nên trả lời giống nhau.
@@ -92,7 +100,8 @@ export const needsChoice = (steps: Pick<PlanStep, 'kind' | 'skip'>[], commands?:
 // VI: Mức quyền cao nhất một bot được có lúc này. Mức người dùng đặt cho riêng bot đó đi trước lựa chọn cho cả dự án. Kế hoạch được lập theo
 // VI: mức này, và mỗi bước lại bị giữ theo nó khi bắt đầu.
 export function accessFor(kind: StepKind, agent: AgentId | undefined, set?: RoleSet, commands?: Commands): StepAccess {
-   const own = set?.access ?? (commands === 'alone' && RUNS_CODE.includes(kind) && agent ? ALONE[agent] : undefined) ?? KINDS[kind].access;
+   const chosen = RUNS_CODE.includes(kind) && agent ? (commands === 'alone' ? ALONE : ASKING)[agent] : undefined;
+   const own = set?.access ?? chosen ?? KINDS[kind].access;
    return own === 'auto' && agent !== 'claude' ? 'edit' : own;
 }
 // Whether it still asks before each command although the project lets it run them. VI: Nó có vẫn hỏi trước từng lệnh dù dự án đã cho tự chạy không.
