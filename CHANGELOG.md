@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- The icons for a step of a flow in Flowie Desktop no longer include the merge mark, which belongs to Flowie's own merge step. (#814)
+  VI: Danh sách icon cho một bước của quy trình trong Flowie Desktop không còn dấu gộp, vì dấu đó thuộc về bước gộp của chính Flowie.
 - Groundwork in Flowie Desktop for talking with a project's PM from the phone: a paired phone can read the room, write to the PM, agree to or drop the plan it shows, and pause a job or let it go on; the yes counts only for that very plan and names the phone. The phone app has no screen for it yet. Merging, how bots run commands, and a bot's access, agent and model stay with the computer: a phone can no longer change them for the PM or a bot that works for it, allow it more than one command at a time, or merge the pull request of its job. (DTD-2431, #811)
   VI: Phần nền trong Flowie Desktop để trao đổi với PM của dự án từ điện thoại: điện thoại đã ghép đọc được phòng, nhắn cho PM, đồng ý hoặc bỏ kế hoạch đang hiện, tạm dừng một việc hoặc cho chạy tiếp; lời đồng ý chỉ tính cho đúng kế hoạch đó và ghi rõ điện thoại nào. App điện thoại chưa có màn hình cho phần này. Gộp, cách bot chạy lệnh, và quyền, agent, model của bot vẫn chỉ làm được trên máy tính: điện thoại không còn đổi được các mục này cho PM và bot đang làm việc cho PM, không cho bot chạy quá một lệnh mỗi lần duyệt, và không gộp được pull request của việc đó. (DTD-2431, #811)
 - The tests of the PM in Flowie Desktop say how a `flowie` command ended when it failed: its exit code, signal and error text. (DTD-2431, #811)

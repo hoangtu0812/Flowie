@@ -10,6 +10,9 @@ export const ICONS: Record<string, LucideIcon> = {
    'square-terminal': SquareTerminal, 'user-check': UserCheck, rocket: Rocket, puzzle: Puzzle, database: Database, languages: Languages, paintbrush: Paintbrush, bug: Bug, wrench: Wrench, send: Send,
    'book-text': BookText, 'git-branch': GitBranch, 'git-merge': GitMerge, globe: Globe, smartphone: Smartphone, tag: Tag, brain: Brain,
 };
+// For a step a person draws. The mark of a merge belongs to the app's own step (MERGE in flow.ts), which nobody can draw.
+// VI: Cho bước do người dùng vẽ. Dấu gộp là của bước riêng của app (MERGE trong flow.ts), bước mà không ai vẽ được.
+export const PICKED = Object.entries(ICONS).filter(([name]) => name !== 'git-merge');
 export const iconOf = ({ kind, icon }: Pick<FlowStep, 'kind' | 'icon'>) => ICONS[icon ?? ''] ?? ICONS[KINDS[kind].icon]!;
 
 export function Chip({ step, className = 'size-7 rounded-lg [&_svg]:size-4' }: { step: Pick<FlowStep, 'kind' | 'icon'>; className?: string }) {

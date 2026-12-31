@@ -11,7 +11,7 @@ import { add, advice, arrange, compare, curve, drop, GAP, grid, HIGH, join, kind
 import type { Builder } from '../ai/flow-propose';
 import type { AgentId } from '../ai/types';
 import { CLAUDE_EFFORTS, effortLabel } from './chat/Composer';
-import { Chip, Glyph, iconOf, ICONS, STATES } from './flow-parts';
+import { Chip, Glyph, iconOf, PICKED, STATES } from './flow-parts';
 import { allowTrial, askModels, build, change, edit, goTo, refuse, shown, startTrial, stepTrial, stopBuild, take, undo, unused, useOffered, type Offer, type Setup } from './flow-setup';
 import { ACCESS_WORDS, FAIL_WORDS, FIELD_NAMES, HINTS, LINK_WORDS, lineOf, runsOn, TIER_WORDS, valueOf } from './flow-words';
 import { AGENT_NAMES, useApp, useSay, useUsableAgents } from './store';
@@ -687,7 +687,7 @@ function StepDetails({ project, flow, step }: { project: string; flow: Board; st
          </Head>
          <div className="grid grid-cols-2 gap-2.5">
             <Named label={label('Tên bước', 'Name')}><input aria-label={label('Tên bước', 'Name of the step')} maxLength={60} value={step.name} placeholder={say(KINDS[step.kind].name)} onChange={({ target }) => set({ name: target.value }, `name ${step.id}`)} className={cn(FIELD, 'h-[34px]')} /></Named>
-            <Named label="Icon"><Picker tight label="Icon" shown={label('Đổi icon', 'Change')} value={step.icon ?? KINDS[step.kind].icon} options={Object.entries(ICONS).map(([value, Icon]) => ({ value, label: value, icon: <Icon /> }))} onPick={(icon) => set({ icon })} /></Named>
+            <Named label="Icon"><Picker tight label="Icon" shown={label('Đổi icon', 'Change')} value={step.icon ?? KINDS[step.kind].icon} options={PICKED.map(([value, Icon]) => ({ value, label: value, icon: <Icon /> }))} onPick={(icon) => set({ icon })} /></Named>
          </div>
          {gate && <p className="m-0 text-muted-foreground">{label('Quy trình dừng ở đây tới khi bạn bấm. Agent không tự duyệt được.', 'The flow stops here until you press. No agent can approve it.')}</p>}
          {step.kind === 'in' && <p className="m-0 text-muted-foreground">{label('Trưởng nhóm là chat nhận task. Agent và quyền của nó được chọn khi giao task.', 'The lead is the chat given the task. Its agent and access are chosen when the task is given.')}</p>}
