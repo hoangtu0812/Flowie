@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- The upgrade of Flowie Desktop from a released version to any branch can be tried on macOS and Windows by hand: start the `desktop-installers` workflow with `upgrade_from`, for example `v0.48.1`. It checks that tabs, running terminals, a chat that waits for approval and the queue of tasks survive the update and going back, on made-up data only. Nothing in the app changes. (DTD-2411)
+  VI: Có thể thử bằng tay việc nâng cấp Flowie Desktop từ một bản đã phát hành lên nhánh bất kỳ, trên macOS và Windows: chạy workflow `desktop-installers` với `upgrade_from`, ví dụ `v0.48.1`. Lượt thử kiểm tra tab, terminal đang chạy, chat chờ duyệt và hàng chờ task còn nguyên sau khi cập nhật và khi quay về bản cũ, chỉ dùng dữ liệu giả. App không đổi gì. (DTD-2411)
+
 ### Changed
 
 - Flowie Desktop: groundwork for changing the branch a chat works on. A chat can go on in another worktree with its agent's session, at once or when the turn ends; files that are not committed go along, are committed first or stay, and when one does not fit nothing changes. What the chat writes while it waits goes along too. A move the app did not finish is put back when it opens again, and the chat sends nothing until that is done. There is no button for it yet. (#782)
