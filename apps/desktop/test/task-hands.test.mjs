@@ -52,6 +52,7 @@ before(async () => {
       },
    });
    work = await openWorkspaceApp({
+      teamRoom: true,
       make: (_repository, git) => void git('commit', '-qm', 'first', '--allow-empty'),
       env: { ...(await claudeOnPath(claude)), CLAUDE_CONFIG_DIR: claude },
       tabs: [

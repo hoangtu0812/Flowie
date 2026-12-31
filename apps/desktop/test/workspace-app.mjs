@@ -6,6 +6,8 @@
 // with a desk of its own, whose id `deskOf` gives.
 // VI: `upgraded`: bài test tự trả lời thông tin hiện sau khi nâng cấp. `seed(profile, worktreeId)` ghi thêm vào profile trước khi mở. `projects` là tên các dự án khác, mỗi cái là một repository nằm cạnh cái đầu và
 // VI: có bàn riêng, mã bàn lấy từ `deskOf`.
+// `teamRoom`: the window is told that no project has a PM, as by a daemon without one, so a project's Team tile is the room of its team, the one the shared desk has. Jobs still run in the real daemon.
+// VI: `teamRoom`: cửa sổ được báo là không dự án nào có PM, như với daemon chưa có PM, nên ô Đội của dự án là phòng của đội, giống phòng ở Bàn chung. Các việc vẫn chạy trong daemon thật.
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -43,7 +45,7 @@ function stuckAt(pid) {
 
 export const deskOf = (worktreeId, name) => worktreeId.replace(/^repo(::.*)checkout$/, `${name}$1${name}`);
 
-export async function openWorkspaceApp({ make, tabs = [], env = {}, args = [], settings = {}, projects = [], upgraded = false, seed }) {
+export async function openWorkspaceApp({ make, tabs = [], env = {}, args = [], settings = {}, projects = [], upgraded = false, teamRoom = false, seed }) {
    const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
    const repository = join(folder, 'checkout');
    const profile = join(folder, 'profile');
@@ -98,6 +100,12 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, args = [], s
       await until('the workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
       const pane = app.windows().find((window) => window.url().endsWith('ai.html'));
       await pane.locator('[data-title-bar], [data-dock]').waitFor();
+      if (teamRoom) await app.evaluate(({ webContents }) => {
+         const page = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+         const own = page.ipc._invokeHandlers.get('daemon:call');
+         page.ipc._invokeHandlers.set('daemon:call', (event, method, ...rest) => (method === 'pm.rooms' ? { value: [] } : own(event, method, ...rest)));
+         page.send('flow:changed');
+      });
       // Tabs seeded in several worktrees are an old layout to the app, and its note about them would lie over what a test presses.
       // VI: Tab được dựng sẵn ở nhiều worktree là bố cục cũ đối với app, và thông tin về việc đó sẽ che thứ mà bài test bấm.
       const told = pane.locator('[data-upgraded]');

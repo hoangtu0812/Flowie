@@ -52,6 +52,7 @@ before(async () => {
    await writeFile(hold, '');
    // Connected to a Flowie that does not answer: each project added is asked about. VI: Đang kết nối một Flowie không trả lời: mỗi dự án thêm vào đều bị hỏi.
    work = await openWorkspaceApp({
+      teamRoom: true,
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FLOWIE_FLOW_TICK_MS: '1000' },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' }, flowie: { address: 'http://127.0.0.1:9/flowie', workspace: { id: 'w1', name: 'Team one', slug: 'team-one' } } },
       make: async (repository, git) => {
@@ -136,6 +137,9 @@ test('a project added there is chosen, Escape in the question about its Flowie p
 });
 
 test('a desk of a plain folder offers the projects there are and takes none by itself; one made a repository since is taken', async () => {
+   // One task at once here, so the next one waits. VI: Ở đây mỗi lúc một task, nên task kế phải chờ.
+   const { desk } = (await callDaemon(work.profile, work.app, 'flow.runs')).find(({ task }) => task.title === 'Cancel an order');
+   await callDaemon(work.profile, work.app, 'flow.most', desk, 1);
    await open();
    await where().getByText('this desk has none').waitFor();
    // The task before is still at work at this desk, so the next one waits in line. VI: Task trước vẫn đang làm ở bàn này, nên task kế phải xếp hàng.

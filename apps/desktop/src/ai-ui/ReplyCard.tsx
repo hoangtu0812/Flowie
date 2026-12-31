@@ -10,6 +10,7 @@ import { openAgent } from './Activity';
 import { api } from './api';
 import { ApprovalCard } from './chat/Approval';
 import { hotkey } from './keys';
+import { usePm } from './pm-room';
 import { AGENT_NAMES, cornered, inSight, showProblem, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
 import { tabTitle } from './Tile';
 import { AgentLogo, Button, cn, IconButton, Leave } from './ui';
@@ -18,15 +19,16 @@ import { useWorkers } from './workers';
 const TYPING_MS = 1500;
 // A shortcut pressed for one card must not answer the next, which the person has not read. VI: Phím tắt bấm cho thẻ này không được trả lời thẻ kế tiếp mà người dùng chưa đọc.
 const READ_MS = 600;
-type Approval = Extract<ChatRecord, { kind: 'approval' }>;
+export type Approval = Extract<ChatRecord, { kind: 'approval' }>;
 
 // Only a chat that says it waits is looked through, since long ones stream many times a second. VI: Chỉ xem chat đang báo là chờ, vì chat dài cập nhật nhiều lần mỗi giây.
-const pendingIn = ({ state, records }: ChatView) => (state.status === 'waiting' ? records : []).findLast((record): record is Approval => record.kind === 'approval' && record.state === 'pending');
+export const pendingIn = ({ state, records }: ChatView) => (state.status === 'waiting' ? records : []).findLast((record): record is Approval => record.kind === 'approval' && record.state === 'pending');
 
-// Every request a chat waits on; `seen` when its tile or the corner shows it already. VI: Mọi yêu cầu mà một chat đang chờ; `seen` khi ô của nó hoặc góc đã hiện yêu cầu đó.
+// Every request a chat waits on; `seen` when its tile, the corner or the room of a PM shows it already. VI: Mọi yêu cầu mà một chat đang chờ; `seen` khi ô của nó, góc hoặc phòng của PM đã hiện yêu cầu đó.
 export function useRequests() {
    const chats = useChats();
    const app = useApp();
+   const inRooms = Object.values(usePm((state) => state.asking)).flat();
    const { tabsByWorktree } = app;
    const seen = (tabId: string) => inSight(app, tabId) || cornered(app)?.id === tabId;
    return Object.values(tabsByWorktree).flat().flatMap((tab) => {
@@ -34,7 +36,7 @@ export function useRequests() {
       const approval = chat && pendingIn(chat);
       if (!approval) return [];
       const worktree = worktreeById(tab.worktreeId);
-      return [{ key: approval.id, tabId: tab.id, seen: seen(tab.id), chatId: tab.chatId!, approval, agent: chat.state.agent, who: tabTitle(tab), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
+      return [{ key: approval.id, tabId: tab.id, seen: seen(tab.id) || inRooms.includes(tab.chatId!), chatId: tab.chatId!, approval, agent: chat.state.agent, who: tabTitle(tab), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
    });
 }
 export type Waiting = ReturnType<typeof useRequests>[number];

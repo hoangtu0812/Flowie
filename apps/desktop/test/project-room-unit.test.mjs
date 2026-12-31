@@ -21,7 +21,7 @@ const create = () => (init) => {
 const stubs = {
    react: { useMemo: (make) => make(), useEffect: () => {} },
    zustand: { create: (init) => (init ? create()(init) : create()) },
-   './api': { api: { flows: { runs: async () => [], rooms: async () => rooms, give: async (...given) => (asked.push(given), {}) } } },
+   './api': { api: { flows: { runs: async () => [], rooms: async () => rooms, give: async (...given) => (asked.push(given), {}) }, pm: { rooms: async () => [] } } },
    './store': { useApp: create()(() => ({ deskOfRepo: { r: MAIN }, tabsByWorktree: {} })), selectWorktree: () => {}, openContentTab: () => {}, worktreeById: () => undefined, allWorktrees: () => [] },
    './tile-actions': {},
    './workers': {},

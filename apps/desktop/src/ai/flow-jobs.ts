@@ -57,7 +57,7 @@ export function teamOf(flows: Flow[], jobs: Job[], { team, commands }: { team: T
          const model = set?.model ?? (agent === step.agent ? step.model : undefined);
          roles.set(id, {
             id, kind: step.kind, name: nameOf(step), icon: step.icon ?? KINDS[step.kind].icon, what: step.what, agent, ...(model && { model }),
-            access: accessFor(step.kind, agent, set, commands), ...(asksStill(step.kind, agent, set, commands) && { asks: true as const }),
+            access: accessFor(step.kind, agent, set, commands), ...(set && { set }), ...(asksStill(step.kind, agent, set, commands) && { asks: true as const }),
             jobs: jobs.filter((job) => !job.endedAt && job.steps.some((one) => one.role === id && ['run', 'limit', 'ask'].includes(one.state))).map((job) => job.id),
          });
       }

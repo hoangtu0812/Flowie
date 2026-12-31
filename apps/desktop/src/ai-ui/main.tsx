@@ -11,6 +11,7 @@ import { api } from './api';
 import { listenToMovement } from './beat';
 import { App } from './App';
 import { listenToFlows, refreshFlows } from './flows';
+import { forgetOpened } from './pm-room';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
 import { followFinished } from './finished';
@@ -85,6 +86,7 @@ api.app.on('app:open-place', (place) => {
 api.app.on('ai:notify:sound', ({ kind, place }) => heard(kind, place));
 api.app.on('ai:sessions-gone', sessionsGone);
 api.app.on('ai:resync', (relinked) => {
+   if (relinked === true) forgetOpened();
    resync(relinked === true);
    readAccess();
    refreshAutomations();

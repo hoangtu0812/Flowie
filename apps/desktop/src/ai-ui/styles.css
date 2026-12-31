@@ -1778,6 +1778,22 @@ mark {
       animation: team-new 0.22s ease-out;
    }
 }
+/* The card a button of the strip leads to, marked for a moment. VI: Thẻ mà nút trên dải việc dẫn tới, được đánh dấu trong giây lát. */
+.pm-flash {
+   animation: pm-flash 1.6s;
+}
+@keyframes pm-flash {
+   0%,
+   60% {
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent-question) 45%, transparent);
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .pm-flash {
+      animation: none;
+      outline: 3px solid var(--agent-question);
+   }
+}
 @keyframes team-new {
    from {
       opacity: 0;

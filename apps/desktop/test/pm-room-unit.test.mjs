@@ -1,0 +1,118 @@
+// What the window makes of a PM's room (DTD-2429): which cards still have their buttons, when a typed message carries a plan, and the counts.
+// VI: Cửa sổ dựng gì từ phòng PM (DTD-2429): thẻ nào còn nút, khi nào tin gõ mang theo kế hoạch, và các con số.
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, before, test } from 'node:test';
+import { build } from 'esbuild';
+
+let folder, room, ROOMS, JOURNAL, plan;
+before(async () => {
+   folder = await mkdtemp(join(tmpdir(), 'flowie-pm-room-'));
+   // The page's bridge to the app, which these rules never call. VI: Cầu nối từ trang tới app, mà các luật này không bao giờ gọi.
+   const electron = join(folder, 'electron.mjs');
+   await writeFile(electron, 'export const ipcRenderer = {};');
+   const load = async (path, name) => {
+      const outfile = join(folder, `${name}.mjs`);
+      await build({ entryPoints: [path], bundle: true, format: 'esm', platform: 'node', alias: { electron }, outfile, logLevel: 'silent' });
+      return import(pathToFileURL(outfile).href);
+   };
+   [room, { ROOMS, JOURNAL, plan }] = await Promise.all([load('src/ai-ui/pm-room.ts', 'room'), load('test/pm-room-sample.ts', 'sample')]);
+});
+after(() => rm(folder, { recursive: true, force: true }));
+const kinds = (items) => items.map(({ kind, open }) => (open === undefined ? kind : `${kind}${open ? '+' : '-'}`));
+
+test('the counts tell what runs from what there is', () => {
+   const { countsOf } = room;
+   assert.equal(countsOf(ROOMS.first).en, 'free');
+   assert.equal(countsOf(ROOMS.working).vi, '3 việc, 2 đang chạy');
+   assert.equal(countsOf(ROOMS.working, ROOMS.approve).vi, '5 việc, 3 đang chạy, 1 chờ bạn', 'a desk with two repositories adds them up');
+   assert.equal(countsOf(ROOMS.working).en, '3 jobs, 2 running');
+   assert.equal(countsOf(ROOMS.approve).vi, '2 việc, 1 đang chạy, 1 chờ bạn');
+   assert.equal(countsOf(ROOMS.trouble).vi, '2 việc, 2 chờ bạn');
+   assert.equal(countsOf(ROOMS.paused).en, '3 jobs, 1 running');
+});
+
+test('where each job stands', () => {
+   const words = (of) => ROOMS[of].jobs.map((job) => room.standingOf(job, ROOMS[of]).vi);
+   assert.deepEqual(words('approve'), ['chờ bạn cho deploy', 'Code đang sửa file']);
+   assert.deepEqual(words('paused'), ['Code đang thêm bộ lọc', 'tạm nhường chỗ, sẽ tự chạy tiếp', 'đang dừng']);
+   assert.equal(words('mixed').at(-1), 'bắt đầu sau KV-131');
+   assert.equal(words('trouble')[0], 'Code hết hạn mức. Ai làm tiếp?');
+});
+
+test('a card has its buttons only while the room still has that very plan or question', () => {
+   const { itemsOf } = room;
+   const agreed = itemsOf(ROOMS.approve, JOURNAL);
+   assert.deepEqual(kinds(agreed), ['me', 'pm', 'plan-', 'me', 'note', 'ask+'], 'the job of the plan is told by its card, not twice');
+   assert.equal(agreed[2].how, 'agreed');
+   assert.equal(agreed[2].job, 'job-152');
+   const answered = itemsOf({ ...ROOMS.approve, jobs: [] }, [...JOURNAL, { n: 9, at: 1, kind: 'answer', job: 'job-131', ask: 'ask-1', label: { vi: 'Cho deploy', en: 'Deploy' }, by: 'desktop' }]);
+   assert.equal(answered.at(-1).open, false);
+   assert.equal(answered.at(-1).answer.label.en, 'Deploy');
+   // A newer version closes the older card, whatever it is called. VI: Bản mới đóng thẻ cũ, dù thẻ mang mã gì.
+   const older = plan('152', 'Lọc đơn theo ngày');
+   const newer = { ...older, rev: 2, hash: 'hash-152-2' };
+   const changed = itemsOf({ ...ROOMS.first, plans: [newer] }, [{ n: 1, at: 1, kind: 'plan', plan: older }, { n: 2, at: 2, kind: 'plan', plan: newer }]);
+   assert.deepEqual(changed.map(({ open, how }) => [open, how]), [[false, 'changed'], [true, undefined]]);
+   const forged = itemsOf({ ...ROOMS.first, plans: [{ ...older, hash: 'other' }] }, [{ n: 1, at: 1, kind: 'plan', plan: older }]);
+   assert.deepEqual(forged.map(({ open }) => open), [false, true], 'the same number with another content is not the same card');
+});
+
+test('a card written anew by the first yes itself is shown once, as given out; one that changed otherwise says so', () => {
+   const { itemsOf } = room;
+   const [older] = ROOMS.choose.plans;
+   const chosen = { ...older, rev: 2, hash: 'hash-152-2', steps: older.steps.map(({ alone, ...step }) => ({ ...step, access: alone ?? step.access })) };
+   const kindsOf = (from, to, how) => itemsOf(ROOMS.first, [
+      { n: 1, at: 1, kind: 'plan', plan: from }, { n: 2, at: 2, kind: 'plan-end', plan: older.id, how: 'changed' }, { n: 3, at: 2, kind: 'plan', plan: to }, { n: 4, at: 2, kind: 'plan-end', plan: older.id, how },
+   ]).map((item) => item.how);
+   assert.deepEqual(kindsOf(older, chosen, 'agreed'), ['agreed']);
+   assert.deepEqual(kindsOf(older, { ...chosen, goal: 'Another goal' }, 'agreed'), ['changed', 'agreed']);
+   assert.deepEqual(kindsOf(older, { ...chosen, steps: chosen.steps.map((step) => (step.kind === 'code' ? { ...step, access: 'full' } : step)) }, 'agreed'), ['changed', 'agreed'], 'an access the card did not name');
+   assert.deepEqual(kindsOf(older, chosen, 'dropped'), ['changed', 'dropped']);
+});
+
+test('a job whose bot waits for the person comes first and is not counted as running', () => {
+   const { withBots, countsOf, standingOf, roleIn } = room;
+   const ask = { job: 'job-131', step: 'rc', chatId: 'c', agent: 'claude', approval: { id: 'a' }, words: { vi: 'xin chạy lệnh: npm test', en: 'asks to run: npm test' } };
+   const now = withBots(ROOMS.working, [ask]);
+   assert.deepEqual(now.jobs.map(({ id }) => id), ['job-131', 'job-140', 'job-152']);
+   assert.equal(countsOf(now).vi, '3 việc, 1 đang chạy, 1 chờ bạn');
+   assert.equal(standingOf(now.jobs[0], now).vi, 'Review code xin chạy lệnh: npm test');
+   assert.equal(roleIn(now.jobs[0]), 'rc');
+   assert.equal(now.jobs[0].steps[1].state, 'ask');
+   assert.equal(withBots(ROOMS.working, []), ROOMS.working);
+   // A question of the job itself is told before that of a bot. VI: Câu hỏi của chính việc được nói trước câu hỏi của bot.
+   const both = withBots(ROOMS.approve, [{ ...ask, step: 'c1' }]);
+   assert.equal(standingOf(both.jobs[0], both).en, 'waits for your deploy');
+});
+
+test('what is open and not in the journal is still drawn, once', () => {
+   assert.deepEqual(kinds(room.itemsOf(ROOMS.twoPlans, [])), ['plan+', 'plan+']);
+   assert.deepEqual(kinds(room.itemsOf(ROOMS.trouble, [])), ['ask+', 'ask+']);
+   const line = { kind: 'plan', plan: ROOMS.plan.plans[0] };
+   assert.deepEqual(kinds(room.itemsOf(ROOMS.plan, [{ n: 1, at: 1, ...line }, { n: 2, at: 2, ...line }])), ['plan+']);
+});
+
+test('a message carries a plan only when it was the one in sight from the first letter to the sending', () => {
+   const { cardInSight, shownFor } = room;
+   const seen = () => true;
+   const card = { id: 'plan-152', rev: 1, hash: 'hash-152-1' };
+   assert.deepEqual(cardInSight(ROOMS.plan, seen), card);
+   assert.deepEqual(shownFor(ROOMS.plan, card, seen), card);
+   assert.equal(shownFor(ROOMS.plan, card, () => false), undefined, 'scrolled away');
+   assert.equal(shownFor(ROOMS.plan, undefined, seen), undefined, 'it came while the person was writing');
+   assert.equal(shownFor(ROOMS.twoPlans, card, seen), undefined, 'two are open');
+   assert.equal(shownFor({ ...ROOMS.plan, plans: [{ ...ROOMS.plan.plans[0], rev: 2, hash: 'hash-152-2' }] }, card, seen), undefined, 'it changed meanwhile');
+});
+
+test('a task joins what is typed, and task numbers become links outside code', () => {
+   assert.equal(room.withTask('', { identifier: 'KV-9', title: 'Tax' }), 'KV-9: Tax');
+   assert.equal(room.withTask('look at this ', { title: 'Tax' }), 'look at this\nTax');
+   assert.equal(room.withTask('typed'), 'typed');
+   const { jobs } = ROOMS.working;
+   assert.equal(room.linkJobs('KV-131 xong, KV-999 chưa', jobs), '[KV-131](#job:KV-131) xong, KV-999 chưa');
+   for (const same of ['`KV-131`', '```\nKV-131\n```', '[KV-131](https://a.example/KV-131)', 'https://a.example/KV-131', 'x-KV-131', 'KV-1310']) assert.equal(room.linkJobs(same, jobs), same);
+});

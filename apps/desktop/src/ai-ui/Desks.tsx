@@ -161,6 +161,7 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
 function Chip({ tab, state }: { tab: Tab; state?: State }) {
    const say = useSay();
    const name = useTabName(tab);
+   const called = tab.contentType === 'flow' ? name : (tab.customLabel ?? tab.label);
    const label = useTabPlace(tab);
    return (
       <span data-flip={tab.id} data-shelved={tab.id} data-state={state} className={cn('group/chip flex h-7 max-w-[190px] min-w-10 shrink-0 items-center rounded-lg text-[12.5px] hover:bg-foreground/7', state === 'waiting' && 'bg-agent-question/9')}>
@@ -169,7 +170,7 @@ function Chip({ tab, state }: { tab: Tab; state?: State }) {
             <span className="min-w-0 truncate">{name}</span>
             {state && <StatusGlyph state={state} />}
          </button>
-         <button type="button" aria-label={say({ vi: `Đóng ${tab.customLabel ?? tab.label}`, en: `Close ${tab.customLabel ?? tab.label}` })} onClick={() => closeTab(tab)} className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground group-hover/chip:mr-1 group-hover/chip:w-5 hover:bg-foreground/8 hover:text-foreground focus-visible:mr-1 focus-visible:w-5 [&_svg]:size-3.5 [&_svg]:shrink-0">
+         <button type="button" aria-label={say({ vi: `Đóng ${called}`, en: `Close ${called}` })} onClick={() => closeTab(tab)} className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground group-hover/chip:mr-1 group-hover/chip:w-5 hover:bg-foreground/8 hover:text-foreground focus-visible:mr-1 focus-visible:w-5 [&_svg]:size-3.5 [&_svg]:shrink-0">
             <X />
          </button>
       </span>

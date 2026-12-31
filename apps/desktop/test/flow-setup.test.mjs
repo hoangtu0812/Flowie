@@ -52,6 +52,7 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-setup-'));
    answer = join(bin, 'answer.json');
    work = await openWorkspaceApp({
+      teamRoom: true,
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_ANSWER: answer },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
