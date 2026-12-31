@@ -207,7 +207,7 @@ jobs:
           pnpm exec install-electron
           for ((round = 1; round <= REPEAT; round++)); do
             failed=
-            for part in tabs queue finish; do
+            for part in tabs queue finish chat; do
               echo "Round $round of $REPEAT: $part"
               FLOWIE_UPGRADE=$part FLOWIE_TEST_EVIDENCE="$PWD/test-evidence/$part" node scripts/run-tests.mjs ci/upgrade.test.mjs || failed="$failed $part"
             done

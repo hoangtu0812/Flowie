@@ -103,7 +103,9 @@ export function startPeople(given: Host) {
    host = given;
    const before = saved();
    state = { stage: 'off', address: before?.address ?? '', online: false };
-   pages();
+   // Up to 0.59.0 the web's own chat page lived here and kept things of its own. Only the cookies are of use now, so the session goes on.
+   // VI: Tới bản 0.59.0, trang chat của web nằm ở đây và lưu dữ liệu riêng của nó. Giờ chỉ còn cookie là có ích, nên phiên vẫn tiếp tục.
+   void Promise.all([pages().clearStorageData({ storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'serviceworkers', 'cachestorage'] }), pages().clearCache()]).catch(() => {});
    // A line that was open before the computer slept is most likely dead, and says nothing of it. VI: Đường truyền mở từ trước khi máy ngủ nhiều khả năng đã chết, mà không báo gì.
    powerMonitor.on('resume', () => {
       if (!life) return;

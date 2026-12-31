@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { fakePeople } from './fixtures/fake-people.mjs';
+import { fakePeople, keptByPages } from './fixtures/fake-people.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
@@ -738,10 +738,12 @@ test('a conversation stands in a tile beside the desk’s own, and is there afte
    await until('sent', () => fake.conversations.get('direct').messages.at(-1).content === 'from the tile');
    fake.asked.length = 0;
    await tile.getByRole('textbox', { name: /^Message / }).fill('given up');
+   assert.deepEqual(await work.app.evaluate(keptByPages, { partition: PARTITION, url: fake.url, write: true }), ['localStorage', 'indexedDB', 'caches']);
    await Promise.all([work.reopen(), pane.getByRole('button', { name: 'Discard', exact: true }).click()]);
    await stand();
    await pane.locator('[data-tab-kind="people"]:visible').getByText('from the tile').waitFor();
    assert.deepEqual(await windows(), [], 'with no new sign-in');
+   assert.deepEqual(await work.app.evaluate(keptByPages, { partition: PARTITION, url: fake.url }), [], 'what a page of the web kept is gone');
    const saved = readFileSync(join(work.profile, 'ai-workspace.json'), 'utf8');
    assert.ok(!/Trần Bình|from the tile/.test(saved), 'no name and no words are saved');
 });
