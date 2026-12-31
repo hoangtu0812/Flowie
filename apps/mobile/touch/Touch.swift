@@ -108,8 +108,8 @@ final class Touch: XCTestCase {
       shot("page"); tree("page", log: true)
       if chip("acme-web · fix/login-redirect-loses-the-page-after-single-sign-on-with-azure-and-a-second-tenant") {
         shot("branch-long"); check("still on the page, only that branch", has("New chat", wait: 1) && !has("Thanh toán bằng mã QR", wait: 1) && has("Viết lại bước quay về", wait: 1))
-        if tap("changed", "CONTAINS", wait: 4, first: true) { sleep(2); shot("git"); check("the Git page of the branch", has("back.ts")); tap("Back", "BEGINSWITH", first: true); shot("git-back") }
-        if tap("New chat", wait: 4) { sleep(2); shot("new-here"); check("the branch is offered", has("Works on the branch")); tap("Back", "BEGINSWITH", first: false) }
+        if tap("changed", "CONTAINS", wait: 4, first: true) { sleep(2); shot("git"); check("the Git page of the branch", has("back.ts")); tap("Back", "BEGINSWITH"); shot("git-back") }
+        if tap("New chat", wait: 4) { sleep(2); shot("new-here"); check("the branch is offered", has("Works on the branch")); tap("Back", "BEGINSWITH") }
         tap("Every branch", wait: 4)
       }
       if tap("finished chat", "CONTAINS", scroll: true) { down(); shot("finished"); check("the old chats are there", has("Nâng typescript-eslint")) }

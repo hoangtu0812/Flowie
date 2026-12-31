@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - run: swiftc --version && swiftc -frontend -parse apps/mobile/touch/Touch.swift
+      - run: swiftc --version && cd apps/mobile/touch && cp linux-stubs.txt /tmp/Stubs.swift && swiftc -swift-version 5 -typecheck /tmp/Stubs.swift Touch.swift
   touch:
     if: ${{ !cancelled() && !inputs.upload && inputs.mac && needs.parse.result == 'success' && (inputs.skip_host || needs.host.result == 'success') }}
     needs: [host, parse]

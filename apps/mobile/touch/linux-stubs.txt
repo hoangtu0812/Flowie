@@ -1,0 +1,28 @@
+// Only for `swiftc -typecheck` on Linux: the parts of Apple's UI testing that Touch.swift uses, with the same shapes.
+import Foundation
+struct CGVector { init(dx: Double, dy: Double) {} }
+class NSPredicate { init(format: String, _ values: Any...) {} }
+class UIImage { func jpegData(compressionQuality: CGFloat) -> Data? { nil } }
+enum UIDeviceOrientation { case portrait, landscapeLeft }
+enum UIUserInterfaceIdiom { case pad, phone }
+class UIDevice { static let current = UIDevice(); let userInterfaceIdiom = UIUserInterfaceIdiom.pad }
+class XCUIScreenshot { let image = UIImage() }
+class XCUIScreen { static let main = XCUIScreen(); func screenshot() -> XCUIScreenshot { XCUIScreenshot() } }
+class XCUICoordinate { func tap() {}; func withOffset(_ o: CGVector) -> XCUICoordinate { self }; func press(forDuration: TimeInterval, thenDragTo: XCUICoordinate) {} }
+struct XCUIGestureVelocity { static let slow = XCUIGestureVelocity() }
+class XCUIElement {
+  enum ElementType: UInt { case any, link, button }
+  var exists: Bool { true }; var isHittable: Bool { true }; var frame: CGRect { .zero }; var label: String { "" }; var elementType: ElementType { .any }; var debugDescription: String { "" }
+  func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate() }
+  func tap() {}; func typeText(_ t: String) {}; func press(forDuration: TimeInterval) {}
+  func swipeUp() {}; func swipeUp(velocity: XCUIGestureVelocity) {}; func swipeDown(velocity: XCUIGestureVelocity) {}
+  func waitForExistence(timeout: TimeInterval) -> Bool { true }
+  func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery() }
+  var textViews: XCUIElementQuery { XCUIElementQuery() }; var textFields: XCUIElementQuery { XCUIElementQuery() }; var buttons: XCUIElementQuery { XCUIElementQuery() }; var links: XCUIElementQuery { XCUIElementQuery() }; var alerts: XCUIElementQuery { XCUIElementQuery() }
+}
+class XCUIElementQuery {
+  func matching(_ p: NSPredicate) -> XCUIElementQuery { self }; var allElementsBoundByIndex: [XCUIElement] { [] }; var firstMatch: XCUIElement { XCUIElement() }; var count: Int { 0 }
+  var buttons: XCUIElementQuery { self }; subscript(key: String) -> XCUIElement { XCUIElement() }
+}
+class XCUIApplication: XCUIElement { enum State { case runningForeground, notRunning }; init(bundleIdentifier: String) {}; var launchArguments: [String] = []; func launch() {}; func activate() {}; var state: State { .notRunning } }
+class XCUIDevice { enum Appearance { case light, dark }; static let shared = XCUIDevice(); var orientation = UIDeviceOrientation.portrait; var appearance = Appearance.light }
