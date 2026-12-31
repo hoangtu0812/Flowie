@@ -27,7 +27,8 @@ import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { askAll, setSettings, back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route, getState, pair, showHost } from './store';
+import { record } from './errors';
+import { askAll, navigate, setSettings, back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route, getState, pair, showHost } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
@@ -393,7 +394,7 @@ export function App() {
    useEffect(() => {
       if (!begun) {
          begun = true;
-         void load().then(() => { const after = Settings2.get('trialAfter'); console.log('trial', after); void setSettings({ lock: { on: after !== undefined && after !== null && String(after) !== 'off', after: Number(after) || 0 } }); });
+         void load().then(() => { const after = Settings2.get('trialAfter'); console.log('trial', after); void setSettings({ lock: { on: after !== undefined && after !== null && String(after) !== 'off', after: Number(after) || 0 } }); if (Settings2.get('trialProblem')) { record(new Error('Sample error'), false); setTimeout(() => navigate({ name: 'settings' }), 4000); } });
          void startNotifications().then(startLive);
       }
       // A function of its own: React Native keeps one entry for the same function, and the screens Android replaces would take

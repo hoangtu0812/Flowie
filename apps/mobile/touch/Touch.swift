@@ -60,54 +60,61 @@ final class Touch: XCTestCase {
 
   let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
   func ask(_ name: String) { FileManager.default.createFile(atPath: folder + name, contents: Data()) }
+  var shares: Bool { app.otherElements["ActivityListView"].exists || app.collectionViews.cells["Copy"].exists || app.buttons["Copy"].exists && app.descendants(matching: .any)["UIActivityContentView"].exists }
+  var asks: Bool { app.alerts["Turn on Full access?"].exists }
   func open(_ what: String) {
-    if what == "sheet" { tap(plus); sleep(2) }
-    if what == "library" { tap(plus); sleep(1); tap("Photo library"); sleep(9) }
-    if what == "diagram" { tap("Diagram"); sleep(3) }
-    if what == "alert" { }
+    if what == "library" { tap(plus); sleep(1); tap("Photo library"); sleep(8) }
+    if what == "alert" { tap("Permission mode: Ask"); sleep(2); app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Full access'")).firstMatch.tap(); sleep(2) }
+    if what == "share" { let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Recorded errors'")).firstMatch
+      for _ in 1...10 where !row.isHittable { app.swipeUp() }
+      sleep(1); row.tap(); sleep(3); shot("share-errors"); tap("Share"); sleep(5); tree("share-open") }
   }
-  // Leaves the app and comes back. The film shows each moment between; `after` is the wait before the lock closes.
-  func leave(_ what: String, after: String, cap: Bool = false, link: Bool = false, switcher: Bool = false) {
-    let name = "\(after == "0" ? "lock" : "cover")-\(what)\(cap ? "-cap" : "")\(link ? "-link" : "")\(switcher ? "-switcher" : "")"
-    app.launchArguments = after == "off" ? [] : ["-trialAfter", after] + (cap ? [] : ["-trialNoCap", "1"])
-    guard start() else { say("\(name): no chat"); return }
-    open(what); shot(name + "-1-open")
-    say("\(name): leaves at \(Date().timeIntervalSince1970)")
-    if switcher {
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: .slow, thenHoldForDuration: 1.5)
-      sleep(2); shot(name + "-2-away"); XCUIDevice.shared.press(.home); sleep(2)
-    } else { XCUIDevice.shared.press(.home); sleep(4); shot(name + "-2-away") }
-    if link { ask("ask-now"); let asks = board.buttons["Open"]; if asks.waitForExistence(timeout: 8) { asks.tap() } } else { app.activate() }
+  func state() -> String { "library \(library), share \(shares), alert \(asks), lock screen \(one("Flowie AI is locked").exists)" }
+  func leave(_ what: String, after: String) {
+    let name = "\(after == "0" ? "lock" : "stay")-\(what)"
+    app.launchArguments = ["-trialAfter", after, "-trialNoCap", "1"] + (what == "share" ? ["-trialProblem", "1"] : [])
+    if what == "share" { app.launch(); sleep(12) } else { guard start() else { say("\(name): no chat"); return } }
+    open(what); shot(name + "-1-open"); say("\(name): open: \(state())")
+    XCUIDevice.shared.press(.home); sleep(3)
     say("\(name): back at \(Date().timeIntervalSince1970)")
-    sleep(3); shot(name + "-3-back")
+    app.activate(); sleep(3); shot(name + "-2-back"); say("\(name): back: \(state())")
     if after == "0" {
       for words in ["Allow", "OK", "Continue"] where board.buttons[words].exists { board.buttons[words].tap(); sleep(2) }
-      say("\(name): locked \(one("Flowie AI is locked").exists)")
+      if what == "alert" {
+        // Turned down: whoever holds the device cannot unlock it. Does the question still answer?
+        for it in [board.buttons["Cancel"], app.buttons["Cancel"]] where it.exists && !app.alerts.buttons["Cancel"].exists { it.tap(); sleep(2); break }
+        ask("fail-now"); sleep(3); shot(name + "-3-turned-down"); say("\(name): turned down: \(state())")
+        let on = app.alerts.buttons["Turn on"]
+        if on.exists { on.tap(); sleep(2); shot(name + "-4-pressed"); say("\(name): pressed Turn on: \(state())") }
+        if board.buttons["Cancel"].exists { board.buttons["Cancel"].tap(); sleep(2) }
+        if one("Unlock").exists { tap("Unlock"); sleep(3) }
+      }
       let shut = one("Flowie AI is locked")
-      for _ in 1...4 where shut.exists { ask("match-now"); for _ in 1...10 where shut.exists { sleep(1) } }
-      sleep(2); shot(name + "-4-matched"); say("\(name): still locked \(shut.exists)")
+      for _ in 1...3 where shut.exists { ask("match-now"); for _ in 1...8 where shut.exists { sleep(1) } }
+      sleep(3); shot(name + "-5-matched"); say("\(name): matched: \(state())")
+      if what == "alert" { let chip = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Permission mode'")).firstMatch; say("\(name): \(chip.exists ? chip.label : "no chip")") }
     }
-    say("\(name): library \(library), sheet \(one("Photo library").exists), Needs you \(one("Needs you").exists)")
-    if library { if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() } else { tap("Close", wait: 2) } }
-    else if what == "diagram" { tap("Close", wait: 3) }
-    else if one("Photo library").exists || one("Needs you").exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap() }
-    sleep(3)
-    if link && what == "diagram" { shot(name + "-6-closed"); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap(); sleep(2) }
+    // What is still open is closed by hand.
+    if library { if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() } else { tap("Close", wait: 2) }; sleep(3) }
+    if what == "share" { shot(name + "-6-end"); return }
     answers(name)
+    if what == "library" { open("library"); shot(name + "-7-again"); say("\(name): opened again: \(state())") }
+  }
+  func toast(_ way: String) {
+    app.launchArguments = []; guard start() else { return say("toast: no chat") }
+    let copy = one("Copy the answer").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); let add = one(plus).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    say("toast-\(way): at \(Date().timeIntervalSince1970)")
+    copy.tap(); add.tap()
+    for n in 1...3 { shot("toast-\(way)-\(n)") }
+    for it in app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copied'")).allElementsBoundByIndex { say("toast-\(way): \(it.frame)") }
   }
   func test1() {
     continueAfterFailure = true
-    if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
-    // Opened large and closed again, on its side and upright.
-    for way in [UIDeviceOrientation.landscapeLeft, .portrait] {
-      XCUIDevice.shared.orientation = way
-      app.launchArguments = []
-      guard start() else { say("no chat"); continue }
-      let name = way == .portrait ? "upright" : "side"
-      tap("Diagram", wait: 40); sleep(3); shot(name + "-large"); tree(name + "-large"); tap("Close"); sleep(3); answers(name + "-diagram")
-    }
-    XCUIDevice.shared.orientation = .landscapeLeft
-    leave("diagram", after: "0"); leave("diagram", after: "5", link: true); leave("sheet", after: "0")
+    let isPad = UIDevice.current.userInterfaceIdiom == .pad
+    if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+    toast(isPad ? "side" : "upright")
+    if isPad { XCUIDevice.shared.orientation = .portrait; toast("upright"); XCUIDevice.shared.orientation = .landscapeLeft }
+    leave("library", after: "0"); leave("alert", after: "0"); leave("share", after: "0"); leave("library", after: "5")
     say("done")
   }
 }
