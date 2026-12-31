@@ -4,7 +4,7 @@
 // VI: lời `pm.rooms`. Không file nào của app nạp file này; mọi tên và số trong đây đều là bịa.
 import { KINDS, nameOf, type StepKind, type Words } from '../src/ai/flow';
 import type { Ask, StepState } from '../src/ai/flow-runs';
-import type { Job, Plan, PmRoom, Role, RoomLine } from '../src/ai/flow-plan';
+import type { Job, Plan, PlanStep, PmRoom, Role, RoomLine } from '../src/ai/flow-plan';
 
 const NOW = Date.UTC(2026, 11, 31, 3, 0);
 const ago = (minutes: number) => NOW - minutes * 60_000;
@@ -53,11 +53,16 @@ const working = [
    job('131', 'Khách huỷ được đơn trước khi giao', { steps: steps('done', 'run'), now: doing('rc', 'rc', 'Đang đọc lại phần huỷ đơn', 'Reading the cancelling again', 4), branch: 'kv-131-cancel' }),
    job('152', 'Lọc đơn theo ngày', { state: 'queue', place: 1, steps: steps('idle'), startedAt: undefined }),
 ];
+const choose = (code: Partial<PlanStep>) => room({ commands: undefined, plans: [plan('152', 'Lọc đơn theo ngày')].map((one) => ({ ...one, steps: one.steps.map((step) => (step.kind === 'code' ? { ...step, ...code } : step)) })) });
 export const ROOMS = {
    first: room({ pm: { agent: 'claude', state: 'new' } }),
    working: room({ jobs: working }),
    // The person has not chosen yet how commands run. VI: Người dùng chưa chọn cách chạy lệnh.
-   choose: room({ commands: undefined, plans: [plan('152', 'Lọc đơn theo ngày')].map((one) => ({ ...one, steps: one.steps.map((step) => (step.kind === 'code' ? { ...step, alone: 'auto' as const } : step)) })) }),
+   choose: choose({ alone: 'auto' }),
+   // The same with Codex, which then asks before a change of a file too, and with an agent that asks whatever is chosen.
+   // VI: Cũng vậy với Codex, khi đó nó hỏi cả lúc sửa file, và với một agent luôn hỏi dù chọn cách nào.
+   chooseCodex: choose({ agent: 'codex', access: 'ask', alone: 'edit' }),
+   chooseAsks: choose({ agent: 'antigravity', asks: true }),
    plan: room({ plans: [plan('152', 'Lọc đơn theo ngày')], jobs: working.slice(0, 1) }),
    twoPlans: room({ plans: [plan('152', 'Lọc đơn theo ngày'), plan('147', 'Trang đơn hàng mở chậm', { goal: 'Tải đơn theo trang, 50 đơn mỗi lần.' })] }),
    approve: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'ask', steps: steps('done', 'done', 'ask'), asks: [deploy], branch: 'kv-131-cancel' }), working[0]!] }),
