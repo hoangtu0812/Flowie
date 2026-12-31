@@ -107,11 +107,11 @@ export class GoneFolders {
 type Desks = NonNullable<WorkspaceSession['desks']>;
 
 // The tiles and the tile in front of a worktree, for a phone that shows a desk for each: those of its own tabs at the desk of its project.
-// `desks` of a window from before that has a desk for each worktree.
+// `desks` of a window from before that has a desk for each worktree; one of now names each worktree too, with nothing in it.
 // VI: Các ô và ô ở trước của một worktree, cho điện thoại hiện mỗi worktree một bàn: lấy phần của các tab thuộc nó ở bàn của dự án. `desks` do cửa
-// VI: sổ bản trước ghi thì mỗi worktree có một bàn.
+// VI: sổ bản trước ghi thì mỗi worktree có một bàn; cửa sổ bản này cũng nêu từng worktree, nhưng để trống.
 export function tilesOf(desks: Desks | undefined, desk: string, worktreeId: string, tabs: { id: string }[]): Pick<OverviewWorktree, 'tiles' | 'front'> {
-   const shown = desks?.[worktreeId] ?? desks?.[desk];
+   const shown = desks?.[worktreeId]?.tiles.length ? desks[worktreeId] : desks?.[desk];
    const own = (id: string) => tabs.some((tab) => tab.id === id);
    return { tiles: shown?.tiles.filter(own), front: shown && own(shown.front) ? shown.front : undefined };
 }

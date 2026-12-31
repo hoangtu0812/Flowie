@@ -2,6 +2,7 @@
 // repository, which every part of Flowie and every older version already takes for a worktree.
 // VI: Mỗi dự án một bàn (DTD-2400), dù chat làm việc ở worktree nào. Bàn mang mã của thư mục chính của repository trong dự án, thứ mà mọi phần
 // VI: của Flowie và mọi bản cũ đều đã hiểu là một worktree.
+import type { RoomView } from '../ai/flow-rooms';
 import type { Repo, RepoListing, Tab } from '../ai/types';
 import { deskFor, deskOf, tabsByDesk } from './desk-of';
 import { isEmpty, leaves, without, type Tiles } from './tiles';
@@ -64,14 +65,18 @@ export function toProjectDesks(saved: Saved, { again = false, marked = false } =
    const home = new Map(all.map((tab) => [tab.id, tab.worktreeId]));
    const teams = all.filter(({ contentType }) => contentType === 'flow');
    const old = new Set([...Object.keys(saved.tiles), ...Object.keys(saved.activeTabByWorktree), ...Object.values(saved.shownOn), ...teams.map(({ worktreeId }) => worktreeId), ...(saved.activeWorktreeId ? [saved.activeWorktreeId] : [])]);
-   if (![...old].some((id) => desk(id) !== id)) return { ...saved, changed: false };
-
+   // Also when there is nothing to join: an older version that was here in between leaves such an entry for every tab of another branch, and it
+   // would hold the tab at this desk after its repository has left the project.
+   // VI: Kể cả khi không có gì để gộp: bản cũ chạy xen giữa để lại mục như vậy cho mọi tab của nhánh khác, và nó sẽ giữ tab ở bàn này cả sau khi
+   // VI: repository của tab đã rời dự án.
    const shownOn = Object.fromEntries(
       Object.entries(saved.shownOn).flatMap(([id, at]) => {
          const own = home.get(id);
          return !marked && own !== undefined && own !== at && desk(at) === desk(own) ? [] : [[id, desk(at)]];
       })
    );
+   if (![...old].some((id) => desk(id) !== id)) return { ...saved, shownOn, changed: false };
+
    const openAt = (id: string) => all.filter((tab) => (saved.shownOn[tab.id] ?? tab.worktreeId) === id || deskOf({ ...saved, shownOn }, tab) === id);
    const newest = (id: string) => Math.max(0, ...openAt(id).map(({ createdAt }) => createdAt));
    const rank = (id: string) => (id === (again ? desk(id) : saved.activeWorktreeId) ? 2 : id === desk(id) ? 1 : 0);
@@ -132,3 +137,21 @@ export const forOlder = (state: Pick<Saved, 'tabsByWorktree' | 'shownOn' | 'desk
    ...Object.fromEntries(Object.values(state.tabsByWorktree).flat().filter((tab) => !state.shownOn[tab.id] && deskOf(state, tab) !== tab.worktreeId).map((tab) => [tab.id, deskOf(state, tab)])),
    ...state.shownOn,
 });
+
+// The one room of a project, from the rooms the daemon has. One left at work by an older version goes on with a room for each worktree until
+// it ends, for hours perhaps, and what waits in those must not be out of sight. `heldAt` and each task's `desk` say which room to ask.
+// VI: Phòng duy nhất của một dự án, ghép từ các phòng daemon đang có. Daemon của bản cũ được giữ lại để làm tiếp vẫn có mỗi worktree một phòng
+// VI: cho tới khi nó dừng, có khi nhiều giờ, và những gì chờ ở đó không được khuất mắt. `heldAt` và `desk` của từng task cho biết phải hỏi phòng nào.
+export type DeskRoom = Omit<RoomView, 'desk' | 'queue'> & { queue: (RoomView['queue'][number] & { desk: string })[]; rooms: string[]; heldAt: string[] };
+export function roomOfDesk(all: RoomView[], desk: string, deskOf: (id: string) => string): DeskRoom {
+   const own = all.filter((room) => deskOf(room.desk) === desk);
+   const held = own.filter((room) => room.held && room.queue.length);
+   return {
+      most: own.find((room) => room.desk === desk)?.most ?? 1,
+      held: held[0]?.held,
+      queue: own.flatMap((room) => room.queue.map((one) => ({ ...one, desk: room.desk }))).toSorted((one, other) => one.at - other.at),
+      done: own.length === 1 ? own[0]!.done : own.flatMap((room) => room.done).toSorted((one, other) => other.endedAt - one.endedAt),
+      rooms: own.map((room) => room.desk),
+      heldAt: held.map((room) => room.desk),
+   };
+}

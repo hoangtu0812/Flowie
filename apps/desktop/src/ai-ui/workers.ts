@@ -87,22 +87,32 @@ export function useNest() {
 export function showTab(tab: Tab) {
    const state = useApp.getState();
    const { chatId } = tab;
-   const beside = () => {
+   const beside = (undo?: () => void) => {
       const now = useApp.getState();
       const { shownOn, tabsByWorktree, ptyIdByTabId } = now;
       const lead = chatId && shownOn[tab.id] !== deskFor(now, tab.worktreeId) ? leadOf(chatId, Object.values(tabsByWorktree).flat(), useWorkers.getState().workers, ptyIdByTabId) : undefined;
-      if (lead) showBeside(tab, lead);
+      if (lead) {
+         undo?.();
+         showBeside(tab, lead);
+      }
       return !!lead;
    };
    const seen = inSight(state, tab.id);
    if (!seen && beside()) return;
-   selectWorktree(deskOf(state, tab));
+   const desk = deskOf(state, tab);
+   selectWorktree(desk);
    activateTab(tab.worktreeId, tab.id);
    // The tab of a new worker comes before the word on who gave it work. The press is answered at once, and put right when that is read,
-   // unless the person has gone on by then (DTD-2261).
+   // unless the person has gone on by then (DTD-2261). On the desk of its own chat it may have taken the tile of something else by then, which
+   // gets it back while no tile has changed since.
    // VI: Tab của worker mới tới trước thông tin ai đã giao việc cho nó. Cú bấm được đáp ngay, rồi sửa lại khi đọc được thông tin đó, trừ khi
-   // VI: người dùng đã đi chỗ khác (DTD-2261).
-   if (!seen && chatId && !useWorkers.getState().workers.some((worker) => worker.chatId === chatId)) void readWorkers().then(() => frontTab()?.id === tab.id && beside(), () => {});
+   // VI: người dùng đã đi chỗ khác (DTD-2261). Khi ở cùng bàn với chat đó, nó có thể đã chiếm ô của thứ khác, và thứ đó được trả lại ô nếu từ lúc
+   // VI: ấy chưa ô nào đổi.
+   if (!seen && chatId && !useWorkers.getState().workers.some((worker) => worker.chatId === chatId)) {
+      const [before, after] = [state.tiles[desk], useApp.getState().tiles[desk]];
+      const undo = () => before && useApp.setState(({ tiles }) => (tiles[desk] === after ? { tiles: { ...tiles, [desk]: before } } : {}));
+      void readWorkers().then(() => frontTab()?.id === tab.id && beside(undo), () => {});
+   }
 }
 
 // Opens a chat tab on screen. A worktree the person chose to keep hidden is listed again for it (only that

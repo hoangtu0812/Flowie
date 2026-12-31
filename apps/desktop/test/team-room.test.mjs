@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, contentSize, openMenu, until, zoomTile } from './wait.mjs';
+import { callDaemon, contentSize, goToDesk, openMenu, until, zoomTile } from './wait.mjs';
 
 let work, bin, hold;
 const tile = () => work.pane.locator('[data-flow]:visible');
@@ -267,7 +267,7 @@ test('a step that fails is said in the room, which stays on the task, and the PM
 
 test('the shared desk has a room of its own', async () => {
    const { pane } = work;
-   await pane.locator('[data-desk-tab]').click();
+   await goToDesk(pane, 'Shared desk');
    await open();
    await tile().locator('[data-resting]').waitFor();
    await tile().locator('[data-team-tasks]').getByText('The team of Shared desk').waitFor();

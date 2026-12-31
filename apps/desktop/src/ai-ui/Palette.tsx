@@ -1,7 +1,7 @@
 // The command palette (DTD-2013), Ctrl/⌘ K: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PanelsTopLeft, Pencil, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
+import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, MessagesSquare, Minus, Palette as PaletteIcon, PanelLeft, PanelsTopLeft, Pencil, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DESK, type Tab, type TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
@@ -20,6 +20,7 @@ import { useTabTasks } from './task-hands';
 import { useTasks } from './tasks';
 import { showTab } from './workers';
 import { activateTab, chooseLayout, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay, workOf, worktreeById } from './store';
+import { openPeople } from './people';
 import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
 import { CORNER, CORNER_KEYS, OWN_DESK, renameInTile, SHELVE_KEYS, TabIcon, tabTitle, TOGETHER } from './Tile';
@@ -311,6 +312,7 @@ export function Opened({ docked }: { docked?: boolean }) {
          { id: 'history', name: say({ vi: 'Lịch sử phiên', en: 'Session history' }), more: 'history old chats group chat lịch sử chat cũ nhóm', icon: <History />, run: openHistory },
          { id: 'settings', name: say({ vi: 'Cài đặt', en: 'Settings' }), icon: <Settings />, run: () => openSettings() },
          // The pages of the menus, by the words of both languages. VI: Các trang trong menu, theo chữ của cả hai ngôn ngữ.
+         { id: 'people', name: 'Chat', more: 'chat people message nhắn tin đồng nghiệp', icon: <MessagesSquare />, run: openPeople },
          { id: 'automations', name: 'Automations', more: 'automation schedule tự động hẹn giờ', icon: <CalendarClock />, run: () => useApp.setState({ view: 'automations' }) },
          { id: 'phone', name: say({ vi: 'Điện thoại', en: 'Phone' }), more: 'phone mobile điện thoại', icon: <Smartphone />, run: () => useApp.setState({ view: 'mobile' }) },
          { id: 'change-theme', name: say({ vi: 'Đổi theme…', en: 'Change theme…' }), more: 'theme color colour màu giao diện', icon: <PaletteIcon />, run: () => useApp.setState({ themes: true }) },

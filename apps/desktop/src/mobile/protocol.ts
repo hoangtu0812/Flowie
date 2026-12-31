@@ -391,7 +391,9 @@ export type HomeView = {
    // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời
    // VI: các lời gọi về phiên, `mobile.front` và `mobile.watch({ tails })`.
    desks?: { shown?: string };
-   // For a phone that asked with `{ desks: true, projects: true }`. VI: Cho điện thoại đã hỏi kèm `{ desks: true, projects: true }`.
+   // For a phone that asked with `{ desks: true, projects: true }`. With `fresh: true` the computer also reads every branch again, and says so
+   // when one differs. VI: Cho điện thoại đã hỏi kèm `{ desks: true, projects: true }`. Kèm `fresh: true` thì máy tính đọc lại mọi nhánh, và
+   // VI: báo khi có nhánh khác đi.
    projects?: PhoneProject[];
    // Beside `desks`: the chats at work or waiting for the person that no tab shows. VI: Đi cùng `desks`: các chat đang làm việc hoặc đang chờ người dùng mà không tab nào hiện.
    running?: { chatId: string; worktreeId: string; place: string; title: string; agent: string; status: string; last?: string }[];

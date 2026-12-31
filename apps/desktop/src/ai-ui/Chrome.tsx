@@ -1,14 +1,15 @@
 // The Flowie mark, the count of what needs the person, the gear menu and the list of keyboard shortcuts.
 // VI: Logo Flowie, số việc cần người dùng, menu bánh răng và danh sách phím tắt.
 import { oldDesks, useUpgrade } from './upgrade';
-import { BookOpen, ExternalLink, Github, Info, Keyboard, MessageSquareText, RefreshCw, RotateCcw, ScrollText, Settings, UserRound, X } from 'lucide-react';
+import { BookOpen, ExternalLink, Github, Info, Keyboard, LogOut, MessageSquareText, RefreshCw, RotateCcw, ScrollText, Settings, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useUnread } from './automation-store';
 import { useFlowAsks } from './flows';
 import { needsYou } from './inbox';
 import { hotkey, MAC, TURN_KEYS } from './keys';
-import { openSettings, useApp, useSay } from './store';
+import { usePeople } from './people';
+import { openSettings, showProblem, useApp, useSay } from './store';
 import { Dialog, IconButton, menuKeys, MenuItem, Popover } from './ui';
 import { useReports } from './workers';
 
@@ -39,6 +40,7 @@ export function GearMenu() {
    const say = useSay();
    const view = useApp((state) => state.view);
    const update = useApp((state) => state.update);
+   const chatting = usePeople((state) => state.stage !== 'off');
    const [open, setOpen] = useState(false);
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
    useEffect(() => void api.app.about().then(setAbout), []);
@@ -85,6 +87,12 @@ export function GearMenu() {
                   <MenuItem role="menuitem" onClick={pick(() => useUpgrade.setState({ open: true }))}>
                      <Info />
                      {say({ vi: 'Bàn cũ của tôi ở đâu?', en: 'Where are my old desks?' })}
+                  </MenuItem>
+               )}
+               {chatting && (
+                  <MenuItem role="menuitem" onClick={pick(() => void api.people.signOut().catch(showProblem))}>
+                     <LogOut />
+                     {say({ vi: 'Đăng xuất Chat', en: 'Sign out of Chat' })}
                   </MenuItem>
                )}
                <hr className="my-1 border-border" />

@@ -87,7 +87,7 @@ export function TopBar() {
       return () => observer.disconnect();
    }, [place, view, desks.length, width]);
    // A page without tiles switches off what acts on one, and says why. VI: Trang không có ô thì tắt các nút tác động lên ô, và nói lý do.
-   const pages = { settings: say({ vi: 'Cài đặt', en: 'Settings' }), activity: 'Activity', automations: 'Automations', mobile: 'Mobile' };
+   const pages = { settings: say({ vi: 'Cài đặt', en: 'Settings' }), activity: 'Activity', automations: 'Automations', mobile: 'Mobile', people: 'Chat' };
    const why = view === 'workspace' ? undefined : say({ vi: `Mở một bàn để dùng nút này. Trang ${pages[view]} không có ô nào.`, en: `Open a desk to use this. The ${pages[view]} page has no tiles.` });
    const act = (label: string, icon: ReactNode, run: () => void, onTiles = true, active = false) => (
       <IconButton label={label} active={active} onClick={run} why={onTiles ? why : undefined} className="size-8 rounded-lg [&_svg]:size-[17px]">{icon}</IconButton>

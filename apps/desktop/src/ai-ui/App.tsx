@@ -30,6 +30,7 @@ import { Checks, Explorer, HoldColumn, SourceControl } from './RightPanels';
 import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
+import { PeoplePage } from './PeoplePage';
 import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
 import { SwitchBranch } from './SwitchBranch';
@@ -252,6 +253,7 @@ export function App() {
                   {view === 'activity' && <ActivityPage />}
                   {view === 'mobile' && <MobilePage />}
                   {view === 'automations' && <AutomationsPage />}
+                  <PeoplePage />
                </div>
             </main>
             <ReplyCard under={!showWork} docked={docked} />

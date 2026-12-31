@@ -167,7 +167,7 @@ test('a branch switched by an agent is read again at once, and its pull request 
    await pulls.again('r::/never seen');
    assert.deepEqual([told, asked], [before, ['main']], 'the same branch asks for nothing');
    branch = 'fix';
-   await pulls.again('r::/a');
+   await pulls.refresh();
    assert.deepEqual([pulls.get('r::/a'), told], [{ branch: 'fix', pr: undefined }, before + 1]);
    pulls.update(all);
    await rest();
@@ -187,6 +187,8 @@ test('a phone gets each project with its repositories and the tabs its desk show
    ]);
    const own = (id) => worktrees.find((one) => one.id === id).tabs;
    assert.deepEqual([tilesOf(desks, MAIN, MAIN, own(MAIN)), tilesOf(desks, MAIN, SIDE, own(SIDE))], [{ tiles: [], front: undefined }, { tiles: ['b'], front: 'b' }]);
+   // As the window really writes it: a line for each worktree too, with nothing in it. VI: Đúng như cửa sổ ghi: có cả một dòng cho mỗi worktree, để trống.
+   assert.deepEqual(tilesOf({ ...desks, [SIDE]: { tiles: [], front: '', tabs: [] } }, MAIN, SIDE, own(SIDE)), { tiles: ['b'], front: 'b' });
    // Saved by a window from before, with a desk for each worktree. VI: Do cửa sổ bản trước lưu, mỗi worktree một bàn.
    const old = { [MAIN]: { tiles: ['a'], front: 'a' }, [SIDE]: { tiles: ['b2'], front: 'b2' } };
    assert.deepEqual(tilesOf(old, MAIN, SIDE, own(SIDE)), { tiles: ['b2'], front: 'b2' });

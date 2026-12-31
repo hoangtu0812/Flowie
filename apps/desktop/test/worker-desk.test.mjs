@@ -120,7 +120,7 @@ test('a second one shares the side of the first, and a full desk keeps the chat'
    await until('the third', () => shows('third-part'));
    assert.equal(await tiles().count(), 6);
    assert.ok(await shows('Lead'));
-   assert.equal(await shows('second-part'), false, 'the worker that came last gave way');
+   await until('the worker that came last gave way', async () => !(await shows('second-part')));
    assert.equal((await workerOf('second-part')).status, 'running');
    assert.equal(await pane().locator(`[data-shelved="${await idOf('second-part')}"]:visible`).count(), 1);
 });

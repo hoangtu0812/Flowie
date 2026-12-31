@@ -14,7 +14,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join as nodeJoin } from 'node:path';
 import { homedir } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
-import { defaultBaseRef, Problem } from './git';
+import { defaultBaseRef, isThere, Problem } from './git';
 import { FlowieProblem, flowieAddress, type FlowieTrouble } from './flowie';
 import type { FlowieLink } from './flowie-link';
 import { endProcess, folderOf, listProcesses } from './processes';
@@ -46,6 +46,7 @@ import { undoable, undoLast, undoOf } from './undo';
 import { openFile, realInside, saveFile } from './file-edit';
 import { checkSettingsChange } from './settings-check';
 import { barAction, keepBrowser, markElements, pickElement } from '../browser';
+import { connectPeople, keepPeople, peopleState, reopenPeople, signOutPeople } from '../people';
 import type { Mark } from './page-notes';
 import { showPdf } from '../guests';
 import type { Usage } from './usage';
@@ -629,14 +630,18 @@ export function answerPane(
       const worktree = desk
          ? { id: DESK, path: homedir() }
          : listed.find((one) => one.id === text(options?.worktreeId));
-      if (!worktree) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
-      if (!desk) workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
+      // A terminal of a worktree that git no longer lists may still run, or have a saved screen to read. No shell can start for it there, as
+      // its folder must be gone too. VI: Terminal của worktree mà git không còn liệt kê có thể vẫn chạy, hoặc còn màn hình đã lưu để đọc. Không
+      // VI: shell nào mở được ở đó, vì thư mục của nó cũng phải không còn.
+      const lost = !worktree && options?.ptyId ? text(options.worktreeId).split('::')[1] : undefined;
+      if (!worktree && (!lost || !isAbsolute(lost) || (await isThere(lost)))) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
+      if (worktree && !desk) workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
       const folder = text(options?.folder);
       return ptys.spawn({
          ptyId: text(options?.ptyId) || undefined,
-         worktreeId: worktree.id,
+         worktreeId: worktree?.id ?? text(options.worktreeId),
          // A chat with a folder of its own runs its commands there. VI: Chat có thư mục riêng thì chạy lệnh ở đó.
-         cwd: isAbsolute(folder) && existsSync(folder) ? folder : worktree.path,
+         cwd: worktree ? (isAbsolute(folder) && existsSync(folder) ? folder : worktree.path) : lost!,
          paneKey: text(options?.paneKey),
          cols: Number(options?.cols) || 80,
          rows: Number(options?.rows) || 24,
@@ -745,6 +750,11 @@ export function answerPane(
    // A daemon kept from an older version has no such method. VI: Daemon còn giữ từ bản cũ không có method này.
    handle('browser:access', () => chats.browserAccess().catch(() => []));
    handle('browser:stop', (chatId) => chats.stopBrowser(text(chatId, 64)));
+   handle('people:state', peopleState);
+   handle('people:keep', (key) => keepPeople(contents, text(key, 64)));
+   handle('people:connect', (address) => connectPeople(text(address, 2000)));
+   handle('people:reopen', reopenPeople);
+   handle('people:sign-out', signOutPeople);
    handle('chat:configure', (chatId, change) =>
       chats.configure(text(chatId, 64), {
          model: text(change?.model, 200) || undefined,

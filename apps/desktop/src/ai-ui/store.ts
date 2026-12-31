@@ -55,7 +55,7 @@ export const AGENT_NAMES = new Proxy<Record<AgentId, string>>(
 export const agentWord = (agent: AgentId) => (agent === 'claude' ? 'Claude' : AGENT_NAMES[agent]);
 
 type Side = 'left' | 'right';
-type View = 'workspace' | 'settings' | 'activity' | 'automations' | 'mobile';
+type View = 'workspace' | 'settings' | 'activity' | 'automations' | 'mobile' | 'people';
 
 type State = WorkspaceSession & {
    loaded: boolean;
@@ -453,8 +453,10 @@ export const workOf = (state: State) => frontTab(state)?.worktreeId ?? placeOf(s
 export function whereOf(worktreeId: string) {
    const worktree = worktreeById(worktreeId);
    if (!worktree) return undefined;
-   const project = worktree.repoId === worktreeById(placeOf(get()))?.repoId ? '' : `${get().listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName} · `;
-   return { name: project + (worktree.displayName || worktree.name), branch: worktree.branch || worktree.head?.slice(0, 8) };
+   const name = worktree.displayName || worktree.name;
+   const project = worktree.repoId === worktreeById(placeOf(get()))?.repoId ? undefined : get().listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName;
+   // The main worktree is named after its project. VI: Worktree chính mang chính tên dự án.
+   return { name: project && project !== name ? `${project} · ${name}` : name, branch: worktree.branch || worktree.head?.slice(0, 8) };
 }
 export const confirmIn = (worktreeId: string, question: string) => {
    const where = whereOf(worktreeId);
@@ -579,8 +581,7 @@ export async function load() {
       // As it is now: a listener called before this one may have changed it further. VI: Đúng như lúc này: listener được gọi trước có thể đã đổi thêm.
       const now = get();
       const tabs = tabsByDesk(now);
-      // Desks only: a worktree that shares one would say it has no tiles. VI: Chỉ các bàn: worktree dùng chung bàn sẽ bị hiểu là không có ô nào.
-      const desks = Object.fromEntries([...new Set([...Object.keys(tabs), ...Object.keys(now.tiles)])].filter((id) => deskFor(now, id) === id).map((id) => [id, { tiles: now.tiles[id] ? leaves(now.tiles[id].root).filter((one) => !isEmpty(one)) : [], front: now.tiles[id]?.active ?? '', tabs: (tabs[id] ?? []).map((tab) => tab.id) }]));
+      const desks = Object.fromEntries([...new Set([...Object.keys(tabs), ...Object.keys(now.tiles)])].map((id) => [id, { tiles: now.tiles[id] ? leaves(now.tiles[id].root).filter((one) => !isEmpty(one)) : [], front: now.tiles[id]?.active ?? '', tabs: (tabs[id] ?? []).map((tab) => tab.id) }]));
       api.session.set({ ...(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession), desks });
    };
    useApp.subscribe((state, before) => {
@@ -613,7 +614,7 @@ export async function setOrchestrationSettings(change: Partial<Settings['orchest
 
 // Changes which notifications the computer shows; the daemon reads them for the next one.
 // VI: Đổi những thông báo máy tính hiện; daemon đọc chúng cho thông báo kế tiếp.
-export const NOTICE_DEFAULTS = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
+export const NOTICE_DEFAULTS = { needs: true, done: true, failed: true, people: true, quietFrom: '', quietTo: '' };
 export async function setNoticeSettings(change: Partial<NonNullable<Settings['notifications']>>) {
    const settings = get().settings ?? (await api.settings.get());
    const notifications = { ...NOTICE_DEFAULTS, ...settings.notifications, ...get().settings?.notifications, ...change };
