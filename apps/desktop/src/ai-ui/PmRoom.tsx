@@ -7,7 +7,7 @@
 import { ArrowUp, Check, CircleCheck, GitMerge, History, Info, Lock, MessageCircle, Paperclip, Pause, Rocket, TriangleAlert, Undo2, UserRound } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { KINDS, type Words } from '../ai/flow';
-import { accessFor, asksStill, needsChoice, roleOf, type Commands, type Job, type PmRoom, type RoomLine } from '../ai/flow-plan';
+import { needsChoice, roleOf, type Commands, type Job, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard } from './chat/Approval';
@@ -382,9 +382,8 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
    // No job that changes code begins before that is chosen, so the first yes has two buttons and neither stands out.
    // VI: Chưa chọn thì không việc nào có sửa code được bắt đầu, nên lời đồng ý đầu tiên có hai nút và không nút nào nổi hơn.
    const choose = needsChoice(plan.steps, room.commands);
-   // Agents that would ask before each command even so; a bot with an access of its own is not one of them.
-   // VI: Các agent dù vậy vẫn hỏi trước từng lệnh; bot có mức quyền đặt riêng thì không tính.
-   const asksOn = choose ? [...new Set(plan.steps.filter(({ kind, agent, access, skip }) => !skip && access === accessFor(kind, agent) && asksStill(kind, agent, undefined, 'alone')).map(({ agent }) => agentWord(agent!)))].join(', ') : '';
+   // Those that ask before each command whatever is chosen, as the daemon says. VI: Những agent chọn gì cũng vẫn hỏi trước từng lệnh, theo lời daemon.
+   const asksOn = choose ? [...new Set(plan.steps.flatMap(({ agent, asks, skip }) => (asks && agent && !skip ? [agentWord(agent)] : [])))].join(', ') : '';
    // Codex has one access that asks, for files and commands alike. VI: Codex chỉ có một mức quyền biết hỏi, chung cho cả file và lệnh.
    const codexAsks = choose && plan.steps.some(({ kind, agent, access, skip }) => !skip && (kind === 'code' || kind === 'test') && agent === 'codex' && access === 'ask');
    const first = plan.after && room.jobs.find(({ id }) => id === plan.after);
