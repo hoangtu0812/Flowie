@@ -107,8 +107,8 @@ export function accessFor(kind: StepKind, agent: AgentId | undefined, set?: Role
 // Whether it still asks before each command although the project lets it run them. VI: Nó có vẫn hỏi trước từng lệnh dù dự án đã cho tự chạy không.
 export const asksStill = (kind: StepKind, agent: AgentId | undefined, set?: RoleSet, commands?: Commands) => commands === 'alone' && !set?.access && RUNS_CODE.includes(kind) && !!agent && !ALONE[agent];
 
-// `jobs`: the ids of the jobs it works in now. `asks`: see `asksStill`. `own`: the person set this access for this very bot, so the project's choice does not move it. VI: `jobs`: mã các việc mà nó đang làm. `asks`: xem `asksStill`. `own`: người dùng đã đặt mức quyền này cho riêng bot đó, nên lựa chọn của dự án không làm nó đổi.
-export type Role = { id: RoleId; kind: StepKind; name: Words; icon: string; what: string; agent?: AgentId; model?: string; access: StepAccess; own?: true; asks?: true; jobs: string[] };
+// `jobs`: the ids of the jobs it works in now. `asks`: see `asksStill`. `set`: what the person set for this very bot; the rest comes from the flow and the project's choice, and follows them. VI: `jobs`: mã các việc mà nó đang làm. `asks`: xem `asksStill`. `set`: những gì người dùng đặt cho riêng bot đó; phần còn lại đến từ quy trình và lựa chọn của dự án, và đổi theo chúng.
+export type Role = { id: RoleId; kind: StepKind; name: Words; icon: string; what: string; agent?: AgentId; model?: string; access: StepAccess; set?: RoleSet; asks?: true; jobs: string[] };
 
 export function roleOf(flow: { steps: Pick<FlowStep, 'id' | 'kind'>[] }, step: Pick<FlowStep, 'id' | 'kind'>): RoleId {
    const at = flow.steps.filter(({ kind }) => kind === step.kind).findIndex(({ id }) => id === step.id);

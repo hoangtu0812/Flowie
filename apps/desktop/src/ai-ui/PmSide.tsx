@@ -167,10 +167,12 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                const lead = role.kind === 'in';
                const open = edit === role.id;
                const busyWith = live.filter((job) => job.state === 'run' && job.now?.role === role.id);
-               // An access the person chose is always sent, even when it is what the project gives now, so it never widens by itself; one left out follows the project.
-               // VI: Mức quyền người dùng đã chọn luôn được gửi, kể cả khi trùng mức dự án đang cho, để nó không bao giờ tự nới rộng; không gửi thì theo dự án.
-               const own = 'own' in role && role.own;
-               const set = (more: RoleSet) => run(api.pm.team(desk, role.id, { agent: role.agent, model: role.model, access: own ? role.access : undefined, ...more }));
+               // Only what the person set is sent, and always, even when it is what the flow or the project gives now: a chosen access never widens by itself, and what was not chosen goes on
+               // following them. VI: Chỉ gửi những gì người dùng đã đặt, và luôn gửi, kể cả khi trùng với quy trình hay dự án lúc này: mức quyền đã chọn không bao giờ tự nới rộng, còn phần không chọn vẫn
+               // VI: đổi theo quy trình và dự án.
+               const chosen = 'set' in role ? role.set : undefined;
+               const own = !!chosen?.access;
+               const set = (more: RoleSet) => run(api.pm.team(desk, role.id, { ...chosen, ...more }));
                return (
                   <div key={role.id} data-pm-role={role.id} className={cn('-mx-2 rounded-xl', open && 'bg-foreground/5')}>
                      <button type="button" aria-expanded={open} onClick={() => setEdit(open ? '' : role.id)} className="flex w-full items-center gap-4 rounded-xl py-1.5 pr-2.5 pl-3 text-left hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">

@@ -60,7 +60,7 @@ test('an access the person chose for a bot stays when the project lets commands 
    const chosen = async () => (await callDaemon(work.profile, work.app, 'pm.rooms')).find(({ desk }) => desk === work.worktreeId).team.find(({ id }) => id === 'code');
    const now = (access, own) => until(`${access}${own ? ' of its own' : ''}`, async () => {
       const role = await chosen();
-      return role.access === access && !!role.own === own && (await code.getByLabel('Access').inputValue()) === (own ? access : '');
+      return role.access === access && !!role.set?.access === own && (await code.getByLabel('Access').inputValue()) === (own ? access : '');
    });
    await room().getByRole('button', { name: 'See the team' }).click();
    await commands('Ask me before each command').click();
