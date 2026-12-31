@@ -1,6 +1,7 @@
 import { workspaceSlugFromLocation } from '@/lib/workspaces';
 import { desktopNotificationsEnabled } from '@/features/notifications/desktop';
 import { withBasePath } from '@/lib/base-path';
+import { isEmbedded } from '@/lib/embed';
 import { messageText } from '@/features/shared/messages';
 import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import type { ChatEvent } from '@/lib/notification-stream';
@@ -26,7 +27,8 @@ export async function showChatNotification(workspaceId: string, event: ChatEvent
    try {
       const conversation = await getConversation(event.conversationId);
       if (conversation.kind === 'group' && !event.mentioned) return;
-      if (!(await desktopNotificationsEnabled(workspaceId))) return;
+      // Flowie Desktop grants the permission by its own switch. VI: Desktop cấp quyền theo công tắc của nó.
+      if (!isEmbedded() && !(await desktopNotificationsEnabled(workspaceId))) return;
       if (workspaceSlugFromLocation() !== slug) return;
       const { locale } = useUiPreferencesStore.getState();
       const author = conversation.members.find(({ id }) => id === event.authorId)?.name ?? '';
