@@ -12,7 +12,7 @@ import { ACCESS, checkFlow, into, KINDS, nameOf, type Flow, type FlowStep, type 
 import { bare, ID, IDS, plain, QUOTED } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
-import { accessFor, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine } from './flow-plan';
+import { accessFor, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine, type Commands } from './flow-plan';
 import { LIMIT } from './flow-runs';
 import type { SavedFlows } from './flow-saved';
 import { Problem } from './git';
@@ -57,6 +57,11 @@ export function saysDoIt(words: string) {
 const matches = (plan: Plan, shown: unknown) => {
    const { id, rev, hash } = (shown ?? {}) as Partial<PlanShown>;
    return plan.id === id && plan.rev === rev && plan.hash === hash;
+};
+// The plan and its flow but for the access of the steps that run commands. VI: Kế hoạch cùng quy trình của nó, trừ quyền của các bước chạy lệnh.
+const butCommands = (plan: Plan, flow: Flow) => {
+   const free = <Step extends PlanStep | FlowStep>(steps: Step[]) => steps.map((step): Step => (step.kind === 'code' || step.kind === 'test' ? { ...step, access: 'read' } : step));
+   return hashOf({ ...plan, rev: 0, steps: free(plan.steps) }, { ...flow, steps: free(flow.steps) });
 };
 const lower = (one: StepAccess, most: StepAccess) => ACCESS[Math.min(ACCESS.indexOf(one), ACCESS.indexOf(most))]!;
 type Facts = Awaited<ReturnType<JobSide['facts']>>;
@@ -320,10 +325,20 @@ export class FlowPm implements PmSide {
       }
    }
 
-   async agree(desk: string, shown: unknown, by = 'desktop') {
+   // `commands`: the choice made on the card with this press. It makes the plan anew, which is agreed to only when nothing else in it differs from the card.
+   // VI: `commands`: lựa chọn trên thẻ đi kèm lần bấm này. Kế hoạch được tính lại theo đó, và chỉ được đồng ý khi không có gì khác so với thẻ.
+   async agree(desk: string, shown: unknown, commands?: unknown, by = 'desktop') {
+      if (commands !== undefined && commands !== 'ask' && commands !== 'alone') throw new Problem('Lựa chọn cách chạy lệnh không hợp lệ.', 'This choice of how commands run is not valid.');
       const book = await this.opening(desk);
       const kept = this.opened(book).find(({ plan }) => matches(plan, shown));
-      if (!kept) throw new Problem('Kế hoạch này vừa đổi hoặc không còn mở. Hãy xem lại thẻ rồi bấm lại.', 'This plan just changed or is no longer open. Look at the card again, then press once more.');
+      const changed = () => new Problem('Kế hoạch này vừa đổi hoặc không còn mở. Hãy xem lại thẻ rồi bấm lại.', 'This plan just changed or is no longer open. Look at the card again, then press once more.');
+      if (!kept) throw changed();
+      if (commands) {
+         const seen = butCommands(kept.plan, kept.flow);
+         await this.host.commands(desk, commands as Commands);
+         await this.fitAgain(desk);
+         if (kept.plan.state !== 'open' || butCommands(kept.plan, kept.flow) !== seen) throw changed();
+      }
       this.agreed(book, kept, { how: 'button', by });
       this.apart(this.begin(desk, book, kept));
    }

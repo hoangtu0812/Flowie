@@ -45,6 +45,10 @@ function begin() {
          if (all.blind) throw new Error('not yet');
          return { most: 2, commands: all.commands, team: all.team, jobs: all.jobs };
       },
+      commands: async (_desk, choice) => {
+         all.commands = choice;
+         await all.meanwhile?.();
+      },
       begin: async (desk, agreed) => {
          all.begun.push({ desk, ...agreed });
          await all.wait;
@@ -206,6 +210,31 @@ test('a change of the team or of how commands run makes every open card a new ve
    await room.it.agree(DESK, room.shown());
    await soon();
    assert.equal(room.begun[0].flow.steps.find(({ id }) => id === 'c1').access, 'auto');
+});
+
+test('a press may bring the choice of how commands run, and agrees to nothing else that is not on the card', async () => {
+   const room = begin();
+   room.commands = undefined;
+   await room.start();
+   const shown = room.shown();
+   await refused(room.it.agree(DESK, shown, 'full'), /not valid/);
+   await refused(room.it.agree(DESK, { ...shown, rev: 9 }, 'alone'), /just changed/);
+   assert.equal(room.commands, undefined, 'a card that is not the plan chooses nothing');
+   // The PM changes the goal, or the person the agent, while the choice is kept. VI: PM đổi mục tiêu, hoặc người dùng đổi agent, đúng lúc lựa chọn đang được ghi.
+   room.meanwhile = () => room.propose({ goal: 'Something else' });
+   await refused(room.it.agree(DESK, shown, 'alone'), /just changed/);
+   room.meanwhile = () => void (room.team = [{ id: 'code', kind: 'code', agent: 'codex', access: 'edit', jobs: [] }]);
+   await refused(room.it.agree(DESK, room.shown(), 'alone'), /just changed/);
+   assert.equal(room.begun.length, 0);
+   Object.assign(room, { meanwhile: undefined, team: [], commands: 'ask' });
+   room.it.refit(DESK);
+   await soon();
+   const now = room.shown();
+   const both = await Promise.allSettled([1, 2].map(() => room.it.agree(DESK, now, 'alone')));
+   await soon();
+   assert.deepEqual([both.map(({ status }) => status).toSorted(), room.begun.length], [['fulfilled', 'rejected'], 1], 'one press counts');
+   const [{ plan, consent, flow: ran }] = room.begun;
+   assert.deepEqual([plan.rev, plan.steps[0].access, consent.plan.hash], [now.rev + 1, 'auto', hash.hashOf(plan, ran)]);
 });
 
 test('“triển khai đi” is no yes to a plan while a deploy waits for the person', async () => {

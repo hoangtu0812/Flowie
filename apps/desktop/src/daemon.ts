@@ -727,6 +727,9 @@ function serve(home: string, appKey: string, pipe: string) {
       begin: async () => {
          throw new Problem('Bản này chưa bắt đầu việc theo kế hoạch được.', 'This version cannot begin a job from a plan yet.');
       },
+      commands: async () => {
+         throw new Problem('Bản này chưa ghi được cách bot chạy lệnh.', 'This version cannot keep how the bots run commands yet.');
+      },
       // shortcut: Flowie's own flows are named in Vietnamese, as the daemon does not know the window's language; take it from `pm.open` when that is asked for.
       // VI: shortcut: quy trình có sẵn của Flowie mang tên tiếng Việt, vì daemon không biết ngôn ngữ của cửa sổ; khi cần thì lấy nó từ `pm.open`.
       flows: async (desk) => shelf.of(projectOf(desk), 'vi', await flowAgents()),
@@ -1183,7 +1186,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return pm.send(room, String(text ?? '').slice(0, 100_000), kept, shown);
       },
       'pm.choose': (desk, agent, model) => pm.choose(pmDesk(desk), agent, model),
-      'pm.agree': (desk, shown) => pm.agree(pmDesk(desk), shown),
+      'pm.agree': (desk, shown, commands) => pm.agree(pmDesk(desk), shown, commands ?? undefined),
       'pm.drop': (desk, plan) => pm.drop(pmDesk(desk), String(plan)),
       'pm.log': (desk, after) => pm.log(pmDesk(desk), Number(after) || 0),
       'orch.workers': () => orchestration.shown(),

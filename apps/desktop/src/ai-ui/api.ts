@@ -231,7 +231,7 @@ export const api = {
       // `shown`: the plan on the screen while the person wrote, when exactly one is open. VI: `shown`: kế hoạch đang hiện lúc người dùng gõ, khi chỉ có đúng một cái đang mở.
       send: (desk: string, text: string, files: string[], shown?: PlanShown) => call<void>('daemon:call', 'pm.send', desk, text, files, shown),
       choose: (desk: string, agent: AgentId, model?: string) => call<void>('daemon:call', 'pm.choose', desk, agent, model),
-      agree: (desk: string, shown: PlanShown) => call<void>('daemon:call', 'pm.agree', desk, shown),
+      agree: (desk: string, shown: PlanShown, commands?: Commands) => call<void>('daemon:call', 'pm.agree', desk, shown, commands),
       drop: (desk: string, plan: string) => call<void>('daemon:call', 'pm.drop', desk, plan),
       team: (desk: string, role: RoleId, set: RoleSet) => call<void>('daemon:call', 'pm.team', desk, role, set),
       commands: (desk: string, choice: Commands) => call<void>('daemon:call', 'pm.commands', desk, choice),
