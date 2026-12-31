@@ -187,5 +187,15 @@ if (_electron) {
    );
 
    // The temp folder only holds daemon logs, which the hook above has copied by now. VI: Thư mục tạm chỉ chứa log daemon, hook trên đã chép xong.
+   process.on('exit', () => {
+      const note = (line) => (mkdirSync(OUT, { recursive: true }), appendFileSync(join(OUT, 'probe.log'), `${line}\n`));
+      for (const [index, mine] of launched.entries()) {
+         let lines = [];
+         try { lines = readFileSync(mine.daemonLog, 'utf8').split('\n'); } catch { continue; }
+         const seen = lines.filter((line) => /PROBE|saved workspace cannot be read|There is no such worktree|words of Flowie wait/.test(line));
+         note(`PROBELOG ${basename(process.argv[1])} app${index} lines ${lines.length} found ${seen.length}`);
+         for (const line of [...seen.slice(0, 12), ...seen.slice(12).slice(-6)]) note(`PROBELOG  ${line.slice(0, 600)}`);
+      }
+   });
    process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 }

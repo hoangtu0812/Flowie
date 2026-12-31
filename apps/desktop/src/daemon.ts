@@ -25,7 +25,7 @@
 // VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
 // VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync , statSync as statOf } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
@@ -1344,8 +1344,10 @@ function serve(home: string, appKey: string, pipe: string) {
          const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as Saved;
          deskOfRepo = desksOfRepos(saved.repos ?? []);
          lastSaved = { ...saved, session: saved.session && withoutBots(home, saved.session) };
+         if (unread) console.error('PROBE saved read again', Date.now(), 'repos', saved.repos?.length);
          unread = '';
       } catch (cause) {
+         if (unread !== String(cause)) console.error('PROBE saved unread', Date.now(), String(cause), 'kept repos', lastSaved.repos?.length);
          if (unread !== String(cause) && existsSync(join(home, 'ai-workspace.json'))) console.error('[daemon] the saved workspace cannot be read:', cause);
          unread = String(cause);
       }
@@ -1360,6 +1362,8 @@ function serve(home: string, appKey: string, pipe: string) {
       const repoId = worktreeId.split('::')[0];
       const known = (savedWorkspace().repos ?? []).some(({ id }) => id === repoId);
       if (!known || !worktreeId.includes('::')) {
+         const facts = (() => { try { const at = statOf(join(home, 'ai-workspace.json')); return `size ${at.size} written ${at.mtimeMs}`; } catch (cause) { return String(cause); } })();
+         console.error('PROBE unknown worktree', Date.now(), JSON.stringify(worktreeId), 'repos', JSON.stringify(lastSaved.repos?.map(({ id, path }) => [id, path])), 'unread', unread, facts, new Error('from').stack?.split('\n').slice(2, 6).join(' <- '));
          throw new Problem('Không có worktree này.', 'There is no such worktree.');
       }
       return worktreeId.slice(repoId.length + 2);
