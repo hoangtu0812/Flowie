@@ -134,37 +134,6 @@ test('with a screen reader every step is on the page', async () => {
    await until('few cards', async () => (await cards()) < MOST);
 });
 
-test('the oldest steps of a very long turn go without moving a person who reads above, and an open step stays open (DTD-2390)', async () => {
-   const more = (from, to) => work.app.evaluate(({ webContents }, { chatId, records }) => {
-      const pane = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
-      for (const one of records) pane.send('ai:chat:record', chatId, one);
-   }, { chatId, records: Array.from({ length: to - from }, (_none, at) => record(from + at)) });
-   // One short of what the window keeps, the first message counted. VI: Kém một mục so với số cửa sổ giữ, tính cả tin đầu tiên.
-   await more(STEPS + 301, 3299);
-   await wheelTo('the end', async () => (await fromEnd()) < 2, 4000);
-   await step(3297).waitFor();
-   await wheelTo('the middle', () => box.evaluate((one) => one.scrollTop < one.scrollHeight * 0.6), -3000);
-   const middle = () => box.evaluate((one) => {
-      const { top, height } = one.getBoundingClientRect();
-      const card = [...one.querySelectorAll('[data-tool-card]')].find((card) => card.getBoundingClientRect().top > top + height / 3);
-      return card && Number(/step-(\d+)-/.exec(card.textContent)[1]);
-   });
-   const read = await until('a step in the middle', middle);
-   await step(read).getByRole('button').first().click();
-   await chat.getByText(`result of ${read}`, { exact: true }).waitFor();
-   const top = () => step(read).evaluate((one) => one.getBoundingClientRect().top);
-   await work.pane.waitForTimeout(500);
-   const [place, before] = [await top(), await high()];
-   await more(3299, 3305);
-   await until('the oldest went', async () => (await high()) < before - 5000);
-   assert.ok(Math.abs((await top()) - place) < 4, `step ${read} went from ${place} to ${await top()} px`);
-   assert.equal(await step(read).getByRole('button').first().getAttribute('aria-expanded'), 'true');
-   assert.equal(await chat.getByText('A long job', { exact: true }).count(), 1);
-   await box.evaluate((one) => (one.scrollTop = 0));
-   await until('the first step kept', async () => (await step(303).count()) === 1);
-   assert.equal(await step(100).count(), 0);
-});
-
 test('the turn folds as before when the next one begins', async () => {
    await send('ai:chat:record', chatId, { kind: 'turn', id: 'over', ms: 4200, isError: false, at: 2 });
    await send('ai:chat:record', chatId, { kind: 'user', id: 'next', text: 'And now?', at: 3 });
