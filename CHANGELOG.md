@@ -19,6 +19,16 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- The desktop test of a long chat scrolls as fast as the machine allows, and its time limit is for each turn of the wheel instead of the whole way. On a slow Windows machine it ran out of time halfway and took two later tests with it. Nothing changes in the app. (DTD-2410, #789)
+  VI: Bài thử desktop cho chat dài cuộn nhanh theo sức của máy, và giới hạn thời gian tính cho từng lần lăn chuột thay vì cả đoạn đường. Trên máy Windows chậm, bài thử từng hết giờ giữa chừng và kéo hai bài sau hỏng theo. App không đổi gì.
+
+### Fixed
+
+- Flowie on the phone: a terminal with a long history opens at its last screen on a slow phone too. When reading the history took more than a second, older output used to flash by first. Needs the new phone app; nothing changes on the server. (DTD-2410, #789)
+  VI: Flowie trên điện thoại: terminal có lịch sử dài mở ra ngay ở màn hình cuối, kể cả trên điện thoại chậm. Trước đây, khi đọc lịch sử mất hơn một giây, nội dung cũ chớp qua trước. Cần bản app điện thoại mới; máy chủ không đổi gì.
+
 ### Security
 
 - Flowie Desktop: Codex in a terminal that Flowie opens asks you before it goes beyond its folder, as in a Codex chat. With some versions of Codex, among them 0.180.0, it approved such requests by itself. This holds for a new terminal, a session resumed after a restart or from Session history, and a chat continued in a terminal. If you set `auto_review` in Codex's own settings, Codex now asks you in these terminals all the same: change it there with Codex's permissions command, or type `codex` yourself, which keeps your settings. A session that Flowie resumes asks again. If you set Codex never to ask, it still never asks. Needs the new Flowie Desktop; nothing changes on the server. (#785, DTD-2407)

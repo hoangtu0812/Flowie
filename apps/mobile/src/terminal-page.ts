@@ -210,6 +210,11 @@ window.replay = (parts, cols, rows, again, fromWindows) => {
   term.options.windowsPty = windows ? { backend: 'conpty' } : {};
   term.options.reflowCursorLine = windows;
   if (again) window.write('\x1bc', true);
+  // xterm draws anyway once it was told not to for a second, and a slow phone reads for longer: its clock is stopped before that, and
+  // starts anew with the next row.
+  // VI: xterm vẫn vẽ khi đã bị bảo đừng vẽ quá một giây, mà điện thoại chậm đọc lâu hơn thế: đồng hồ của nó được dừng trước lúc đó, và
+  // VI: chạy lại từ đầu ở hàng kế tiếp.
+  const held = setInterval(() => term._core._renderService._syncOutputHandler.dispose(), 500);
   for (const part of parts) {
     // Drawn only once all is read, or the older parts would flash by. Said for each part, as a program's own text can end it.
     // VI: Chỉ vẽ khi đã đọc hết, nếu không các đoạn cũ sẽ chớp qua. Báo lại ở mỗi đoạn, vì chữ của chính chương trình có thể kết thúc nó.
@@ -220,7 +225,7 @@ window.replay = (parts, cols, rows, again, fromWindows) => {
     window.write(part.text, true);
   }
   window.size(cols, rows);
-  term.write('\\x1b[?2026l');
+  term.write('\\x1b[?2026l', () => clearInterval(held));
 };
 // The keyboard makes the page lower, not the terminal: a page much lower than it was keeps its rows. Measured once the page has
 // settled, as some phones slide the keyboard in step by step. VI: Bàn phím làm trang thấp đi, không làm terminal thấp đi: trang thấp hơn hẳn trước đó vẫn giữ số hàng. Đo khi
