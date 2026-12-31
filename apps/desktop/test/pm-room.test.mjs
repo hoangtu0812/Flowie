@@ -213,7 +213,7 @@ test('the first yes of a project also says how commands run, by one of two butto
 test('a deploy is let go by its button only, with the commit that was shown', async () => {
    const [first] = ROOMS.approve.jobs;
    await put(ROOMS.approve, JOURNAL, { runs: [runOf(first)], logs: { [first.id]: logOf(first) } });
-   assert.equal(await jobs().first().getAttribute('data-job'), 'job-131');
+   await until('it is first', async () => (await jobs().first().getAttribute('data-job')) === 'job-131');
    await until('one waits', async () => (await room().locator('[data-pm-counts]').innerText()) === '2 jobs, 1 running, 1 for you');
    await room().locator('[data-pm-feed]').evaluate((box) => box.scrollTo(0, 0));
    await button('Look at KV-131').click();
@@ -221,6 +221,40 @@ test('a deploy is let go by its button only, with the commit that was shown', as
    await card('ask-1').getByText('Only you can press this', { exact: true }).waitFor();
    await button('Deploy', card('ask-1')).click();
    assert.deepEqual(await told('flow.answer'), ['job-131', 'ask-1', 'yes', first.asks[0].commit]);
+});
+
+// Two jobs wait for a yes to a deploy at once. Every card names its own job, question and commit, whichever is first, and one that is gone takes no other
+// along. VI: Hai việc cùng chờ duyệt deploy. Thẻ nào cũng nêu đúng việc, câu hỏi và commit của mình, dù việc nào đứng trước, và thẻ đã mất không kéo theo thẻ khác.
+test('with two deploys waiting, each button lets go only the job of its own card', async () => {
+   const [first, plain] = ROOMS.approve.jobs;
+   const [one] = first.asks;
+   const second = { ...first, id: plain.id, task: plain.task, asks: [{ ...one, id: 'ask-2', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', title: w('Cho deploy KV-140?', 'Deploy KV-140?') }] };
+   let count = (await asked('flow.answer')).length;
+   const press = async (job, inside) => {
+      const [{ id, commit, title }] = job.asks;
+      await inside.getByText(title.en, { exact: true }).waitFor();
+      await button('Deploy', inside).click();
+      assert.deepEqual(await told('flow.answer', ++count), [job.id, id, 'yes', commit]);
+   };
+   for (const order of [[first, second], [second, first]]) {
+      await put({ ...ROOMS.approve, jobs: order }, JOURNAL, { runs: order.map(runOf), logs: Object.fromEntries(order.map((job) => [job.id, logOf(job)])) });
+      await until('their order', async () => (await jobs().evaluateAll((all) => all.map(({ dataset }) => dataset.job))).join() === order.map(({ id }) => id).join());
+      for (const job of order) {
+         const [{ id }] = job.asks;
+         await button(`Look at ${job.task.identifier}`).click();
+         await until('its card has the keyboard', () => card(id).evaluate((node) => node === document.activeElement));
+         await press(job, card(id));
+         // The same card in the thread of the job. VI: Cùng thẻ đó trong luồng của việc.
+         await jobs().filter({ hasText: job.task.identifier }).getByRole('button').first().click();
+         assert.equal(await side().locator('[data-ask-card]').count(), 1, 'its thread has no card of another job');
+         await press(job, side().locator(`[data-ask-card="${id}"]`));
+         await side().getByRole('button', { name: 'Close' }).click();
+      }
+   }
+   await put({ ...ROOMS.approve, jobs: [second, { ...first, state: 'run', asks: [] }] }, JOURNAL, { runs: [runOf(second)], logs: { [second.id]: logOf(second) } });
+   await card('ask-1').waitFor({ state: 'detached' });
+   await press(second, card('ask-2'));
+   assert.equal((await asked('flow.answer')).length, count, 'one press, one answer');
 });
 
 // KV-140 at its merge: asked, on its way, and in the main branch. VI: KV-140 ở bước gộp: đang hỏi, đang gộp, và đã vào nhánh chính.
@@ -347,6 +381,7 @@ const branching = () => {
 
 test('the chart tells steps side by side, whom a step waits for and work that was sent back', async () => {
    await put(...branching());
+   await until('the only job', async () => (await jobs().count()) === 1);
    await jobs().first().getByRole('button').first().click();
    await side().getByRole('tab', { name: 'Chart' }).click();
    const step = (id) => side().locator(`[data-step="${id}"]`);
@@ -399,8 +434,8 @@ const say = (channel, ...values) => work.app.evaluate(({ webContents }, [name, r
 test('a bot that asks to run a command waits in the strip and is answered in its thread', async () => {
    const { at, more } = asking();
    await put(at, JOURNAL.slice(0, 2), more);
-   await until('it is first', async () => (await jobs().first().getAttribute('data-job')) === 'job-140');
-   assert.match(await jobs().first().innerText(), /Code asks to run: npm test -- orders/);
+   await jobs().first().getByText(/Code asks to run: npm test -- orders/).waitFor();
+   assert.equal(await jobs().first().getAttribute('data-job'), 'job-140', 'it is first');
    assert.equal(await room().locator('[data-pm-counts]').innerText(), '3 jobs, 1 running, 1 for you');
    assert.equal(await work.pane.locator('[data-reply-card]').count(), 0);
    await button('Answer KV-140').click();
@@ -440,7 +475,8 @@ const stopped = () => { const [job, ...rest] = ROOMS.working.jobs; return { ...R
 test('a step that stopped twice asks with the choices of the app', async () => {
    const answers = (await asked('flow.answer')).length;
    await put(stopped());
-   await jobs().first().getByRole('button').first().click();
+   await jobs().filter({ hasText: 'KV-140' }).getByRole('button').first().click();
+   await side().locator('[data-ask-card="ask-9"]').waitFor();
    assert.equal(await button('Run again', side()).count(), 0, 'the question has that choice already');
    await button('Codex goes on', side().locator('[data-ask-card="ask-9"]')).click();
    assert.deepEqual((await told('flow.answer', answers + 1)).slice(0, 3), ['job-140', 'ask-9', 'agent:codex']);
@@ -450,7 +486,7 @@ test('a step that stopped twice asks with the choices of the app', async () => {
 test('questions are answered by their buttons, and a PM out of usage changes agent', async () => {
    await put(ROOMS.trouble);
    const about = (job) => room().locator(`[data-ask-job="${job}"]`);
-   assert.equal(await about('job-140').innerText(), 'KV-140 stands still: no usage left.');
+   await until('why it stands still', async () => (await about('job-140').innerText()) === 'KV-140 stands still: no usage left.');
    assert.equal(await about('job-147').innerText(), 'KV-147 needs a decision from you.');
    await about('job-147').getByRole('button', { name: 'KV-147' }).click();
    await side().getByText('Trang đơn hàng mở chậm').first().waitFor();
@@ -555,6 +591,7 @@ test('the line of the room in the list is the PM, with its dots and what waits',
    const { at, more } = asking();
    // Its chat is known by now, so a new request comes as the daemon sends it. VI: Lúc này chat của nó đã được biết, nên yêu cầu mới tới như daemon gửi.
    await put(at, JOURNAL.slice(0, 2), more);
+   await row.getByRole('button', { name: /3 jobs, 2 running/ }).waitFor();
    await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-3' });
    await row.getByRole('button', { name: /3 jobs, 1 running, 1 for you/ }).waitFor();
    await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-3', state: 'denied' });
@@ -766,6 +803,7 @@ test('a job that is over names its branch only when a commit was made there', as
 // Last, as it puts another tile beside the room. VI: Đứng cuối vì nó đặt thêm một ô cạnh phòng.
 test('a press on a step that has begun opens its session beside the room', async () => {
    await put(...branching());
+   await until('the only job', async () => (await jobs().count()) === 1);
    await jobs().first().getByRole('button').first().click();
    await side().getByRole('tab').nth(1).click();
    assert.equal(await work.pane.locator('[data-tile][data-tab-kind="agent-session"]:visible').count(), 0);

@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- The Desktop checks of the PM's room and of Chat no longer fail on a slow computer or on macOS: they wait until the window shows what they read, look for a question in its dialog, and press ⌘F on macOS. A new check has two deploys waiting at once and proves that each button lets go only the job of its own card. The app itself is unchanged. (DTD-2423, DTD-2417, #PRNUM)
+  VI: Các bài kiểm tra Desktop của phòng PM và Chat không còn hỏng trên máy chậm hay trên macOS: chúng chờ cửa sổ hiện đúng thứ cần đọc, tìm câu hỏi trong hộp thoại của nó, và bấm ⌘F trên macOS. Có thêm bài kiểm tra với hai lần deploy cùng chờ duyệt, chứng minh mỗi nút chỉ cho chạy đúng việc của thẻ mình. Bản thân app không đổi.
+
 ## [0.51.0] — 2027-01-01 05:30 +07
 
 ### Changed
