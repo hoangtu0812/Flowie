@@ -64,8 +64,9 @@ async function quit() {
    await ended;
 }
 
-const chat = () => pane.locator('[data-chat]:visible').first();
-const input = () => pane.locator('[data-chat]:visible [data-chat-input]').first();
+// The chat in front: those of every branch of a project share one desk. VI: Chat ở trước: chat của mọi nhánh trong một dự án dùng chung một bàn.
+const chat = () => pane.locator('[data-tile][data-front]:visible [data-chat]');
+const input = () => chat().locator('[data-chat-input]');
 async function send(text) {
    await input().fill(text);
    await input().press('Enter');
@@ -407,9 +408,9 @@ test('a Claude chat moves to Codex with the conversation so far', async () => {
    await pane.getByRole('button', { name: 'GPT Fake', exact: true }).click();
    await pane.getByText('Switches to Codex for your next message').waitFor();
    await send('what did I say');
-   // Only the shown worktree's chat is visible, though both are open.
-   // VI: Chỉ chat của worktree đang hiện là thấy được, dù cả hai đều đang mở.
-   assert.equal(await pane.locator('[data-chat]:visible').count(), 1);
+   // The chat of another branch stands beside it and is not the one asked. VI: Chat của nhánh khác đứng cạnh nó và không phải chat được hỏi.
+   assert.ok((await pane.locator('[data-chat]:visible').count()) > 1);
+   assert.equal(await pane.locator('[data-chat]:visible', { hasText: 'what did I say' }).count(), 1);
    await chat().getByText('Switched from Claude Code to Codex').waitFor();
    await chat()
       .getByText(/Echo: what did I say \| model gpt-fake .* new .* \| carried \| knew claude/)

@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/board.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): các ô của bàn nằm ở đâu trên máy tính bảng, ô nào nhường chỗ cho
 // VI: bàn phím, trang nào dùng hết chỗ và những gì được đọc lại từ thiết bị.
 import assert from 'node:assert/strict';
-import { barsOf, BESIDE_FROM, boxesOf, EVEN, fills, GAP, hasBeside, isColumn, isTablet, keptFrom, listIn, newestKept, overKeyboard, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
+import { barsOf, BESIDE_FROM, boxesOf, EVEN, fills, GAP, hasBeside, isColumn, isTablet, keptFrom, keptOf, listIn, newestKept, overKeyboard, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
 
 assert.equal(isTablet({ width: 900, height: 411 }), false, 'a phone on its side is no tablet');
 const tiles = [{ name: 'home' }, { name: 'session' }];
@@ -70,10 +70,17 @@ assert.equal(listIn([host, checks, run, log]), 2, 'and a log beside its run');
 assert.deepEqual(['pair', 'settings', 'task', 'home', 'session', 'changes', 'files', 'diff'].map((name) => isColumn({ name })), [true, true, true, false, false, false, false, false]);
 assert.equal(sameTab({ name: 'terminal', hostId: 'h', ptyId: 'p', title: 'a' }, { name: 'terminal', hostId: 'h', ptyId: 'p', title: 'b' }), true);
 assert.equal(sameTab(chat, { ...chat, tabId: 'd' }), false);
+assert.deepEqual([sameTab(chat, { ...chat, worktreeId: 'other' }), sameTab({ ...chat, tabId: undefined }, { ...chat, tabId: undefined, worktreeId: 'other' })], [true, false], 'a chat is the same one after it went to another branch');
+assert.deepEqual([[host, { name: 'project' }], [host, chat, { name: 'new' }]].map(fills), [true, true]);
+assert.deepEqual(settled([host, chat, { name: 'new' }]), [host, chat]);
 assert.deepEqual(unshown([chat, git, { ...git }, { ...chat, tabId: 'd' }], [{ stack: [host, chat] }]), [git, { ...chat, tabId: 'd' }], 'no page fills two tiles');
 
 assert.deepEqual(keptFrom({ a: { tabs: ['1', 2, null, '4', '5'], at: 9, split: { x: 'no', y: 7 }, used: 3 }, b: null, c: { tabs: [] } }), { a: { tabs: ['1', null, null, '4'], at: 3, split: { x: 0.5, y: 0.75 }, used: 3 } });
 assert.deepEqual(keptFrom(null), {});
+// A desk by project takes over the newest of the boards its worktrees had. VI: Bàn theo dự án nhận bố cục mới nhất trong các worktree của nó.
+const olds = Object.fromEntries([['h:r::/a', 1], ['h:r::/b', 3], ['h:q::/c', 9], ['k:r::/a', 8]].map(([key, used]) => [key, { tabs: [key], at: 0, split: EVEN, used }]));
+assert.equal(keptOf(olds, 'h', (id) => id.startsWith('r::')).tabs[0], 'h:r::/b');
+assert.equal(keptOf(olds, 'h', (id) => id === 'none'), undefined);
 const many = Object.fromEntries(Array.from({ length: 40 }, (_, used) => [String(used), { tabs: ['1'], at: 0, split: EVEN, used }]));
 assert.deepEqual([Object.keys(newestKept(many)).length, '39' in newestKept(many), '9' in newestKept(many)], [30, true, false]);
 console.log('board ok');

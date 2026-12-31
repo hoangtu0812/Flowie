@@ -13,7 +13,10 @@ import { App } from './App';
 import { listenToFlows, refreshFlows } from './flows';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
+import { followFinished } from './finished';
+import { followPlaces } from './moves';
 import { listenToTiles } from './tile-actions';
+import { tellUpgrade } from './upgrade';
 import { listenForQuit } from './edits';
 import { addFonts } from './fonts';
 import {
@@ -125,8 +128,11 @@ addEventListener('DOMContentLoaded', () => {
       </KeepRest>
    );
    listenToTiles();
+   followFinished();
+   followPlaces();
    listenToFlows();
    void load().then(() => {
+      tellUpgrade();
       // Runs from while the window was closed need its tabs. VI: Các lần chạy lúc cửa sổ đóng cần các tab của nó.
       refreshAutomations();
       if (pendingPlace) openPlace(pendingPlace);

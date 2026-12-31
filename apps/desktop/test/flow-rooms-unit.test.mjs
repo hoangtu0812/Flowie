@@ -3,7 +3,7 @@
 // VI: Phòng của một bàn (DTD-2329): việc gì đang chờ, mấy task chạy cùng lúc, khi nào hàng chờ dừng, và một task không bao giờ chạy hai
 // VI: lần hay chạy vì agent ghi nó vào file. Các lần chạy được đóng giả ở đây; luật của chúng nằm ở flow-unit.test.mjs.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,9 +33,10 @@ const refused = (promise, words) => assert.rejects(promise, (cause) => words.tes
 function begin() {
    const home = join(folder, `h${(count += 1)}`);
    mkdirSync(home);
-   const all = { runs: [], began: [], dropped: [], open: true, file: join(home, 'rooms.json') };
+   const all = { runs: [], began: [], dropped: [], open: true, deskOf: (desk) => desk, file: join(home, 'rooms.json') };
    const host = {
-      runs: () => all.runs,
+      runs: () => all.runs.map((run) => ({ ...run, desk: all.deskOf(run.desk) })),
+      deskOf: (desk) => all.deskOf(desk),
       cameFrom: (id) => all.began.includes(id),
       start: async (given) => {
          await (all.wait ?? soon());
@@ -208,4 +209,55 @@ test('the log of a run is only added to, and shows no line that Flowie did not w
    later.drop('run-1');
    assert.deepEqual([later.read('run-1'), later.read('run-2').length], [[], 1]);
    assert.throws(() => later.read('../flow-key'), /Not a run/);
+});
+
+test('the rooms of worktrees that are one desk now become one, in the order the tasks were given, and nothing runs twice (DTD-2400)', async () => {
+   const [SIDE, OTHER] = ['repo::C:/work/shop-side', 'lib::C:/work/lib'];
+   const room = begin();
+   const flowOf = flow.sampleFlows('en', ['claude'])[0];
+   const give = async (desk, title) => (await room.it.give(desk, { flow: flowOf, task: { title }, desk }), await new Promise((done) => setTimeout(done, 5)));
+   await room.it.setMost(DESK, 2);
+   await room.it.setMost(SIDE, 3);
+   for (const [desk, title] of [[DESK, 'a1'], [DESK, 'a2'], [SIDE, 'b1'], [DESK, 'a3'], [SIDE, 'b2'], [SIDE, 'b3'], [OTHER, 'c1'], [SIDE, 'b4'], [DESK, 'a4']]) await give(desk, title);
+   await room.end('r3');
+   const running = () => room.runs.filter(({ endedAt }) => !endedAt).map(({ task }) => task.title);
+   assert.deepEqual([running(), room.waits()], [['a1', 'a2', 'b2', 'b3', 'c1', 'b4'], ['a3', 'a4']]);
+   await give(SIDE, 'b5');
+   // One was cut off while it was being started; it must not start by itself now either. VI: Một task bị ngắt lúc đang mở; giờ nó cũng không được tự chạy.
+   const saved = readFileSync(room.file, 'utf8');
+   room.deskOf = (desk) => (desk === SIDE ? DESK : desk);
+   room.again();
+   await soon();
+   room.it.look();
+   await soon();
+   assert.deepEqual([room.view().most, room.waits(), running().length], [2, ['a3', 'a4', 'b5'], 6], 'as many as before run on, and none begins');
+   assert.deepEqual(room.it.views().map(({ desk }) => desk).toSorted(), [OTHER, DESK].toSorted());
+   assert.deepEqual(room.view().done.map(({ task }) => task.title), ['b1']);
+   assert.equal(readFileSync(`${room.file}.before-projects`, 'utf8'), saved);
+   // It goes on once fewer run than the room lets. VI: Hàng chờ đi tiếp khi số đang chạy ít hơn mức cho phép.
+   for (const id of ['r1', 'r2', 'r4']) await room.end(id);
+   assert.deepEqual([running(), room.waits()], [['b3', 'c1', 'b4'], ['a3', 'a4', 'b5']]);
+   await room.end('r5');
+   assert.deepEqual([running(), room.waits()], [['c1', 'b4', 'a3'], ['a4', 'b5']]);
+   // An older version reads the file as it is now. VI: Bản cũ đọc được file như hiện giờ.
+   room.deskOf = (desk) => desk;
+   room.again();
+   await soon();
+   assert.deepEqual(room.waits(), ['a4', 'b5']);
+});
+
+test('a task that went wrong holds the joined queue until the person goes past it (DTD-2400)', async () => {
+   const SIDE = 'repo::C:/work/shop-side';
+   const room = begin();
+   await room.give('one');
+   await room.give('two');
+   await room.it.give(SIDE, { flow: flow.sampleFlows('en', ['claude'])[0], task: { title: 'side' }, desk: SIDE });
+   await room.end('r2', 'stopped');
+   room.deskOf = () => DESK;
+   await room.end('r1');
+   assert.deepEqual([room.view().held, room.waits(), existsSync(`${room.file}.before-projects`)], ['stopped', ['two'], true]);
+   await room.it.next(DESK);
+   await soon();
+   await soon();
+   assert.deepEqual([room.view().held, room.waits(), room.runs.at(-1).task.title], [undefined, [], 'two']);
 });

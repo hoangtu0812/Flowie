@@ -3,7 +3,7 @@
 export const MAC = navigator.userAgent.includes('Macintosh');
 export const hotkey = (keys: string) => (MAC ? keys.replaceAll('Ctrl', '⌘').replaceAll('Shift', '⇧') : keys);
 
-export type Shortcut = 'palette' | 'find' | 'search' | 'reopen' | 'waiting' | 'allow' | 'deny' | 'sidebar' | 'right' | 'worktree' | 'overview';
+export type Shortcut = 'palette' | 'find' | 'search' | 'reopen' | 'waiting' | 'allow' | 'deny' | 'sidebar' | 'right' | 'chat' | 'overview';
 type Pressed = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
 // Back and Forward in a file tile, as the computer's own programs have them; on macOS ⌥ with an arrow moves by word.
@@ -36,7 +36,7 @@ export function shortcutOf(event: Pressed, inTerminal: boolean, mac = MAC): Shor
    }
    if (key === 'b') return 'sidebar';
    if (key === 'l') return 'right';
-   if (key === 'n') return 'worktree';
+   if (key === 'n') return 'chat';
    if (key === 'k' && own) return 'palette';
    if (key === 'f' && own) return 'find';
 }

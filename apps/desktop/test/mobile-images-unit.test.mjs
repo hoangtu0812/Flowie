@@ -165,6 +165,12 @@ test('records, the queue and a whole chat lose their paths on the way to the pho
    // What the app itself keeps stays whole. VI: Bản của chính app vẫn nguyên.
    assert.ok(record.attachments[0].path);
    assert.equal(withoutPaths('text'), 'text');
+   // What a move says of its files: no name of one that may hold secrets. VI: Phần nói về file của lần chuyển: không nêu tên file có thể chứa bí mật.
+   const [env, note] = [{ path: '.env', why: 'conflict' }, { path: 'notes.txt', why: 'dirty' }];
+   const state = withoutPaths({ status: 'idle', next: { to: 'x', keep: 'take', files: ['.env', 'a.ts'], seen: ['a.ts', 'certs/me.pem'] }, stuck: { to: 'x', files: [env, note] }, records: [{ kind: 'note', moved: { from: 'a', to: 'b', count: 2, files: ['.env', 'a.ts'] } }] });
+   assert.deepEqual([state.next, state.stuck, state.records[0].moved], [{ to: 'x', keep: 'take', files: ['a.ts'], seen: ['a.ts'] }, { to: 'x', files: [note] }, { from: 'a', to: 'b', count: 2, files: ['a.ts'] }]);
+   assert.match(withoutPaths({ stuck: { to: 'x', files: [env] } }).stuck.said, /\nFiles that may hold secrets cannot go there/);
+   assert.deepEqual(withoutPaths({ stuck: { to: 'x', said: 'A\nB', held: true } }), { stuck: { to: 'x', said: 'A\nB', held: true } });
 });
 
 test('the phone server passes image calls on and logs only their length', async () => {

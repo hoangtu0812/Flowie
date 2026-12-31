@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, tabRows, until } from './wait.mjs';
+import { callDaemon, openMenu, tabRows, until } from './wait.mjs';
 
 const LEAD = '50000000-0000-4000-8000-000000002261';
 let work, bin;
@@ -66,16 +66,34 @@ async function pressed(name, then) {
    assert.ok(early, 'pressed before it stood under its chat');
    return id;
 }
+const front = () => work.pane.locator('[data-tile][data-front]:visible').getAttribute('data-tile');
 const inSight = () => work.pane.locator('[data-tile]:visible').evaluateAll((all) => all.map((one) => one.dataset.tile));
 
 test('it comes beside the chat that gave it work, unless the person has gone on', async () => {
    const lead = await tabRows(work.pane, 'agent-session', 'Lead').first().getAttribute('data-tab-row');
-   await pressed('left-at-once', lead);
+   const left = await pressed('left-at-once', lead);
    await work.pane.locator('[data-worker-row]', { hasText: 'left-at-once' }).waitFor();
-   assert.deepEqual(await inSight(), [lead], 'the person who went back to the chat stays there');
+   // Its worktree is of the same project, so the first press opened it on this desk; the chat went back to is the one in front.
+   // VI: Worktree của nó thuộc cùng dự án, nên cú bấm đầu đã mở nó trên bàn này; chat vừa quay lại là ô đang ở trước.
+   assert.deepEqual((await inSight()).toSorted(), [lead, left].toSorted());
+   assert.equal(await front(), lead, 'the person who went back to the chat stays there');
    const stayed = await pressed('stayed-with');
-   await until('both in sight', async () => (await inSight()).toSorted().join() === [lead, stayed].toSorted().join());
-   assert.equal(await work.pane.locator('[data-tile][data-front]:visible').getAttribute('data-tile'), stayed);
+   await until('all in sight', async () => (await inSight()).toSorted().join() === [lead, left, stayed].toSorted().join());
+   assert.equal(await front(), stayed);
    const { worktreeId } = JSON.parse(await readFile(join(work.profile, 'orchestration.json'), 'utf8')).workers.find(({ name }) => name === 'stayed-with');
    assert.ok(!(await work.pane.locator('[data-worktree-tab]').evaluateAll((all) => all.map((one) => one.dataset.worktreeTab))).includes(worktreeId), 'no desk of its own is left');
+});
+
+test('on a full desk what was in the tile in front keeps its place, and the worker that came last gives way', async () => {
+   for (const words of ['Git', 'Processes', 'New terminal']) {
+      await openMenu(work.pane, words);
+      await work.pane.keyboard.press('Enter');
+   }
+   await until('six tiles', async () => (await inSight()).length === 6);
+   const [before, terminal] = [await inSight(), await front()];
+   const last = await tabRows(work.pane, 'agent-session', 'stayed-with').first().getAttribute('data-tab-row');
+   const added = await pressed('came-to-a-full-desk');
+   await until('it is beside its chat', async () => !(await inSight()).includes(last));
+   assert.deepEqual((await inSight()).toSorted(), [...before.filter((id) => id !== last), added].toSorted());
+   assert.ok((await inSight()).includes(terminal));
 });

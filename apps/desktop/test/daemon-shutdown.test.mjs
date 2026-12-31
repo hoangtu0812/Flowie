@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './free-port.mjs';
+import { phone } from './phone.mjs';
 import { stopDaemon } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
@@ -115,6 +116,31 @@ test('a second daemon leaves a new profile alone, and the one after the first is
    await third.call('mobile.enable', false);
    void third.call('quit').catch(() => {});
    await until('the third gone', () => over(daemon), 15_000);
+});
+
+// The window that would save the new place is closed, and the daemon has not opened the chat since it started (DTD-2403).
+// VI: Cửa sổ, nơi sẽ lưu chỗ mới, đang đóng, và daemon chưa mở chat đó kể từ khi khởi động (DTD-2403).
+test('without a window a phone finds a chat that moved where it works now', async () => {
+   const key = randomBytes(32).toString('hex');
+   const port = await freePort();
+   const file = join(home, 'daemon.json');
+   const [main, own] = ['shop', 'shop-own'].map((name) => (mkdirSync(join(home, name)), `r::${join(home, name)}`));
+   const chatId = randomUUID();
+   mkdirSync(join(home, 'ai-chats'), { recursive: true });
+   writeFileSync(join(home, 'ai-chats', `${chatId}.json`), JSON.stringify({ chatId, worktreeId: own, agent: 'claude', records: [] }));
+   writeFileSync(join(home, 'ai-workspace.json'), JSON.stringify({ schemaVersion: 1, repos: [{ id: 'r', path: join(home, 'shop'), displayName: 'Shop', kind: 'git' }], session: { tabsByWorktree: { [main]: [{ id: 'tab', chatId, contentType: 'chat', label: 'Moved' }] } } }));
+   daemon = start(key, { FLOWIE_MOBILE_PORT: String(port) });
+   await until('daemon.json', () => existsSync(file));
+   const app = link(JSON.parse(readFileSync(file, 'utf8')).pipe, key);
+   await app.call('mobile.enable', true);
+   const mine = await phone(port, decodeOffer((await app.call('mobile.offer')).url));
+   const { worktrees } = await mine.call('mobile.home', undefined, { desks: true, projects: true });
+   assert.deepEqual(worktrees.filter(({ tabs }) => tabs.length).map(({ id }) => id), [own]);
+   mine.socket.close();
+   await app.call('mobile.enable', false);
+   void app.call('quit').catch(() => {});
+   await until('it is gone', () => over(daemon), 15_000);
+   for (const name of ['ai-workspace.json', 'ai-chats']) rmSync(join(home, name), { recursive: true });
 });
 
 test('an app that reads too slowly is told to read again, and one that is gone or silent does not hold a question', async () => {

@@ -62,6 +62,8 @@ export type KeyPair = { secret: Uint8Array; public: Uint8Array };
 // VI: Kết quả của `mobile.overview`: các worktree cùng chat và terminal đang mở.
 // A phone that asks for `desks` (below) also gets the tabs of the other kinds, with the file or the address they show in `path`, and what
 // a chat said last. VI: Điện thoại hỏi `desks` (bên dưới) còn nhận các tab loại khác, kèm file hoặc địa chỉ đang hiện trong `path`, và câu cuối của chat.
+// `ended`: when the last turn of the chat ended, which the results sent lose as the computer starts again. VI: `ended`: lượt cuối của chat kết thúc lúc nào, điều
+// VI: mà các kết quả gửi kèm bị mất khi máy tính khởi động lại.
 export type OverviewTab = {
    id: string;
    kind: 'chat' | 'terminal' | 'git' | 'diff' | 'file' | 'browser' | 'checks' | 'processes' | 'board';
@@ -69,6 +71,7 @@ export type OverviewTab = {
    staged?: boolean;
    commit?: string;
    last?: string;
+   ended?: number;
    label: string;
    agent?: string;
    chatId?: string;
@@ -92,6 +95,23 @@ export type OverviewWorktree = {
    // The tabs its desk shows as tiles, in order, and the one in front; an older window has not said. VI: Các tab mà bàn của nó hiện thành ô,
    // VI: theo thứ tự, và ô ở trước; cửa sổ cũ hơn thì chưa cho biết.
    tiles?: string[];
+   front?: string;
+   // Its folder is no longer there: what was said can be read, and nothing new opens in it. VI: Thư mục của nó không còn: nội dung đã nói vẫn đọc được, và không mở được gì mới trong đó.
+   gone?: true;
+};
+
+// A desk of the computer (`HomeView.projects`), one for each project and the shared one, whose `id` is 'desk' and which has no `repos`. `main`
+// is the worktree of the repository's own folder, where new work goes by default; `id` is the `main` of the first. `tabs` are all it shows, in
+// order, also those that work in another project; which worktree each works in is told by `worktrees`.
+// VI: Một bàn của máy tính (`HomeView.projects`), mỗi dự án một bàn, cộng Bàn chung có `id` là 'desk' và không có `repos`. `main` là worktree ở
+// VI: chính thư mục của repository, nơi việc mới mặc định làm; `id` là `main` của repository đầu tiên. `tabs` là mọi tab bàn đó hiện, theo thứ tự, kể
+// VI: cả tab làm việc ở dự án khác; tab nào làm ở worktree nào thì `worktrees` cho biết.
+export type PhoneProject = {
+   id: string;
+   name: string;
+   repos: { id: string; name: string; main: string }[];
+   tabs: string[];
+   tiles: string[];
    front?: string;
 };
 
@@ -253,7 +273,41 @@ export type PhoneNote = { id: string; who: string; text: string; path?: string; 
 export type PhoneMergeWay = 'merge' | 'squash' | 'rebase';
 // The branches a new worktree may start from, the usual one first. VI: Các nhánh mà worktree mới có thể tách ra, nhánh thường dùng đứng đầu.
 export type PhoneBranches = { names: string[] };
-export type PhoneNewWorktree = { worktreeId: string; branch: string; chatId?: string; ptyId?: string };
+// `mobile.newWorktree(worktreeId, asked)` takes one of four: `{ branch, base, kind }`; and, from a computer that answers `projects`,
+// `{ name, kind, message? }`, where the computer names the branch after `name` and starts it at the newest of the usual branch, and
+// `{ branch, here: true }`, a branch from where that worktree is now with nothing opened in it, and `{ branch, again: true }`, the folder of a branch
+// there is, for a chat whose folder is gone. The last three answer once the folder is ready to work in, which may take minutes; `message` is sent by then, or `unsent` says why not. `behind` names the usual branch when its newest
+// could not be fetched, so the new one starts at what the computer has.
+// VI: `mobile.newWorktree(worktreeId, asked)` nhận một trong bốn dạng: `{ branch, base, kind }`; và, với máy tính có trả lời `projects`,
+// VI: `{ name, kind, message? }`, khi đó máy tính đặt tên nhánh theo `name` và tách từ bản mới nhất của nhánh thường dùng, và
+// VI: `{ branch, here: true }`, một nhánh tách từ chỗ worktree đó đang đứng mà không mở gì trong đó, và
+// VI: `{ branch, again: true }`, thư mục cho một nhánh đang có, dành cho chat bị mất thư mục. Ba dạng sau trả lời khi thư mục đã sẵn sàng để làm việc, có thể mất vài phút; lúc đó `message` đã được gửi, hoặc `unsent` cho biết vì sao chưa. `behind` là tên nhánh thường dùng khi không lấy
+// VI: được bản mới nhất của nó, nên nhánh mới bắt đầu từ bản máy tính đang có.
+export type PhoneNewWorktree = { worktreeId: string; branch: string; chatId?: string; ptyId?: string; behind?: string; unsent?: { vi: string; en: string }; made?: PhoneMadeBranch };
+// A branch made for a chat that is to move there, given back with `here` and sent along with the move: `at` is the commit it starts at and `from` the
+// branch it was made from, empty without one. Commits made while the move waits are then brought to it.
+// VI: Nhánh được tạo cho chat sắp chuyển sang, trả về cùng `here` và được gửi kèm lần chuyển: `at` là commit nó bắt đầu, `from` là nhánh nó tách ra, để
+// VI: trống nếu không có. Nhờ đó commit có thêm trong lúc chờ chuyển được mang sang nhánh này.
+export type PhoneMadeBranch = { branch: string; at: string; from: string };
+
+// A chat goes on in another worktree (DTD-2403), on a computer that answers `projects`. `mobile.moveLook(chatId)` says what is not committed
+// where it works and which worktrees it may go to; `chat.move(chatId, PhoneChatMove, now?)` takes it there, `chat.moveCancel` drops a move that
+// waits for the turn to end, `chat.moveRetry` tries again to put back one that failed halfway, and `chat.moveUndo` takes the last one back. These
+// are the computer's own calls, and what they mean is said in ai/types.ts: `seen` are all the files the person was shown, `mine` those this chat
+// wrote, `others` the chats that wrote it too, and with `misfits` nothing was changed. `behind`: the turn is over and only work it left running in the
+// background keeps the chat busy. `hidden` counts the files that may hold secrets: a phone is not told their names, and a move it asks for leaves them where they are.
+// VI: Chat làm tiếp ở worktree khác (DTD-2403), trên máy tính có trả lời `projects`. `mobile.moveLook(chatId)` cho biết những gì chưa commit ở nơi
+// VI: chat đang làm và các worktree chat có thể sang; `chat.move(chatId, PhoneChatMove, now?)` đưa chat sang, `chat.moveCancel` bỏ lần chuyển đang
+// VI: chờ hết lượt, `chat.moveRetry` thử lại việc trả về của lần hỏng giữa chừng, còn `chat.moveUndo` hoàn tác lần vừa rồi. Đây là lệnh của chính
+// VI: máy tính, ý nghĩa ghi ở ai/types.ts: `seen` là mọi file người dùng đã được xem, `mine` là file chat này đã ghi, `others` là các chat khác cũng
+// VI: ghi nó, và có `misfits` thì chưa có gì thay đổi. `behind`: lượt đã xong, chat chỉ còn bận vì việc nó để chạy nền. `hidden` đếm các file có thể chứa bí mật: điện thoại không được biết tên, và lần chuyển do
+// VI: điện thoại yêu cầu để chúng ở nguyên chỗ cũ.
+export type PhoneChatMove = { to: string; keep: 'take' | 'commit' | 'leave'; files: string[]; seen?: string[]; message?: string; made?: PhoneMadeBranch };
+export type PhoneMisfit = { path: string; why: 'conflict' | 'dirty' | 'taken' | 'kind' | 'big' };
+export type PhoneMoveFile = { path: string; status: string; was?: string; mine: boolean; others: string[] };
+export type PhoneMovePlace = { id: string; repo: string; branch: string; main?: true };
+export type PhoneMoveLook = { files: PhoneMoveFile[]; hidden: number; busy: boolean; behind?: true; no?: { vi: string; en: string }; places: PhoneMovePlace[] };
+export type PhoneMoveDone = { waits?: true; misfits?: PhoneMisfit[] };
 
 // The runs of GitHub Actions or Azure Pipelines (DTD-2306), what waits or runs first. `mobile.runs(worktreeId, repo, most)` reads those of one of
 // `repos`: the worktree's own, first in the list, and the others linked to the same Flowie project; without `repo` its own. `branch` is the one
@@ -374,6 +428,10 @@ export type HomeView = {
    // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời
    // VI: các lời gọi về phiên, `mobile.front` và `mobile.watch({ tails })`.
    desks?: { shown?: string };
+   // For a phone that asked with `{ desks: true, projects: true }`. With `fresh: true` the computer also reads every branch again, and says so
+   // when one differs. VI: Cho điện thoại đã hỏi kèm `{ desks: true, projects: true }`. Kèm `fresh: true` thì máy tính đọc lại mọi nhánh, và
+   // VI: báo khi có nhánh khác đi.
+   projects?: PhoneProject[];
    // Beside `desks`: the chats at work or waiting for the person that no tab shows. VI: Đi cùng `desks`: các chat đang làm việc hoặc đang chờ người dùng mà không tab nào hiện.
    running?: { chatId: string; worktreeId: string; place: string; title: string; agent: string; status: string; last?: string }[];
    // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.

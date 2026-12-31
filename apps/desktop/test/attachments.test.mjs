@@ -197,11 +197,11 @@ test('Codex gets an attached image as a local image', async () => {
    await pane.locator('[role=dialog] input').first().fill('Codex look');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
-   await pane.locator('[data-chat]:visible [data-chat-input]').waitFor();
-   await pane.locator('[data-chat]:visible [data-attach-input]').setInputFiles([{ name: 'shot.png', mimeType: 'image/png', buffer: PNG }]);
-   await pane.locator('[data-chat]:visible [data-attached] [data-attachment="shot.png"]').waitFor();
-   await pane.locator('[data-chat]:visible [data-chat-input]').fill('see the shot');
-   await pane.locator('[data-chat]:visible [data-chat-input]').press('Enter');
+   await pane.locator('[data-tile][data-front]:visible [data-chat] [data-chat-input]').waitFor();
+   await pane.locator('[data-tile][data-front]:visible [data-chat] [data-attach-input]').setInputFiles([{ name: 'shot.png', mimeType: 'image/png', buffer: PNG }]);
+   await pane.locator('[data-tile][data-front]:visible [data-chat] [data-attached] [data-attachment="shot.png"]').waitFor();
+   await pane.locator('[data-tile][data-front]:visible [data-chat] [data-chat-input]').fill('see the shot');
+   await pane.locator('[data-tile][data-front]:visible [data-chat] [data-chat-input]').press('Enter');
    await until('the image reached Codex', async () => /"type":"localImage","path":"[^"]*shot\.png"/.test(await readFile(join(home, 'codex.log'), 'utf8').catch(() => '')));
    await goToDesk(pane, 'Fix-the-checkout');
 });

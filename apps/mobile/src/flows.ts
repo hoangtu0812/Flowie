@@ -50,12 +50,13 @@ export const flowNeeds = ({ flows, worktrees }: Pick<HomeView, 'flows' | 'worktr
 // VI: Các lần chạy mỗi bàn hiện trên màn đầu: của worktree đó, tới một ngày sau khi kết thúc. Lần chạy mà worktree không có bàn thì đứng ở bàn
 // VI: đầu tiên của dự án, hoặc ở Bàn chung, và không bao giờ mất dạng.
 const DAY = 86_400_000;
-export function runsByDesk(runs: PhoneFlowRun[] = [], desks: string[], now: number) {
+export function runsByDesk(runs: PhoneFlowRun[] = [], desks: { id: string; repos?: { id: string }[] }[], now: number) {
    const found = new Map<string, PhoneFlowRun[]>();
    for (const run of runs) {
       if (run.endedAt && now - run.endedAt > DAY) continue;
-      const desk = desks.find((id) => id === run.worktreeId) ?? desks.find((id) => repoOf(id) === repoOf(run.worktreeId)) ?? desks.find((id) => id === SHARED) ?? desks[0];
-      if (desk) found.set(desk, [...(found.get(desk) ?? []), run]);
+      const repo = repoOf(run.worktreeId);
+      const desk = desks.find(({ id }) => id === run.worktreeId) ?? desks.find(({ id, repos }) => repoOf(id) === repo || repos?.some((one) => one.id === repo)) ?? desks.find(({ id }) => id === SHARED) ?? desks[0];
+      if (desk) found.set(desk.id, [...(found.get(desk.id) ?? []), run]);
    }
    for (const list of found.values()) list.sort(order);
    return found;

@@ -8,7 +8,7 @@ import { Clock, Columns, ReadAt, Unread } from './checks';
 import { inside, programName, programsOf, sum, type Programs } from './ci';
 import { useDesks } from './desks';
 import { run, SETTLE } from './motion';
-import { isGone, problemText, rowsOf, runningOf, type Row } from './places';
+import { deskAt, isGone, problemText, rowsOf, runningOf, type Row } from './places';
 import { Pressable } from './press';
 import type { PhoneProcess, PhoneProcesses } from './protocol';
 import { useReading } from './reading';
@@ -79,7 +79,8 @@ function ProgramRow({ row, since, by, most, note, last, onPress }: { row: PhoneP
 // For its line on the first screen. VI: Cho dòng của nó ở màn đầu tiên.
 export function useProcessesLine(hostId: string, worktreeId = '', on: boolean) {
    const { value } = useReading(hostId, `programs:${hostId}`, () => call<PhoneProcesses>(hostId, 'mobile.processes'), () => 30_000, { off: !on });
-   const rows = value?.rows.filter((row) => row.worktreeId === worktreeId);
+   const view = useStore((state) => state.homes[hostId]);
+   const rows = value?.rows.filter((row) => deskAt(view, row.worktreeId ?? '') === deskAt(view, worktreeId));
    return rows ? `${many(rows.length, 'program')}, CPU ${valueOf(rows, 'cpu')}` : t('CPU and memory');
 }
 
@@ -98,7 +99,7 @@ export function Processes({ hostId, worktreeId }: { hostId: string; worktreeId: 
    // When each was asked to end, or why the computer could not. VI: Mỗi chương trình được yêu cầu kết thúc lúc nào, hoặc vì sao máy tính không làm được.
    const [asked, setAsked] = useState<Record<string, number | string>>({});
    const rows = value?.rows ?? [];
-   const groups = programsOf(rows, by, all ? undefined : worktreeId);
+   const groups = programsOf(all ? rows : rows.filter((row) => deskAt(view, row.worktreeId ?? '') === deskAt(view, worktreeId)), by);
    const shown = groups.flatMap((group) => group.rows);
    const most = Math.max(...shown.map((row) => row[by]), by === 'cpu' ? 0.1 : 1);
    const tabFor = ({ chatId, ptyId }: Pick<Programs, 'chatId' | 'ptyId'>): Row | undefined => (chatId || ptyId ? tabs.find((tab) => (chatId ? tab.chatId === chatId : tab.route.name === 'terminal' && tab.route.ptyId === ptyId)) : undefined);

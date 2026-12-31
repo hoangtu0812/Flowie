@@ -85,7 +85,7 @@ test('one press adds the project and takes the running terminal there, with Git 
    await until('the same shell', async () => /still: the same shell/.test(await screen()));
    await shot('moved');
    // The desk it left keeps the others. VI: Bàn cũ còn các ô khác.
-   await pane.locator('[data-worktree-tab]', { hasText: 'checkout' }).click();
+   await pane.locator('[data-worktree-tab]', { hasText: 'Checkout' }).click();
    await until('the desk it left', async () => (await kinds()).join() === 'git,processes');
    await tile('git').getByText('the first project').first().waitFor();
    await pane.locator('[data-worktree-tab]', { hasText: 'second' }).click();

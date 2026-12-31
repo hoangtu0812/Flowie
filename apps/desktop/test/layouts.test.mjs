@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { goToDesk, pressTile, tabRows, until } from './wait.mjs';
-import { openWorkspaceApp } from './workspace-app.mjs';
+import { deskOf, openWorkspaceApp } from './workspace-app.mjs';
 
 const CLAUDE = fileURLToPath(new URL('fixtures/fake-claude.mjs', import.meta.url));
 const CHAT = '40000000-0000-4000-8000-000000000158';
@@ -53,14 +53,13 @@ before(async () => {
          await writeFile(join(repository, 'counts.mjs'), "let count = 0;\nsetInterval(() => console.log('count ' + ++count), 100);\n");
          git('add', '-A');
          git('commit', '-q', '-m', 'first version');
-         git('worktree', 'add', '-q', '-b', 'fix/stock', join(repository, '..', 'stock'));
          await writeFile(join(repository, 'src', 'orders', 'fee.md'), '# Fees\nmore\n');
       },
+      projects: ['stock'],
       seed: async (profile, worktreeId) => {
          const file = join(profile, 'ai-workspace.json');
          const saved = JSON.parse(await readFile(file, 'utf8'));
-         const other = worktreeId.replace(/checkout$/, 'stock');
-         saved.worktreeMeta = { [other]: { flowieCreatedAt: 1 } };
+         const other = deskOf(worktreeId, 'stock');
          saved.session.tabsByWorktree[other] = [{ id: 'other-0', worktreeId: other, customLabel: null, createdAt: 1, label: 'Git', contentType: 'git' }];
          saved.session.activeTabByWorktree[other] = 'other-0';
          await writeFile(file, JSON.stringify(saved));
@@ -137,9 +136,9 @@ test('with the tabs at the side each session says what it is doing, and says the
    await still();
    assert.equal(await pane.locator('[role=tablist][aria-label="Desks"]').isVisible(), false);
    assert.equal((await box(pane.locator('[data-desk-list]'))).width, 304);
-   assert.equal(await doing('agent-session').innerText(), 'Wants to run git push -u origin feat/giao-nhieu-dia-chi');
+   assert.match(await doing('agent-session').innerText(), /^main\s+·\s+Wants to run git push -u origin feat\/giao-nhieu-dia-chi$/);
    assert.equal(await doing('git').innerText(), '1 file changed');
-   assert.equal(await doing('terminal').innerText(), 'checkout · ±1');
+   assert.match(await doing('terminal').innerText(), /^main\s+·\s+checkout · ±1$/);
    assert.equal(await doing('file').innerText(), 'src/orders');
    assert.match(await doing('processes').innerText(), /^\d+ sessions? running$/);
    // Two lines, and the state at the end of the row. VI: Hai dòng, và trạng thái ở cuối dòng.
@@ -147,17 +146,15 @@ test('with the tabs at the side each session says what it is doing, and says the
    const [whole, name, line, mark] = [await box(row), await box(row.locator('button').first().locator('span').first()), await box(doing('agent-session')), await box(row.locator('[role=img], svg').last())];
    assert.ok(line.top >= name.bottom - 1 && Math.abs(line.left - name.left) < 1, 'one under the other');
    assert.ok(mark.left >= line.right - 1 && whole.right - mark.right < 40, 'the state is last');
-   const heads = await pane.locator('[data-desk-branch]').allInnerTexts();
-   assert.deepEqual(heads.sort(), ['fix/stock', 'main']);
    await work.shot('layout-side');
    // Follows the agent's next state within a moment. VI: Theo trạng thái kế tiếp của agent trong chốc lát.
    await tile('agent-session').getByRole('button', { name: /^Allow/ }).first().click();
-   await until('it pushes', async () => /git push/.test(await doing('agent-session').innerText()) && /^Running a command/.test(await doing('agent-session').innerText()), 1500, 20);
-   await until('the turn is over', async () => (await doing('agent-session').innerText()) === 'Turn done');
+   await until('it pushes', async () => /git push/.test(await doing('agent-session').innerText()) && /^main\s+·\s+Running a command/.test(await doing('agent-session').innerText()), 1500, 20);
+   await until('the turn is over', async () => /^main\s+·\s+Turn done$/.test(await doing('agent-session').innerText()));
 });
 
 test('other desks open from the list, and the tabs come back when the list goes', async () => {
-   await goToDesk(pane, 'fix/stock');
+   await goToDesk(pane, 'stock');
    await pane.locator('[data-tile="other-0"]:visible').waitFor();
    await tabRows(pane, 'git').nth(0).getByRole('button').first().click();
    await tile('terminal').waitFor();

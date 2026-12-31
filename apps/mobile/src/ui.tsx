@@ -29,12 +29,12 @@ import { useCaret, useEmptied, useEnter } from './keyboard';
 import { Covered, useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
-import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
+import { DESK, deskAt, groupOf, ranFor, routeName, whereAt, type Mood, type Row } from './places';
 import { Pressable } from './press';
 import { useRemade } from './remade';
 import { askAll, askName, back, call, closeTab, hostName, localNetworkHint, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, useTablet, zoomTile, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
-import { standing } from './tab-row';
+import { BranchLine, standing } from './tab-row';
 import { STATE, useColors } from './theme';
 import { sizeTile } from './tiles-view';
 import { t, w } from './words';
@@ -641,6 +641,10 @@ export function Screen({
    const toDesk = below?.name === 'home';
    const inTile = !!tile && !tile.page;
    const moves = inTile && tile.count > 1 && !tile.zoomed;
+   // A chat's branch is a button of its own (chat-move.tsx), so the name around it is no button and does not swallow it for a screen reader.
+   // VI: Nhánh của chat là một nút riêng (chat-move.tsx), nên phần tên bao quanh không phải nút và không nuốt mất nút đó với trình đọc màn hình.
+   const hasButton = typeof subtitle === 'object' && !!subtitle && isTab;
+   const branch = inTile && isTab ? whereAt(view, spot?.row.tree ?? ('worktreeId' in route ? route.worktreeId : undefined))?.branch : undefined;
    const name = (
       <>
          {lead ?? (spot && <KindIcon row={spot.row} size={inTile ? 18 : 22} />)}
@@ -649,16 +653,20 @@ export function Screen({
                {title}
             </Text>
             {/* The bar over the tiles names the place, so a tile says only how its tab stands. VI: Thanh phía trên các ô đã nêu nơi chốn, nên ô chỉ nói tab của nó ra sao. */}
-            {inTile && isTab ? !!spot && !!standing(spot.row) && <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[state!] }}>{worksFor ? t('Worker of {0}', worksFor) : standing(spot.row)}</Text> : typeof about === 'string'
-               ? !!about && (
+            {inTile && isTab ? !!spot && !!standing(spot.row) && <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[state!] }}>{worksFor ? t('Worker of {0}', worksFor) : standing(spot.row)}</Text> : !!about && (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                        {state && state !== 'idle' && <Dot color={stateColor(spot.row.state)} live={state === 'working'} />}
-                       <Text numberOfLines={1} style={[styles.subtitle, { flexShrink: 1, color: colors.muted }]}>
-                          {about}
-                       </Text>
+                       {typeof about === 'string' ? (
+                          <Text numberOfLines={1} style={[styles.subtitle, { flexShrink: 1, color: colors.muted }]}>
+                             {about}
+                          </Text>
+                       ) : (
+                          about
+                       )}
                     </View>
-                 )
-               : about}
+                 )}
+            {/* In a narrow tile the branch gives way before the name does. VI: Ở ô hẹp thì nhãn nhánh co lại trước, tên giữ chỗ. */}
+            {inTile && (!!subtitle || !!branch) && <View style={{ flexShrink: 8, minWidth: 76 }}>{subtitle ?? <BranchLine branch={branch} />}</View>}
          </View>
       </>
    );
@@ -685,12 +693,12 @@ export function Screen({
                      onPress={back}
                   />
                )}
-               {below && isTab && !tile ? (
+               {below && isTab && !tile && !hasButton ? (
                   <Pressable accessibilityRole="button" accessibilityLabel={typeof about === 'string' ? `${title}, ${about}` : title} accessibilityHint={t('Goes back')} onPress={back} style={({ pressed }) => [nameStyle, pressed && { backgroundColor: colors.subtle }]}>
                      {name}
                   </Pressable>
                ) : (
-                  <View {...(moves ? grip : undefined)} accessibilityRole="header" accessible style={nameStyle}>
+                  <View {...(moves ? grip : undefined)} accessibilityRole="header" accessible={!hasButton} style={nameStyle}>
                      {name}
                   </View>
                )}
@@ -811,7 +819,7 @@ function TabMenu({ route, title, menu }: { route: Route; title: string; menu: Me
       ...(hasFiles && view?.changes && route.name !== 'changes' ? [{ icon: 'GitBranch' as const, label: t('Changes and commits'), onPress: () => navigate({ name: 'changes', hostId, worktreeId, chatId: spot?.row.chatId }) }] : []),
       ...(hasFiles && view?.tasks ? [{ icon: 'SquareKanban' as const, label: t('Tasks of the project'), onPress: () => navigate({ name: 'tasks', hostId, worktreeId }) }] : []),
       ...(hasFiles ? [{ icon: 'Folder' as const, label: t('Project files'), onPress: () => navigate({ name: 'files', hostId, worktreeId }) }] : []),
-      { icon: 'Plus', label: t('Open new on this desk'), onPress: () => openNew(worktreeId) },
+      { icon: 'Plus', label: t('Open new on this desk'), onPress: () => (view?.projects ? navigate({ name: 'new', hostId, desk: spot?.desk.id ?? deskAt(view, worktreeId ?? DESK), tree: worktreeId }) : openNew(worktreeId)) },
       ...(closing && view?.renames ? [{ icon: 'Pencil' as const, label: t('Rename'), onPress: () => askName(closing) }] : []),
       // What dragging does, for who cannot drag. VI: Những gì thao tác kéo làm được, cho người không kéo được.
       ...(tile && !tile.zoomed && tile.count > 1

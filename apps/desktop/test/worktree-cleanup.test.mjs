@@ -16,7 +16,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { openBranches, projectMenu, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = flowieServer();
@@ -91,7 +91,8 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
       view.send('app:theme', { scheme: 'dark', lang: 'en' });
    });
 
-   const card = (name) => pane.locator('[data-worktree-row]').filter({ hasText: name });
+   const card = (name) => pane.locator('[data-branch-row]').filter({ hasText: name });
+   await openBranches(pane, 'acme-web');
    await card('dtd-1790-done').locator('[data-card-merged]').waitFor();
    await card('dtd-1791-done').locator('[data-card-merged]').waitFor();
    assert.equal(await card('dtd-1792-wip').locator('[data-card-merged]').count(), 0);
@@ -114,29 +115,34 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    await until('the first dialog gone', async () => (await pane.locator('.leaving').count()) === 0);
    await pane.getByText('no pull request was found').waitFor();
    await pane.keyboard.press('Escape');
+   await pane.keyboard.press('Escape');
+   await pane.locator('[data-branches-of]').waitFor({ state: 'detached' });
 
-   await pane.getByText('acme-web', { exact: true }).first().hover();
-   await pane.getByRole('button', { name: 'Project actions' }).click();
-   await pane.getByRole('button', { name: /Clean up merged worktrees/ }).click();
-   const list = pane.locator('[data-clean-list] li');
+   await projectMenu(pane, 'acme-web');
+   await pane.getByRole('button', { name: /^Tidy merged branches/ }).click();
+   const list = pane.locator('[data-clean-list] li:not([data-kept])');
    await until('the listed worktrees', async () => (await list.count()) === 2);
-   assert.deepEqual((await list.allTextContents()).sort(), ['dtd-1790-donedtd-1790-done', 'dtd-1791-donedtd-1791-done']);
+   assert.deepEqual((await list.allTextContents()).sort(), ['dtd-1790-doneMerged in #468 · 0 chats', 'dtd-1791-done0 chats']);
+   // What stays is listed too, with the reason. VI: Nhánh được giữ cũng có trong danh sách, kèm lý do.
+   const kept = pane.locator('[data-clean-list] [data-kept]');
+   assert.deepEqual(await kept.allTextContents(), ['dtd-1792-wipKept: not seen as merged']);
    if (shots) await pane.screenshot({ path: join(shots, 'dtd-1792-confirm.png') });
 
    // A slow fetch holds the first check, so Cancel comes before git: nothing goes. VI: Fetch chậm giữ lần kiểm tra đầu, nên Huỷ đến trước git: không gì bị xoá.
    git(repository, 'config', 'remote.origin.uploadpack', 'sleep 3; git-upload-pack');
-   await pane.getByRole('button', { name: 'Delete 2 worktree(s)' }).click();
+   await pane.getByRole('button', { name: 'Delete 2 branches' }).click();
    await pane.locator('[data-clean-step]').getByText('Checking 1/2…').waitFor();
    if (shots) await pane.screenshot({ path: join(shots, 'dtd-1801-progress.png') });
    await pane.getByRole('button', { name: 'Cancel', exact: true }).click();
    await pane.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 });
    git(repository, 'config', '--unset', 'remote.origin.uploadpack');
+   await writeFile(join(workspaces, 'dtd-1792-wip', 'note.txt'), 'not committed\n');
    assert.ok(existsSync(join(workspaces, 'dtd-1790-done')) && existsSync(join(workspaces, 'dtd-1791-done')));
-   assert.equal(await card('-done').count(), 2);
 
-   await pane.getByText('acme-web', { exact: true }).first().hover();
-   await pane.getByRole('button', { name: 'Project actions' }).click();
-   await pane.getByRole('button', { name: /Clean up merged worktrees/ }).click();
+   await projectMenu(pane, 'acme-web');
+   await pane.getByRole('button', { name: /^Tidy merged branches/ }).click();
+   await until('both are still listed', async () => (await list.count()) === 2);
+   await until('why the third stays', async () => (await kept.textContent()) === 'dtd-1792-wipKept: 1 file not committed');
    await pane.evaluate(() => {
       window.cleanSteps = new Set();
       new MutationObserver(() => {
@@ -144,11 +150,14 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
          if (step) window.cleanSteps.add(step);
       }).observe(document.body, { subtree: true, childList: true, characterData: true });
    });
-   await pane.getByRole('button', { name: 'Delete 2 worktree(s)' }).click();
+   await pane.getByRole('button', { name: 'Delete 2 branches' }).click();
    // Each worktree is checked twice in full and scanned for holders before git removes it, which takes
    // longer on a loaded machine. VI: Mỗi worktree được kiểm tra đầy đủ hai lần và quét thứ đang giữ trước khi git xoá,
    // VI: việc này lâu hơn trên máy đang tải.
-   await until('the merged worktrees gone', async () => (await card('-done').count()) === 0, 120_000);
+   await until('the merged worktrees gone', () => !existsSync(join(workspaces, 'dtd-1790-done')) && !existsSync(join(workspaces, 'dtd-1791-done')), 120_000);
+   await pane.locator('[data-clean-list]').waitFor({ state: 'detached' });
+   await openBranches(pane, 'acme-web');
+   await until('they left the list', async () => (await card('-done').count()) === 0);
    assert.deepEqual(await pane.evaluate(() => [...window.cleanSteps]), ['Checking 1/2…', 'Deleting 1/2…', 'Checking 2/2…', 'Deleting 2/2…']);
    assert.equal(existsSync(join(workspaces, 'dtd-1790-done')), false);
    assert.equal(existsSync(join(workspaces, 'dtd-1791-done')), false);

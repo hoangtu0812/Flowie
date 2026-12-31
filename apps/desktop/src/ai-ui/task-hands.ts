@@ -40,21 +40,39 @@ const tasksOf = ({ chatId, task }: Tab) => {
    return chat ? chat.state.tasks : useKnown.getState()[chatId];
 };
 
-// Every task some open session has, with that session: the one at work on it first, otherwise the latest. Chats not opened since the
-// app started are asked about once. VI: Mọi task mà một phiên đang mở có, kèm phiên đó: phiên đang làm nó đứng trước, không thì phiên
-// VI: mới nhất. Chat chưa mở từ lúc app khởi động thì được hỏi một lần.
-export function useHolders() {
+// The sessions that may have a task. Chats not opened since the app started are asked about once. VI: Các phiên có thể đang giữ task. Chat chưa
+// VI: mở từ lúc app khởi động thì được hỏi một lần.
+function useSessions() {
    const tabs = useApp(useShallow((state) => holding(state.tabsByWorktree)));
-   const live = useChats(useShallow((chats) => tabs.map(({ chatId }) => (chatId ? chats[chatId]?.state : undefined))));
    const known = useKnown();
-   const unread = tabs.flatMap(({ chatId }, index) => (!chatId || live[index] || known[chatId] ? [] : [chatId])).join();
+   const unread = useChats((chats) => tabs.flatMap(({ chatId }) => (!chatId || chats[chatId] || known[chatId] ? [] : [chatId])).join());
    useEffect(() => {
       if (!unread) return;
       const ids = unread.split(',');
       // An older daemon that still runs does not know the question; its chats then show no task. VI: Daemon cũ còn chạy không biết câu hỏi này; khi đó chat của nó không hiện task nào.
       void api.chat.tasks(ids).catch(() => ({}) as Record<string, ChatTask[]>).then((found) => useKnown.setState(Object.fromEntries(ids.map((id) => [id, found[id] ?? []]))));
    }, [unread]);
+   return { tabs, known };
+}
+
+// Every task some open session has, with that session: the one at work on it first, otherwise the latest.
+// VI: Mọi task mà một phiên đang mở có, kèm phiên đó: phiên đang làm nó đứng trước, không thì phiên mới nhất.
+export function useHolders() {
+   const { tabs, known } = useSessions();
+   const live = useChats(useShallow((chats) => tabs.map(({ chatId }) => (chatId ? chats[chatId]?.state : undefined))));
    return useMemo(() => holdersOf(tabs, tabs.map(tasksOf)), [tabs, live, known]);
+}
+
+// The numbers of the tasks each tab has, the latest last. Compared as words, so a chat that only goes on draws nothing again.
+// VI: Mã các task mà mỗi tab đang có, task mới nhất đứng cuối. So dưới dạng chữ, nên chat chỉ đang chạy tiếp thì không vẽ lại gì.
+export function useTabTasks(): Record<string, string[]> {
+   const { tabs } = useSessions();
+   const read = () => JSON.stringify(Object.fromEntries(tabs.flatMap((tab) => {
+      const tasks = tasksOf(tab);
+      return tasks?.length ? [[tab.id, tasks.map(({ id }) => id)]] : [];
+   })));
+   const found = useChats(read);
+   return useMemo(() => JSON.parse(found) as Record<string, string[]>, [found]);
 }
 
 // The sessions a task can be given to: every chat, and the terminals an agent runs in. VI: Các phiên có thể nhận task: mọi chat, và các terminal có agent đang chạy.
@@ -89,7 +107,7 @@ export function pickTask(task: HandedTask, tab: Tab) {
    }, () => {});
 }
 
-const wait = async <T,>(what: () => T | undefined | false) => {
+export const waitFor = async <T,>(what: () => T | undefined | false) => {
    for (let tries = 0; tries < 60; tries++) {
       const found = what();
       if (found) return found;
@@ -105,14 +123,14 @@ export async function handTask(task: HandedTask, tab: Tab) {
    const words = wordsFor(task.identifier);
    if (!tab.chatId) {
       const { address, workspace } = useApp.getState().settings!.flowie!;
-      const typed = await wait(() => pasteInto(useApp.getState().ptyIdByTabId[tab.id], `${words}: ${address}/${workspace.slug}/issue/${task.identifier}`));
+      const typed = await waitFor(() => pasteInto(useApp.getState().ptyIdByTabId[tab.id], `${words}: ${address}/${workspace.slug}/issue/${task.identifier}`));
       if (!typed) showFailure({ vi: 'Terminal này chưa sẵn sàng. Kéo task vào lại sau giây lát.', en: 'This terminal is not ready yet. Drag the task here again in a moment.' });
       return;
    }
    const before = usePicked.getState()[tab.chatId];
    pickTask(task, tab);
    addToBox(tab.chatId, words, undefined, before && wordsFor(before.identifier));
-   (await wait(() => boxes.get(tab.chatId!)))?.('');
+   (await waitFor(() => boxes.get(tab.chatId!)))?.('');
 }
 
 export function dropTask({ tab, agent, task }: Holder) {

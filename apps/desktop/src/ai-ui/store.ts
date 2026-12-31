@@ -38,7 +38,8 @@ import { forgetResults, needsYou, noteStatus } from './inbox';
 import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
 import { linuxOf } from '../ai/wsl';
-import { deskOf, landing, shownAt, stillShown, tabsByDesk } from './desk-of';
+import { deskFor, deskOf, landing, shownAt, stillShown, tabsByDesk, workedIn } from './desk-of';
+import { desksOfRepos, forOlder, leftProject, toProjectDesks } from './project-desks';
 import { across, GAPS, isEmpty, leaves, readTree, TILE, type Layout, type LayoutNode, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -99,6 +100,8 @@ type State = WorkspaceSession & {
    commitDrafts: Record<string, string>;
    // The desk of each tab that shows elsewhere than at its worktree (desk-of.ts), kept with the tiles. VI: Bàn của mỗi tab hiện ở nơi khác bàn của worktree nó (desk-of.ts), lưu cùng các ô.
    shownOn: Record<string, string>;
+   // The desk the worktrees of a repository share, by its id (desk-of.ts). Read from the listings, never saved. VI: Bàn mà các worktree của một repository dùng chung, theo id của nó (desk-of.ts). Đọc từ danh sách, không bao giờ lưu.
+   deskOfRepo: Record<string, string>;
    // The one agent or terminal kept in a corner in place of its tile (Corner.tsx). `front`: it has the keys; `from`: its desk's tiles before and after it left. No restart keeps these two.
    // VI: Agent hoặc terminal duy nhất được giữ ở góc thay cho ô của nó (Corner.tsx). `front`: nó đang nhận phím; `from`: các ô của bàn trước và sau khi nó rời đi. Hai thứ này không được lưu qua lần mở lại.
    corner?: { id: string; top?: boolean; left?: boolean; front?: boolean; from?: { before: LayoutNode; after: LayoutNode } };
@@ -127,6 +130,8 @@ type State = WorkspaceSession & {
    removing?: string;
    // The worktree whose branch is being chosen (SwitchBranch.tsx). VI: Worktree đang được chọn nhánh (SwitchBranch.tsx).
    switching?: string;
+   // The worktree the right column is kept at, by desk; without one it follows the tile in front. VI: Worktree mà cột phải được ghim, theo bàn; không có thì cột theo ô đang ở trước.
+   held: Record<string, string | undefined>;
    // The project whose Flowie project is being chosen (LinkProject.tsx); `added` when it was just added.
    // VI: Dự án đang được chọn dự án Flowie (LinkProject.tsx); `added` khi vừa được thêm.
    linking?: { repoId: string; added?: boolean };
@@ -138,6 +143,10 @@ type State = WorkspaceSession & {
    // VI: hộp thoại "Dọn các worktree đã merge".
    merged: string[];
    cleaning?: string;
+   // The project whose repositories or branches are shown (ProjectDialogs.tsx). VI: Dự án đang được xem các repository hoặc các nhánh (ProjectDialogs.tsx).
+   project?: { id: string; show: 'repos' | 'branches' };
+   // "New chat in which project?" is open (NewChat.tsx). VI: Đang mở "Chat mới ở dự án nào?" (NewChat.tsx).
+   newChat?: boolean;
    // Which worktree the clean-up is at. VI: Việc dọn đang ở worktree nào.
    cleanStep?: { at: number; of: number; deleting: boolean };
    mobileOpen?: boolean;
@@ -148,11 +157,8 @@ type State = WorkspaceSession & {
    // VI: Bản cập nhật Flowie ở thanh trên, và câu hỏi Khởi động lại hay Để sau.
    update: UpdateStatus;
    askRestart?: UpdateNotice;
-   // How the sidebar lists worktrees, kept on this computer. `folded` holds the folded section
-   // 'projects' and project repo ids, so they stay folded after a restart.
-   // VI: Cách sidebar liệt kê worktree, lưu trên máy này. `folded` giữ nhóm 'projects' đang thu gọn
-   // VI: và repo id của dự án đang thu gọn, để mở lại app thì chúng vẫn thu gọn.
-   listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean; folded: string[] };
+   // The desks and the workers of a chat folded in the list, kept on this computer. VI: Các bàn, và worker của một chat, đang thu gọn trong danh sách; lưu trên máy này.
+   listing: { folded: string[] };
    chatView: ChatLook;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;
@@ -192,17 +198,14 @@ const LISTING_KEY = 'flowie.sidebar.listing';
 function readListing(): State['listing'] {
    try {
       const saved = JSON.parse(localStorage.getItem(LISTING_KEY) ?? '{}') as Partial<State['listing']>;
-      return {
-         sort: saved.sort === 'recent' || saved.sort === 'name' ? saved.sort : 'default',
-         hideMain: saved.hideMain === true,
-         folded: Array.isArray(saved.folded) ? saved.folded.filter((one) => typeof one === 'string') : [],
-      };
+      return { folded: Array.isArray(saved.folded) ? saved.folded.filter((one) => typeof one === 'string') : [] };
    } catch {
-      return { sort: 'default', hideMain: false, folded: [] };
+      return { folded: [] };
    }
 }
-export function setListing(change: Partial<State['listing']>) {
-   const listing = { ...useApp.getState().listing, ...change };
+export function toggleFolded(id: string) {
+   const { folded } = useApp.getState().listing;
+   const listing = { folded: folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id] };
    useApp.setState({ listing });
    try {
       localStorage.setItem(LISTING_KEY, JSON.stringify(listing));
@@ -210,21 +213,20 @@ export function setListing(change: Partial<State['listing']>) {
       // The choice lasts until the app closes. VI: Lựa chọn giữ tới khi đóng app.
    }
 }
-export function toggleFolded(id: string) {
-   const { folded } = useApp.getState().listing;
-   setListing({ folded: folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id] });
-}
 
 // Its name is older than the tiles being the only layout; what people saved is under it. VI: Tên này có từ trước khi các ô là bố cục duy nhất; những gì người dùng đã lưu nằm ở đó.
 const LAYOUT_KEY = 'flowie.developer';
+// What was saved before each project had one desk, written once and read by nobody but a person who needs it back.
+// VI: Những gì đã lưu trước khi mỗi dự án có một bàn, ghi một lần và chỉ để người cần lấy lại đọc.
+export const BEFORE_PROJECTS = 'flowie.developer.before-projects';
 const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: { pinned: false, open: false } };
 // `developer: false` was written by a version with another layout, which the person was using: tiles saved with it are from
 // before that, so their tabs are laid out anew (old-session.ts).
 // VI: `developer: false` do một bản còn bố cục khác ghi, và người dùng đang dùng bố cục đó: ô lưu kèm là từ trước nữa, nên tab của
 // VI: họ được xếp lại (old-session.ts).
-function readLayout(): Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout'> {
+function readLayout(): Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout'> & { marked: boolean } {
    try {
-      const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean };
+      const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean; away?: Record<string, string> };
       const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).flatMap(([id, one]): [string, Tiles][] => {
          const root = readTree(one?.root);
          return root ? [[id, { ...one, root, active: leaves(root).includes(one.active) ? one.active : leaves(root)[0]! }]] : [];
@@ -234,23 +236,50 @@ function readLayout(): Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 
          return { pinned: pinned === true, open: open === true };
       };
       const { id, top, left } = saved.corner ?? {};
-      const shownOn = Object.fromEntries(Object.entries(saved.shownOn ?? {}).filter(([, desk]) => typeof desk === 'string'));
-      return { tiles: Object.fromEntries(tiles), shownOn, columns: { left: column('left'), right: column('right') }, layout: saved.layout && Object.hasOwn(GAPS, saved.layout) ? saved.layout : 'loose', ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
+      const shownOn = Object.fromEntries(Object.entries(saved.away ?? saved.shownOn ?? {}).filter(([, desk]) => typeof desk === 'string'));
+      return { marked: !!saved.away, tiles: Object.fromEntries(tiles), shownOn, columns: { left: column('left'), right: column('right') }, layout: saved.layout && Object.hasOwn(GAPS, saved.layout) ? saved.layout : 'loose', ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
    } catch {
-      return { tiles: {}, shownOn: {}, columns: COLUMNS, layout: 'loose' };
+      return { marked: false, tiles: {}, shownOn: {}, columns: COLUMNS, layout: 'loose' };
    }
 }
-export function saveLayout({ tiles, shownOn, columns, corner, layout }: Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout'>) {
+// `shownOn` is written so that a version with a desk for each worktree shows the same desks, and `away` as this version keeps it. The older
+// one drops `away` when it saves, which tells that it was here. Until the session is read neither can be made, so both stay as they were.
+// VI: `shownOn` được ghi sao cho bản còn mỗi worktree một bàn vẫn hiện đúng các bàn đó, còn `away` là dạng bản này giữ. Bản cũ bỏ `away` khi
+// VI: lưu, nhờ vậy biết nó đã chạy. Chưa đọc xong phiên thì chưa tạo được cả hai, nên cả hai giữ nguyên như cũ.
+export function saveLayout(state: Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout' | 'loaded' | 'tabsByWorktree' | 'deskOfRepo'>) {
+   const { tiles, shownOn, columns, corner, layout } = state;
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, shownOn, columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } }));
+      const text = JSON.stringify({ tiles, shownOn: state.loaded ? forOlder(state) : shownOn, ...(marked && { away: shownOn }), columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } });
+      // A tab's new title changes nothing here, and terminals change theirs all the time. VI: Tiêu đề mới của tab không đổi gì ở đây, mà terminal thì đổi tiêu đề liên tục.
+      if (localStorage.getItem(LAYOUT_KEY) !== text) localStorage.setItem(LAYOUT_KEY, text);
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
 }
-const keptLayout = readLayout();
+// `marked`: whether `shownOn` holds only what this version puts there (project-desks.ts). VI: `marked`: `shownOn` có phải chỉ gồm những gì bản này đặt vào không (project-desks.ts).
+let { marked, ...keptLayout } = readLayout();
+
+// The state with one desk for each project. What was there before is kept once, before anything of it changes.
+// VI: Trạng thái với mỗi dự án một bàn. Những gì có trước đó được giữ lại một lần, trước khi bất cứ phần nào đổi.
+type Desks = Pick<State, 'tabsByWorktree' | 'shownOn' | 'tiles' | 'activeTabByWorktree' | 'activeWorktreeId' | 'deskOfRepo'>;
+function joinDesks(now: Desks, was: Record<string, string> = {}): Desks {
+   const { tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo } = leftProject(now, was);
+   const before = localStorage.getItem(BEFORE_PROJECTS);
+   const { changed, ...joined } = toProjectDesks({ tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo }, { again: before !== null, marked });
+   if (changed && before === null) {
+      try {
+         localStorage.setItem(BEFORE_PROJECTS, JSON.stringify({ at: Date.now(), tiles, shownOn, activeTabByWorktree, activeWorktreeId }));
+      } catch {
+         // No room for a copy is no reason to stay without a desk. VI: Không đủ chỗ cho bản sao thì cũng không vì thế mà không có bàn.
+      }
+   }
+   marked ||= Object.keys(deskOfRepo).length > 0;
+   return joined;
+}
 
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
+   deskOfRepo: {},
    commitDrafts: {},
    tabsByWorktree: {},
    activeTabByWorktree: {},
@@ -279,6 +308,7 @@ export const useApp = create<State>(() => ({
    rightOpen: keptLayout.columns.right.pinned && keptLayout.columns.right.open,
    usageInBar: true,
    rightPanel: 'scm',
+   held: {},
    fileSearch: { query: '', asked: 0 },
    create: { open: false },
 }));
@@ -293,12 +323,12 @@ export function toggleRight() {
    // Until the session is read no worktree is known, which is not the shared desk. VI: Phiên chưa đọc xong thì chưa biết worktree nào, đó không phải là Bàn chung.
    if (view !== 'workspace' || !loaded) return;
    if (rightShows(get())) showColumn('right', false);
-   else if (workOf(get()) !== DESK) showColumn('right', true);
+   else if (lookOf(get()) !== DESK) showColumn('right', true);
    else openHistory();
 }
 // The right column is about one worktree; the shared desk, which has none, shows only the history of sessions there.
 // VI: Cột phải nói về một worktree; Bàn chung không có worktree nên ở đó chỉ hiện lịch sử phiên.
-export const rightShows = (state: State) => state.rightOpen && (state.rightPanel === 'agents' || workOf(state) !== DESK);
+export const rightShows = (state: State) => state.rightOpen && (state.rightPanel === 'agents' || lookOf(state) !== DESK);
 // The sessions agents had on this computer, from any page. VI: Các phiên agent từng có trên máy này, mở được từ mọi trang.
 export function openHistory() {
    set({ view: 'workspace', rightPanel: 'agents' });
@@ -392,8 +422,8 @@ export function closeDrawer(soon = false) {
    else close();
 }
 
-// The desk in sight: the worktree chosen, otherwise the one that belongs to no project.
-// VI: Bàn đang xem: worktree đã chọn, không thì bàn không thuộc dự án nào.
+// The desk in sight, otherwise the one that belongs to no project. A desk, not a place to work: what is opened works where `workOf` says.
+// VI: Bàn đang xem, không thì bàn không thuộc dự án nào. Đây là bàn, không phải nơi làm việc: thứ được mở thì làm việc ở nơi `workOf` trả lời.
 export const placeOf = ({ activeWorktreeId }: Pick<State, 'activeWorktreeId'>) => activeWorktreeId ?? DESK;
 
 // Whether a tile in sight shows a tab. VI: Có ô nào đang thấy hiện một tab hay không.
@@ -420,14 +450,18 @@ export function frontTab(state = get()) {
 // VI: Worktree mà cột phải, việc tìm trong file và các phím mở Git, thay đổi hay terminal nói tới: worktree của ô đang ở trước, có thể
 // VI: không phải của bàn khi bàn đang hiện worker của worktree khác (DTD-2195).
 export const workOf = (state: State) => frontTab(state)?.worktreeId ?? placeOf(state);
+// The one the right column shows: where it is kept, else that of the tile in front. VI: Worktree mà cột phải hiện: nơi nó được ghim, không thì của ô đang ở trước.
+export const lookOf = (state: State) => state.held[placeOf(state)] ?? workOf(state);
 
 // What a worktree is called and its branch, to say which one is meant; its project too when that is not the one of the desk in sight.
 // VI: Tên của một worktree và nhánh của nó, để nói rõ đang nhắc tới worktree nào; kèm dự án khi đó không phải dự án của bàn đang xem.
 export function whereOf(worktreeId: string) {
    const worktree = worktreeById(worktreeId);
    if (!worktree) return undefined;
-   const project = worktree.repoId === worktreeById(placeOf(get()))?.repoId ? '' : `${get().listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName} · `;
-   return { name: project + (worktree.displayName || worktree.name), branch: worktree.branch || worktree.head?.slice(0, 8) };
+   const name = worktree.displayName || worktree.name;
+   const project = worktree.repoId === worktreeById(placeOf(get()))?.repoId ? undefined : get().listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName;
+   // The main worktree is named after its project. VI: Worktree chính mang chính tên dự án.
+   return { name: project && project !== name ? `${project} · ${name}` : name, branch: worktree.branch || worktree.head?.slice(0, 8) };
 }
 export const confirmIn = (worktreeId: string, question: string) => {
    const where = whereOf(worktreeId);
@@ -436,7 +470,7 @@ export const confirmIn = (worktreeId: string, question: string) => {
 
 export function searchInFiles(query?: string) {
    const { view, fileSearch } = get();
-   if (view !== 'workspace' || workOf(get()) === DESK) return;
+   if (view !== 'workspace' || lookOf(get()) === DESK) return;
    set({ rightOpen: true, rightPanel: 'search', fileSearch: { query: query ?? fileSearch.query, asked: fileSearch.asked + 1 } });
 }
 
@@ -461,7 +495,9 @@ export async function refresh() {
    try {
       const listings = await api.repos.list();
       const branches = new Map(get().listings.flatMap(({ worktrees }) => worktrees.map(({ id, branch }) => [id, branch])));
-      set({ listings });
+      const deskOfRepo = desksOfRepos(listings.map(({ repo }) => repo));
+      // The same object while nothing changed, so nobody draws again. VI: Vẫn là object cũ khi không có gì đổi, để không nơi nào phải vẽ lại.
+      set((state) => (JSON.stringify(deskOfRepo) === JSON.stringify(state.deskOfRepo) ? { listings } : { listings, ...(state.loaded ? joinDesks({ ...state, deskOfRepo }, state.deskOfRepo) : { deskOfRepo }) }));
       // On another branch the pull request and the merged mark are another's. VI: Sang nhánh khác thì pull request và dấu đã merge là của nhánh khác.
       const moved = listings.flatMap(({ worktrees }) => worktrees).filter(({ id, branch }) => branches.has(id) && branches.get(id) !== branch);
       for (const { id } of moved) {
@@ -469,7 +505,7 @@ export async function refresh() {
          void loadPullRequest(id).catch(() => {});
       }
       if (moved.length) void checkMerged();
-      const known = new Set(listings.flatMap(({ worktrees }) => worktrees.map(({ id }) => id)));
+      const known = new Set([...listings.flatMap(({ worktrees }) => worktrees.map(({ id }) => id)), ...Object.values(deskOfRepo)]);
       const { activeWorktreeId } = get();
       if (activeWorktreeId && !known.has(activeWorktreeId)) set({ activeWorktreeId: null });
    } catch (cause) {
@@ -494,7 +530,9 @@ export async function load() {
    if (session) {
       const kept = get().tiles;
       const read = readSession(session, kept);
-      set({ ...read, shownOn: stillShown({ ...read, shownOn: get().shownOn }, (id) => id === DESK || !!worktreeById(id) || !!read.tabsByWorktree[id]?.length) });
+      const { shownOn, deskOfRepo } = get();
+      const isDesk = (id: string) => id === DESK || !!worktreeById(id) || !!read.tabsByWorktree[id]?.length || Object.values(deskOfRepo).includes(id);
+      set({ ...read, ...joinDesks({ ...read, shownOn: stillShown({ ...read, shownOn }, isDesk), deskOfRepo }) });
       // Someone who had no tiles until now is told once where the tabs went: the session is saved without its groups from here on.
       // VI: Người trước giờ chưa có ô nào thì được báo một lần các tab đã đi đâu: từ đây phiên được lưu không còn nhóm.
       if (!Object.keys(kept).length && Object.keys(read.tiles).length) {
@@ -547,14 +585,16 @@ export async function load() {
    const send = () => {
       // As it is now: a listener called before this one may have changed it further. VI: Đúng như lúc này: listener được gọi trước có thể đã đổi thêm.
       const now = get();
-      const desks = Object.fromEntries(Object.entries(now.tiles).map(([id, { root, active }]) => [id, { tiles: leaves(root).filter((one) => !isEmpty(one)), front: active }]));
+      const tabs = tabsByDesk(now);
+      const desks = Object.fromEntries([...new Set([...Object.keys(tabs), ...Object.keys(now.tiles)])].map((id) => [id, { tiles: now.tiles[id] ? leaves(now.tiles[id].root).filter((one) => !isEmpty(one)) : [], front: now.tiles[id]?.active ?? '', tabs: (tabs[id] ?? []).map((tab) => tab.id) }]));
       api.session.set({ ...(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession), desks });
    };
    useApp.subscribe((state, before) => {
-      if (state.tiles !== before.tiles || keys.some((key) => state[key] !== before[key])) send();
+      if (state.tiles !== before.tiles || tabsByDesk(state) !== tabsByDesk(before) || keys.some((key) => state[key] !== before[key])) send();
    });
-   // A session saved by an older version has no desks yet. One that could not be read is not written over. VI: Phiên do bản cũ lưu chưa có `desks`. Phiên không đọc được thì không ghi đè.
-   if (session && !session.desks) send();
+   // What was read may have been put in order above, and one of an older version has no desks yet. A session that could not be read is not
+   // written over. VI: Những gì đọc được có thể vừa được sắp lại ở trên, và phiên do bản cũ lưu chưa có `desks`. Phiên không đọc được thì không ghi đè.
+   if (session) send();
 }
 
 // The agent Create worktree and the New menu offer first. VI: Agent mà Create worktree và menu Mới đưa ra trước.
@@ -674,7 +714,8 @@ export function usualPm(): Pm {
    return { agent, permission: mode === 'plan' || (mode === 'auto' && agent !== 'claude') ? 'default' : mode };
 }
 
-export const selectWorktree = (worktreeId: string | null) => set({ activeWorktreeId: worktreeId === DESK ? null : worktreeId, view: 'workspace' });
+// Goes to the desk of a worktree; a desk's own id leads to that desk. VI: Tới bàn của một worktree; đưa chính mã bàn thì tới bàn đó.
+export const selectWorktree = (worktreeId: string | null) => set((state) => ({ activeWorktreeId: !worktreeId || worktreeId === DESK ? null : deskFor(state, worktreeId), view: 'workspace' }));
 
 // The state with one more tab, in front of its desk. `behind`: what is in front stays there, and the tab waits on the shelf; it is for tabs the
 // person at this window did not open, which must not take the keys from what they type in. An empty tile in front is still filled.
@@ -682,7 +723,7 @@ export const selectWorktree = (worktreeId: string | null) => set({ activeWorktre
 // VI: người ngồi trước cửa sổ này không tự mở, không được giành bàn phím khỏi chỗ họ đang gõ. Ô trống ở trước thì vẫn được điền.
 const withTab = (state: State, tab: Tab, behind = false, desk = landing(state, tab.worktreeId)) => ({
    tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: [...(state.tabsByWorktree[tab.worktreeId] ?? []), tab] },
-   ...(desk !== tab.worktreeId && { shownOn: { ...state.shownOn, [tab.id]: desk } }),
+   ...(desk !== deskFor(state, tab.worktreeId) && { shownOn: { ...state.shownOn, [tab.id]: desk } }),
    activeTabByWorktree: { ...state.activeTabByWorktree, [desk]: (behind && state.activeTabByWorktree[desk]) || tab.id },
 });
 
@@ -839,7 +880,7 @@ export function closeTab(tab: Tab, byPerson = true) {
    // A closed terminal has ended, so there is nothing to bring back. VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại.
    if (byPerson && tab.contentType !== 'terminal') {
       const desk = deskOf(get(), tab);
-      set(({ closedTabs }) => ({ closedTabs: [...closedTabs, desk === tab.worktreeId ? tab : { ...tab, desk }].slice(-MOST_CLOSED) }));
+      set(({ closedTabs }) => ({ closedTabs: [...closedTabs, desk === deskFor(get(), tab.worktreeId) ? tab : { ...tab, desk }].slice(-MOST_CLOSED) }));
    }
    forgetResults(({ tabId, run }) => tabId === tab.id && !run);
    // A run whose tab was closed does not come back. VI: Lần chạy đã đóng tab thì không quay lại.
@@ -892,7 +933,7 @@ export function reopenTab() {
    const open = (get().tabsByWorktree[worktreeId] ?? []).find(
       (one) => one.chatId === tab.chatId && sameContent(one, tab)
    );
-   const place = open ? deskOf(get(), open) : desk && isDesk(desk) ? desk : worktreeId;
+   const place = open ? deskOf(get(), open) : desk && isDesk(desk) ? desk : deskFor(get(), worktreeId);
    selectWorktree(place);
    if (open) return activateTab(worktreeId, open.id);
    set((state) => withTab(state, tab, false, place));
@@ -903,10 +944,13 @@ export function moveTab(tab: Tab, worktreeId: string) {
    set((state) => {
       const tabsByWorktree = { ...state.tabsByWorktree, [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).filter(({ id }) => id !== tab.id) };
       const { [tab.id]: _desk, ...shownOn } = state.shownOn;
-      return { shownOn, ...withTab({ ...state, tabsByWorktree, shownOn, activeTabByWorktree: { ...state.activeTabByWorktree, [deskOf(state, tab)]: null } }, { ...tab, worktreeId }, false, worktreeId) };
+      return { shownOn, ...withTab({ ...state, tabsByWorktree, shownOn, activeTabByWorktree: { ...state.activeTabByWorktree, [deskOf(state, tab)]: null } }, { ...tab, worktreeId }, false, deskFor(state, worktreeId)) };
    });
    selectWorktree(worktreeId);
 }
+
+// The tab works in another worktree from now on and stays where it shows (desk-of.ts). VI: Từ giờ tab làm việc ở worktree khác và vẫn hiện ở chỗ cũ (desk-of.ts).
+export const workIn = (tabId: string, worktreeId: string) => set((state) => workedIn(state, tabId, worktreeId));
 
 export function setPtyId(tabId: string, ptyId: string) {
    set((state) => {
@@ -931,21 +975,26 @@ export function setAgentStatus(entry: AgentStatus) {
    });
 }
 
-// Dropping a removed worktree's tabs and layout. VI: Bỏ tab và bố cục của worktree đã xoá.
+// A removed worktree's tabs and layout go, but not its chats: what was said there can still be read, and only the person closes it.
+// VI: Bỏ các tab và bố cục của worktree đã xoá, trừ các chat: những gì đã nói ở đó vẫn đọc được, và chỉ người dùng mới đóng chúng.
 export function forgetWorktree(worktreeId: string) {
    forgetResults((result) => result.worktreeId === worktreeId);
+   const chats = useChats.getState();
    set((state) => {
       const without = <T>(record: Record<string, T>) => {
          const { [worktreeId]: _gone, ...rest } = record;
          return rest;
       };
+      // Settings › Agents may have them deleted with their worktree. VI: Settings › Agent có thể cho xoá chúng cùng worktree.
+      const said = (agentSettings().deleteChats ? [] : (state.tabsByWorktree[worktreeId] ?? [])).filter(({ chatId }) => chatId && (!chats[chatId] || chats[chatId].partial || chats[chatId].records.length));
+      const tabsByWorktree = { ...without(state.tabsByWorktree), ...(said.length && { [worktreeId]: said }) };
       return {
-         tabsByWorktree: without(state.tabsByWorktree),
+         tabsByWorktree,
          activeTabByWorktree: without(state.activeTabByWorktree),
          tiles: without(state.tiles),
          commitDrafts: without(state.commitDrafts),
          // Tabs of other worktrees that were shown there go back to their own. VI: Tab của worktree khác từng hiện ở đó trở về bàn của mình.
-         shownOn: stillShown({ tabsByWorktree: without(state.tabsByWorktree), shownOn: state.shownOn }, (id) => id !== worktreeId),
+         shownOn: stillShown({ tabsByWorktree, shownOn: state.shownOn }, (id) => id !== worktreeId),
          activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,
       };
    });

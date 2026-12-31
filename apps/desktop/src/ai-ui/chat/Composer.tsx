@@ -25,13 +25,17 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { AttachmentChip, NoteNumber, useAttached } from './Attachment';
 import { isCustom } from '../../ai/custom-agent';
-import { defaultLabel, DESK, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
+import { defaultLabel, DESK, type AgentId, type ChatAttachment, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
+import { labelOf } from '../branch-label';
+import { setFilter } from '../list-filter';
+import { showInPlaceOf } from '../tile-actions';
+import { branchName, prepared, Start, StartHint, useOwn } from './Start';
 import { folders } from '../Blocks';
-import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, joined, newChatTab, selectWorktree, showFailure, showProblem, useApp, useSay, withFiles, worktreeById, isOff } from '../store';
+import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, isGit, joined, newChatTab, refresh, selectWorktree, showFailure, showProblem, useApp, useSay, withFiles, worktreeById, isOff } from '../store';
 import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
-import { pickTask, usePicked } from '../task-hands';
+import { pickTask, usePicked, waitFor } from '../task-hands';
 import { AgentLogo, cn, countOf, Leave, MenuItem, MenuLabel, Popover } from '../ui';
 import { shown } from '../UsageBar';
 import { SantaHat } from '@flowie/themes/seasonal';
@@ -241,11 +245,16 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       box.current?.setSelectionRange(at, at);
    };
 
+   const label = useApp((app) => labelOf(app.listings, tab.worktreeId));
+   const git = opening && isGit(tab.worktreeId) && !!label && !label.gone;
+   const own = useOwn((all) => !!all[chatId]) && git;
+   const [starting, setStarting] = useState(false);
+
    // `now`: into the turn that runs; an agent that cannot take it then finds it in its queue (chat.ts).
    // VI: `now`: vào thẳng lượt đang chạy; agent không nhận được lúc đó thì tin nằm trong hàng đợi của nó (chat.ts).
    const send = (now = false) => {
       const message = text.trim();
-      if (!message && !attached.length && !notes.length) return;
+      if (starting || (!message && !attached.length && !notes.length)) return;
       // In its terminal Claude Code answers these with a picker; here the picker is the model menu, and nothing is sent.
       // VI: Trong terminal, Claude Code trả lời các lệnh này bằng bảng chọn; ở đây bảng chọn là menu model, và không gửi gì.
       const asked = /^\/(?:model|effort)$|^\/model (\S+)$/.exec(message);
@@ -257,6 +266,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       }
       const files = [...attached.map(({ file }) => file), ...notes.flatMap(({ file }) => file ?? [])];
       if (files.length > MOST_NOTES) return showFailure({ vi: `Tối đa ${MOST_NOTES} file mỗi tin nhắn, tính cả ảnh của ghi chú.`, en: `At most ${MOST_NOTES} files a message, the pictures of notes included.` });
+      if (own) return void sendOwn(message, files);
       setText('');
       setCaret(0);
       setAttached([]);
@@ -290,8 +300,44 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       const twin = newChatTab(place, { agent, draft: text });
       const there = twin.chatId!;
       if (task) pickTask(task, twin);
+      if (own) useOwn.setState({ [there]: true });
       usePicked.setState({ [chatId]: undefined });
       void api.chat.open(there, place, agent).then(() => api.chat.configure(there, { model, effort, permissionMode })).catch(showProblem);
+      closeTab(tab, false);
+   };
+
+   // Nothing is sent before the branch is there and set up; if either fails the words stay in a box, here or in the chat on that branch.
+   // VI: Chưa gửi gì trước khi nhánh có và được chuẩn bị xong; hỏng ở đâu thì chữ vẫn nằm trong ô nhập, ở đây hoặc ở chat trên nhánh đó.
+   const sendOwn = async (message: string, sent: ChatAttachment[]) => {
+      setStarting(true);
+      let twin: Tab | undefined;
+      try {
+         const made = await api.worktrees.create({ repoId: tab.worktreeId.split('::')[0]!, name: branchName(message, task), fresh: true });
+         await refresh();
+         if (made.behind) showFailure({ vi: `Không lấy được ${made.behind} mới nhất từ máy chủ git, nên nhánh bắt đầu từ bản máy này đang có.`, en: `The newest ${made.behind} could not be fetched, so the branch starts at what this computer has.` });
+         const ready = await prepared(made.id);
+         // Closed meanwhile, so nothing is wanted any more; the branch is there and empty. VI: Đã bị đóng trong lúc đó nên không cần gửi nữa; nhánh vẫn còn đó và trống.
+         if (!Object.values(useApp.getState().tabsByWorktree).flat().some(({ id }) => id === tab.id)) return;
+         const { agent, model, effort, permissionMode } = state;
+         twin = newChatTab(made.id, { agent, behind: true });
+         const there = twin.chatId!;
+         showInPlaceOf(twin, tab.id, tab);
+         setFilter('', [twin.id]);
+         await api.chat.open(there, made.id, agent);
+         await api.chat.configure(there, { model, effort, permissionMode });
+         if (!ready) throw undefined;
+         await api.chat.send(there, withNotes(message, notes), sent, false, task?.identifier);
+      } catch (cause) {
+         if (cause) showProblem(cause);
+         if (!twin) return setStarting(false);
+         const there = twin.chatId!;
+         setNotes(there, notes);
+         if (task) pickTask(task, twin);
+         void waitFor(() => boxes.get(there)).then((box) => (box ? box(message, undefined, attached.map(({ file }) => file)) : addToBox(there, message)));
+      }
+      usePicked.setState({ [chatId]: undefined });
+      useOwn.setState({ [chatId]: undefined });
+      setNotes(chatId, []);
       closeTab(tab, false);
    };
 
@@ -431,6 +477,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
             ref={box}
             value={text}
             rows={2}
+            readOnly={starting}
             data-chat-input
             // A pasted screenshot or file joins the message. VI: Ảnh chụp hay file được dán vào đi cùng tin nhắn.
             onPaste={(event) => {
@@ -480,6 +527,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
             placeholder={guess ? `${guess}  (Tab)` : say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })}
             className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
          />
+         {git && !folded && <Start tab={tab} own={own} busy={starting} locked={!!(attached.length || notes.length)} onOwn={(on) => useOwn.setState({ [chatId]: on })} onMove={moveTo} />}
          <div data-composer-tools className="flex items-center gap-1 pt-1">
             <button
                type="button"
@@ -544,7 +592,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                </Popover>
             </div>
             <TileFacts tab={tab} agent={next} folder={state.folder}>
-               {opening && (
+               {opening && !git && (
                   <span className="relative min-w-0">
                      <button
                         type="button"
@@ -665,7 +713,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   type="button"
                   aria-label={say({ vi: 'Gửi', en: 'Send' })}
                   title={say({ vi: 'Gửi', en: 'Send' })}
-                  disabled={!text.trim()}
+                  disabled={!text.trim() || starting}
                   onClick={() => send()}
                   className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
                >
@@ -674,6 +722,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
             )}
          </div>
       </div>
+      {opening && !folded && <StartHint tab={tab} own={own} busy={starting} name={task && branchName('', task)} />}
       </div>
    );
 }

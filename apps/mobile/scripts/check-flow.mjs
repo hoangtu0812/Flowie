@@ -38,11 +38,13 @@ setLanguage('en');
 
 // A run with no desk of its own stands on another one, and one that ended long ago on none. VI: Lần chạy không có bàn riêng thì đứng ở bàn khác, lần đã xong từ lâu thì không ở đâu.
 const DAY = 86_400_000;
-const placed = (desks, now = 200) => Object.fromEntries([...runsByDesk(runs, desks, now)].map(([desk, list]) => [desk, ids(list)]));
+const placed = (desks, now = 200) => Object.fromEntries([...runsByDesk(runs, desks.map((id) => (typeof id === 'string' ? { id } : id)), now)].map(([desk, list]) => [desk, ids(list)]));
 assert.deepEqual(placed(['desk', 'r::a']), { 'r::a': 'w new old ended', desk: 'other' });
 assert.deepEqual(placed(['r::b', 'r::a']), { 'r::a': 'w old ended', 'r::b': 'new other' });
 assert.deepEqual(placed(['r::a'], 101 + DAY), { 'r::a': 'w new old other' });
 assert.deepEqual(placed([]), {});
+// A project with several repositories has the runs of each. VI: Dự án nhiều repository thì có lần chạy của từng repository.
+assert.deepEqual(placed(['desk', { id: 'q::main', repos: [{ id: 'q' }, { id: 'r' }] }]), { desk: 'other', 'q::main': 'w new old ended' });
 
 // A need for each question, by the question's own id; a computer without flows gives none. VI: Mỗi câu hỏi là một việc cần người dùng, theo id của câu hỏi; máy tính chưa có quy trình thì không có.
 const view = { flows: { runs }, worktrees: [{ id: 'r::a', name: 'a', repo: 'Shop', tabs: [] }] };

@@ -65,6 +65,6 @@ assert.ok(runForAgent({ name: 'CI', number: '#7', branch: 'fix' }, 'web', 'test'
 const program = (pid, rest) => ({ pid, name: 'node', cpu: 1, memory: 1, ...rest });
 const rows = [program(1, { own: true, cpu: 90 }), program(2, { chatId: 'c', worktreeId: 'w' }), program(3, { in: 2, chatId: 'c', worktreeId: 'w', cpu: 5, file: 'vitest' }), program(4, { in: 3, chatId: 'c', worktreeId: 'w' }), program(5, { ptyId: 'p', worktreeId: 'v', memory: 9 })];
 assert.deepEqual(programsOf(rows, 'cpu').map(({ key, rows }) => [key, ...rows.map(({ pid }) => pid)]), [['c', 3, 2, 4], ['p', 5], ['own', 1]]);
-assert.deepEqual([programsOf(rows, 'memory')[0].key, programsOf(rows, 'cpu', 'w').map(({ key }) => key)], ['p', ['c']]);
+assert.deepEqual([programsOf(rows, 'memory')[0].key, programsOf(rows.filter(({ worktreeId }) => worktreeId === 'w'), 'cpu').map(({ key }) => key)], ['p', ['c']]);
 assert.deepEqual([inside(rows, 2).map(({ pid }) => pid), inside([program(1, { in: 2 }), program(2, { in: 1 })], 1).length < 3, programName(rows[2])], [[3, 4], true, 'node · vitest']);
 console.log('ok check-ci');
