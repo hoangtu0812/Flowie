@@ -136,7 +136,8 @@ test('whoever goes on to a form while a project is still being added keeps the f
    await pane.getByRole('button', { name: 'New automation' }).click();
    await pane.getByRole('dialog').getByLabel('Name').fill('Half filled');
    await work.app.evaluate(() => globalThis.picked());
-   await pane.getByText('slow-place').first().waitFor();
+   // With nothing open there and the person elsewhere, it is among the projects put away. VI: Chưa mở gì ở đó và người dùng đang ở chỗ khác, nên nó nằm trong các dự án được gấp lại.
+   await pane.locator('[data-idle="1"]').waitFor();
    await pane.waitForTimeout(500);
    assert.equal(await pane.getByRole('dialog').getByLabel('Name').inputValue(), 'Half filled');
 });

@@ -141,6 +141,10 @@ type State = WorkspaceSession & {
    // VI: hộp thoại "Dọn các worktree đã merge".
    merged: string[];
    cleaning?: string;
+   // The project whose repositories or branches are shown (ProjectDialogs.tsx). VI: Dự án đang được xem các repository hoặc các nhánh (ProjectDialogs.tsx).
+   project?: { id: string; show: 'repos' | 'branches' };
+   // "New chat in which project?" is open (NewChat.tsx). VI: Đang mở "Chat mới ở dự án nào?" (NewChat.tsx).
+   newChat?: boolean;
    // Which worktree the clean-up is at. VI: Việc dọn đang ở worktree nào.
    cleanStep?: { at: number; of: number; deleting: boolean };
    mobileOpen?: boolean;
@@ -151,11 +155,8 @@ type State = WorkspaceSession & {
    // VI: Bản cập nhật Flowie ở thanh trên, và câu hỏi Khởi động lại hay Để sau.
    update: UpdateStatus;
    askRestart?: UpdateNotice;
-   // How the sidebar lists worktrees, kept on this computer. `folded` holds the folded section
-   // 'projects' and project repo ids, so they stay folded after a restart.
-   // VI: Cách sidebar liệt kê worktree, lưu trên máy này. `folded` giữ nhóm 'projects' đang thu gọn
-   // VI: và repo id của dự án đang thu gọn, để mở lại app thì chúng vẫn thu gọn.
-   listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean; folded: string[] };
+   // The desks and the workers of a chat folded in the list, kept on this computer. VI: Các bàn, và worker của một chat, đang thu gọn trong danh sách; lưu trên máy này.
+   listing: { folded: string[] };
    chatView: ChatLook;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;
@@ -195,17 +196,14 @@ const LISTING_KEY = 'flowie.sidebar.listing';
 function readListing(): State['listing'] {
    try {
       const saved = JSON.parse(localStorage.getItem(LISTING_KEY) ?? '{}') as Partial<State['listing']>;
-      return {
-         sort: saved.sort === 'recent' || saved.sort === 'name' ? saved.sort : 'default',
-         hideMain: saved.hideMain === true,
-         folded: Array.isArray(saved.folded) ? saved.folded.filter((one) => typeof one === 'string') : [],
-      };
+      return { folded: Array.isArray(saved.folded) ? saved.folded.filter((one) => typeof one === 'string') : [] };
    } catch {
-      return { sort: 'default', hideMain: false, folded: [] };
+      return { folded: [] };
    }
 }
-export function setListing(change: Partial<State['listing']>) {
-   const listing = { ...useApp.getState().listing, ...change };
+export function toggleFolded(id: string) {
+   const { folded } = useApp.getState().listing;
+   const listing = { folded: folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id] };
    useApp.setState({ listing });
    try {
       localStorage.setItem(LISTING_KEY, JSON.stringify(listing));
@@ -213,16 +211,12 @@ export function setListing(change: Partial<State['listing']>) {
       // The choice lasts until the app closes. VI: Lựa chọn giữ tới khi đóng app.
    }
 }
-export function toggleFolded(id: string) {
-   const { folded } = useApp.getState().listing;
-   setListing({ folded: folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id] });
-}
 
 // Its name is older than the tiles being the only layout; what people saved is under it. VI: Tên này có từ trước khi các ô là bố cục duy nhất; những gì người dùng đã lưu nằm ở đó.
 const LAYOUT_KEY = 'flowie.developer';
 // What was saved before each project had one desk, written once and read by nobody but a person who needs it back.
 // VI: Những gì đã lưu trước khi mỗi dự án có một bàn, ghi một lần và chỉ để người cần lấy lại đọc.
-const BEFORE_KEY = 'flowie.developer.before-projects';
+export const BEFORE_PROJECTS = 'flowie.developer.before-projects';
 const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: { pinned: false, open: false } };
 // `developer: false` was written by a version with another layout, which the person was using: tiles saved with it are from
 // before that, so their tabs are laid out anew (old-session.ts).
@@ -268,11 +262,11 @@ let { marked, ...keptLayout } = readLayout();
 type Desks = Pick<State, 'tabsByWorktree' | 'shownOn' | 'tiles' | 'activeTabByWorktree' | 'activeWorktreeId' | 'deskOfRepo'>;
 function joinDesks(now: Desks, was: Record<string, string> = {}): Desks {
    const { tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo } = leftProject(now, was);
-   const before = localStorage.getItem(BEFORE_KEY);
+   const before = localStorage.getItem(BEFORE_PROJECTS);
    const { changed, ...joined } = toProjectDesks({ tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo }, { again: before !== null, marked });
    if (changed && before === null) {
       try {
-         localStorage.setItem(BEFORE_KEY, JSON.stringify({ at: Date.now(), tiles, shownOn, activeTabByWorktree, activeWorktreeId }));
+         localStorage.setItem(BEFORE_PROJECTS, JSON.stringify({ at: Date.now(), tiles, shownOn, activeTabByWorktree, activeWorktreeId }));
       } catch {
          // No room for a copy is no reason to stay without a desk. VI: Không đủ chỗ cho bản sao thì cũng không vì thế mà không có bàn.
       }
@@ -459,8 +453,10 @@ export const workOf = (state: State) => frontTab(state)?.worktreeId ?? placeOf(s
 export function whereOf(worktreeId: string) {
    const worktree = worktreeById(worktreeId);
    if (!worktree) return undefined;
-   const project = worktree.repoId === worktreeById(placeOf(get()))?.repoId ? '' : `${get().listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName} · `;
-   return { name: project + (worktree.displayName || worktree.name), branch: worktree.branch || worktree.head?.slice(0, 8) };
+   const name = worktree.displayName || worktree.name;
+   const project = worktree.repoId === worktreeById(placeOf(get()))?.repoId ? undefined : get().listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName;
+   // The main worktree is named after its project. VI: Worktree chính mang chính tên dự án.
+   return { name: project && project !== name ? `${project} · ${name}` : name, branch: worktree.branch || worktree.head?.slice(0, 8) };
 }
 export const confirmIn = (worktreeId: string, question: string) => {
    const where = whereOf(worktreeId);
@@ -974,21 +970,25 @@ export function setAgentStatus(entry: AgentStatus) {
    });
 }
 
-// Dropping a removed worktree's tabs and layout. VI: Bỏ tab và bố cục của worktree đã xoá.
+// A removed worktree's tabs and layout go, but not its chats: what was said there can still be read, and only the person closes it.
+// VI: Bỏ các tab và bố cục của worktree đã xoá, trừ các chat: những gì đã nói ở đó vẫn đọc được, và chỉ người dùng mới đóng chúng.
 export function forgetWorktree(worktreeId: string) {
    forgetResults((result) => result.worktreeId === worktreeId);
+   const chats = useChats.getState();
    set((state) => {
       const without = <T>(record: Record<string, T>) => {
          const { [worktreeId]: _gone, ...rest } = record;
          return rest;
       };
+      const said = (state.tabsByWorktree[worktreeId] ?? []).filter(({ chatId }) => chatId && (!chats[chatId] || chats[chatId].partial || chats[chatId].records.length));
+      const tabsByWorktree = { ...without(state.tabsByWorktree), ...(said.length && { [worktreeId]: said }) };
       return {
-         tabsByWorktree: without(state.tabsByWorktree),
+         tabsByWorktree,
          activeTabByWorktree: without(state.activeTabByWorktree),
          tiles: without(state.tiles),
          commitDrafts: without(state.commitDrafts),
          // Tabs of other worktrees that were shown there go back to their own. VI: Tab của worktree khác từng hiện ở đó trở về bàn của mình.
-         shownOn: stillShown({ tabsByWorktree: without(state.tabsByWorktree), shownOn: state.shownOn }, (id) => id !== worktreeId),
+         shownOn: stillShown({ tabsByWorktree, shownOn: state.shownOn }, (id) => id !== worktreeId),
          activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,
       };
    });

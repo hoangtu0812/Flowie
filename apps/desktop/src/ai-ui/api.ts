@@ -144,6 +144,7 @@ export const api = {
    worktrees: {
       suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),
       baseRef: (repoId: string) => call<{ default: string }>('worktrees:base-ref', repoId),
+      planned: (repoId: string, name: string) => call<{ branch: string; base: string }>('worktrees:planned', repoId, name),
       create: (request: CreateWorktreeRequest) => call<Worktree>('worktrees:create', request),
       prepareAgain: (id: string) => call<void>('worktrees:prepare-again', id),
       prepareStop: (id: string) => call<void>('worktrees:prepare-stop', id),
@@ -397,6 +398,8 @@ export const api = {
       send: (chatId: string, text: string, attachments?: ChatAttachment[], now = false, task?: string) =>
          call<void>('chat:send', chatId, text, attachments ?? [], now, task),
       tasks: (chatIds: string[]) => call<Record<string, ChatTask[]>>('chat:tasks', chatIds),
+      // When chats not opened yet last came to rest (chat-rest.ts). VI: Các chat chưa mở đã nghỉ từ lúc nào (chat-rest.ts).
+      rests: (chatIds: string[]) => call<Record<string, number>>('chat:rests', chatIds),
       moveLook: (chatId: string) => call<MoveLook>('chat:move-look', chatId),
       // `now` stops the turn that runs; else the chat goes when it ends. VI: `now` dừng lượt đang chạy; không thì chat chuyển khi hết lượt.
       move: (chatId: string, move: ChatMove, now = false) => call<MoveDone>('chat:move', chatId, move, now),

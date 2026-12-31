@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { deskLine, newWorktree, openMenu, readJson, tabRows, until } from './wait.mjs';
+import { branchMenu, openBranches, newWorktree, openMenu, readJson, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -257,9 +257,8 @@ test('a deleted worktree takes its saved chats along when Settings says so (DTD-
    const journals = () => readdirSync(join(profile, 'ai-chats')).filter((name) => name.endsWith('.json'));
    await until('the chat is saved', () => journals().length === 1);
    await tabRows(pane, 'terminal').getByRole('button', { name: /^Close/ }).click();
-   const card = deskLine(pane, /Say.hello/);
-   await card.hover();
-   await card.getByRole('button', { name: 'Worktree actions' }).click();
+   await openBranches(pane, 'acme');
+   await branchMenu(pane, /Say.hello/);
    await pane.getByRole('button', { name: 'Delete worktree…' }).click();
    await pane.getByRole('button', { name: 'Delete', exact: true }).click();
    await until('the chat is gone', () => !journals().length, 30_000);

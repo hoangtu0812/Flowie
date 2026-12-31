@@ -7,6 +7,7 @@ import { SessionReader } from './session-reader';
 import { commitMessage } from './commit-message';
 import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineLog, pipelinePlan, pipelinesOf, pipelineSteps, pullRequestOf, pullRowsOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
+import { restsOf } from './chat-rest';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -185,6 +186,7 @@ export function answerPane(
    handle('repos:reveal', (worktreeId) => workspaces.reveal(text(worktreeId)));
 
    handle('worktrees:suggest-name', (repoId) => workspaces.suggestName(text(repoId)));
+   handle('worktrees:planned', (repoId, name) => workspaces.planned(text(repoId), text(name, 200)));
    handle('worktrees:base-ref', (repoId) => workspaces.baseRefs(text(repoId)));
    handle('worktrees:create', (request: CreateWorktreeRequest) =>
       workspaces.create({
@@ -193,6 +195,7 @@ export function answerPane(
          branch: text(request?.branch, 200) || undefined,
          branchMode: request?.branchMode === 'existing' ? 'existing' : 'new',
          baseRef: text(request?.baseRef, 200) || undefined,
+         fresh: request?.fresh === true,
          agent: isChatAgent(request?.agent) ? request.agent : null,
          prompt: text(request?.prompt, 20_000) || undefined,
          parentWorktreeId: text(request?.parentWorktreeId) || undefined,
@@ -701,6 +704,9 @@ export function answerPane(
    handle('chat:send', (chatId, message, attachments, now, task) =>
       chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments, text(chatId, 64)), now === true, text(task, 40) || undefined)
    );
+   // Read here and not by the daemon, so it opens no chat and one still running from an older version need not know it.
+   // VI: Đọc ở đây chứ không qua daemon, nên không mở chat nào và daemon của bản cũ còn chạy cũng không cần biết tới.
+   handle('chat:rests', (chatIds) => restsOf((Array.isArray(chatIds) ? chatIds : []).map((one) => text(one, 64)).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).map((id) => ({ id, file: nodeJoin(chatFolder, `${id}.json`) }))));
    handle('chat:tasks', (chatIds) => chats.tasks(Array.isArray(chatIds) ? chatIds.map((id) => text(id, 64)) : []));
    handle('chat:move-look', (chatId) => chats.moveLook(text(chatId, 64)));
    handle('chat:move', (chatId, move: ChatMove, now) =>

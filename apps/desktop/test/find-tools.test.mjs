@@ -83,7 +83,7 @@ test('search in files lists the lines by file, without ignored files, and opens 
 test('the palette goes to tabs, files and commands, and searches in files when nothing matches', async () => {
    await pane.locator('[data-title-bar]').getByRole('button', { name: /^Command palette/ }).click();
    await palette().waitFor();
-   await pane.getByRole('option', { name: /Checkout.*worktree · current/ }).waitFor();
+   await pane.getByRole('option', { name: /Checkout.*Project · current/ }).waitFor();
    await work.shot('palette');
    await painted(pane);
    await palette().fill('md note');
@@ -158,7 +158,7 @@ test('Create more keeps the dialog open with an empty box', async () => {
    await dialog.getByRole('switch').click();
    await box.fill('Second look');
    await box.press('Control+Enter');
-   await pane.getByText('Second-look', { exact: true }).first().waitFor();
+   await until('the worktree is made', async () => Object.keys(JSON.parse(await readFile(join(work.profile, 'ai-workspace.json'), 'utf8')).worktreeMeta).some((id) => id.endsWith('Second-look')));
    await until('the box is empty', async () => (await box.inputValue()) === '');
    await box.press('Escape');
 });

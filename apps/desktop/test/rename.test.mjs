@@ -83,7 +83,7 @@ test('the palette and the button in the list rename too, by the keyboard alone',
    await until('the name from the palette', async () => (await row(CHAT).innerText()).includes('From the palette'));
 
    const button = row(CHAT).getByRole('button', { name: 'Rename From the palette' });
-   await row(CHAT).getByRole('button', { name: 'From the palette', exact: true }).focus();
+   await row(CHAT).locator('[data-row-open]').focus();
    await pane().keyboard.press('Tab');
    assert.ok(await button.evaluate((one) => one === document.activeElement), 'Tab goes from the name to its button');
    await until('the button in sight', async () => (await button.evaluate((one) => getComputedStyle(one).opacity)) === '1');

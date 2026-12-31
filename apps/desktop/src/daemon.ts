@@ -740,7 +740,7 @@ function serve(home: string, appKey: string, pipe: string) {
       const words = [task.identifier, task.title].filter(Boolean).join(': ').slice(0, 340);
       const place = (
          !known && (given.fresh === true || taken)
-            ? await ask('worktree.create', [{ from, name: words.slice(0, 60) }])
+            ? await ask('worktree.create', [{ from, name: words.slice(0, 60), fresh: true }])
             : await ask('worktree.show', [from])
       ) as { id: string; path: string };
       const chatId = known ? String(given.chatId) : randomUUID();

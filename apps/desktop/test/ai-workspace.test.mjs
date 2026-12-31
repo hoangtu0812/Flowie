@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { deskLine, goToDesk, newWorktree, openMenu, openRight, until } from './wait.mjs';
+import { branchMenu, branchRow, deskLine, goToDesk, newWorktree, openBranches, openMenu, openRight, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = flowieServer();
@@ -96,18 +96,19 @@ after(() => endApp({ profile, running, server, folder: home }));
 test('a project lists its main worktree, and found worktrees stay folded until opened', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await deskLine(pane, 'main').waitFor();
-   await pane.getByText('Hiding 1 discovered worktree').waitFor();
-   assert.equal(await pane.getByText('outside', { exact: true }).count(), 0);
-   await pane.getByText('Hiding 1 discovered worktree').click();
-   await pane.getByText('outside', { exact: true }).first().waitFor();
-   await pane.getByText('Hiding 1 discovered worktree').click();
-   await until(
-      'folded again',
-      async () => (await pane.getByText('outside', { exact: true }).count()) === 0
-   );
+   await openBranches(pane, 'acme-web');
+   await branchRow(pane, 'main').waitFor();
+   const found = pane.getByRole('button', { name: '1 worktree made by other tools' });
+   await found.waitFor();
+   assert.equal(await branchRow(pane, 'outside').count(), 0);
+   await found.click();
+   await branchRow(pane, 'outside').waitFor();
+   await found.click();
+   await until('folded again', async () => (await branchRow(pane, 'outside').count()) === 0);
    await pane.getByRole('button', { name: 'Keep hidden' }).click();
-   await until('the line gone', async () => (await pane.getByText('Hiding 1').count()) === 0);
+   await until('the line gone', async () => (await found.count()) === 0);
+   await pane.keyboard.press('Escape');
+   await pane.locator('[data-branches-of]').waitFor({ state: 'detached' });
 });
 
 test('Create worktree makes a branch and folder and opens a terminal in it', async () => {
@@ -120,7 +121,7 @@ test('Create worktree makes a branch and folder and opens a terminal in it', asy
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
    await until('the folder', () => existsSync(folder));
    assert.equal(git(folder, 'branch', '--show-current'), 'tu-pham/Speed-up-checkout-CI');
-   await pane.locator('[data-desk-section] button[title*="tu-pham/Speed-up-checkout-CI"]').waitFor();
+   await pane.locator('[data-tab-row] [data-branch="tu-pham/Speed-up-checkout-CI"]').waitFor();
    await until('the shell', async () =>
       /[>$#%❯] *$/m.test(await pane.locator('.xterm-rows').first().innerText())
    );
@@ -139,25 +140,33 @@ test('a second terminal gets a tile of its own, and both come back after a resta
    await until('both terminals again', async () => (await pane.locator('[data-tile] .xterm').count()) === 2);
 });
 
-test('Projects and each project fold from their titles and stay folded after a restart', async () => {
-   // The worktree that is open keeps its line above whatever is folded. VI: Worktree đang mở giữ dòng của nó ở trên, dù thu gọn gì.
-   const cards = () => pane.locator('[data-worktree-row]').count();
-   await until('the cards', async () => (await cards()) > 0);
-   await pane.locator('[data-fold="acme"]').click();
-   await until('the project folded', async () => (await cards()) === 0);
-   assert.equal(await pane.locator('[data-fold="acme"]').getAttribute('aria-expanded'), 'false');
-   await pane.locator('[data-fold="projects"]').click();
-   await until('the projects folded', async () => (await pane.locator('[data-fold="acme"]').count()) === 0);
+test('the arrow of a project folds it and stays that way after a restart, its name goes there and folds nothing', async () => {
+   const rows = () => tabRows(pane, 'terminal').count();
+   const fold = () => deskLine(pane, 'acme-web').locator('[data-fold]');
+   const name = () => deskLine(pane, 'acme-web').locator('[data-go-desk]');
+   await until('its terminals', async () => (await rows()) === 2);
+   assert.equal(await fold().getAttribute('aria-label'), 'Fold acme-web');
+   await fold().click();
+   await until('folded', async () => (await rows()) === 0);
+   assert.equal(await fold().getAttribute('aria-expanded'), 'false');
+   assert.equal(await fold().getAttribute('aria-label'), 'Unfold acme-web');
+   await pane.locator('[data-go-desk="desk"]').click();
+   await until('the shared desk', async () => (await name().getAttribute('aria-current')) === null);
+   await name().click();
+   await until('at the project', async () => (await name().getAttribute('aria-current')) === 'true');
+   assert.equal(await fold().getAttribute('aria-expanded'), 'false', 'its name leaves it folded');
    await quit();
 
    await launch();
-   await pane.locator('[data-fold="projects"][aria-expanded="false"]').waitFor();
-   assert.equal(await pane.locator('[data-fold="acme"]').count(), 0);
-   await pane.locator('[data-fold="projects"]').click();
-   await pane.locator('[data-fold="acme"][aria-expanded="false"]').waitFor();
-   assert.equal(await cards(), 0);
-   await pane.locator('[data-fold="acme"]').click();
-   await until('the cards again', async () => (await cards()) > 0);
+   await until('still folded', async () => (await fold().getAttribute('aria-expanded')) === 'false');
+   assert.equal(await rows(), 0);
+   // Both by keyboard, one after the other. VI: Cả hai bằng bàn phím, nút này rồi tới nút kia.
+   await fold().focus();
+   await pane.keyboard.press('Tab');
+   assert.equal(await pane.evaluate(() => document.activeElement.hasAttribute('data-go-desk')), true);
+   await pane.keyboard.press('Shift+Tab');
+   await pane.keyboard.press('Enter');
+   await until('its terminals again', async () => (await rows()) === 2);
 });
 
 test('Source Control lists a change, commits it and shows the commit on the branch', async () => {
@@ -202,9 +211,8 @@ test('deleting a worktree says what would be lost, and the main worktree cannot 
    await holdRead();
    await readHeld();
    await writeFile(join(folder, 'notes.txt'), 'x');
-   const card = deskLine(pane, /Speed.up.checkout.CI/);
-   await card.hover();
-   await card.getByRole('button', { name: 'Worktree actions' }).click();
+   await openBranches(pane, 'acme-web');
+   await branchMenu(pane, /Speed.up.checkout.CI/);
    await pane.getByRole('button', { name: 'Delete worktree…' }).click();
    await pane.getByText('1 uncommitted file(s) will be lost.').waitFor();
    await pane.getByText('running terminal(s) will be stopped.').waitFor();
@@ -226,9 +234,8 @@ test('deleting a worktree says what would be lost, and the main worktree cannot 
    assert.equal(await kept.count(), 1);
    assert.match(git(repository, 'branch', '--list'), /Speed-up-checkout-CI/);
 
-   const main = deskLine(pane, 'main');
-   await main.hover();
-   await main.getByRole('button', { name: 'Worktree actions' }).click();
-   assert.equal(await pane.getByRole('button', { name: 'Delete worktree…' }).isDisabled(), true);
+   await branchMenu(pane, 'main');
+   await pane.getByRole('button', { name: 'Open folder' }).waitFor();
+   assert.equal(await pane.getByRole('button', { name: 'Delete worktree…' }).count(), 0);
    await quit();
 });

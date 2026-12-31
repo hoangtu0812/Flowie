@@ -117,18 +117,22 @@ export async function contentSize(app, pane, width, height) {
    await until(`a page of ${width}x${height}`, () => pane.evaluate(([width, height]) => innerWidth === width && innerHeight === height, [width, height]));
 }
 
-// Opens "Create worktree" with its key. A terminal in front keeps Ctrl N for the shell (DTD-2013) and takes the focus when it
-// starts, so the focus leaves it first, and the key is pressed again until the dialog is there.
-// VI: Mở "Tạo worktree" bằng phím của nó. Terminal ở trước giữ Ctrl N cho shell (DTD-2013) và nhận focus khi vừa mở, nên phải
-// VI: bỏ focus trước, và bấm lại tới khi có hộp thoại.
+// Opens "Create worktree" from the command palette. A terminal that starts takes the focus and keeps Ctrl K for the shell, so the focus
+// leaves it first, and the key is pressed again until the palette is there.
+// VI: Mở "Tạo worktree" từ bảng lệnh. Terminal vừa mở nhận focus và giữ Ctrl K cho shell, nên phải bỏ focus trước, và bấm lại tới khi có
+// VI: bảng lệnh.
 export async function newWorktree(pane) {
-   const dialog = pane.getByRole('dialog');
-   await until('the Create worktree dialog', async () => {
-      if (await dialog.count()) return true;
+   const words = pane.getByRole('combobox', { name: 'Command palette' });
+   await until('the command palette', async () => {
+      if (await words.count()) return true;
       await pane.evaluate(() => document.activeElement?.blur());
-      await pane.keyboard.press('Control+n');
-      return dialog.waitFor({ timeout: 1000 }).then(() => true, () => false);
+      await pane.keyboard.press('ControlOrMeta+k');
+      return words.waitFor({ timeout: 1000 }).then(() => true, () => false);
    });
+   await words.fill('New worktree');
+   await pane.getByRole('option', { name: /^New worktree/ }).first().click();
+   await words.waitFor({ state: 'detached' });
+   await pane.getByRole('dialog').waitFor();
    await painted(pane);
 }
 
@@ -147,18 +151,42 @@ export async function openRight(pane) {
    if (await pin.count()) await pin.click();
 }
 
-// The list on the left (DeskList.tsx): the line of a desk, or of a worktree nothing is open in, by its name, and the rows of the
-// open tabs, by what they show and their name. A row is there whether its tab is in a tile or on the shelf.
-// VI: Danh sách bên trái (DeskList.tsx): dòng của một bàn, hoặc của worktree chưa mở gì, theo tên, và các dòng của tab đang mở, theo
-// VI: nội dung và tên. Tab nằm trong ô hay trong khay đều có dòng.
-export const deskLine = (pane, name) => pane.locator('[data-desk-section] > :first-child, [data-worktree-row]', { hasText: name }).first();
-export const goToDesk = (pane, name) => deskLine(pane, name).getByRole('button').first().click();
+// The list on the left (DeskList.tsx): the line of a desk, which is a project or the shared desk, by its name, and the rows of the open tabs,
+// by what they show and their name or branch. A row is there whether its tab is in a tile or on the shelf.
+// VI: Danh sách bên trái (DeskList.tsx): dòng của một bàn, tức một dự án hoặc Bàn chung, theo tên, và các dòng của tab đang mở, theo nội dung và
+// VI: tên hoặc nhánh. Tab nằm trong ô hay trong khay đều có dòng.
+export const deskLine = (pane, name) => pane.locator('[data-desk-section]').filter({ has: pane.locator('[data-go-desk]', { hasText: name }) }).first();
+// To a project by its name, else to the first tab that works on a branch of that name. A project with nothing open is folded away first.
+// VI: Tới một dự án theo tên, không có thì tới tab đầu tiên làm ở nhánh tên đó. Dự án chưa mở gì đang được gấp lại thì mở ra trước.
+export async function goToDesk(pane, name) {
+   const desk = pane.locator('[data-go-desk]', { hasText: name });
+   const row = pane.locator('[data-tab-row]', { hasText: name });
+   await until(`${name} in the list`, async () => {
+      if ((await desk.count()) || (await row.count())) return true;
+      const idle = pane.locator('[data-idle][aria-expanded="false"]');
+      if (await idle.count()) await idle.click();
+   });
+   await ((await desk.count()) ? desk.first() : row.first().getByRole('button').first()).click();
+}
+// The menu of a project, and in it the branches that have a worktree. VI: Menu của một dự án, và trong đó là các nhánh đang có worktree.
+export async function projectMenu(pane, name) {
+   await goToDesk(pane, name);
+   await deskLine(pane, name).getByRole('button', { name: 'Project actions' }).click();
+}
+export async function openBranches(pane, project) {
+   await projectMenu(pane, project);
+   await pane.getByRole('button', { name: /^Branches of this project/ }).click();
+   await pane.locator('[data-branches-of]').waitFor();
+}
+export const branchRow = (pane, name) => pane.locator('[data-branch-row]', { hasText: name }).first();
+export const branchMenu = (pane, name) => branchRow(pane, name).getByRole('button', { name: /^Actions for/ }).click();
 export const tabRows = (pane, kind, hasText) => pane.locator(`[data-tab-row]${kind ? `[data-kind="${kind}"]` : ''}`, { hasText });
 export const showTab = (pane, kind, hasText) => tabRows(pane, kind, hasText).first().getByRole('button').first().click();
 
 // Opens the menu of what a tile can show, over the tiles. VI: Mở menu những gì một ô hiện được, phủ trên các ô.
 export async function openMenu(pane, words = '') {
-   await pane.getByRole('button', { name: 'Open a block', exact: true }).click();
+   await pane.locator('[data-new-chat]:visible').getByRole('button', { name: /^New chat/ }).first().click();
+   await pane.getByRole('menuitem', { name: 'Open something else…' }).click();
    await pane.locator('[data-launcher]').waitFor();
    if (words) await pane.getByRole('combobox', { name: 'Open another tile…' }).fill(words);
 }
@@ -180,3 +208,13 @@ export async function pressTile(tile, name, at) {
 // What the bell counts: agents waiting on the person and results not seen; '' for none.
 // VI: Con số trên chuông: agent đang chờ và kết quả chưa xem; '' khi không có gì.
 export const bellCount = async (pane) => (await pane.locator('[data-bell-count]').allInnerTexts()).join('').trim();
+
+// Gives the tile with this in it the whole desk: the chats of every branch share the desk of their project, and a Team tile beside one of them
+// is too narrow for its details.
+// VI: Cho ô chứa phần tử này chiếm cả bàn: chat của mọi nhánh dùng chung bàn của dự án, và ô Đội đứng cạnh một chat thì quá hẹp cho phần chi tiết.
+export async function zoomTile(inside) {
+   const pane = inside.page();
+   const tile = pane.locator('[data-tile]:visible').filter({ has: inside });
+   if ((await pane.locator('[data-tile]:visible').count()) > 1) await pressTile(tile, 'Zoom tile');
+   await until('it fills the desk', async () => (await pane.locator('[data-tile]:visible').count()) === 1);
+}

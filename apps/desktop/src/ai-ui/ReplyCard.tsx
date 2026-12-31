@@ -5,12 +5,13 @@
 // VI: bao giờ giành focus, và lùi lại khi người dùng đang gõ.
 import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { DESK, type ChatAnswer, type ChatRecord } from '../ai/types';
+import type { ChatAnswer, ChatRecord } from '../ai/types';
 import { openAgent } from './Activity';
 import { api } from './api';
 import { ApprovalCard } from './chat/Approval';
 import { hotkey } from './keys';
 import { AGENT_NAMES, cornered, inSight, showProblem, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
+import { tabTitle } from './Tile';
 import { AgentLogo, Button, cn, IconButton, Leave } from './ui';
 import { useWorkers } from './workers';
 
@@ -24,9 +25,7 @@ const pendingIn = ({ state, records }: ChatView) => (state.status === 'waiting' 
 
 // Every request a chat waits on; `seen` when its tile or the corner shows it already. VI: Mọi yêu cầu mà một chat đang chờ; `seen` khi ô của nó hoặc góc đã hiện yêu cầu đó.
 export function useRequests() {
-   const say = useSay();
    const chats = useChats();
-   const workers = useWorkers((state) => state.workers);
    const app = useApp();
    const { tabsByWorktree } = app;
    const seen = (tabId: string) => inSight(app, tabId) || cornered(app)?.id === tabId;
@@ -35,7 +34,7 @@ export function useRequests() {
       const approval = chat && pendingIn(chat);
       if (!approval) return [];
       const worktree = worktreeById(tab.worktreeId);
-      return [{ key: approval.id, tabId: tab.id, seen: seen(tab.id), chatId: tab.chatId!, approval, agent: chat.state.agent, who: (workers.some(({ chatId }) => chatId === tab.chatId) && tab.customLabel) || worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
+      return [{ key: approval.id, tabId: tab.id, seen: seen(tab.id), chatId: tab.chatId!, approval, agent: chat.state.agent, who: tabTitle(tab), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
    });
 }
 export type Waiting = ReturnType<typeof useRequests>[number];

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
    addWorktree,
    branchExists,
@@ -14,6 +15,7 @@ import {
    deleteBranchIfMerged,
    git,
    githubOwner,
+   fetchBase,
    fetchedDefault,
    isValidBranchName,
    keptContent,
@@ -79,6 +81,9 @@ export function splitFound(all: Worktree[], hiddenPaths: string[] = []): Worktre
 // VI: Dự án mà lệnh CLI tạo worktree trong đó: của worktree nơi lệnh chạy, rồi của worktree --parent chỉ.
 export const originRepo = (known: Worktree[], { from, parent }: { from?: string; parent?: string }) =>
    (known.find(({ id }) => id === from) ?? known.find(({ id }) => id === parent))?.repoId;
+
+// As a person says it: origin/main is main. VI: Như cách người ta gọi: origin/main là main.
+const shortBase = (base: string) => base.replace(/^origin\//, '');
 
 export class Workspaces {
    private readonly defaults = new Map<string, { at: number; base?: { ref: string; commit: string } }>();
@@ -383,6 +388,12 @@ export class Workspaces {
    // VI: dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);
+      // Before its turn, so a server that does not answer holds up no other worktree of the project, and not longer than `fetchWait`: the
+      // branch then starts at the newest this computer has, and `behind` says so.
+      // VI: Làm trước khi tới lượt, để máy chủ không trả lời không giữ chân worktree khác của dự án, và không chờ quá `fetchWait`: khi đó nhánh bắt
+      // VI: đầu từ bản mới nhất máy này có, và `behind` cho biết điều đó.
+      const wanted = request.fresh && repo.kind === 'git' ? request.baseRef?.trim() || (await this.baseRefs(repo.id)).default : undefined;
+      const newest = !wanted || (await Promise.race([fetchBase(repo.path, wanted), delay(this.fetchWait, false, { ref: false })]));
       const { path, base } = await this.inTurn(repo.id, () => this.add(repo, request));
       const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
       if (!created) throw new Error(`git did not list ${path}`);
@@ -415,7 +426,26 @@ export class Workspaces {
          id,
          repoId: repo.id,
          name: basename(created.path),
+         ...(!newest && { behind: shortBase(wanted!) }),
       };
+   }
+   fetchWait = 15_000;
+
+   // What a new worktree of that name would get: the branch, and the one it starts from. VI: Worktree mới mang tên đó sẽ có gì: nhánh nào, và bắt đầu từ nhánh nào.
+   async planned(repoId: string, name: string) {
+      const repo = this.repo(repoId);
+      const clean = sanitizeWorktreeName(name);
+      const base = (await this.baseRefs(repoId)).default;
+      return { branch: clean && (await this.freeBranch(repo, await this.branchOf(repo, clean))), base: shortBase(base === 'HEAD' ? (await git(repo.path, 'branch', '--show-current')) || base : base) };
+   }
+   private async branchOf(repo: Repo, name: string) {
+      const { branchPrefix, branchPrefixCustom } = this.store.get().settings;
+      return branchFor(name, branchPrefix === 'none' ? '' : branchPrefix === 'custom' ? branchPrefixCustom : await userName(repo.path));
+   }
+   private async freeBranch(repo: Repo, wanted: string) {
+      let branch = wanted;
+      for (let tier = 2; await branchExists(repo.path, branch); tier += 1) branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
+      return branch;
    }
 
    // One at a time for a project: two that choose at the same moment would take the same folder, name or branch, and `tidy` could remove
@@ -445,15 +475,7 @@ export class Workspaces {
       const name = sanitizeWorktreeName(request.name ?? '') || (await this.suggestName(repo.id));
       const existing = request.branchMode === 'existing';
       let branch = request.branch ? sanitizeBranchName(request.branch) : '';
-      if (!branch) {
-         const prefix =
-            settings.branchPrefix === 'none'
-               ? ''
-               : settings.branchPrefix === 'custom'
-                 ? settings.branchPrefixCustom
-                 : await userName(repo.path);
-         branch = branchFor(name, prefix);
-      }
+      if (!branch) branch = await this.branchOf(repo, name);
       if (!(await isValidBranchName(branch, repo.path))) {
          throw new Problem(
             `Tên nhánh không hợp lệ: ${branch}`,
@@ -463,11 +485,7 @@ export class Workspaces {
       if (existing && !(await branchExists(repo.path, branch))) {
          throw new Problem(`Chưa có nhánh ${branch}.`, `There is no branch ${branch}.`);
       }
-      if (!existing) {
-         for (let tier = 2; await branchExists(repo.path, branch); tier += 1) {
-            branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
-         }
-      }
+      if (!existing) branch = await this.freeBranch(repo, branch);
       // Checked before git runs: a link, a folder gone since it was chosen, or a place inside any checkout makes nothing
       // anywhere. Every worktree git lists for the repository counts, locked and prunable ones too, and the main checkout.
       // VI: Kiểm tra trước khi git chạy: link, thư mục đã mất sau khi được chọn, hay chỗ nằm trong một checkout bất kỳ đều
