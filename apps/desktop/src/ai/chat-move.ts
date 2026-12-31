@@ -96,7 +96,7 @@ export class ChatMoves {
       clearTimeout(this.unfinished.get(chatId)?.timer);
       const timer = setTimeout(() => void this.retry(chatId).catch(() => {}), AGAIN);
       timer.unref();
-      this.unfinished.set(chatId, { journal, timer, said: `${vi} Chưa mất gì. Flowie đang thử lại, và chat chưa gửi tin cho tới khi xong.\n${en} Nothing is lost. Flowie keeps trying, and the chat sends no message until it is done.` });
+      this.unfinished.set(chatId, { journal, timer, said: `${vi} Chưa mất gì. Flowie đang thử lại; tới khi xong chat chưa gửi tin nào, và tin đang chờ sẽ không tự gửi.\n${en} Nothing is lost. Flowie keeps trying; the chat sends nothing until it is done, and messages that wait are not sent by themselves.` });
       if (this.host.chats.stateOf(chatId)) this.host.chats.hold(chatId, this.heldBy(chatId)!);
    }
 
@@ -184,12 +184,12 @@ export class ChatMoves {
       const { chats, holds } = this.host;
       const no = holds(chatId);
       if (no) throw no;
+      const { stuck } = this.stateOf(chatId);
+      if (stuck?.held) throw new Problem(...(stuck.said?.split('\n') ?? ['Lần chuyển trước còn đang được trả lại.', 'The last move is still being put back.']) as [string, string]);
       if (this.stateOf(chatId).worktreeId === next.to) {
          chats.planMove(chatId);
          return {};
       }
-      const { stuck } = this.stateOf(chatId);
-      if (stuck?.held) throw new Problem(...(stuck.said?.split('\n') ?? ['Lần chuyển trước còn đang được trả lại.', 'The last move is still being put back.']) as [string, string]);
       await this.host.placeFor(next.to);
       const root = this.home(chatId);
       next = { ...next, seen: next.seen ?? (root ? (await uncommitted(root)).map(({ path }) => path) : []) };
@@ -322,7 +322,7 @@ export class ChatMoves {
             chatId,
             stuck.length
                ? `Lần chuyển chat này chưa xong nên đã được trả lại. Các file sau đã bị sửa tiếp nên được giữ nguyên ở cả hai worktree: ${names}\nThis chat's move did not finish, so it was put back. These files were changed since, so they were left as they are in both worktrees: ${names}`
-               : 'Lần chuyển chat này chưa xong, nên chat và mọi file đã về chỗ cũ.\nThis chat’s move did not finish, so the chat and every file are back where they were.'
+               : 'Lần chuyển chat này chưa xong, nên chat và mọi file đã về chỗ cũ. Tin đang chờ sẽ không tự gửi.\nThis chat’s move did not finish, so the chat and every file are back where they were. Messages that wait are not sent by themselves.'
          );
       }
       if (closed) chats.close(chatId);

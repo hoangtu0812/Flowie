@@ -868,11 +868,13 @@ export class Chats {
 
    free = (chatId: string) => takes(this.chat(chatId));
 
-   // Sets or drops the move that waits for the turn to end, and what stopped the last one. VI: Đặt hoặc bỏ lần chuyển chờ hết lượt, và điều đã cản lần trước.
+   // Sets or drops the move that waits for the turn to end, and what stopped the last one. A chat whose files are not back yet stays held
+   // whoever calls this. VI: Đặt hoặc bỏ lần chuyển chờ hết lượt, và điều đã cản lần trước. Chat chưa được trả lại đủ file thì vẫn bị giữ, ai gọi
+   // VI: hàm này cũng vậy.
    planMove(chatId: string, next?: ChatState['next'], stuck?: ChatState['stuck']) {
       const chat = this.chat(chatId);
       chat.state.next = next;
-      chat.state.stuck = stuck;
+      chat.state.stuck = stuck ?? this.heldBy?.(chatId);
       this.flush(chat);
       this.publish(chat);
    }

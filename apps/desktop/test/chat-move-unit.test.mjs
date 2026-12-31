@@ -195,16 +195,25 @@ test('a move that cannot be put back yet is said in the chat, which sends nothin
       assert.match(state().stuck.said, /^[^\n]*đang thử lại[^\n]*\n[^\n]*index\.lock[^\n]*keeps trying[^\n]*$/);
       assert.deepEqual([state().queued.length, said(chats, id)], [1, []]);
       assert.equal(chats.recordsOf(id).filter(({ kind, text }) => kind === 'notice' && text === state().stuck.said).length, 1);
-      await assert.rejects(moves.move(id, { to: side, keep: 'leave', files: [] }), /keeps trying/);
+      // Nothing lets a message through before the files are back. VI: Không cách nào để tin lọt qua trước khi file về lại.
+      for (const to of [side, main]) await assert.rejects(moves.move(id, { to, keep: 'leave', files: [] }), /keeps trying/);
+      moves.cancel(id);
+      await chats.message(id, 'second');
+      await chats.unqueue(id, state().queued[0].id, true);
+      assert.ok(state().stuck.held);
+      assert.deepEqual([state().status, state().queued.map(({ text }) => text), said(chats, id)], ['idle', ['where are you', 'second'], []]);
       if (!itself) await assert.rejects(moves.retry(id), /index\.lock/);
       rmSync(lock);
       if (itself) await until('it was tried again', async () => !state().stuck);
       else await moves.retry(id);
       assert.deepEqual([state().stuck, state().worktreeId, both(), moves.movingIn(main)], [undefined, main, ['changed\n|new\n', 'first\n|'], false]);
       assert.equal(git('status', '--porcelain'), ' M a.txt\n?? new.txt\n');
-      // What was typed meanwhile is still there to send. VI: Tin gõ trong lúc đó vẫn còn để gửi.
+      // What was typed meanwhile is still there to send, and does not go by itself: the chat is not where the person meant it to be.
+      // VI: Tin gõ trong lúc đó vẫn còn để gửi, và không tự đi: chat không ở nơi người dùng định.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.deepEqual([state().queued.length, said(chats, id)], [2, []]);
       await chats.unqueue(id, state().queued[0].id, true);
-      await until('the answer', async () => said(chats, id).length === 1);
+      await until('both answers', async () => said(chats, id).length === 2);
    }
 });
 
