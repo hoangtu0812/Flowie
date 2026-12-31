@@ -226,6 +226,15 @@ test('a paused job goes on, or is given up after a question', async () => {
    await side().getByRole('button', { name: 'Close' }).click();
 });
 
+test('a job that stopped by an error is run again from its thread', async () => {
+   const [job] = ROOMS.working.jobs;
+   await put({ ...ROOMS.working, jobs: [{ ...job, state: 'broken', now: undefined, steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'fail' })) }] });
+   await button('Look at KV-140').click();
+   await button('Run again', side()).click();
+   assert.deepEqual(await told('pm.resume', 2), [work.worktreeId, 'job-140']);
+   await side().getByRole('button', { name: 'Close' }).click();
+});
+
 test('questions are answered by their buttons, and a PM out of usage changes agent', async () => {
    await put(ROOMS.trouble);
    await button('Answer KV-147').click();
