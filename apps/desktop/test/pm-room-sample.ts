@@ -49,7 +49,7 @@ export const ROOMS = {
    first: room({ pm: { agent: 'claude', state: 'new' } }),
    working: room({ jobs: working }),
    // The person has not chosen yet how commands run. VI: Người dùng chưa chọn cách chạy lệnh.
-   choose: room({ commands: undefined, plans: [plan('152', 'Lọc đơn theo ngày')] }),
+   choose: room({ commands: undefined, plans: [plan('152', 'Lọc đơn theo ngày')].map((one) => ({ ...one, steps: one.steps.map((step) => (step.kind === 'code' ? { ...step, alone: 'auto' as const } : step)) })) }),
    plan: room({ plans: [plan('152', 'Lọc đơn theo ngày')], jobs: working.slice(0, 1) }),
    twoPlans: room({ plans: [plan('152', 'Lọc đơn theo ngày'), plan('147', 'Trang đơn hàng mở chậm', { goal: 'Tải đơn theo trang, 50 đơn mỗi lần.' })] }),
    approve: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'ask', steps: steps('done', 'done', 'ask'), asks: [deploy], branch: 'kv-131-cancel' }), working[0]!] }),
