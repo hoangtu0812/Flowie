@@ -490,7 +490,7 @@ function RemoveWorktree() {
                {say({ vi: 'Đang kiểm tra…', en: 'Checking…' })}
             </p>
          )}
-         {more && (
+         {more && !busy && (
             <p role="alert" className="m-0 font-medium text-destructive">
                {say({ vi: 'Chưa xoá: vừa có thêm thứ sẽ mất. Hãy xem lại.', en: 'Not deleted: there is more to lose than a moment ago. Look again.' })}
             </p>
@@ -501,6 +501,11 @@ function RemoveWorktree() {
             </p>
          ))}
          <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
+            {busy && (
+               <span role="status" className="mr-auto self-center text-sm text-muted-foreground">
+                  {say({ vi: 'Đang xoá worktree…', en: 'Deleting the worktree…' })}
+               </span>
+            )}
             <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
             {!!check?.children.length && (
                <Button
@@ -516,7 +521,9 @@ function RemoveWorktree() {
                onClick={() => void remove(!!check?.children.length)}
                className="bg-destructive! text-background hover:bg-destructive/90!"
             >
-               {check?.children.length
+               {busy
+                  ? say({ vi: 'Đang xoá…', en: 'Deleting…' })
+                  : check?.children.length
                   ? say({
                        vi: `Xoá worktree này và ${check.children.length} worktree con`,
                        en: `Delete this and ${check.children.length} child worktree(s)`,

@@ -45,6 +45,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: while a worktree is being deleted, the dialog says so instead of only dimming its button, so a slow delete no longer looks like the app has stopped. (DTD-2416, #793)
+  VI: Flowie Desktop: trong lúc xoá worktree, hộp thoại báo đang xoá thay vì chỉ làm mờ nút, nên khi xoá lâu không còn trông như app bị treo.
 - Flowie Desktop: when the folder of a worktree was deleted outside the app, a chat or a terminal there says so instead of starting an agent in a folder that is gone. The chat, and what the terminal last showed, can still be read. (DTD-2400)
   VI: Flowie Desktop: khi thư mục của một worktree đã bị xoá ngoài app, chat và terminal ở đó báo rõ thay vì mở agent ở thư mục không còn. Chat và những gì terminal hiện lần cuối vẫn đọc được. (DTD-2400)
 - Flowie Desktop: a worker opened the moment it appears comes beside the chat that gave it work, and what was in the tile in front keeps its place. (DTD-2400)
