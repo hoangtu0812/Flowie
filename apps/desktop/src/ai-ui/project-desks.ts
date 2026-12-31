@@ -10,7 +10,7 @@ import { isEmpty, leaves, without, type Tiles } from './tiles';
 // followed, so a damaged file never leaves a repository without a desk or in a circle.
 // VI: Bàn của từng repository. `project` nêu repository đại diện cho nhóm; repository không còn, hoặc chính nó lại theo repository khác, thì
 // VI: không được theo, nên file hỏng không bao giờ làm một repository mất bàn hay chạy vòng.
-export function desksOfRepos(repos: (Pick<Repo, 'id' | 'path'> & { project?: string })[]): Record<string, string> {
+export function desksOfRepos(repos: Pick<Repo, 'id' | 'path' | 'project'>[]): Record<string, string> {
    const known = new Map(repos.map((repo) => [repo.id, repo]));
    return Object.fromEntries(
       repos.map((repo) => {

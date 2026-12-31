@@ -126,7 +126,7 @@ function follow(state: State, before: State) {
 export function listenToTiles() {
    useApp.subscribe(follow);
    useApp.subscribe((state, before) => {
-      if (state.tiles !== before.tiles || state.shownOn !== before.shownOn || state.columns !== before.columns || state.corner !== before.corner || state.layout !== before.layout) saveLayout(useApp.getState());
+      if (state.tiles !== before.tiles || state.shownOn !== before.shownOn || state.columns !== before.columns || state.corner !== before.corner || state.layout !== before.layout || state.tabsByWorktree !== before.tabsByWorktree || state.loaded !== before.loaded) saveLayout(useApp.getState());
       stopTogether(state, before);
       // Its own tile came into sight, as when its tab was chosen: it is not in the corner any more. VI: Ô của chính nó vừa hiện, như khi tab của nó được chọn: nó không còn ở góc nữa.
       if (state.loaded && state.corner && !cornered(state) && deskWith(state.corner.id)) useApp.setState({ corner: undefined });

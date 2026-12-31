@@ -39,6 +39,7 @@ import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
 import { linuxOf } from '../ai/wsl';
 import { deskFor, deskOf, landing, shownAt, stillShown, tabsByDesk } from './desk-of';
+import { desksOfRepos, forOlder, toProjectDesks } from './project-desks';
 import { across, GAPS, isEmpty, leaves, readTree, TILE, type Layout, type LayoutNode, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -219,14 +220,17 @@ export function toggleFolded(id: string) {
 
 // Its name is older than the tiles being the only layout; what people saved is under it. VI: Tên này có từ trước khi các ô là bố cục duy nhất; những gì người dùng đã lưu nằm ở đó.
 const LAYOUT_KEY = 'flowie.developer';
+// What was saved before each project had one desk, written once and read by nobody but a person who needs it back.
+// VI: Những gì đã lưu trước khi mỗi dự án có một bàn, ghi một lần và chỉ để người cần lấy lại đọc.
+const BEFORE_KEY = 'flowie.developer.before-projects';
 const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: { pinned: false, open: false } };
 // `developer: false` was written by a version with another layout, which the person was using: tiles saved with it are from
 // before that, so their tabs are laid out anew (old-session.ts).
 // VI: `developer: false` do một bản còn bố cục khác ghi, và người dùng đang dùng bố cục đó: ô lưu kèm là từ trước nữa, nên tab của
 // VI: họ được xếp lại (old-session.ts).
-function readLayout(): Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout'> {
+function readLayout(): Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout'> & { marked: boolean } {
    try {
-      const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean };
+      const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean; away?: Record<string, string> };
       const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).flatMap(([id, one]): [string, Tiles][] => {
          const root = readTree(one?.root);
          return root ? [[id, { ...one, root, active: leaves(root).includes(one.active) ? one.active : leaves(root)[0]! }]] : [];
@@ -236,20 +240,43 @@ function readLayout(): Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 
          return { pinned: pinned === true, open: open === true };
       };
       const { id, top, left } = saved.corner ?? {};
-      const shownOn = Object.fromEntries(Object.entries(saved.shownOn ?? {}).filter(([, desk]) => typeof desk === 'string'));
-      return { tiles: Object.fromEntries(tiles), shownOn, columns: { left: column('left'), right: column('right') }, layout: saved.layout && Object.hasOwn(GAPS, saved.layout) ? saved.layout : 'loose', ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
+      const shownOn = Object.fromEntries(Object.entries(saved.away ?? saved.shownOn ?? {}).filter(([, desk]) => typeof desk === 'string'));
+      return { marked: !!saved.away, tiles: Object.fromEntries(tiles), shownOn, columns: { left: column('left'), right: column('right') }, layout: saved.layout && Object.hasOwn(GAPS, saved.layout) ? saved.layout : 'loose', ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
    } catch {
-      return { tiles: {}, shownOn: {}, columns: COLUMNS, layout: 'loose' };
+      return { marked: false, tiles: {}, shownOn: {}, columns: COLUMNS, layout: 'loose' };
    }
 }
-export function saveLayout({ tiles, shownOn, columns, corner, layout }: Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout'>) {
+// `shownOn` is written so that a version with a desk for each worktree shows the same desks, and `away` as this version keeps it. The older
+// one drops `away` when it saves, which tells that it was here. Until the session is read neither can be made, so both stay as they were.
+// VI: `shownOn` được ghi sao cho bản còn mỗi worktree một bàn vẫn hiện đúng các bàn đó, còn `away` là dạng bản này giữ. Bản cũ bỏ `away` khi
+// VI: lưu, nhờ vậy biết nó đã chạy. Chưa đọc xong phiên thì chưa tạo được cả hai, nên cả hai giữ nguyên như cũ.
+export function saveLayout(state: Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout' | 'loaded' | 'tabsByWorktree' | 'deskOfRepo'>) {
+   const { tiles, shownOn, columns, corner, layout } = state;
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, shownOn, columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } }));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, shownOn: state.loaded ? forOlder(state) : shownOn, ...(marked && { away: shownOn }), columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
 }
-const keptLayout = readLayout();
+// `marked`: whether `shownOn` holds only what this version puts there (project-desks.ts). VI: `marked`: `shownOn` có phải chỉ gồm những gì bản này đặt vào không (project-desks.ts).
+let { marked, ...keptLayout } = readLayout();
+
+// The state with one desk for each project. What was there before is kept once, before anything of it changes.
+// VI: Trạng thái với mỗi dự án một bàn. Những gì có trước đó được giữ lại một lần, trước khi bất cứ phần nào đổi.
+type Desks = Pick<State, 'tabsByWorktree' | 'shownOn' | 'tiles' | 'activeTabByWorktree' | 'activeWorktreeId' | 'deskOfRepo'>;
+function joinDesks({ tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo }: Desks): Desks {
+   const before = localStorage.getItem(BEFORE_KEY);
+   const { changed, ...joined } = toProjectDesks({ tabsByWorktree, shownOn, tiles, activeTabByWorktree, activeWorktreeId, deskOfRepo }, { again: before !== null, marked });
+   if (changed && before === null) {
+      try {
+         localStorage.setItem(BEFORE_KEY, JSON.stringify({ at: Date.now(), tiles, shownOn, activeTabByWorktree, activeWorktreeId }));
+      } catch {
+         // No room for a copy is no reason to stay without a desk. VI: Không đủ chỗ cho bản sao thì cũng không vì thế mà không có bàn.
+      }
+   }
+   marked ||= Object.keys(deskOfRepo).length > 0;
+   return joined;
+}
 
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
@@ -464,7 +491,9 @@ export async function refresh() {
    try {
       const listings = await api.repos.list();
       const branches = new Map(get().listings.flatMap(({ worktrees }) => worktrees.map(({ id, branch }) => [id, branch])));
-      set({ listings });
+      const deskOfRepo = desksOfRepos(listings.map(({ repo }) => repo));
+      // The same object while nothing changed, so nobody draws again. VI: Vẫn là object cũ khi không có gì đổi, để không nơi nào phải vẽ lại.
+      set((state) => (JSON.stringify(deskOfRepo) === JSON.stringify(state.deskOfRepo) ? { listings } : { listings, ...(state.loaded ? joinDesks({ ...state, deskOfRepo }) : { deskOfRepo }) }));
       // On another branch the pull request and the merged mark are another's. VI: Sang nhánh khác thì pull request và dấu đã merge là của nhánh khác.
       const moved = listings.flatMap(({ worktrees }) => worktrees).filter(({ id, branch }) => branches.has(id) && branches.get(id) !== branch);
       for (const { id } of moved) {
@@ -472,7 +501,7 @@ export async function refresh() {
          void loadPullRequest(id).catch(() => {});
       }
       if (moved.length) void checkMerged();
-      const known = new Set(listings.flatMap(({ worktrees }) => worktrees.map(({ id }) => id)));
+      const known = new Set([...listings.flatMap(({ worktrees }) => worktrees.map(({ id }) => id)), ...Object.values(deskOfRepo)]);
       const { activeWorktreeId } = get();
       if (activeWorktreeId && !known.has(activeWorktreeId)) set({ activeWorktreeId: null });
    } catch (cause) {
@@ -497,7 +526,9 @@ export async function load() {
    if (session) {
       const kept = get().tiles;
       const read = readSession(session, kept);
-      set({ ...read, shownOn: stillShown({ ...read, shownOn: get().shownOn }, (id) => id === DESK || !!worktreeById(id) || !!read.tabsByWorktree[id]?.length) });
+      const { shownOn, deskOfRepo } = get();
+      const isDesk = (id: string) => id === DESK || !!worktreeById(id) || !!read.tabsByWorktree[id]?.length || Object.values(deskOfRepo).includes(id);
+      set({ ...read, ...joinDesks({ ...read, shownOn: stillShown({ ...read, shownOn }, isDesk), deskOfRepo }) });
       // Someone who had no tiles until now is told once where the tabs went: the session is saved without its groups from here on.
       // VI: Người trước giờ chưa có ô nào thì được báo một lần các tab đã đi đâu: từ đây phiên được lưu không còn nhóm.
       if (!Object.keys(kept).length && Object.keys(read.tiles).length) {
