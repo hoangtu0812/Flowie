@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, daemonInfo, until } from './wait.mjs';
 
-let work, bin, log, wish;
+let work, bin, log, wish, hold;
 const call = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
 const lines = (kind) => call('pm.log', work.worktreeId, 0).then((all) => all.filter((line) => line.kind === kind));
 const ran = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter((line) => line.startsWith('ran ')).map((line) => JSON.parse(line.slice(4)));
@@ -26,9 +26,9 @@ const write = async (words, does = [], shown) => {
 
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-flow-pm-'));
-   [log, wish] = ['claude.log', 'wish'].map((name) => join(bin, name));
+   [log, wish, hold] = ['claude.log', 'wish', 'hold'].map((name) => join(bin, name));
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_CLAUDE_LOG: log, FLOWIE_FLOW_TICK_MS: '1000' },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_FLOW_HOLD: hold, FAKE_CLAUDE_LOG: log, FLOWIE_FLOW_TICK_MS: '1000' },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -84,4 +84,43 @@ test('the chat of the PM only reads, and one that was closed is made again from 
    assert.equal(await write('còn nhớ không?'), 'PM: You are the PM; the conversation so far; state given.');
    assert.notEqual((await call('pm.open', work.worktreeId)).chatId, chatId);
    assert.deepEqual((await lines('say')).map(({ text }) => text), ['KV-1 tới đâu rồi?', 'làm đi', 'làm giúp mình phần ghi chú', 'làm đi', 'còn nhớ không?']);
+});
+
+test('a job that waits in the queue begins after Flowie and its daemon were closed, before anyone opens the room', async () => {
+   const room = async () => (await call('pm.rooms')).find(({ pm }) => pm.chatId);
+   const jobOf = async (title) => (await room()).jobs.find(({ task }) => task.title === title);
+   const plans = (title) => `flowie plan propose --task "${title}" --goal "${title}" --flow "Đường ngắn" --brief "c1: Write" --brief "rc: Read" --brief "dep: Open the pull request"`;
+   const agreed = async (title, does = []) => {
+      await write(`làm ${title}`, [plans(title), ...does]);
+      const [{ id, rev, hash }] = (await room()).plans;
+      await write('làm đi', [], { id, rev, hash });
+      return until(`the job ${title}`, () => jobOf(title));
+   };
+   // Were its deploy still to wait for a yes, the first job would wait for it and keep its place. VI: Nếu deploy của nó còn đợi đồng ý thì việc đầu phải đợi theo và giữ chỗ.
+   await call('flow.stop', (await jobOf('Write the notes')).id);
+   await writeFile(hold, '');
+   await call('flow.most', work.worktreeId, 1);
+   const first = await agreed('Task A');
+   await until('the first job runs', async () => (await jobOf('Task A')).state === 'run', 60_000);
+   assert.equal((await agreed('Task B', [`flowie job show ${first.id}`])).state, 'queue');
+   const shown = (await ran()).findLast(({ command }) => command.startsWith('flowie job show'));
+   assert.ok(!shown.failed, shown.content);
+   // As in flow.test.mjs: the system key has to be on the disk before the daemon is ended. VI: Như trong flow.test.mjs: khoá hệ thống phải nằm trên đĩa trước khi tắt daemon.
+   if (process.platform === 'win32') await until('the system key is on the disk', async () => /os_crypt/.test(await readFile(join(work.profile, 'daemon', 'Local State'), 'utf8').catch(() => '')), 60_000);
+   await work.reopen(async () => {
+      const { pid } = await daemonInfo(work.profile);
+      process.kill(pid);
+      await until('the daemon is gone', () => {
+         try {
+            return !process.kill(pid, 0);
+         } catch {
+            return true;
+         }
+      });
+   });
+   assert.equal((await until('the queue is read', () => jobOf('Task B').catch(() => undefined))).state, 'queue');
+   await rm(hold);
+   // The second begins once the first has done all it can without the person. VI: Việc thứ hai bắt đầu khi việc đầu đã làm hết phần không cần người dùng.
+   for (const title of ['Task A', 'Task B']) await until(`${title} is reviewed`, async () => (await jobOf(title)).steps.find(({ id }) => id === 'rc').state === 'done', 90_000);
+   assert.equal((await call('flow.runs')).length, 3, 'none was begun twice');
 });

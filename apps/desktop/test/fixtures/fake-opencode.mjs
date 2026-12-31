@@ -40,7 +40,8 @@ if (args[0] !== 'acp') {
    process.exit(0);
 }
 const forgetful = args.includes('--forgetful');
-const permission = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? '{}').permission ?? {};
+const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? '{}');
+const permission = config.agent?.[config.default_agent]?.permission ?? config.permission ?? {};
 log({ argv: args, permission });
 const write = (message) =>
    process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
@@ -71,6 +72,7 @@ function configOptions(session) {
       select('mode', 'mode', [
          ['build', 'build'],
          ['plan', 'plan'],
+         ...Object.keys(config.agent ?? {}).map((name) => [name, name]),
       ]),
    ];
 }

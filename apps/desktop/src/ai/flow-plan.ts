@@ -86,10 +86,10 @@ export type Commands = 'ask' | 'alone';
 // VI: Mức quyền hẹp nhất mà agent chạy test không dừng lại hỏi: Claude Code tự xét từng lệnh, Codex chạy lệnh trong sandbox của nó. Các agent
 // VI: khác không có mức nào dưới toàn quyền, và app không bao giờ tự lấy mức đó thay người dùng, nên chúng vẫn hỏi.
 const ALONE: Partial<Record<AgentId, StepAccess>> = { claude: 'auto', codex: 'edit' };
-// And the widest with which one that would not ask by itself does: Codex runs commands in its sandbox as soon as it may change files, so it
-// asks before each only when it asks before a change of a file too.
-// VI: Còn đây là mức rộng nhất mà agent vốn không tự hỏi vẫn chịu hỏi: Codex chạy lệnh trong sandbox ngay khi được sửa file, nên nó chỉ hỏi
-// VI: từng lệnh khi cũng hỏi trước mỗi lần sửa file.
+// And the widest with which one that would not ask by itself does. Codex runs commands in its sandbox as soon as it may change files. With
+// 'ask' that sandbox only reads (chat-codex.ts): it asks when it needs to write a file or reach the network, and what only reads runs by itself.
+// VI: Còn đây là mức rộng nhất mà agent vốn không tự hỏi vẫn chịu hỏi. Codex chạy lệnh trong sandbox ngay khi được sửa file. Với 'ask' thì
+// VI: sandbox đó chỉ đọc (chat-codex.ts): nó hỏi khi cần ghi file hoặc ra mạng, còn lệnh chỉ đọc thì tự chạy.
 const ASKING: Partial<Record<AgentId, StepAccess>> = { codex: 'ask' };
 const RUNS_CODE: StepKind[] = ['code', 'test'];
 // Whether a plan has to wait for that choice: the card, the yes and the start all ask this, so they answer alike.

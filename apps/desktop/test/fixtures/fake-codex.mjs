@@ -145,6 +145,14 @@ async function turn(thread, turnId, params) {
       return end();
    }
 
+   // Calls the one tool of a session that may only read, and says what came back. VI: Gọi công cụ duy nhất của phiên chỉ được đọc, và nói lại kết quả.
+   const read = /^only read (.+)$/.exec(last);
+   if (read) {
+      const { contentItems, success } = await ask('item/tool/call', { ...base, callId: 'read-1', namespace: null, tool: 'read_only_command', arguments: { command: read[1].split(' ') } });
+      await say(`${success} ${contentItems[0].text}`);
+      return end();
+   }
+
    if (/\brun\b/.test(last)) {
       const item = {
          type: 'commandExecution',
@@ -303,7 +311,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
             resumed: method === 'thread/resume',
          };
          threads.set(thread.id, thread);
-         return reply({ thread: { id: thread.id }, model: params.model ?? process.env.FAKE_CODEX_PROJECT_MODEL ?? process.env.FAKE_CODEX_MODEL ?? 'gpt-fake', cwd });
+         // As Codex from 0.179: it says that the session is isolated. An older one says nothing. VI: Như Codex từ 0.179: nó nói phiên có cô lập. Bản cũ hơn không nói gì.
+         return reply({ ...(params.isolatedDynamicTools && !process.env.FAKE_CODEX_OLD && { isolatedDynamicTools: true }), thread: { id: thread.id }, model: params.model ?? process.env.FAKE_CODEX_PROJECT_MODEL ?? process.env.FAKE_CODEX_MODEL ?? 'gpt-fake', cwd });
       }
       case 'turn/start': {
          const thread = threads.get(params.threadId);

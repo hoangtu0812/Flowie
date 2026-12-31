@@ -11,12 +11,12 @@ import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
 let folder;
-let chatFeed;
+let chatFeed, upsert;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-chat-feed-unit-'));
    const file = join(folder, 'chat-feed.mjs');
    await build({ entryPoints: ['src/ai-ui/chat-feed.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
-   ({ chatFeed } = await import(pathToFileURL(file).href));
+   ({ chatFeed, upsert } = await import(pathToFileURL(file).href));
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
@@ -150,4 +150,32 @@ test('an event that arrives after the snapshot that already has it is stale', ()
    assert.equal(feed.stale('c', undefined), false);
    feed.close('c');
    assert.equal(feed.stale('c', at(8)), false);
+});
+
+test('a chat that goes on and on keeps its newest records only, as the daemon does, and drops them some hundreds at a time (DTD-2390)', () => {
+   let list = [];
+   const lengths = new Set();
+   for (let n = 1; n <= 10_000; n++) {
+      list = upsert(list, text(`t${n}`, 'words'));
+      if (n > 3300) lengths.add(list.length);
+      assert.equal(list.at(-1).id, `t${n}`);
+   }
+   assert.equal(Math.max(...lengths), 3300);
+   assert.equal(Math.min(...lengths), 3000);
+   const first = list[0].id;
+   list = upsert(list, text('t10000', 'other words'));
+   assert.equal(list[0].id, first);
+   assert.equal(list.at(-1).text, 'other words');
+});
+
+test('a turn that is cut keeps the words that began it, and an ended one does not come back (DTD-2390)', () => {
+   const user = (id, more) => ({ id, kind: 'user', text: id, ...more });
+   const grow = (list) => {
+      for (let n = 0; n < 4000; n++) list = upsert(list, text(`s${n}`, 'words'));
+      return list;
+   };
+   const open = grow([user('u1'), { id: 'e1', kind: 'turn' }, user('u2'), user('j1', { joined: true })]);
+   assert.deepEqual(open.filter(({ kind }) => kind !== 'text').map(({ id }) => id), ['u2']);
+   assert.equal(open[0].id, 'u2');
+   assert.equal(grow([user('u1'), { id: 'e1', kind: 'turn' }]).some(({ kind }) => kind !== 'text'), false);
 });
