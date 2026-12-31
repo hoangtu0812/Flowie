@@ -34,6 +34,8 @@ import { Checks, Explorer, HoldColumn, SourceControl } from './RightPanels';
 import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
+import { NewPeopleChat } from './PeopleList';
+import { toggleFind } from './people';
 import { PeoplePage } from './PeoplePage';
 import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
@@ -130,7 +132,7 @@ function useRoomFor(column: 'sidebarOpen' | 'rightOpen', slim: boolean, tight: b
 
 const SHORTCUTS: Record<Shortcut, () => void> = {
    palette: () => useApp.setState((state) => ({ palette: !state.palette })),
-   find: findInTab,
+   find: () => (useApp.getState().view === 'people' ? toggleFind() : findInTab()),
    search: () => searchInFiles(),
    reopen: reopenTab,
    waiting: openNextWaiting,
@@ -261,7 +263,7 @@ export function App() {
                   {view === 'activity' && <ActivityPage />}
                   {view === 'mobile' && <MobilePage />}
                   {view === 'automations' && <AutomationsPage />}
-                  <PeoplePage />
+                  {view === 'people' && <PeoplePage beside={listBeside} />}
                </div>
             </main>
             <ReplyCard under={!showWork} docked={docked} />
@@ -284,6 +286,7 @@ export function App() {
          <CleanUpMerged />
          <Upgraded />
          <MobileDialog />
+         <NewPeopleChat />
          <ChatFeeds />
          <MoveDialog />
          <MovedNotice />

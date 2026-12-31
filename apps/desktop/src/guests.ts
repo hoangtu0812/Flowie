@@ -1,9 +1,9 @@
-// Pages shown inside the pane that are not the app's own (DTD-2015, DTD-2016): a PDF in Chromium's viewer, the web page of
-// a browser tab, and Flowie web's chat (DTD-2335). Each is a guest
+// Pages shown inside the pane that are not the app's own (DTD-2015, DTD-2016): a PDF in Chromium's viewer and the web page of
+// a browser tab. Each is a guest
 // page with a session of its own, no preload and no Node, so it reaches neither the app nor its files; the pane only makes an
 // empty one, and the main process decides what it opens.
-// VI: Các trang hiện trong pane mà không phải của app (DTD-2015, DTD-2016): PDF trong trình xem của Chromium, trang web
-// VI: của tab trình duyệt, và chat của Flowie web (DTD-2335). Mỗi trang là
+// VI: Các trang hiện trong pane mà không phải của app (DTD-2015, DTD-2016): PDF trong trình xem của Chromium và trang web
+// VI: của tab trình duyệt. Mỗi trang là
 // VI: một trang khách có session riêng, không preload và không Node, nên không chạm được app hay file của app; pane chỉ tạo
 // VI: trang trống, còn tiến trình chính quyết định nó mở gì.
 import { pathToFileURL } from 'node:url';
@@ -13,9 +13,8 @@ import { Problem } from './ai/git';
 export const PDF_PARTITION = 'flowie-pdf';
 // Kept, so a sign-in on a dev server lasts. VI: Được giữ, để lần đăng nhập ở dev server còn hiệu lực.
 export const BROWSER_PARTITION = 'persist:flowie-browser';
-// Chat between people (people.ts), which sets the rules of its own session. VI: Chat giữa người với người (people.ts), nơi đặt quy tắc cho session của nó.
-export const PEOPLE_PARTITION = 'persist:flowie-people';
-const PARTITIONS = [PDF_PARTITION, BROWSER_PARTITION, PEOPLE_PARTITION];
+// The session of Chat between people (people.ts) is not here, so no page in the pane can ever use it. VI: Phiên của Chat giữa người với người (people.ts) không có ở đây, nên không trang nào trong pane dùng được nó.
+const PARTITIONS = [PDF_PARTITION, BROWSER_PARTITION];
 // The empty page carries the key the pane knows it by. VI: Trang trống mang khoá mà pane dùng để gọi nó.
 const EMPTY = /^about:blank#[\da-f-]{36}$/;
 
@@ -53,8 +52,6 @@ export function allowGuests(pane: WebContents, openLink: (url: string) => void) 
       if (!PARTITIONS.includes(partition ?? '') || !EMPTY.test(src ?? '')) return event.preventDefault();
       delete preferences.preload;
       Object.assign(preferences, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, plugins: partition === PDF_PARTITION });
-      // Lets a link for a new window reach people.ts, which opens it in the browser and never makes one. VI: Để liên kết mở cửa sổ mới tới được people.ts, nơi mở nó bằng trình duyệt và không bao giờ tạo cửa sổ.
-      if (partition === PEOPLE_PARTITION) Object.assign(preferences, { disablePopups: false });
    });
    pane.on('did-attach-webview', (_event, guest) => {
       if (guest.session === web) {

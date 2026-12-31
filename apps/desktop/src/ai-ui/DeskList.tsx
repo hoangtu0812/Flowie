@@ -36,6 +36,7 @@ import { useBots } from './pm-bots';
 import { countsOf, tallyOf } from './pm-room';
 import { Dots } from './TeamBot';
 import { usePeople } from './people';
+import { PeopleList, toProjects } from './PeopleList';
 import { useNest, useReports, useWorkers } from './workers';
 
 const NO_TABS: Tab[] = [];
@@ -121,6 +122,8 @@ export function DeskList({ floating }: { floating: boolean }) {
       pill.current = glide(list.current!, pill.current);
    }, [front, place, view, glow]);
    const unread = usePeople((state) => state.unread);
+   // The Chat page has its conversations here, while this stands beside it. VI: Trang Chat để các cuộc trò chuyện ở đây, khi cột này đứng cạnh nó.
+   const talking = usePeople(({ state }) => state.stage === 'open') && view === 'people' && !floating;
    // What waits on the person is told apart from messages by the colour. VI: Việc đang chờ người dùng khác tin nhắn ở màu.
    const page = (label: string, icon: ReactNode, name: 'activity' | 'automations' | 'mobile' | 'people', badge = 0) => (
       <span className="relative">
@@ -136,9 +139,9 @@ export function DeskList({ floating }: { floating: boolean }) {
       <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col', layout !== 'dock' ? 'room' : floating ? 'glass' : 'surface', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : layout === 'dock' ? 'mr-2 w-[266px] overflow-clip rounded-xl border border-border' : 'mr-0.5 w-[266px]')}>
          {/* Room for the window's own buttons, which lie here on macOS. VI: Chỗ cho các nút cửa sổ, trên macOS chúng nằm ở đây. */}
          {layout === 'dock' && MAC && <div data-drag className="h-11 shrink-0" />}
-         {!looking && <NeedsYou still={pointed} />}
-         <FilterBox found={facts.hits?.size} tasks={facts.tasks} />
-         <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+         {(!looking || talking) && <NeedsYou still={pointed} />}
+         {talking ? <PeopleList onBack={toProjects} /> : <FilterBox found={facts.hits?.size} tasks={facts.tasks} />}
+         <div ref={list} hidden={talking} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             <Facts.Provider value={facts}>
                <Section id={DESK} />
                {projects.filter((one) => !idle.includes(one)).map((one) => <Section key={one.id} id={one.id} project={one} />)}

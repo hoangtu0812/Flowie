@@ -6,6 +6,7 @@
 import type { SearchAddon } from '@xterm/addon-search';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { plain } from '../ai/people-text';
 import { useApp, useSay } from './store';
 import { cn, IconButton, Leave } from './ui';
 
@@ -15,7 +16,8 @@ const MOST = 2000;
 
 // The places of `query` in the text under `root`, across the coloured pieces of a line but never across two lines or blocks.
 // VI: Các chỗ có `query` trong chữ dưới `root`, qua được các mảnh màu của một dòng nhưng không qua hai dòng hay hai khối.
-function places(root: Element, query: string): Range[] {
+// `loose`: accents do not count, as in the search of the server. VI: `loose`: không phân biệt dấu, như phần tìm kiếm của máy chủ.
+export function places(root: Element, query: string, loose = false): Range[] {
    const starts: number[] = [];
    const nodes: Text[] = [];
    const blocks = new Map<Element, Element>();
@@ -44,13 +46,15 @@ function places(root: Element, query: string): Range[] {
       text += node.data;
    }
    const found: Range[] = [];
-   const wanted = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+   const wanted = new RegExp((loose ? plain(query) : query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
    let at = 0;
    const place = (offset: number, end: boolean) => {
       while (at + 1 < starts.length && (end ? starts[at + 1] < offset : starts[at + 1] <= offset)) at++;
       return [nodes[at], Math.min(offset - starts[at], nodes[at].length)] as const;
    };
-   for (const match of text.matchAll(wanted)) {
+   // A script whose letters fall apart would move every place after it. VI: Chữ viết bị tách rời khi bỏ dấu sẽ làm lệch mọi chỗ phía sau.
+   const read = loose && plain(text).length === text.length ? plain(text) : text;
+   for (const match of read.matchAll(wanted)) {
       const range = new Range();
       range.setStart(...place(match.index, false));
       range.setEnd(...place(match.index + match[0].length, true));

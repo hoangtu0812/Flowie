@@ -9,6 +9,8 @@ import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, ope
 import { MAC } from './keys';
 import { pmRoomsAt, usePmRooms } from './flows';
 import { glide } from './motion';
+import { peopleTitle, usePeople } from './people';
+import { PeopleIcon } from './PeopleFace';
 import { renameTab, useApp, useSay, whereOf } from './store';
 import { leftOut, runsAgent, useLines, usePrompts, useShells } from './commands';
 import { Bot } from './TeamBot';
@@ -16,7 +18,7 @@ import { withLead, type Pose } from './team-room';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 
-const ICONS: Record<Exclude<TabContent, 'agent-session'>, typeof X> = {
+const ICONS: Record<Exclude<TabContent, 'agent-session' | 'people'>, typeof X> = {
    terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, flow: Users, tasks: SquareKanban, browser: Globe,
 };
 // The PM as the room draws it, for the tab of a project that has one. VI: PM như phòng vẽ, cho tab của dự án có PM.
@@ -24,6 +26,7 @@ const PM = withLead([]);
 export const PmPicture = ({ pose, className }: { pose?: Pose; className?: string }) => <Bot steps={PM} id={PM[0]!.id} pose={pose} className={className} />;
 export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; className?: string }) {
    const pm = !!usePmRooms(tab).length;
+   if (tab.contentType === 'people') return <PeopleIcon id={tab.path} />;
    const Icon = tab.contentType === 'agent-session' ? undefined : ICONS[tab.contentType];
    if (pm) return <PmPicture className={className} />;
    return !Icon || tab.launchAgent ? <AgentLogo agent={tab.launchAgent} className={className} /> : <Icon className={cn(className, 'shrink-0')} />;
@@ -31,10 +34,14 @@ export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; classNam
 
 // What a tab is called: as the person named it, else by its program. VI: Tên của tab: theo người dùng đặt, không thì theo chương trình trong đó.
 export const tabTitle = (tab: Tab, status = useApp.getState().agentStatus[`${tab.id}:main`], named = agentsOf(useApp.getState().settings).nameTabs) =>
-   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? (pmRoomsAt(tab.worktreeId).length ? 'PM' : { vi: 'Đội', en: 'Team' }[useApp.getState().lang]) : tab.label);
+   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? (pmRoomsAt(tab.worktreeId).length ? 'PM' : { vi: 'Đội', en: 'Team' }[useApp.getState().lang]) : tab.contentType === 'people' ? peopleTitle(tab.path) : tab.label);
+// Where a tab is searched for or closed by name: as it was opened, but the tiles whose name is looked up, a room and a conversation, by that one.
+// VI: Khi tìm hay đóng tab theo tên: dùng tên lúc mở, riêng ô có tên phải tra (phòng và cuộc trò chuyện) thì dùng tên tra được.
+export const plainTitle = (tab: Tab) => (tab.contentType === 'flow' || tab.contentType === 'people' ? tabTitle(tab) : (tab.customLabel ?? tab.label));
 export function useTabTitle(tab: Tab) {
    useApp((state) => state.lang);
    usePmRooms(tab);
+   usePeople(() => tab.contentType === 'people' && peopleTitle(tab.path));
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const named = useApp((state) => agentsOf(state.settings).nameTabs);
    return tabTitle(tab, status, named);

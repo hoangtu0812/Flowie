@@ -976,6 +976,50 @@ body:has(> [data-dim]) [data-dock-neck] {
    .veil {
       animation: veil 140ms ease-out;
    }
+   /* A message that comes while its conversation is open (DTD-2418). VI: Tin tới khi cuộc trò chuyện đang mở (DTD-2418). */
+   .people-fresh {
+      animation: people-fresh 340ms cubic-bezier(0.16, 1, 0.3, 1);
+   }
+   .people-dots b {
+      animation: people-dot 1.2s steps(3) infinite;
+   }
+}
+@keyframes people-fresh {
+   from {
+      opacity: 0;
+      translate: 0 8px;
+   }
+}
+@keyframes people-dot {
+   50% {
+      opacity: 0.25;
+   }
+}
+.people-dots b {
+   width: 4px;
+   height: 4px;
+   border-radius: 9px;
+   background: currentColor;
+}
+.people-dots b:nth-child(2) {
+   animation-delay: 0.2s;
+}
+.people-dots b:nth-child(3) {
+   animation-delay: 0.4s;
+}
+.people-flash::after {
+   content: '';
+   position: absolute;
+   inset: -4px -8px;
+   border-radius: 12px;
+   background: color-mix(in srgb, var(--hot) 14%, transparent);
+   animation: people-flash 2.2s forwards;
+   pointer-events: none;
+}
+@keyframes people-flash {
+   to {
+      opacity: 0;
+   }
 }
 /* Readable from its first frame. VI: Đọc được ngay từ khung hình đầu. */
 @keyframes pop-in {

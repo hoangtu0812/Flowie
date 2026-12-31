@@ -18,7 +18,7 @@ import { labelOf } from './branch-label';
 import { tabsByDesk } from './desk-of';
 import { projectsOf } from './project-desks';
 import { closeTab, placeOf, selectWorktree, useApp, useSay } from './store';
-import { TabIcon, useTabName } from './Tile';
+import { plainTitle, TabIcon, useTabName } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
 import { cn, Leave, StatusGlyph } from './ui';
 import { useUpgrade } from './upgrade';
@@ -161,7 +161,7 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
 function Chip({ tab, state }: { tab: Tab; state?: State }) {
    const say = useSay();
    const name = useTabName(tab);
-   const called = tab.contentType === 'flow' ? name : (tab.customLabel ?? tab.label);
+   const called = plainTitle(tab);
    const label = useTabPlace(tab);
    return (
       <span data-flip={tab.id} data-shelved={tab.id} data-state={state} className={cn('group/chip flex h-7 max-w-[190px] min-w-10 shrink-0 items-center rounded-lg text-[12.5px] hover:bg-foreground/7', state === 'waiting' && 'bg-agent-question/9')}>

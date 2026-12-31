@@ -1,12 +1,13 @@
 // Files being edited in their tabs (DTD-2015): what is typed, the file it began from, and the question about unsaved changes
-// before a tab closes, a worktree goes or the app quits. Kept in this window only.
+// before a tab closes, a worktree goes or the app quits; messages of Chat that were not sent are asked about here too. Kept in this window only.
 // VI: Các file đang sửa trong tab (DTD-2015): chữ đang gõ, file lúc bắt đầu sửa, và câu hỏi về thay đổi chưa lưu trước khi
-// VI: đóng tab, xoá worktree hay thoát app. Chỉ giữ trong cửa sổ này.
+// VI: đóng tab, xoá worktree hay thoát app; tin của Chat chưa gửi cũng được hỏi ở đây. Chỉ giữ trong cửa sổ này.
 // shortcut: a pane that crashes loses what was not saved; keep drafts on disk if that ever happens to someone.
 import { create } from 'zustand';
 import { api } from './api';
 import type { Tab } from '../ai/types';
 import { deskOf } from './desk-of';
+import { unsentIn, usePeople } from './people';
 import { activateTab, selectWorktree, showProblem, useApp, useSay } from './store';
 import { Button, Dialog } from './ui';
 
@@ -22,7 +23,8 @@ export type Edit = {
 export const useEdits = create<Record<string, Edit>>(() => ({}));
 export const isDirty = (edit?: Edit) => !!edit && edit.text !== edit.base;
 
-const useQuestion = create<{ edit?: Edit; answer?: (answer: 'save' | 'drop' | 'stay') => void }>(() => ({}));
+// `unsent`: how many messages of Chat would be lost. VI: `unsent`: bao nhiêu tin của Chat sẽ mất.
+const useQuestion = create<{ edit?: Edit; unsent?: number; answer?: (answer: 'save' | 'drop' | 'stay') => void }>(() => ({}));
 
 export const setEdit = (edit: Edit) => useEdits.setState({ [edit.tab.id]: edit });
 export const changeEdit = (tabId: string, change: Partial<Edit>) =>
@@ -54,7 +56,7 @@ export const editsIn = (worktreeIds: string[]) =>
 // VI: Hỏi lần lượt từng file chưa lưu; false khi người dùng ở lại, không lưu được hoặc `stopped` báo đừng hỏi nữa.
 export async function settleEdits(tabIds: string[], stopped = () => false) {
    // One question at a time. VI: Mỗi lúc một câu hỏi.
-   if (useQuestion.getState().edit) return false;
+   if (useQuestion.getState().answer) return false;
    for (const id of tabIds) {
       if (stopped()) return false;
       const edit = useEdits.getState()[id];
@@ -74,23 +76,48 @@ export async function settleEdits(tabIds: string[], stopped = () => false) {
    return true;
 }
 
+// Messages of Chat are kept nowhere but here, so a quit or a sign-out asks before they go. True when nothing is left to lose.
+// VI: Tin của Chat không được giữ ở đâu ngoài chỗ này, nên thoát app hoặc đăng xuất thì hỏi trước khi bỏ. True khi không còn gì để mất.
+export async function settleUnsent() {
+   if (useQuestion.getState().answer) return false;
+   const unsent = unsentIn(usePeople.getState());
+   if (!unsent) return true;
+   const answer = await new Promise((answer) => useQuestion.setState({ unsent, answer }));
+   useQuestion.setState({ unsent: undefined, answer: undefined });
+   if (answer !== 'drop') return false;
+   usePeople.setState({ outgoing: [], drafts: {} });
+   return true;
+}
+
 export function listenForQuit() {
    let any = false;
-   useEdits.subscribe((edits) => {
-      const now = Object.values(edits).some(isDirty);
+   const tell = () => {
+      const now = Object.values(useEdits.getState()).some(isDirty) || !!unsentIn(usePeople.getState());
       if (now !== any) api.app.unsaved((any = now));
-   });
+   };
+   useEdits.subscribe(tell);
+   usePeople.subscribe(tell);
    api.app.on('app:ask-unsaved', () => {
       // Asked again while the question is open: it is still the same question. VI: Bị hỏi lại khi câu hỏi đang mở: vẫn là câu hỏi đó.
-      if (!useQuestion.getState().edit) void settleEdits(Object.keys(useEdits.getState())).then(api.app.answerUnsaved);
+      if (!useQuestion.getState().answer) void settleEdits(Object.keys(useEdits.getState())).then(async (settled) => api.app.answerUnsaved(settled && (await settleUnsent())));
    });
 }
 
 export function UnsavedChanges() {
    const say = useSay();
-   const { edit, answer } = useQuestion();
+   const { edit, unsent, answer } = useQuestion();
    const name = edit?.tab.path?.split('/').pop() ?? '';
    const worktree = useApp((state) => state.listings.flatMap(({ worktrees }) => worktrees).find(({ id }) => id === edit?.tab.worktreeId));
+   if (unsent) return (
+      <Dialog open onClose={() => answer?.('stay')} width="w-[460px]">
+         <h2 className="m-0 text-lg font-semibold">{say({ vi: 'Bỏ tin chưa gửi?', en: 'Discard unsent messages?' })}</h2>
+         <p className="m-0">{say({ vi: `Chat còn ${unsent} tin đang soạn hoặc chưa gửi xong. Nếu tiếp tục, các tin này sẽ mất.`, en: `Chat has ${unsent} ${unsent === 1 ? 'message' : 'messages'} still being written or not sent. If you go on, ${unsent === 1 ? 'it is' : 'they are'} lost.` })}</p>
+         <div className="flex justify-end gap-2">
+            <Button className="mr-auto text-destructive" onClick={() => answer?.('drop')}>{say({ vi: 'Bỏ tin', en: 'Discard' })}</Button>
+            <Button primary onClick={() => answer?.('stay')}>{say({ vi: 'Ở lại', en: 'Stay' })}</Button>
+         </div>
+      </Dialog>
+   );
    return (
       <Dialog open={!!edit} onClose={() => answer?.('stay')} width="w-[460px]">
          <h2 className="m-0 text-lg font-semibold">{say({ vi: `Lưu thay đổi của ${name}?`, en: `Save changes to ${name}?` })}</h2>
