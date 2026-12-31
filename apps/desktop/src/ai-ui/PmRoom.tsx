@@ -5,11 +5,13 @@
 // VI: phải (PmSide.tsx). Những gì hiện ra lấy từ dữ liệu của daemon (pm-room.ts). Gộp và deploy chỉ cho phép bằng nút; tin gõ mang theo thẻ kế
 // VI: hoạch đang nằm trong tầm mắt, và daemon quyết định đó có phải lời đồng ý không.
 import { ArrowUp, Check, CircleCheck, GitMerge, History, Info, Lock, MessageCircle, Paperclip, Pause, Rocket, TriangleAlert, Undo2, UserRound } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { KINDS, type Words } from '../ai/flow';
-import type { Commands, Job, PmRoom, RoomLine } from '../ai/flow-plan';
+import { accessFor, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Tab } from '../ai/types';
 import { api } from './api';
+import { ApprovalCard, askWords } from './chat/Approval';
 import { AttachmentChip, useAttached } from './chat/Attachment';
 import { Markdown, OpenFile, OpenJob } from './chat/Markdown';
 import { deskOf } from './desk-of';
@@ -17,8 +19,9 @@ import { ACCESS_WORDS } from './flow-words';
 import { act, roomOf, useFlows } from './flows';
 import { still } from './motion';
 import { PmSide, type Open } from './PmSide';
-import { cardInSight, countsOf, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, usePm, type Item } from './pm-room';
-import { agentWord, showProblem, useApp, useSay, worktreeById } from './store';
+import { cardInSight, countsOf, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, usePm, withBots, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
+import { pendingIn } from './ReplyCard';
+import { agentWord, openChat, showProblem, useApp, useChats, useSay, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
 import { dayOf, dayWords, timeOf } from './TeamRoom';
@@ -71,13 +74,63 @@ export function useTail() {
    return { box, inner, stuck, onScroll };
 }
 
+// The card a button leads to comes to the middle, takes the keyboard and lights up, once for each press and when it is there: a room just
+// opened still reads its journal. VI: Thẻ mà một nút dẫn tới được đưa vào giữa, nhận bàn phím và sáng lên, mỗi lần bấm một lần và khi thẻ đã có:
+// VI: phòng vừa mở còn đang đọc nhật ký.
+export function useFlash(box: RefObject<HTMLElement | null>, stuck: RefObject<boolean>, flash?: { id: string }) {
+   const done = useRef<{ id: string }>(undefined);
+   useEffect(() => {
+      const card = flash && done.current !== flash && box.current!.querySelector<HTMLElement>(`[data-card="${CSS.escape(flash.id)}"]`);
+      if (!card) return;
+      done.current = flash;
+      stuck.current = false;
+      card.classList.add('pm-flash');
+      setTimeout(() => card.classList.remove('pm-flash'), 1700);
+      // After the thread that opens with it took the keyboard. VI: Sau khi luồng việc mở cùng nó đã nhận bàn phím.
+      requestAnimationFrame(() => {
+         card.scrollIntoView({ block: 'center', behavior: still() ? 'instant' : 'smooth' });
+         card.focus({ preventScroll: true });
+      });
+   });
+}
+
+// The room with the requests its bots wait on in their own chats. A chat that waits and was not read here is read, which starts nothing.
+// VI: Phòng kèm các yêu cầu mà bot đang chờ trong chat riêng của chúng. Chat đang chờ mà chưa đọc ở đây thì được đọc, việc đó không khởi động gì.
+function useBots(room: PmRoom, visible: boolean): RoomNow {
+   const runs = useFlows((state) => state.runs);
+   const bots = useMemo(() => room.jobs.flatMap(({ id }) => (runs.find((run) => run.id === id)?.steps ?? []).flatMap(({ id: step, state, agent, chatId, worktreeId }) => ((state === 'run' || state === 'ask') && chatId && worktreeId && agent ? [{ job: id, step, state, agent, chatId, worktreeId }] : []))), [room, runs]);
+   const pending = useChats(useShallow((chats) => bots.map(({ chatId }) => chats[chatId] && pendingIn(chats[chatId]))));
+   const unread = useChats((chats) => bots.filter(({ chatId, state }) => {
+      const chat = chats[chatId];
+      return chat ? chat.partial && chat.state.status === 'waiting' && !pendingIn(chat) : state === 'ask';
+   }).map(({ chatId }) => chatId).join(' '));
+   useEffect(() => {
+      if (visible) for (const { chatId, worktreeId, agent } of bots) if (unread.split(' ').includes(chatId)) void openChat(chatId, worktreeId, agent).catch(() => {});
+   }, [unread, visible]);
+   const { desk } = room;
+   const asking = bots.filter((_, index) => pending[index]).map(({ chatId }) => chatId).join(' ');
+   useEffect(() => {
+      if (!visible || !asking) return;
+      usePm.setState((state) => ({ asking: { ...state.asking, [desk]: asking.split(' ') } }));
+      return () => usePm.setState((state) => ({ asking: { ...state.asking, [desk]: [] } }));
+   }, [visible, desk, asking]);
+   return useMemo(() => withBots(room, bots.flatMap(({ job, step, chatId, agent, worktreeId }, index): BotAsk[] => {
+      const approval = pending[index];
+      if (!approval) return [];
+      const root = worktreeById(worktreeId)?.path;
+      const asks = askWords(approval, root);
+      const command = approval.toolName === 'Bash' && String(approval.input.command ?? '').trim().split('\n')[0];
+      return [{ job, step, chatId, agent, root, approval, words: command ? { vi: `xin chạy lệnh: ${command}`, en: `asks to run: ${command}` } : { vi: `hỏi: ${asks.vi}`, en: `asks: ${asks.en}` } }];
+   })), [room, bots, pending]);
+}
+
 export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: PmRoom[]; visible: boolean; onSetup: () => void }) {
    const say = useSay();
    const call = usePm((state) => state.call);
    const show = useFlows((state) => state.show);
    const runs = useFlows((state) => state.runs);
    const [chosen, setChosen] = useState('');
-   const room = rooms.find(({ desk }) => desk === chosen) ?? rooms[0]!;
+   const room = useBots(rooms.find(({ desk }) => desk === chosen) ?? rooms[0]!, visible);
    const { desk } = room;
    const steps = useMemo(() => membersOf(room), [room]);
    const [open, setOpen] = useState<Open>();
@@ -110,8 +163,9 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
       if (!at && !runs.some((run) => run.id === show && roomOf(run) === tab.worktreeId)) return;
       if (at) setChosen(at.desk);
       setOpen({ job: show });
-      const ask = at?.jobs.find(({ id }) => id === show)?.asks[0];
-      if (ask) setFlash({ id: ask.id });
+      const ask = room.jobs.concat(at?.jobs ?? []).find(({ id }) => id === show);
+      const id = ask?.asks[0]?.id ?? ask?.waits?.[0]?.approval.id;
+      if (id) setFlash({ id });
       useFlows.setState({ show: undefined });
    });
    const visited = useRef('');
@@ -122,7 +176,15 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
       // VI: Lỗi thì lần vào sau hỏi lại; không có nó phòng vẫn hiện nhật ký.
       void api.pm.open(desk).then(refreshRooms, (cause) => ((visited.current = ''), showProblem(cause)));
    }, [visible, desk, room.pm.chatId]);
-   const openJob = (job: string) => setOpen({ job });
+   const openJob = (job: string) => (setFlash(undefined), setOpen({ job }));
+   // A card that is gone once answered leaves the keyboard in the room. VI: Thẻ biến mất sau khi trả lời thì bàn phím vẫn ở lại trong phòng.
+   const last = useRef<Element>(undefined);
+   useEffect(() => {
+      const gone = last.current;
+      if (!visible || !gone || gone.isConnected || gone.closest('[data-pm-side]') || (document.activeElement && document.activeElement !== document.body)) return;
+      last.current = undefined;
+      (root.current!.querySelector<HTMLElement>('[data-pm-thread]') ?? input.current)?.focus({ preventScroll: true });
+   });
    const feed = useRef<HTMLDivElement>(null);
    const inSight = (id: string) => {
       const card = feed.current?.querySelector(`[data-card="${CSS.escape(id)}"]`)?.getBoundingClientRect();
@@ -131,21 +193,25 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
       return !!box && middle !== undefined && middle > box.top && middle < box.bottom && !(small && open);
    };
    return (
-      <div ref={root} data-pm-room={desk} data-beat={4} className="relative flex min-h-0 flex-1 leading-normal">
+      <div ref={root} onFocus={({ target }) => void (last.current = target)} data-pm-room={desk} data-beat={4} className="relative flex min-h-0 flex-1 leading-normal">
          <section inert={small && !!open} aria-label={say({ vi: 'Phòng PM', en: 'The PM’s room' })} className="flex min-w-0 flex-1 flex-col">
             <Head tab={tab} room={room} rooms={rooms} steps={steps} small={small} open={open} onOpen={setOpen} onChoose={(next) => (setOpen(undefined), setChosen(next))} />
-            <Strip room={room} steps={steps} small={small} open={open} onOpen={openJob} onAnswer={(job) => (job.asks[0] ? setFlash({ id: job.asks[0].id }) : openJob(job.id))} />
+            <Strip room={room} steps={steps} small={small} open={open} onOpen={openJob} onAnswer={(job) => {
+               if (!job.asks[0]) openJob(job.id);
+               const id = job.asks[0]?.id ?? job.waits?.[0]?.approval.id;
+               if (id) setFlash({ id });
+            }} />
             <Held desk={tab.worktreeId} className="mx-3 mt-1.5 rounded-xl bg-agent-question/8 px-3 py-1.5" />
             <Feed key={desk} room={room} steps={steps} visible={visible} flash={flash} outer={feed} onOpen={openJob} />
             <PmBar room={room} />
             <Box key={`box ${desk}`} room={room} input={input} inSight={inSight} />
          </section>
-         {open && <PmSide key={typeof open === 'string' ? open : open.job} tab={tab} room={room} steps={steps} open={open} small={small} visible={visible} root={root} onOpen={openJob} onClose={() => setOpen(undefined)} onSetup={onSetup} />}
+         {open && <PmSide key={typeof open === 'string' ? open : open.job} tab={tab} room={room} steps={steps} open={open} small={small} visible={visible} flash={flash} root={root} onOpen={openJob} onClose={() => setOpen(undefined)} onSetup={onSetup} />}
       </div>
    );
 }
 
-function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab: Tab; room: PmRoom; rooms: PmRoom[]; steps: Member[]; small: boolean; open?: Open; onOpen: (open?: Open) => void; onChoose: (desk: string) => void }) {
+function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab: Tab; room: RoomNow; rooms: PmRoom[]; steps: Member[]; small: boolean; open?: Open; onOpen: (open?: Open) => void; onChoose: (desk: string) => void }) {
    const say = useSay();
    const listings = useApp((state) => state.listings);
    const nameOf = (desk: string) => listings.find(({ repo }) => repo.id === desk.split('::')[0])?.repo.displayName ?? worktreeById(desk)?.displayName ?? '';
@@ -171,7 +237,7 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
          </div>
          <button type="button" data-pm-team title={label} aria-label={label} aria-expanded={open === 'team'} onClick={() => toggle('team')} className="flex h-10 shrink-0 items-center rounded-[10px] px-2 hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring aria-expanded:bg-foreground/8">
             {teamOf(team).filter(({ kind }) => kind !== 'in').slice(0, small ? 3 : 5).map(({ id }) => {
-               const busy = live.some((job) => job.state === 'run' && job.now?.role === id);
+               const busy = live.some((job) => job.state === 'run' && !job.waits && job.now?.role === id);
                return <Bot key={id} steps={steps} id={id} pose={busy ? 'work' : 'sleep'} className={cn('mx-[3px] size-[30px]', !busy && 'opacity-45')} />;
             })}
          </button>
@@ -183,7 +249,7 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
 
 const PIPS: Partial<Record<Job['steps'][number]['state'], string>> = { done: 'bg-agent-done', run: 'bg-agent-working', ask: 'bg-agent-question', limit: 'bg-agent-question', fail: 'bg-agent-question' };
 // One line for each job, in the daemon's order: those that need the person first. VI: Mỗi việc một dòng, theo thứ tự của daemon: việc cần người dùng đứng đầu.
-function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: PmRoom; steps: Member[]; small: boolean; open?: Open; onOpen: (job: string) => void; onAnswer: (job: Job) => void }) {
+function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: RoomNow; steps: Member[]; small: boolean; open?: Open; onOpen: (job: string) => void; onAnswer: (job: JobNow) => void }) {
    const say = useSay();
    const live = liveIn(room);
    if (!live.length) return null;
@@ -193,7 +259,7 @@ function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: PmRoom; s
             const asks = needsYou(job);
             const words = say(standingOf(job, room));
             const name = nameOfTask(job.task);
-            const gate = !job.asks[0] || job.asks[0].why === 'gate';
+            const gate = job.asks[0] ? job.asks[0].why === 'gate' : !job.waits;
             const meets = job.overlaps?.map(({ task, files }) => say({ vi: `đụng ${nameOfTask(task)} ở ${files.length} file`, en: `meets ${nameOfTask(task)} in ${files.length} ${files.length === 1 ? 'file' : 'files'}` })).join(', ');
             return (
                <li key={job.id} data-job={job.id} data-state={job.state} className={cn('flex min-h-[38px] min-w-0 items-center gap-2.5 rounded-[9px] pr-1.5 pl-2', asks ? 'bg-agent-question/10 hover:bg-agent-question/15' : typeof open === 'object' && open.job === job.id ? 'bg-foreground/8' : 'hover:bg-foreground/5')}>
@@ -205,7 +271,7 @@ function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: PmRoom; s
                      <span title={words} className={cn('min-w-0 flex-1 truncate', asks ? 'text-[color-mix(in_srgb,var(--agent-question)_80%,var(--foreground))]' : 'text-muted-foreground')}>
                         {words}{meets && <span data-meets title={job.overlaps!.flatMap(({ files }) => files).join('\n')} className="text-agent-question"> · {meets}</span>}
                      </span>
-                     {job.state === 'run' && <Dots />}
+                     {job.state === 'run' && !asks && <Dots />}
                      {!small && <span aria-hidden className="flex shrink-0 gap-[3px]">{job.steps.map(({ id, state }) => <i key={id} className={cn('h-1 w-3.5 rounded-[3px]', PIPS[state] ?? 'bg-foreground/15')} />)}</span>}
                   </button>
                   {asks && <Press look="ask" small aria-label={gate ? say({ vi: `Xem ${name}`, en: `Look at ${name}` }) : say({ vi: `Trả lời ${name}`, en: `Answer ${name}` })} onClick={() => onAnswer(job)}>{gate ? say({ vi: 'Xem', en: 'Look' }) : say({ vi: 'Trả lời', en: 'Answer' })}</Press>}
@@ -216,7 +282,7 @@ function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: PmRoom; s
    );
 }
 
-function Feed({ room, steps, visible, flash, outer, onOpen }: { room: PmRoom; steps: Member[]; visible: boolean; flash?: { id: string }; outer: React.RefObject<HTMLDivElement | null>; onOpen: (job: string) => void }) {
+function Feed({ room, steps, visible, flash, outer, onOpen }: { room: PmRoom; steps: Member[]; visible: boolean; flash?: { id: string }; outer: RefObject<HTMLDivElement | null>; onOpen: (job: string) => void }) {
    const say = useSay();
    const lang = useApp((state) => state.lang);
    const { desk } = room;
@@ -234,18 +300,7 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: PmRoom; st
       stuck.current = true;
       box.current!.scrollTop = box.current!.scrollHeight;
    }, [mine]);
-   // Once for each press, when the card is there: a room just opened still reads its journal. VI: Mỗi lần bấm một lần, khi thẻ đã có: phòng vừa mở còn đang đọc nhật ký.
-   const flashed = useRef<{ id: string }>(undefined);
-   useEffect(() => {
-      const card = flash && flashed.current !== flash && box.current!.querySelector<HTMLElement>(`[data-card="${CSS.escape(flash.id)}"]`);
-      if (!card) return;
-      flashed.current = flash;
-      stuck.current = false;
-      card.scrollIntoView({ block: 'center', behavior: still() ? 'instant' : 'smooth' });
-      card.focus({ preventScroll: true });
-      card.classList.add('pm-flash');
-      setTimeout(() => card.classList.remove('pm-flash'), 1700);
-   });
+   useFlash(box, stuck, flash);
    const born = useRef(Date.now());
    const open = (task: string) => {
       const job = room.jobs.find(({ task: { identifier } }) => identifier === task);
@@ -325,18 +380,17 @@ export function useBusy() {
    return { busy, run: (what: Promise<unknown>) => (setBusy(true), void act(what).finally(() => setBusy(false))) };
 }
 
-// How the bots that write and test code run commands, chosen once for the project. Plans still open come back with the new access, so the
-// person agrees to what they then read. VI: Các bot viết và thử code chạy lệnh thế nào, chọn một lần cho cả dự án. Kế hoạch còn mở quay lại với
-// VI: mức quyền mới, nên người dùng đồng ý với đúng điều họ đọc lúc đó.
+// How the bots that write and test code run commands, chosen once for the project: on the card of the first plan, where it goes along
+// with the yes, or in the team's panel. VI: Các bot viết và thử code chạy lệnh thế nào, chọn một lần cho cả dự án: trên thẻ kế hoạch đầu tiên, gửi
+// VI: cùng lời đồng ý, hoặc ở bảng Đội.
 const COMMANDS: [Commands, Words][] = [['ask', { vi: 'Hỏi tôi trước mỗi lệnh', en: 'Ask me before each command' }], ['alone', { vi: 'Tự chạy trong nhánh của việc', en: 'Run them alone in the job’s branch' }]];
-export function CommandsChoice({ room }: { room: PmRoom }) {
+export function CommandsChoice({ value, busy, onChoose }: { value?: Commands; busy: boolean; onChoose: (choice: Commands) => void }) {
    const say = useSay();
-   const { busy, run } = useBusy();
    const label = say({ vi: 'Bot viết và thử code chạy lệnh thế nào?', en: 'How do the bots that write and test code run commands?' });
    return (
-      <div role="group" aria-label={label} data-pm-commands={room.commands ?? 'none'} className="grid gap-1.5">
+      <div role="group" aria-label={label} data-pm-commands={value ?? 'none'} className="grid gap-1.5">
          <span>{label}</span>
-         <span className="flex flex-wrap gap-1.5">{COMMANDS.map(([one, words]) => <Press key={one} small disabled={busy} aria-pressed={room.commands === one} className={room.commands === one ? 'outline-2 outline-foreground/45' : undefined} onClick={() => run(api.pm.commands(room.desk, one))}>{say(words)}</Press>)}</span>
+         <span className="flex flex-wrap gap-1.5">{COMMANDS.map(([one, words]) => <Press key={one} small disabled={busy} aria-pressed={value === one} className={value === one ? 'outline-2 outline-foreground/45' : undefined} onClick={() => onChoose(one)}>{say(words)}</Press>)}</span>
       </div>
    );
 }
@@ -350,7 +404,10 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
       return <Hint icon={how === 'dropped' ? undefined : <Undo2 aria-hidden />}>{how === 'dropped' ? say({ vi: `Đã bỏ kế hoạch cho ${name}.`, en: `The plan for ${name} was dropped.` }) : say({ vi: `Kế hoạch này cho ${name} không còn hiệu lực vì đã đổi.`, en: `This plan for ${name} no longer holds, as it changed.` })}</Hint>;
    }
    const shown = { id: plan.id, rev: plan.rev, hash: plan.hash };
-   // No job that changes code begins before that is chosen. VI: Chưa chọn thì không việc nào có sửa code được bắt đầu.
+   // No job that changes code begins before that is chosen; what is chosen goes with the yes, and each step says at once what it may do then.
+   // VI: Chưa chọn thì không việc nào có sửa code được bắt đầu; lựa chọn đi cùng lời đồng ý, và từng bước nói ngay lúc đó nó được làm gì.
+   const [choice, setChoice] = useState<Commands>();
+   const accessOf = ({ kind, agent, access }: Plan['steps'][number]) => (choose && choice && access === accessFor(kind, agent) ? accessFor(kind, agent, undefined, choice) : access);
    const choose = !room.commands && plan.steps.some(({ kind, skip }) => (kind === 'code' || kind === 'test') && !skip);
    const first = plan.after && room.jobs.find(({ id }) => id === plan.after);
    // The bot of a step: the first of a kind and the second are two bots, as in the team. VI: Bot của một bước: bước đầu và bước thứ hai cùng loại là hai bot, như trong đội.
@@ -370,7 +427,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
                   {step.kind === 'gate' ? <span aria-hidden className="grid size-[26px] shrink-0 place-items-center rounded-lg bg-agent-question/14 text-agent-question"><UserRound className="size-3.5" /></span> : <Bot steps={steps} id={roles[index]!} pose={step.skip ? 'sleep' : 'wait'} className={cn('size-[26px]', step.skip && 'opacity-45')} />}
                   <span className={cn('min-w-0 flex-1 pt-[3px] [overflow-wrap:anywhere]', step.skip && 'text-muted-foreground')}>
                      <b className="font-semibold">{say(step.name)}</b> {step.skip ? say({ vi: `bỏ qua: ${step.skip}`, en: `left out: ${step.skip}` }) : step.kind === 'gate' ? say({ vi: 'trước khi đi tiếp', en: 'before it goes on' }) : step.brief}
-                     {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {say(ACCESS_WORDS[step.access][0])}</small>}
+                     {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {say(ACCESS_WORDS[accessOf(step)][0])}</small>}
                   </span>
                </li>
             ))}
@@ -379,9 +436,9 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
             {say({ vi: `Quy trình ${plan.flow}`, en: `Flow: ${plan.flow}` })}{plan.after && ` · ${say({ vi: `bắt đầu sau ${first ? nameOfTask(first.task) : 'việc khác'}`, en: `begins after ${first ? nameOfTask(first.task) : 'another job'}` })}`}
             {!!plan.files.length && <details className="mt-0.5"><summary className="w-max cursor-pointer hover:text-foreground">{say({ vi: `Dự kiến sửa ${plan.files.length} file`, en: `Expects to change ${plan.files.length} ${plan.files.length === 1 ? 'file' : 'files'}` })}</summary>{plan.files.map((path) => <code key={path} className="block truncate font-mono text-xs" title={path}>{path}</code>)}</details>}
          </div>
-         {choose && <div className="rounded-[10px] bg-agent-question/8 px-3 py-2.5"><CommandsChoice room={room} /><p className="m-0 mt-1.5 text-[12.5px] text-muted-foreground">{say({ vi: 'Chọn một lần cho cả dự án rồi mới giao được. Đổi lại ở bảng Đội.', en: 'Choose once for the project before giving it out. The team panel changes it.' })}</p></div>}
+         {choose && <div className="rounded-[10px] bg-agent-question/8 px-3 py-2.5"><CommandsChoice value={choice} busy={busy} onChoose={setChoice} /><p className="m-0 mt-1.5 text-[12.5px] text-muted-foreground">{say({ vi: 'Chọn một lần cho cả dự án rồi mới giao được. Đổi lại ở bảng Đội.', en: 'Choose once for the project before giving it out. The team panel changes it.' })}</p></div>}
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
-            <Press look="main" disabled={busy || choose} onClick={() => run(api.pm.agree(room.desk, shown))}>{say({ vi: 'Làm đi', en: 'Go ahead' })}</Press>
+            <Press look="main" disabled={busy || (choose && !choice)} onClick={() => run(api.pm.agree(room.desk, shown, choose ? choice : undefined))}>{say({ vi: 'Làm đi', en: 'Go ahead' })}</Press>
             <Press disabled={busy} onClick={() => run(api.pm.drop(room.desk, plan.id))}>{say({ vi: 'Thôi', en: 'Drop it' })}</Press>
             <span className="text-[12.5px] text-muted-foreground">{say({ vi: 'hoặc nhắn để đổi', en: 'or write to change it' })}</span>
          </div>
@@ -411,6 +468,18 @@ export function AskCard({ item: { ask, job, open, answer }, mark = true, onOpen 
             {ask.options.map(({ id, label, main }) => <Press key={id} disabled={busy} look={main ? (gate ? 'ask' : 'main') : 'usual'} onClick={() => run(api.flows.answer(job, ask.id, id, ask.commit))}>{main && ask.deploy && <Rocket aria-hidden />}{say(label)}</Press>)}
             {gate && <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Lock aria-hidden className="size-[13px]" />{say({ vi: 'Chỉ bạn bấm được', en: 'Only you can press this' })}</span>}
          </div>
+      </div>
+   );
+}
+
+// A bot's own request, answered in its chat from here. The PM cannot answer it, and neither can typed words.
+// VI: Yêu cầu của chính bot, trả lời vào chat của nó ngay từ đây. PM không trả lời thay được, lời gõ cũng không.
+export function BotCard({ ask: { chatId, approval, root, agent }, steps, role, name }: { ask: BotAsk; steps: Member[]; role?: string; name: string }) {
+   const say = useSay();
+   return (
+      <div data-card={approval.id} role="group" tabIndex={-1} aria-label={say({ vi: `${name} chờ bạn`, en: `${name} waits for you` })} className={cn(CARD, ASKS)}>
+         <div className="flex items-center gap-3"><Bot steps={steps} id={role ?? leadOf(steps)} pose="ask" className="size-[30px]" /><b className="flex-1 font-semibold">{say({ vi: `${name} đang chờ bạn`, en: `${name} waits for you` })}</b><span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Lock aria-hidden className="size-[13px]" />{say({ vi: 'Chỉ bạn trả lời được', en: 'Only you can answer' })}</span></div>
+         <ApprovalCard floating chatId={chatId} approval={approval} root={root} agentName={agentWord(agent)} />
       </div>
    );
 }

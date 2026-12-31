@@ -60,6 +60,21 @@ test('a card has its buttons only while the room still has that very plan or que
    assert.deepEqual(forged.map(({ open }) => open), [false, true], 'the same number with another content is not the same card');
 });
 
+test('a job whose bot waits for the person comes first and is not counted as running', () => {
+   const { withBots, countsOf, standingOf, roleIn } = room;
+   const ask = { job: 'job-131', step: 'rc', chatId: 'c', agent: 'claude', approval: { id: 'a' }, words: { vi: 'xin chạy lệnh: npm test', en: 'asks to run: npm test' } };
+   const now = withBots(ROOMS.working, [ask]);
+   assert.deepEqual(now.jobs.map(({ id }) => id), ['job-131', 'job-140', 'job-152']);
+   assert.equal(countsOf(now).vi, '3 việc, 1 đang chạy, 1 chờ bạn');
+   assert.equal(standingOf(now.jobs[0], now).vi, 'Review code xin chạy lệnh: npm test');
+   assert.equal(roleIn(now.jobs[0]), 'rc');
+   assert.equal(now.jobs[0].steps[1].state, 'ask');
+   assert.equal(withBots(ROOMS.working, []), ROOMS.working);
+   // A question of the job itself is told before that of a bot. VI: Câu hỏi của chính việc được nói trước câu hỏi của bot.
+   const both = withBots(ROOMS.approve, [{ ...ask, step: 'c1' }]);
+   assert.equal(standingOf(both.jobs[0], both).en, 'waits for your deploy');
+});
+
 test('what is open and not in the journal is still drawn, once', () => {
    assert.deepEqual(kinds(room.itemsOf(ROOMS.twoPlans, [])), ['plan+', 'plan+']);
    assert.deepEqual(kinds(room.itemsOf(ROOMS.trouble, [])), ['ask+', 'ask+']);

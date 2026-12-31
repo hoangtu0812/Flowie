@@ -3,15 +3,15 @@
 import { ChevronDown, ChevronRight, Workflow, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { KINDS, type StepAccess } from '../ai/flow';
-import { accessFor, type Job, type PmRoom, type RoleSet } from '../ai/flow-plan';
+import { accessFor, type Job, type RoleSet } from '../ai/flow-plan';
 import { isCustom } from '../ai/custom-agent';
 import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
 import { Chart } from './FlowChart';
 import { ACCESS_WORDS } from './flow-words';
 import { readLog, useFlows, useLogs, useRoom } from './flows';
-import { AskCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useTail } from './PmRoom';
-import { liveIn, nameOfTask, standingOf } from './pm-room';
+import { AskCard, BotCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useFlash, useTail } from './PmRoom';
+import { liveIn, nameOfTask, standingOf, type RoomNow } from './pm-room';
 import { agentWord, useApp, useSay, useUsableAgents } from './store';
 import { Bot, Dots } from './TeamBot';
 import { TeamComposer } from './TeamComposer';
@@ -20,7 +20,7 @@ import { flowName, ledRun, membersIn, standing, talksOf, type Member } from './t
 import { cn, Dialog, IconButton } from './ui';
 
 export type Open = { job: string } | 'team' | 'past';
-type Props = { tab: Tab; room: PmRoom; steps: Member[]; open: Open; small: boolean; visible: boolean; root: RefObject<HTMLElement | null>; onOpen: (job: string) => void; onClose: () => void; onSetup: () => void };
+type Props = { tab: Tab; room: RoomNow; flash?: { id: string }; steps: Member[]; open: Open; small: boolean; visible: boolean; root: RefObject<HTMLElement | null>; onOpen: (job: string) => void; onClose: () => void; onSetup: () => void };
 
 export function PmSide(props: Props) {
    const { open, small, root, onClose } = props;
@@ -62,7 +62,7 @@ const Top = ({ title, onClose, children, under }: { title: ReactNode; onClose: (
 };
 const Code = ({ children }: { children?: string }) => (children ? <code className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{children}</code> : null);
 
-function Thread({ tab, room, job: id, visible, small, onClose }: Props & { job: string }) {
+function Thread({ tab, room, flash, job: id, visible, small, onClose }: Props & { job: string }) {
    const say = useSay();
    const job = room.jobs.find((one) => one.id === id);
    const run = useFlows((state) => state.runs.find((one) => one.id === id));
@@ -72,7 +72,8 @@ function Thread({ tab, room, job: id, visible, small, onClose }: Props & { job: 
    const [view, setView] = useState<'log' | 'chart'>('log');
    const [giving, setGiving] = useState(false);
    const { busy, run: go } = useBusy();
-   const { box, inner, onScroll } = useTail();
+   const { box, inner, stuck, onScroll } = useTail();
+   useFlash(box, stuck, flash);
    const born = useRef(Date.now());
    const over = !job || job.state === 'done' || job.state === 'stopped';
    useEffect(() => void (visible && readLog(id)), [visible, id, news]);
@@ -103,7 +104,7 @@ function Thread({ tab, room, job: id, visible, small, onClose }: Props & { job: 
          >
             {job && !over && !lead && (job.state === 'paused' ? <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Làm tiếp', en: 'Go on' })}</Press>
                : waits ? <Press small disabled={busy} onClick={() => go(api.pm.first(room.desk, id))}>{say({ vi: 'Cho chạy trước', en: 'Put it first' })}</Press>
-               : job.state === 'broken' ? <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Chạy lại', en: 'Run again' })}</Press>
+               : job.state === 'broken' ? !job.asks.length && <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Chạy lại', en: 'Run again' })}</Press>
                : <Press small disabled={busy} onClick={() => go(api.pm.pause(room.desk, id))}>{say({ vi: 'Dừng', en: 'Stop' })}</Press>)}
             {!over && (lead || waits || job.state === 'paused' || job.state === 'broken') && <Press small disabled={busy} onClick={() => (waits ? go(api.flows.unqueue(room.desk, id)) : setGiving(true))}>{lead && !waits ? say({ vi: 'Dừng', en: 'Stop' }) : say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>}
          </Top>
@@ -114,8 +115,12 @@ function Thread({ tab, room, job: id, visible, small, onClose }: Props & { job: 
             <div ref={inner} className="flex min-h-full flex-col gap-[15px]">
                {talks.map((talk) => <Message key={talk.key} talk={talk} steps={members} live={!over} fresh={talk.at > born.current} worktreeId={run?.worktreeId ?? past?.worktreeId ?? ''} bare name={flowName} />)}
                {log && !talks.length && <p className="m-auto text-center text-muted-foreground">{say({ vi: 'Chưa ai làm việc này.', en: 'Nobody has worked on this yet.' })}{waits && <><br />{words}</>}</p>}
-               {job?.state === 'run' && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span><Dots /></div>}
+               {job?.state === 'run' && !job.waits && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span><Dots /></div>}
                {job?.state === 'paused' && <Hint>{words}</Hint>}
+               {job?.waits?.map((ask) => {
+                  const role = room.team.find((one) => one.id === job.steps.find((step) => step.id === ask.step)?.role);
+                  return <BotCard key={ask.approval.id} ask={ask} steps={membersOf(room)} role={role?.id} name={role ? say(role.name) : agentWord(ask.agent)} />;
+               })}
                {job?.asks.map((ask) => <AskCard key={ask.id} mark={false} item={{ kind: 'ask', key: ask.id, job: id, ask, open: true }} />)}
                {/* One the app leads has a question of its own then. VI: Việc do app dẫn thì khi đó có câu hỏi riêng. */}
                {job?.state === 'broken' && !job.asks.length && lead && run && <Broken run={ledRun(run)} />}
@@ -155,7 +160,7 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                   {[...new Set([1, 2, 3, most])].map((count) => <button key={count} type="button" disabled={busy} aria-pressed={count === most} onClick={() => run(api.flows.most(desk, count))} className={cn('h-[27px] rounded-[7px] px-[11px] text-[13px] focus-visible:outline-2 focus-visible:outline-ring', count === most ? 'bg-card text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.12)]' : 'text-muted-foreground hover:text-foreground')}>{count}</button>)}
                </span>
             </div>
-            <CommandsChoice room={room} />
+            <CommandsChoice value={room.commands} busy={busy} onChoose={(choice) => run(api.pm.commands(desk, choice))} />
             <div className="my-2 h-px shrink-0 bg-border" />
             {rows.map((role) => {
                const lead = role.kind === 'in';

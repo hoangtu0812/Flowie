@@ -5,14 +5,17 @@
 import { create } from 'zustand';
 import type { Words } from '../ai/flow';
 import type { Job, Plan, PlanShown, PmRoom, RoomLine } from '../ai/flow-plan';
+import type { AgentId, ChatRecord } from '../ai/types';
 import { api } from './api';
 
 // `rooms` is undefined until the daemon answered once; a daemon without PM rooms leaves it empty and the older room is shown. `words`: what
-// the person has not sent, by desk, so a task given elsewhere can be put there. `call` asks a desk's room to come up with its box in focus.
+// the person has not sent, by desk, so a task given elsewhere can be put there. `call` asks a desk's room to come up with its box in focus. `asking`: the chats
+// whose requests a room on the screen shows, by desk, so the corner does not show them again (ReplyCard.tsx).
 // VI: `rooms` là undefined tới khi daemon trả lời lần đầu; daemon chưa có phòng PM thì để trống và phòng cũ được hiện. `words`: chữ chưa gửi theo
-// VI: từng bàn, để task được giao ở nơi khác đặt vào đó. `call` yêu cầu phòng của một bàn hiện lên với ô nhập được chọn.
-type Pm = { rooms?: PmRoom[]; lines: Record<string, RoomLine[] | undefined>; words: Record<string, string | undefined>; call?: string };
-export const usePm = create<Pm>(() => ({ lines: {}, words: {} }));
+// VI: từng bàn, để task được giao ở nơi khác đặt vào đó. `call` yêu cầu phòng của một bàn hiện lên với ô nhập được chọn. `asking`: các chat
+// VI: có yêu cầu đang hiện trong một phòng trên màn hình, theo từng bàn, để góc không hiện lại chúng (ReplyCard.tsx).
+type Pm = { rooms?: PmRoom[]; lines: Record<string, RoomLine[] | undefined>; words: Record<string, string | undefined>; call?: string; asking: Record<string, string[]> };
+export const usePm = create<Pm>(() => ({ lines: {}, words: {}, asking: {} }));
 
 let asked = 0;
 export function refreshRooms(): Promise<void> {
@@ -42,12 +45,29 @@ export const setWords = (desk: string, text: string) => usePm.setState(({ words 
 // A task from elsewhere joins what is typed already; nothing is sent. VI: Task từ nơi khác nối vào phần đã gõ; không gì được gửi đi.
 export const withTask = (typed: string, task?: { identifier?: string; title: string }) => [typed.trimEnd(), task && [task.identifier, task.title].filter(Boolean).join(': ')].filter(Boolean).join('\n');
 
-export const liveIn = ({ jobs }: PmRoom) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
-export const needsYou = ({ state }: Job) => state === 'ask' || state === 'broken';
+// A bot of a job that stands still in its own chat until the person lets it run a command, or answers it. The daemon says only that the job runs;
+// the request comes from the chat itself, and only the person answers it. `words`: what it asks, for the strip.
+// VI: Một bot của một việc đang đứng yên trong chat của nó tới khi người dùng cho chạy lệnh, hoặc trả lời. Daemon chỉ nói việc đang chạy; yêu cầu lấy
+// VI: từ chính chat đó, và chỉ người dùng trả lời được. `words`: nó hỏi gì, để hiện trên dải việc.
+export type BotAsk = { job: string; step: string; chatId: string; agent: AgentId; root?: string; approval: Extract<ChatRecord, { kind: 'approval' }>; words: Words };
+export type JobNow = Job & { waits?: BotAsk[] };
+export type RoomNow = Omit<PmRoom, 'jobs'> & { jobs: JobNow[] };
+export function withBots(room: PmRoom, asks: BotAsk[]): RoomNow {
+   if (!asks.length) return room;
+   const jobs = room.jobs.map((job): JobNow => {
+      const waits = asks.filter((one) => one.job === job.id);
+      return waits.length ? { ...job, waits, steps: job.steps.map((step) => (waits.some((one) => one.step === step.id) ? { ...step, state: 'ask' } : step)) } : job;
+   });
+   // What needs the person stays first. VI: Việc cần người dùng vẫn đứng đầu.
+   return { ...room, jobs: jobs.toSorted((one, other) => Number(needsYou(other)) - Number(needsYou(one))) };
+}
+
+export const liveIn = ({ jobs }: RoomNow) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
+export const needsYou = ({ state, waits }: JobNow) => state === 'ask' || state === 'broken' || !!waits;
 // How many jobs there are, how many of them really run, and how many wait for the person. VI: Có bao nhiêu việc, bao nhiêu việc đang chạy thật, và bao nhiêu việc chờ người dùng.
-export function countsOf(room: PmRoom): Words {
+export function countsOf(room: RoomNow): Words {
    const live = liveIn(room);
-   const run = live.filter(({ state }) => state === 'run').length;
+   const run = live.filter((job) => job.state === 'run' && !job.waits).length;
    const wait = live.filter(needsYou).length;
    if (!live.length) return { vi: 'đang rảnh', en: 'free' };
    return {
@@ -59,17 +79,19 @@ export function countsOf(room: PmRoom): Words {
 const low = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 export const nameOfTask = ({ identifier, title }: Job['task']) => identifier ?? title;
 // The bot a job is with now; none is the PM. VI: Bot đang giữ một việc; không có thì là PM.
-export function roleIn(job: Job): string | undefined {
+export function roleIn(job: JobNow): string | undefined {
    const [ask] = job.asks;
    if (ask) return ask.why === 'gate' ? undefined : job.steps.find(({ id }) => id === ask.step)?.role;
    if (job.state === 'broken') return job.steps.findLast(({ state }) => state === 'fail')?.role;
+   if (job.waits) return job.steps.find(({ id }) => id === job.waits![0]!.step)?.role;
    return job.now?.role;
 }
-export function standingOf(job: Job, room: PmRoom): Words {
+export function standingOf(job: JobNow, room: RoomNow): Words {
    const by = room.team.find(({ id }) => id === roleIn(job))?.name;
    const [ask] = job.asks;
    if (ask?.deploy) return { vi: 'chờ bạn cho deploy', en: 'waits for your deploy' };
    if (ask) return ask.title;
+   if (job.waits && job.state !== 'broken') return { vi: `${by?.vi ?? 'PM'} ${job.waits[0]!.words.vi}`, en: `${by?.en ?? 'PM'} ${job.waits[0]!.words.en}` };
    switch (job.state) {
       case 'broken': return by ? { vi: `${by.vi} dừng vì lỗi`, en: `${by.en} stopped by an error` } : { vi: 'dừng vì lỗi', en: 'stopped by an error' };
       case 'paused': return job.paused === 'room' ? { vi: 'tạm nhường chỗ, sẽ tự chạy tiếp', en: 'gave up its place, goes on by itself' } : { vi: 'đang dừng', en: 'paused' };

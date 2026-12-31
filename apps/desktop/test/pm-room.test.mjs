@@ -86,7 +86,21 @@ before(async () => {
          }
          return own(event, method, ...args);
       });
+      // The one chat of a bot, opened and answered. VI: Chat duy nhất của một bot, được mở và trả lời.
+      for (const name of ['chat:open', 'chat:answer']) {
+         const real = handlers.get(name);
+         handlers.set(name, async (event, chatId, ...args) => {
+            if (chatId !== 'code-chat') return real(event, chatId, ...args);
+            if (name === 'chat:open') return { value: { ...globalThis.pm.chat, records: [globalThis.pm.request] } };
+            globalThis.pm.asked.push([name, chatId, ...args]);
+            return { value: null };
+         });
+      }
    });
+   await work.app.evaluate((_, [worktreeId, request]) => {
+      globalThis.pm.chat = { chatId: 'code-chat', worktreeId, agent: 'claude', status: 'waiting', model: '', permissionMode: 'default', effort: 'default', models: [], others: [], canFork: false, commands: [], queue: [] };
+      globalThis.pm.request = request;
+   }, [work.worktreeId, REQUEST]);
 });
 after(async () => {
    await work?.end();
@@ -154,7 +168,7 @@ test('a plan is agreed to by its button, or by words written while its card is i
    await work.pane.keyboard.press('Enter');
    assert.deepEqual((await told('pm.send', 5)).slice(1), ['go ahead', [], null]);
    await button('Go ahead', card('plan-152')).click();
-   assert.deepEqual(await told('pm.agree'), [work.worktreeId, { ...shown, rev: 2, hash: 'hash-152-2' }]);
+   assert.deepEqual(await told('pm.agree'), [work.worktreeId, { ...shown, rev: 2, hash: 'hash-152-2' }, null]);
    await button('Drop it', card('plan-152')).click();
    assert.deepEqual(await told('pm.drop'), [work.worktreeId, 'plan-152']);
    // With two open, words name neither. VI: Khi có hai kế hoạch đang mở thì lời gõ không chỉ kế hoạch nào.
@@ -166,15 +180,19 @@ test('a plan is agreed to by its button, or by words written while its card is i
    assert.equal((await told('pm.send', 6))[3], null);
 });
 
-test('the first plan asks how commands run, and is given out only after that', async () => {
+test('the first plan asks how commands run, and the choice goes with the yes in one press', async () => {
    await put(ROOMS.choose, JOURNAL.slice(0, 3));
    const go = button('Go ahead', card('plan-152'));
    await until('it cannot be given out yet', () => go.isDisabled());
    await card('plan-152').getByRole('button', { name: 'Ask me before each command' }).click();
-   assert.deepEqual(await told('pm.commands'), [work.worktreeId, 'ask']);
-   await put({ ...ROOMS.choose, commands: 'ask' }, JOURNAL.slice(0, 3));
-   await until('it can be given out', () => go.isEnabled());
-   assert.equal(await card('plan-152').locator('[data-pm-commands]').count(), 0);
+   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Edit files/);
+   await card('plan-152').getByRole('button', { name: 'Run them alone in the job’s branch' }).click();
+   assert.doesNotMatch(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Edit files/, 'the step says what it may do with that choice');
+   await go.click();
+   assert.deepEqual(await told('pm.agree', 2), [work.worktreeId, { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, 'alone']);
+   assert.equal((await asked('pm.commands')).length, 0, 'one press, one call');
+   await put(ROOMS.plan, JOURNAL.slice(0, 3));
+   await until('it is asked once only', async () => (await card('plan-152').locator('[data-pm-commands]').count()) === 0);
 });
 
 test('a deploy is let go by its button only, with the commit that was shown', async () => {
@@ -235,11 +253,68 @@ test('a job that stopped by an error is run again from its thread', async () => 
    await side().getByRole('button', { name: 'Close' }).click();
 });
 
+// The chat of a bot at work, which asks to run a command. VI: Chat của một bot đang làm, xin chạy một lệnh.
+const REQUEST = { kind: 'approval', id: 'run-1', toolName: 'Bash', input: { command: 'npm test -- orders' }, state: 'pending' };
+const asking = () => {
+   const [job, ...rest] = ROOMS.working.jobs;
+   const waits = { ...job, steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'ask', chatId: 'code-chat', worktreeId: work.worktreeId })) };
+   return { at: { ...ROOMS.working, jobs: [rest[0], job, rest[1]] }, more: { runs: [runOf(waits)], logs: { [job.id]: logOf(job).slice(0, 2) } } };
+};
+const say = (channel, ...values) => work.app.evaluate(({ webContents }, [name, rest]) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send(name, ...rest), [channel, values]);
+
+test('a bot that asks to run a command waits in the strip and is answered in its thread', async () => {
+   const { at, more } = asking();
+   await put(at, JOURNAL.slice(0, 2), more);
+   await until('it is first', async () => (await jobs().first().getAttribute('data-job')) === 'job-140');
+   assert.match(await jobs().first().innerText(), /Code asks to run: npm test -- orders/);
+   assert.equal(await room().locator('[data-pm-counts]').innerText(), '3 jobs, 1 running, 1 for you');
+   assert.equal(await work.pane.locator('[data-reply-card]').count(), 0);
+   await button('Answer KV-140').click();
+   const request = side().locator('[data-card="run-1"]');
+   await until('the request has the keyboard', () => request.evaluate((node) => node === document.activeElement));
+   await request.getByText('Only you can answer').waitFor();
+   assert.equal(await side().locator('[data-pm-now]').count(), 0, 'nothing says that it is at work');
+   // Typed words go to the PM and answer nothing. VI: Lời gõ đi tới PM và không trả lời yêu cầu nào.
+   const sent = (await asked('pm.send')).length;
+   await input().click();
+   await work.pane.keyboard.type('yes, run it');
+   await work.pane.keyboard.press('Enter');
+   await told('pm.send', sent + 1);
+   assert.equal((await asked('chat:answer')).length, 0);
+   await request.getByRole('button', { name: 'Allow', exact: true }).click();
+   const [chatId, id, answer] = await told('chat:answer');
+   assert.deepEqual([chatId, id, answer.decision], ['code-chat', 'run-1', 'allow']);
+   await say('ai:chat:record', 'code-chat', { ...REQUEST, state: 'allowed' });
+   await say('ai:chat:state', 'code-chat', { ...(await work.app.evaluate(() => globalThis.pm.chat)), status: 'working' });
+   await until('it runs again', async () => (await room().locator('[data-pm-counts]').innerText()) === '3 jobs, 2 running');
+   assert.equal(await request.count(), 0);
+   await until('the keyboard stays in the room', () => room().evaluate((node) => node.contains(document.activeElement)));
+   // The next one comes while the window looks on. VI: Yêu cầu kế tiếp tới khi cửa sổ đang mở.
+   await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-2', input: { command: 'npm run lint' } });
+   await say('ai:chat:state', 'code-chat', await work.app.evaluate(() => globalThis.pm.chat));
+   await side().locator('[data-card="run-2"]').getByRole('button', { name: 'Deny', exact: true }).click();
+   assert.equal((await told('chat:answer', 2))[2].decision, 'deny');
+   await side().getByRole('button', { name: 'Close' }).click();
+   await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-2', state: 'denied' });
+});
+
+test('a step that stopped twice asks with the choices of the app', async () => {
+   const [job] = ROOMS.working.jobs;
+   const stuck = { id: 'ask-9', at: 1, step: 'c1', why: 'stuck', title: w('Code dừng hai lần. Làm gì tiếp?', 'Code stopped twice. What next?'), text: w('Phần đã làm còn nguyên.', 'What was done is still there.'), facts: [], options: [{ id: 'again', main: true, label: w('Chạy lại', 'Run it again') }, { id: 'agent:codex', label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'me', label: w('Tôi tự xử lý', 'I will deal with it') }, { id: 'stop', label: w('Dừng', 'Stop it') }] };
+   const answers = (await asked('flow.answer')).length;
+   await put({ ...ROOMS.working, jobs: [{ ...job, state: 'broken', now: undefined, asks: [stuck] }] });
+   await jobs().first().getByRole('button').first().click();
+   assert.equal(await button('Run again', side()).count(), 0, 'the question has that choice already');
+   await button('Codex goes on', side().locator('[data-ask-card="ask-9"]')).click();
+   assert.deepEqual((await told('flow.answer', answers + 1)).slice(0, 3), ['job-140', 'ask-9', 'agent:codex']);
+   await side().getByRole('button', { name: 'Close' }).click();
+});
+
 test('questions are answered by their buttons, and a PM out of usage changes agent', async () => {
    await put(ROOMS.trouble);
    await button('Answer KV-147').click();
    await button('One more round for Code', card('ask-3')).click();
-   assert.deepEqual((await told('flow.answer', 2)).slice(0, 3), ['job-147', 'ask-3', 'more']);
+   assert.deepEqual((await told('flow.answer', 3)).slice(0, 3), ['job-147', 'ask-3', 'more']);
    await put(ROOMS.pmLimit);
    await room().locator('[data-pm-bar="limit"]').getByRole('button', { name: /^Run the PM on Codex/ }).click();
    assert.deepEqual((await told('pm.choose')).slice(0, 2), [work.worktreeId, 'codex']);
@@ -256,7 +331,7 @@ test('the team: how many jobs at once, and the access of a bot', async () => {
    assert.equal(role, 'code');
    assert.equal(set.access, 'ask');
    await side().locator('[data-pm-commands]').getByRole('button', { name: /^Run them alone/ }).click();
-   assert.deepEqual(await told('pm.commands', 2), [work.worktreeId, 'alone']);
+   assert.deepEqual(await told('pm.commands'), [work.worktreeId, 'alone']);
    await side().locator('[data-pm-role="@lead"]').getByRole('button').first().click();
    assert.equal(await side().locator('[data-pm-role="@lead"]').getByLabel('Access').count(), 0, 'the PM only reads, and that is not a setting');
    await button('See the team').click();
@@ -307,12 +382,19 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
    const run = (job) => ({ runs: [runOf(job)], logs: { [job.id]: logOf(job) } });
    const [first] = ROOMS.approve.jobs;
    const [, second] = ROOMS.working.jobs;
+   const bot = asking();
    for (const [scheme, lang] of [['light', 'vi'], ['dark', 'en']]) {
+      // The journal is read from its first line again, so the pictures begin with an empty room.
+      // VI: Nhật ký được đọc lại từ dòng đầu, nên ảnh bắt đầu từ một phòng trống.
+      await put(ROOMS.first);
+      await pane.reload();
+      await room().waitFor();
       await work.theme(scheme, lang);
+      await room().getByText(lang === 'vi' ? /mình là PM/ : /I am the PM/).waitFor();
       const take = async (name) => (await pane.waitForTimeout(350), await shot(`${name}-${scheme}`));
       for (const [name, at, lines, more] of [
-         ['1-vao-phong', ROOMS.first, []], ['4-chon-lenh', ROOMS.choose, JOURNAL.slice(0, 3)], ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['7-chot-duyet', ROOMS.approve, JOURNAL], ['8-loi', ROOMS.trouble, JOURNAL.slice(0, 2)],
-         ['8-pm-het', ROOMS.pmLimit, JOURNAL.slice(0, 2)], ['9-viec-nho', ROOMS.paused, JOURNAL.slice(0, 7)], ['10-doi', ROOMS.mixed, JOURNAL.slice(0, 7), run(second)],
+         ['1-vao-phong', ROOMS.first, []], ['8-loi', ROOMS.trouble, JOURNAL.slice(0, 2)], ['8-pm-het', ROOMS.pmLimit, JOURNAL.slice(0, 2)],
+         ['4-chon-lenh', ROOMS.choose, JOURNAL.slice(0, 3)], ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['9-viec-nho', ROOMS.paused, JOURNAL.slice(0, 7)], ['10-doi', ROOMS.mixed, JOURNAL.slice(0, 7), run(second)],
       ]) {
          await put(at, lines, more);
          if (name === '10-doi') await room().locator('[data-pm-team]').click();
@@ -331,5 +413,13 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await put(ROOMS.approve, JOURNAL, run(first));
       await take('5-hep');
       await contentSize(work.app, pane, 1440, 900);
+      await take('7-chot-duyet');
+      await work.app.evaluate((_, request) => void (globalThis.pm.request = request), REQUEST);
+      await put(bot.at, JOURNAL, bot.more);
+      await jobs().filter({ hasText: 'npm test' }).getByRole('button').last().click();
+      await side().locator('[data-card="run-1"]').waitFor();
+      await pane.waitForTimeout(1800);
+      await take('8-bot-xin-lenh');
+      await pane.keyboard.press('Escape');
    }
 });
