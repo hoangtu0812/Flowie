@@ -12,7 +12,7 @@ import { AppState, Dimensions, Linking, Platform, useWindowDimensions } from 're
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { DESK, desksOf, draftsToKeep, isTooOld, leadOf, parsed, rowsOf, sharedImages, spotOf, tabOf } from './places';
 import { flowNeeds } from './flows';
-import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
+import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type PhoneRun, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -27,7 +27,8 @@ import { setLanguage, t, type Language } from './words';
 export type Tab =
    | { name: 'session'; hostId: string; worktreeId: string; tabId?: string }
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
-   | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string }
+   // `tab` is the part of Git to show first. VI: `tab` là phần của Git hiện trước.
+   | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string; tab?: 'pr' }
    | { name: 'files'; hostId: string; worktreeId: string }
    // A file open as a tile, by its path in the worktree; `line` is one to show at once; `tile` is one the phone only names, such as a web page.
    // VI: File đang mở thành ô, theo đường dẫn trong worktree; `line` là dòng cần hiện ngay; `tile` là ô mà điện thoại chỉ gọi tên được, như một trang web.
@@ -37,6 +38,7 @@ export type Tab =
    // `files` is the list it was opened from, to go through one after another.
    // VI: `commit` là commit chứa file đang xem, không có thì là thay đổi của chính worktree. `files` là danh sách đã mở nó, để xem lần lượt.
    | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; commit?: string; files?: PhoneChange[] };
+export type RunAt = { hostId: string; worktreeId: string; repo: { id: string; name: string }; hosting: 'github' | 'azure'; run: PhoneRun };
 export type Route =
    | Tab
    | { name: 'home'; hostId: string }
@@ -51,6 +53,10 @@ export type Route =
    | { name: 'task'; hostId: string; worktreeId: string; task: PhoneTask; status: Pick<PhoneTaskColumn, 'name' | 'category' | 'color'> }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
+   // A run of CI as the list had it, and the log of one of its steps (checks.tsx); `repo` is the repository it is of.
+   // VI: Một lượt chạy CI đúng như danh sách đang có, và log của một bước trong đó (checks.tsx); `repo` là repository của lượt ấy.
+   | ({ name: 'run' } & RunAt)
+   | ({ name: 'log'; step: { name: string; log: number; job?: string } } & RunAt)
    | { name: 'settings' }
    | { name: 'look' }
    // The list of credits, or the licence at `at` of it, which `title` names. VI: Danh sách ghi công, hoặc giấy phép thứ `at` trong đó, có tên là `title`.
@@ -72,8 +78,8 @@ export type Settings = {
    terminalLive: boolean;
    // Messages kept to use again, newest first. VI: Các tin nhắn giữ lại để dùng lại, mới nhất trước.
    saved: string[];
-   // `quiet`: nothing while its computer is in use. VI: `quiet`: không báo gì khi máy tính đó đang được dùng.
-   notify: { needs: boolean; done: boolean; failed: boolean; quiet: boolean };
+   // `live`: the notice that stays while agents work, on Android; `quiet`: nothing while its computer is in use. VI: `live`: thông báo ở lại trong lúc agent làm việc, trên Android; `quiet`: không báo gì khi máy tính đó đang được dùng.
+   notify: { live: boolean; needs: boolean; done: boolean; failed: boolean; quiet: boolean };
    // `after` is in minutes away from the app. VI: `after` là số phút đã rời app.
    lock: { on: boolean; after: number };
    // On a tablet, the list beside the tiles is put away. VI: Trên máy tính bảng, danh sách cạnh các ô đang được cất đi.
@@ -109,7 +115,7 @@ export type Sending = Draft & { id: number; after?: string };
 export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
 
 export type Drag = { title: string; tile?: number; tab?: Tab; over?: number };
-type State = {
+export type State = {
    drafts: Record<string, Draft | undefined>;
    sending: Record<string, Sending[] | undefined>;
    loaded: boolean;
@@ -188,7 +194,7 @@ let state: State = {
    activity: {},
    usage: {},
    themes: {},
-   settings: { theme: 'desk', effects: true, haptics: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
+   settings: { theme: 'desk', effects: true, haptics: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { live: true, needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
    board: { panes: [{ id: 0, stack: [{ name: 'pair' }] }], at: 0, split: EVEN, zoom: false },
    sessions: {},
@@ -207,14 +213,12 @@ const set = (change: Partial<State> | ((now: State) => Partial<State>)) => {
    for (const watch of watchers) watch();
 };
 export const getState = () => state;
+export function subscribe(watch: () => void) {
+   watchers.add(watch);
+   return () => void watchers.delete(watch);
+}
 export function useStore<T>(pick: (now: State) => T) {
-   return useSyncExternalStore(
-      (watch) => {
-         watchers.add(watch);
-         return () => void watchers.delete(watch);
-      },
-      () => pick(state)
-   );
+   return useSyncExternalStore(subscribe, () => pick(state));
 }
 
 // The draft of one chat. Its words are also kept on the phone, half a second after the last change and when the app leaves,
@@ -481,6 +485,16 @@ export const back = () => {
 // A pairing link fills the code in, on the pairing screen if it is there already. VI: Link ghép đôi điền sẵn mã, ngay trên màn ghép đôi nếu đang ở đó.
 export const pairWith = (code: string) => (touch(), state.stack.at(-1)?.name === 'pair' ? set((now) => ({ stack: [...now.stack.slice(0, -1), { name: 'pair', code }], turn: undefined })) : navigate({ name: 'pair', code }));
 
+// Opens a chat with `kind` as its agent, or a terminal, on a desk of the computer and shows it. The computer lists the tab once its window has
+// saved it. VI: Mở một chat với agent `kind`, hoặc một terminal, trên một bàn của máy tính rồi hiện nó. Máy tính liệt kê tab sau khi cửa sổ đã lưu nó.
+export async function openTab(hostId: string, place: string, kind: string, title: string) {
+   const made = await call<{ chatId?: string; ptyId?: string }>(hostId, 'mobile.openTab', place, kind);
+   setTimeout(() => refresh(hostId, 0), 1000);
+   if (made.ptyId) show({ name: 'terminal', hostId, ptyId: made.ptyId, title });
+   else openPlace(hostId, place, made.chatId);
+   return made;
+}
+
 // Shows a chat, or the first one of its place when none is named. VI: Hiện một chat, hoặc chat đầu tiên ở nơi đó khi không nêu chat nào.
 export const openPlace = (hostId: string, worktreeId: string, chatId?: string) => show({ name: 'session', hostId, worktreeId, tabId: chatId });
 
@@ -640,6 +654,11 @@ export async function load() {
    void checkUpdate();
 }
 
+// iOS asks once whether the app may reach the local network, and after a "no" it only fails like a computer that is off.
+// VI: iOS chỉ hỏi một lần app có được vào mạng nội bộ không; nếu từ chối thì lỗi trông giống hệt máy tính đang tắt.
+export const localNetworkHint = () =>
+   Platform.OS === 'ios' ? ' ' + t('Also check that Flowie AI is on in Settings → Privacy & Security → Local Network.') : '';
+
 // Pairs with a new computer; it is kept only when the computer welcomes this phone.
 // VI: Ghép đôi với máy mới; chỉ giữ lại khi máy tính chào điện thoại này.
 export async function pair(code: string): Promise<{ hostId?: string; problem?: string }> {
@@ -672,7 +691,7 @@ export async function pair(code: string): Promise<{ hostId?: string; problem?: s
       problem:
          outcome === 'refused'
             ? t('Code already used or expired. Generate a new code on your computer and scan it.')
-            : t('Cannot reach {0} (tried {1}). Check Wi-Fi or Tailscale and allow Flowie through the firewall.', made.pairing.name, made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')),
+            : t('Cannot reach {0} (tried {1}). Check Wi-Fi or Tailscale and allow Flowie through the firewall.', made.pairing.name, made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')) + localNetworkHint(),
    };
 }
 
@@ -706,6 +725,9 @@ export const reconnect = (hostId: string) => {
    const host = state.hosts.find(({ id }) => id === hostId);
    if (host) void connect(host);
 };
+
+// The connections of an app that is away, looked after from outside (live-watch.ts). VI: Các kết nối của app đang ở nền, được trông từ bên ngoài (live-watch.ts).
+export const pulse = (skip: (hostId: string) => boolean) => [...links].forEach(([hostId, link]) => skip(hostId) || link.pulse() || reconnect(hostId));
 
 // Why a message is back in the box. VI: Vì sao tin nhắn trở lại ô nhập.
 export const notSent = (cause: Error) =>
@@ -955,7 +977,8 @@ export const clearCommands = (hostId: string) => setSettings({ commands: state.s
 // Looks for a newer app: when it is time, or now when the person asks. A failed look keeps what was found before.
 // VI: Tìm bản app mới hơn: khi đến lúc, hoặc ngay khi người dùng yêu cầu. Lần tìm bị lỗi giữ kết quả đã có trước đó.
 export async function checkUpdate(asked = false) {
-   if (state.checking || (!asked && !isDue(state.update))) return;
+   // On iOS TestFlight brings new versions. VI: Trên iOS, TestFlight lo việc cập nhật.
+   if (Platform.OS !== 'android' || state.checking || (!asked && !isDue(state.update))) return;
    set({ checking: true });
    const looked: Partial<UpdateCheck> = await findUpdate(expo.version, github).then(
       (found) => ({ found, failed: false }),

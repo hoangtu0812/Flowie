@@ -5,6 +5,7 @@
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import type { Flow } from '../ai/flow';
+import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
 import { Problem } from '../ai/git';
 import type { PhoneFlowRun } from './protocol';
@@ -39,13 +40,36 @@ function unplaced<T>(value: T, folders: string[]): T {
    return plain(value) as T;
 }
 
-const phoneRun = ({ rev: _rev, steps, ...run }: RunView): PhoneFlowRun =>
+const phoneRun = ({ rev: _rev, desk: _desk, broken: _broken, steps, ...run }: RunView): PhoneFlowRun =>
    unplaced({ ...run, steps: steps.map(({ workerId: _worker, ...step }) => step) }, [run.worktreeId, ...steps.map(({ worktreeId }) => worktreeId)].map(folderOf));
 
-// Every run that goes on, and the newest of those that ended. VI: Mọi lần chạy còn đang đi, và những lần kết thúc gần nhất.
-export function phoneFlows(runs: RunView[]) {
+// A task that waits in the room of its desk (ai/flow-rooms.ts), as a run of one step whose note says which it is in the queue and what holds
+// it, so an app from before the rooms shows it too. It sorts behind the runs that go on, in the order of the queue, as the phone puts the
+// newest first. VI: Một task đang chờ trong phòng của bàn (ai/flow-rooms.ts), dưới dạng lần chạy có một bước mà ghi chú nói nó đứng thứ mấy và vì
+// VI: sao phải chờ, nên app bản trước khi có phòng cũng hiện được. Nó đứng sau các lần đang chạy, theo thứ tự hàng chờ, vì điện thoại xếp lần mới nhất trước.
+const HELD = {
+   stopped: { vi: 'Hàng chờ đang dừng vì task trước bị dừng. Cho đi tiếp trên máy tính.', en: 'The queue is held, as the task before was stopped. Let it go on at the computer.' },
+   broken: { vi: 'Hàng chờ đang dừng vì task trước bị lỗi. Xem và cho đi tiếp trên máy tính.', en: 'The queue is held, as the task before failed. Look at it and let the queue go on at the computer.' },
+   problem: { vi: 'Hàng chờ đang dừng vì có task không mở được. Xem và cho đi tiếp trên máy tính.', en: 'The queue is held, as a task could not be started. Look at it and let the queue go on at the computer.' },
+};
+const waiting = ({ most, held, queue }: RoomView, open: boolean): PhoneFlowRun[] => {
+   const inLine = queue.filter(({ starting }) => !starting);
+   return queue.map(({ id, task, flow, worktreeId, starting, problem }, index) => {
+      const why = problem ? { vi: `Không mở được: ${problem.vi}`, en: `It could not be started: ${problem.en}` }
+         : held ? HELD[held]
+         : !open ? { vi: 'Flowie trên máy tính đang đóng cửa sổ. Mở lại thì hàng chờ đi tiếp.', en: 'The window of Flowie is closed on the computer. The queue goes on once it is open.' }
+         : { vi: `Bàn này làm ${most} task một lúc.`, en: `This desk works on ${most} at a time.` };
+      const place = inLine.findIndex((one) => one.id === id) + 1;
+      const note = starting ? { vi: 'Đang mở.', en: 'It is being started.' } : { vi: `Thứ ${place}. ${why.vi}`, en: `Number ${place}. ${why.en}` };
+      const step = { id: 'in', kind: 'in', name: { vi: 'Hàng chờ', en: 'Queue' }, icon: 'timer', access: 'ask', what: '', state: 'idle' as const, note };
+      return unplaced({ id, flow: { name: flow }, task, worktreeId, lead: '', state: 'run', waiting: true, round: 0, startedAt: -index, steps: [step], links: [], asks: [] }, [folderOf(worktreeId)]);
+   });
+};
+
+// Every run that goes on, those that wait, and the newest of those that ended. VI: Mọi lần chạy còn đang đi, các task đang chờ, và những lần kết thúc gần nhất.
+export function phoneFlows(runs: RunView[], rooms: RoomView[] = [], open = true) {
    const ended = runs.filter(({ endedAt }) => endedAt).toSorted((one, other) => other.endedAt! - one.endedAt!).slice(0, MOST_ENDED);
-   return [...runs.filter(({ endedAt }) => !endedAt), ...ended].map(phoneRun);
+   return [...runs.filter(({ endedAt }) => !endedAt).map(phoneRun), ...rooms.flatMap((room) => waiting(room, open)), ...ended.map(phoneRun)];
 }
 
 // Flows a phone sends, to be saved or to be shown to an agent, may take this many letters: the longest a project of thirty full ones needs in

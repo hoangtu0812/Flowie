@@ -172,3 +172,71 @@ test('a full history and a place scrolled to stay as they are', async () => {
    assert.deepEqual(last, long(301 - last.length, 300));
    assert.ok(screen.buffer.active.length <= 83);
 });
+
+// A shell of macOS or Linux as bash and zsh are (measured with both, DTD-2354): for each size it goes up by the rows its prompt had at the size
+// before, clears to the end and prints the prompt again. What is asked reaches it late, and so does what it prints.
+// VI: Một shell của macOS hoặc Linux giống bash và zsh (đã đo với cả hai, DTD-2354): mỗi lần đổi cỡ, nó lùi lên số hàng mà dấu nhắc có ở cỡ trước,
+// VI: xóa tới cuối rồi in lại dấu nhắc. Yêu cầu tới nó trễ, và những gì nó in cũng tới trễ.
+function shell(late, tells = true) {
+   const screen = new Terminal({ cols: 126, rows: 37, scrollback: 1000, allowProposedApi: true });
+   const prompt = `${'p'.repeat(78)}% `;
+   let cols = 126;
+   const asked = [];
+   const sizes = module.exports.sizeWithOutput(screen, (size) => {
+      asked.push(size.cols);
+      setTimeout(() => {
+         const up = '\x1b[A'.repeat(Math.ceil((prompt.length + 1) / cols) - 1);
+         cols = size.cols;
+         setTimeout(() => {
+            if (tells) screen.write('', () => sizes.told(size));
+            screen.write(`\r${up}\x1b[J${prompt}`);
+         }, late()).unref();
+      }, late()).unref();
+   });
+   const lines = () => {
+      const { active } = screen.buffer;
+      return Array.from({ length: active.length }, (_one, row) => active.getLine(row)).flatMap((line) => /^L\d{4}x/.exec(line.translateToString(true))?.[0].slice(1, 5) ?? []).map(Number);
+   };
+   const drag = async (from, to) => {
+      for (let step = 1; step <= 12; step++) {
+         sizes.want({ cols: Math.round(from + ((to - from) * step) / 12), rows: 37 });
+         await new Promise((resolve) => setTimeout(resolve, 16));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+   };
+   const print = () => new Promise((done) => screen.write(`${long(1, 15).join('\r\n')}\r\n${prompt}`, done));
+   return { screen, sizes, asked, lines, drag, print };
+}
+
+test('macOS and Linux: a wider tile clears no line above a long prompt, however late the shell hears of the size', async () => {
+   for (const tells of [true, false]) {
+      let wait = 0;
+      const { sizes, screen, lines, drag, print } = shell(() => wait, tells);
+      if (tells) sizes.told({ cols: 126, rows: 37 });
+      await print();
+      await drag(126, 50);
+      wait = 40;
+      await drag(50, 126);
+      assert.equal(screen.cols, 126);
+      if (tells) assert.deepEqual(lines(), Array.from({ length: 15 }, (_one, index) => index + 1));
+      // Without the word of the terminal the lines are lost: this shell does what the real ones do. VI: Không có báo của terminal thì mất dòng: shell này làm đúng như shell thật.
+      else assert.ok(lines().length < 15, `${lines()}`);
+   }
+});
+
+test('macOS and Linux: a size that is never told is taken after a second, and one that is taken is asked for once', async () => {
+   const { sizes, screen, asked } = shell(() => 100_000);
+   sizes.want({ cols: 100, rows: 37 });
+   assert.equal(screen.cols, 100, 'a terminal that never said a size: at once');
+   sizes.told({ cols: 100, rows: 37 });
+   sizes.want({ cols: 80, rows: 37 });
+   sizes.want({ cols: 80, rows: 37 });
+   assert.deepEqual([screen.cols, asked], [100, [100, 80]]);
+   sizes.told({ cols: 90, rows: 37 });
+   assert.equal(screen.cols, 90, 'one asked for before is taken as it comes');
+   await until('the size', async () => screen.cols === 80, 3000);
+   sizes.want({ cols: 60, rows: 37 });
+   sizes.stop();
+   await new Promise((resolve) => setTimeout(resolve, 1200));
+   assert.equal(screen.cols, 80, 'a phone has the terminal now');
+});

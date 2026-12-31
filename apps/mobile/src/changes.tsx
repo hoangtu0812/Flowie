@@ -7,7 +7,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { codeOf, Inked } from './code';
-import { diffLines, findNote, noteOn, type DiffLine } from './diff';
+import { diffLines, findNote, laneAt, LANES, noteOn, type DiffLine } from './diff';
 import { Covered } from './motion';
 import { NotesBar, useNotes } from './notes';
 import { problemText } from './places';
@@ -58,7 +58,7 @@ function FileRow({ file, onPress }: { file: PhoneChange; onPress: () => void }) 
    );
 }
 
-export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId: string; chatId?: string }) {
+export function Git({ hostId, worktreeId, chatId, first }: { hostId: string; worktreeId: string; chatId?: string; first?: 'pr' }) {
    const side = useSide();
    const { colors } = useColors();
    const tree = useTree(hostId, worktreeId);
@@ -67,7 +67,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
    const covered = useContext(Covered);
    const opened = useOpened();
    const shown = opened[opened.length - 1];
-   const [tab, setTab] = useState<'changes' | 'history' | 'pr'>('changes');
+   const [tab, setTab] = useState<'changes' | 'history' | 'pr'>(first ?? 'changes');
    const [view, setView] = useState<PhoneChanges>();
    const [problem, setProblem] = useState('');
    const [busy, setBusy] = useState(false);
@@ -276,22 +276,20 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
 }
 
 // The lines beside a commit, cut into an upper and a lower half that meet the rows around it. A branch goes over to another lane at the
-// height of the commit. Many lanes are drawn closer, so the text never moves.
-// VI: Các đường cạnh một commit, chia nửa trên và nửa dưới để nối với hàng trước và sau. Nhánh rẽ sang làn khác ở ngang tầm commit. Nhiều
-// VI: làn thì vẽ sát hơn, nên chữ không bị xô.
-const LANES = 34;
-function Lanes({ row: { lane, up, down, width }, named }: { row: NonNullable<PhoneCommit['row']>; named: boolean }) {
+// height of the commit. Each half reaches a little over what is below it, as a height that is no whole number of pixels leaves a gap.
+// VI: Các đường cạnh một commit, chia nửa trên và nửa dưới để nối với hàng trước và sau. Nhánh rẽ sang làn khác ở ngang tầm commit. Mỗi
+// VI: nửa phủ xuống phần bên dưới một chút, vì chiều cao không tròn điểm ảnh sẽ để hở một khe.
+function Lanes({ row: { lane, up, down }, widest, named }: { row: NonNullable<PhoneCommit['row']>; widest: number; named: boolean }) {
    const { colors } = useColors();
-   const step = Math.min(12, LANES / width);
    const inks = [colors.link, colors.added, colors.attention, colors.removed];
-   const x = (at: number) => 6 + at * step;
+   const x = (at: number) => 6 + laneAt(at, widest);
    const size = named ? 12 : 8;
    const half = (lines: [number, number][], top: boolean) =>
       lines.map(([from, to], index) => {
          const [side, ink] = top ? [from, inks[from % 4]] : [to, inks[to % 4]];
          return (
             <View key={`${top}${index}`} style={{ position: 'absolute', top: top ? 0 : '50%', bottom: top ? '50%' : 0, left: 0, right: 0 }}>
-               <View style={{ position: 'absolute', top: 0, bottom: 0, left: x(side) - 1, width: 2, backgroundColor: ink }} />
+               <View style={{ position: 'absolute', top: 0, bottom: -1, left: x(side) - 1, width: 2, backgroundColor: ink }} />
                {from !== to && <View style={{ position: 'absolute', [top ? 'bottom' : 'top']: -1, height: 2, left: Math.min(x(from), x(to)) - 1, width: Math.abs(x(from) - x(to)) + 2, backgroundColor: ink }} />}
             </View>
          );
@@ -327,6 +325,7 @@ function History({ hostId, worktreeId, online }: { hostId: string; worktreeId: s
    const pull = usePull(load);
    if (problem) return <Empty title={t('Cannot show commits')}>{problem}</Empty>;
    if (!read) return <Skeleton />;
+   const widest = Math.max(1, ...read.commits.map(({ row }) => row?.width ?? 1));
    return (
       <FlatList
          data={read.commits}
@@ -342,7 +341,7 @@ function History({ hostId, worktreeId, online }: { hostId: string; worktreeId: s
                   age={ago(at)}
                   onPress={() => navigate({ name: 'commit', hostId, worktreeId, hash })}
                />
-               {row && <Lanes row={row} named={!!refs.length} />}
+               {row && <Lanes row={row} widest={widest} named={!!refs.length} />}
             </View>
          )}
          ListFooterComponent={

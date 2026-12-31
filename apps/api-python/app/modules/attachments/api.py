@@ -111,7 +111,7 @@ async def _entity_team_id(db: AsyncSession, workspace_id: str, entity_type: Enti
     return row['team_id']
 
 
-async def _authorize_entity(db: AsyncSession, workspace_id: str, entity_type: EntityType | Literal['intake-submission', 'intake-portal'], entity_id: str, user_id: str, *, writing: bool = False) -> None:
+async def _authorize_entity(db: AsyncSession, workspace_id: str, entity_type: EntityType | Literal['intake-submission', 'intake-portal', 'chat-draft', 'chat-message'], entity_id: str, user_id: str, *, writing: bool = False) -> None:
     # Whoever sent a request through a portal is not a workspace member, so the module decides alone.
     # These types are absent from EntityType: the public upload and list routes never take them.
     # VI: Người gửi yêu cầu qua cổng không phải thành viên workspace, nên module đó tự quyết. Các loại này
@@ -120,6 +120,13 @@ async def _authorize_entity(db: AsyncSession, workspace_id: str, entity_type: En
         from ..intake.access import authorize_file
 
         await authorize_file(db, entity_type, entity_id, user_id)
+        return
+    # Chat files follow the conversation's members; also absent from EntityType, as chat has its own upload.
+    # VI: Tệp chat theo người tham gia cuộc trò chuyện; cũng không có trong EntityType vì chat tải lên riêng.
+    if entity_type == 'chat-draft' or entity_type == 'chat-message':
+        from ..chat.access import authorize_file as authorize_chat_file
+
+        await authorize_chat_file(db, entity_type, entity_id, user_id)
         return
     await workspace_access(db, workspace_id, user_id)
     # Requesters sit outside the ticket's team, so the team rule below would lock them out of their own files.
@@ -169,7 +176,7 @@ async def create_attachment(request: Request, workspaceId: str = Form(), entityT
     return {'data': data}
 
 
-async def store_attachment(db: AsyncSession, settings: Any, workspace_id: str, user_id: str, entity_type: EntityType, entity_id: str, filename: str | None, content_type: str | None, body: bytes) -> dict[str, Any]:
+async def store_attachment(db: AsyncSession, settings: Any, workspace_id: str, user_id: str, entity_type: EntityType | Literal['chat-draft'], entity_id: str, filename: str | None, content_type: str | None, body: bytes) -> dict[str, Any]:
     """Stores an already authorized upload in object storage and records it; the caller commits.
 
     Shared by the web upload and the MCP upload URL, so both apply the same 10 MB limit, filename
@@ -247,6 +254,9 @@ async def delete_attachment(attachment_id: str, request: Request, user: Any = De
     # without it. VI: Tệp của yêu cầu được giữ lại, còn tệp trong mô tả cổng mất khi lưu mô tả không có nó.
     if row['entity_type'] in INTAKE_TYPES:
         raise ApiError(403, 'Files of a request portal cannot be deleted here.', 'Forbidden')
+    # A sent chat file goes away with its message. VI: Tệp chat đã gửi thì mất theo tin nhắn của nó.
+    if row['entity_type'] == 'chat-message':
+        raise ApiError(403, 'Delete the message to remove its file.', 'Forbidden')
     await delete_attachment_row(db, request.app.state.settings, row, user['id'])
     await db.commit()
     return {'data': {'id': attachment_id, 'deleted': True}}
@@ -272,7 +282,10 @@ async def delete_attachment_row(db: AsyncSession, settings: Any, row: Any, user_
     object_key = (await db.execute(DELETE_ATTACHMENT_DELETE_ATTACHMENTS, {'id': row['id']})).scalar_one_or_none()
     if object_key is None:
         raise ApiError(404, 'Attachment not found.', 'Not Found')
-    await record_change(db, row['workspace_id'], user_id, 'attachment.deleted', 'attachment', row['id'], fields=(row['filename'], f"{row['entity_type']}:{row['entity_id']}"))
+    # The audit log is read by administrators, who must not learn what a chat holds.
+    # VI: Nhật ký audit do admin đọc, mà admin không được biết trong chat có gì.
+    if row['entity_type'] != 'chat-draft':
+        await record_change(db, row['workspace_id'], user_id, 'attachment.deleted', 'attachment', row['id'], fields=(row['filename'], f"{row['entity_type']}:{row['entity_id']}"))
     await MinioStorage(settings).delete(object_key)
 
 

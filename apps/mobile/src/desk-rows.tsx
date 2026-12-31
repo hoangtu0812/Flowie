@@ -5,9 +5,11 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { View } from 'react-native';
+import { useChecksLine } from './checks';
 import { Ring } from './effects';
-import { nowOf } from './flows';
+import { isBroken, nowOf } from './flows';
 import { groupOf, problemText, type Row } from './places';
+import { useProcessesLine } from './processes';
 import type { PhoneChanges, PhoneFlowRun } from './protocol';
 import { Rows } from './rows';
 import { call, listen, navigate, show, useStore, watch } from './store';
@@ -85,19 +87,20 @@ export function FlowRow({ hostId, runs }: { hostId: string; runs: PhoneFlowRun[]
    const [first] = runs;
    const { state } = first;
    const waits = state === 'ask';
-   const word = waits ? t('Needs you') : state === 'run' ? t('Working') : state === 'done' ? t('Done') : t('Stopped');
+   const broken = isBroken(first);
+   const word = waits ? t('Needs you') : broken ? t('Failed') : first.waiting ? t('Waiting') : state === 'run' ? t('Working') : state === 'done' ? t('Done') : t('Stopped');
    return (
       <ListRow
          icon={
             <View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle, borderWidth: waits ? 1.5 : 0, borderColor: colors.attention }}>
-               {state === 'run' && <Ring kind="work" color={STATE.working} radius={8} fill={colors.subtle} />}
+               {state === 'run' && !first.waiting && !broken && <Ring kind="work" color={STATE.working} radius={8} fill={colors.subtle} />}
                <Icon name="Workflow" size={18} color={colors.text} />
             </View>
          }
          title={t('Flow')}
          about={[runs.length > 1 ? t('{0} tasks', runs.length) : first.task.identifier, nowOf(first)].filter(Boolean).join(' · ')}
          attention={waits}
-         right={<Text style={{ fontSize: 13, lineHeight: 17, color: waits ? colors.attention : state === 'run' ? colors.caution : state === 'done' ? colors.added : colors.muted }}>{word}</Text>}
+         right={<Text style={{ fontSize: 13, lineHeight: 17, color: waits ? colors.attention : broken ? colors.error : first.waiting ? colors.muted : state === 'run' ? colors.caution : state === 'done' ? colors.added : colors.muted }}>{word}</Text>}
          onPress={() => navigate({ name: 'flow', hostId, worktreeId: first.worktreeId, runId: first.id })}
       />
    );
@@ -106,6 +109,8 @@ export function FlowRow({ hostId, runs }: { hostId: string; runs: PhoneFlowRun[]
 export function DeskRow({ hostId, row, live, front, here, working }: Shown) {
    const git = useGit(hostId, row.kind === 'git' ? row.tree : undefined, live);
    const tail = useTail(hostId, row.kind === 'terminal' ? row.tab?.ptyId : undefined, live);
+   const checks = useChecksLine(hostId, row.tree, live && row.kind === 'checks');
+   const processes = useProcessesLine(hostId, row.tree, live && row.kind === 'processes');
    const path = row.tab?.path ?? '';
    const say =
       row.kind === 'git' ? git
@@ -114,6 +119,8 @@ export function DeskRow({ hostId, row, live, front, here, working }: Shown) {
       : row.kind === 'browser' ? path.replace(/^https?:\/\//, '').replace(/\/$/, '')
       : row.kind === 'diff' ? path
       : row.kind === 'chat' ? undefined
+      : row.kind === 'checks' ? checks
+      : row.kind === 'processes' ? processes
       : t('Shown on the computer only');
    return (
       <Rows>

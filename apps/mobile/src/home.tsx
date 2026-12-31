@@ -3,7 +3,7 @@
 // VI: Màn đầu tiên của một máy (DTD-2120): việc cần bạn, mọi bàn có thứ đang mở với các ô của nó thành từng dòng, các phiên để làm tiếp, và cuối cùng
 // VI: là các dự án không có gì đang mở. Mọi thứ đang mở đều cách một lần chạm. Khi tìm kiếm thì kết quả thay chỗ tất cả.
 import { cloneElement, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, PanResponder, Platform, ScrollView, View, type TextInput as PlainInput } from 'react-native';
+import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, PanResponder, ScrollView, View, type TextInput as PlainInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { carried, carry } from './carry';
 import { buzz } from './haptics';
@@ -16,7 +16,7 @@ import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
 import { moveCaret, settled } from './keyboard';
 import { commandsFor, filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, spotOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
-import { runsByDesk } from './flows';
+import { isBroken, runsByDesk } from './flows';
 import { type OverviewWorktree, type PhoneFlowRun, type PhoneSession } from './protocol';
 import { call, drop, found as endFinding, getState, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, setDrag, show, touch, useNeeds, useSide, useStore, useTablet } from './store';
 import { Rows } from './rows';
@@ -88,7 +88,7 @@ function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { host
          />
          {rows.length || runs.length ? (
             <List key="tiles">
-               {!!runs.length && (!only || runs.some(({ state }) => state === 'run')) && <FlowRow key="flow" hostId={hostId} runs={runs} />}
+               {!!runs.length && (!only || runs.some((run) => run.state === 'run' && !isBroken(run))) && <FlowRow key="flow" hostId={hostId} runs={runs} />}
                {rows.map((row) => (
                   <DeskRow key={row.key} hostId={hostId} row={row} live={live} front={desk.shown && desk.front === row.tab?.id} here={here} working={only} />
                ))}
@@ -472,7 +472,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    if (!host) return null;
    return (
       <Lift.Provider value={lift}>
-      <KeyboardAvoidingView {...handlers} enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
+      <KeyboardAvoidingView {...handlers} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
          {fall && front && <Falling fall={fall} />}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: side ? 52 : 60, gap: side ? 8 : 0, paddingHorizontal: 8 }}>
             <Landscape live={live && works} color={colors.muted} ground={colors.bg} />

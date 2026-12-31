@@ -78,8 +78,10 @@ import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { Tier } from '../ai/accounts';
 import type { Flow } from '../ai/flow';
 import type { Proposal } from '../ai/flow-propose';
+import type { FlowEntry } from '../ai/flow-log';
+import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
-import type { SavedFlows } from '../ai/flow-saved';
+import type { Pm, SavedFlows } from '../ai/flow-saved';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -104,7 +106,8 @@ async function call<T>(channel: string, ...values: unknown[]): Promise<T> {
 export const api = {
    repos: {
       list: () => call<RepoListing[]>('repos:list'),
-      pick: () => call<Repo | undefined>('repos:pick'),
+      // `forFlow` refuses a folder no flow can run in, before it becomes a project. VI: `forFlow` từ chối thư mục mà quy trình không chạy được, trước khi nó thành dự án.
+      pick: (forFlow?: boolean) => call<Repo | undefined>('repos:pick', forFlow),
       gitName: (folder: string) => call<string | undefined>('repos:git-name', folder),
       add: (folder: string) => call<Repo>('repos:add', folder),
       remove: (repoId: string) => call<void>('repos:remove', repoId),
@@ -190,14 +193,24 @@ export const api = {
    flows: {
       list: (lang: 'vi' | 'en', place?: string) => call<Flow[]>('daemon:call', 'flow.list', lang, place),
       saved: (place: string, lang: 'vi' | 'en') => call<SavedFlows>('daemon:call', 'flow.saved', place, lang),
-      save: (place: string, flows: Flow[], rev: number) => call<SavedFlows>('daemon:call', 'flow.save', place, flows, rev),
+      save: (place: string, flows: Flow[], rev: number, pm?: Pm) => call<SavedFlows>('daemon:call', 'flow.save', place, flows, rev, ...(pm ? [pm] : [])),
       build: (id: string, place: string, given: { agent: AgentId; words: string; guides: boolean; flow?: Flow; draft?: Flow; talk: string[]; lang: 'vi' | 'en' }) => call<Proposal>('daemon:call', 'flow.build', id, place, given),
       stopBuild: (id: string) => call<void>('daemon:call', 'flow.stopBuild', id),
       runs: () => call<RunView[]>('daemon:call', 'flow.runs'),
       start: (given: Record<string, unknown>) => call<RunView>('daemon:call', 'flow.start', given),
       answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
       stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
+      // Words for a bot that has not begun; its brief takes them along. VI: Lời gửi một bot chưa bắt đầu; đề bài của nó mang theo.
+      tell: (runId: string, step: string, text: string) => call<void>('daemon:call', 'flow.tell', runId, step, text),
+      untell: (runId: string, id: string) => call<void>('daemon:call', 'flow.untell', runId, id),
       forget: (runId: string) => call<void>('daemon:call', 'flow.forget', runId),
+      // The room of each desk: its queue, its past tasks and what was said (DTD-2329). VI: Phòng của từng bàn: hàng chờ, các task đã qua và những gì đã nói (DTD-2329).
+      rooms: () => call<RoomView[]>('daemon:call', 'flow.rooms'),
+      log: (runId: string, after: number) => call<FlowEntry[]>('daemon:call', 'flow.log', runId, after),
+      give: (desk: string, given: Record<string, unknown>) => call<{ run?: RunView; waiting?: string }>('daemon:call', 'flow.give', desk, given),
+      next: (desk: string) => call<void>('daemon:call', 'flow.next', desk),
+      most: (desk: string, count: number) => call<void>('daemon:call', 'flow.most', desk, count),
+      unqueue: (desk: string, id: string) => call<void>('daemon:call', 'flow.unqueue', desk, id),
       onChange: (listen: () => void) => ipcRenderer.on('flow:changed', () => listen()),
       // A phone saved the flows of a project. VI: Một điện thoại vừa lưu các quy trình của một dự án.
       onSaved: (listen: () => void) => ipcRenderer.on('flow:saved', () => listen()),
@@ -232,6 +245,8 @@ export const api = {
          call<{ url: string; qr: string; expires: number }>('mobile:offer', tailscale),
       revoke: (deviceId: string) => call<MobileStatus>('mobile:revoke', deviceId),
       allowPush: (on: boolean) => call<MobileStatus>('mobile:allow-push', on),
+      allowDeploy: (on: boolean) => call<MobileStatus>('mobile:allow-deploy', on),
+      allowStop: (on: boolean) => call<MobileStatus>('mobile:allow-stop', on),
    },
    usage: {
       get: () => call<ProviderUsage[]>('usage:get'),
@@ -431,6 +446,7 @@ export const api = {
          channel:
             | 'app:theme'
             | 'app:software-drawn'
+            | 'app:reader'
             | 'app:update'
             | 'app:update-notice'
             | 'app:keychain'
@@ -443,6 +459,7 @@ export const api = {
             | 'ai:resync'
             | 'ai:sessions-gone'
             | 'ai:orch:open'
+            | 'ai:flow:given'
             | 'ai:orch:close'
             | 'ai:tab:rename',
          listen: (value: any) => void

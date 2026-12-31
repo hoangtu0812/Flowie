@@ -56,12 +56,15 @@ async def main():
                     VALUES (:id,:name,:email,:password,'ACTIVE',:now,:admin,CAST(:role AS "PlatformRole"),:now,:now)"""), {'id': cuid(), 'name': name, 'email': platform_users[key], 'password': password_hasher.hash(password), 'admin': role is not None, 'role': role, 'now': now})
             # A workspace member in no team: the Service Desk requester, who must not see team work.
             # VI: Thành viên workspace không thuộc team nào: người yêu cầu Service Desk, không được thấy việc của team.
-            requester = {'id': cuid(), 'email': f'{cuid()}@example.test'}
-            await db.execute(text("""INSERT INTO users(id,name,email,password_hash,status,email_verified_at,created_at,updated_at)
-                VALUES (:id,'Regression Requester',:email,:password,'ACTIVE',:now,:now,:now)"""), {**requester, 'password': password_hasher.hash(password), 'now': now})
-            await db.execute(text("""INSERT INTO workspace_members(id,workspace_id,user_id,status,role,created_at,updated_at)
-                VALUES (:id,:workspace,:user,'ACTIVE','MEMBER',:now,:now)"""), {'id': cuid(), 'workspace': seed['workspace_id'], 'user': requester['id'], 'now': now})
-            platform_users['deskRequesterEmail'] = requester['email']
+            # The second one is the outsider of a chat between the other two people (DTD-2334).
+            # VI: Người thứ hai là người ngoài của cuộc trò chuyện giữa hai người còn lại (DTD-2334).
+            for key, name in [('deskRequesterEmail', 'Regression Requester'), ('chatMemberEmail', 'Regression Colleague Lan')]:
+                member = {'id': cuid(), 'name': name, 'email': f'{cuid()}@example.test'}
+                await db.execute(text("""INSERT INTO users(id,name,email,password_hash,status,email_verified_at,created_at,updated_at)
+                    VALUES (:id,:name,:email,:password,'ACTIVE',:now,:now,:now)"""), {**member, 'password': password_hasher.hash(password), 'now': now})
+                await db.execute(text("""INSERT INTO workspace_members(id,workspace_id,user_id,status,role,created_at,updated_at)
+                    VALUES (:id,:workspace,:user,'ACTIVE','MEMBER',:now,:now)"""), {'id': cuid(), 'workspace': seed['workspace_id'], 'user': member['id'], 'now': now})
+                platform_users[key] = member['email']
             # Company accounts outside the workspace, and a request portal they reach only by its link.
             # VI: Tài khoản công ty ngoài workspace, và một cổng nhận yêu cầu họ chỉ vào được bằng link.
             for key, name in [('intakeSenderEmail', 'Regression Sender'), ('intakeColleagueEmail', 'Regression Colleague')]:

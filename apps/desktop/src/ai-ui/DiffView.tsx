@@ -7,16 +7,20 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { diffLines, type CodeLine } from '../ai/quote';
 import type { FileDiff, LinesAction, Tab } from '../ai/types';
 import { api } from './api';
+import { once } from './once';
 import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
-import { chatFor, confirmIn, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
+import { chatFor, confirmIn, quoteInChat, receiver, showFailure, unseen, useApp, useSay } from './store';
 import { UndoButton } from './RightPanels';
 import { PaneBar, Views } from './Tile';
-import { Button, cn, IconButton } from './ui';
+import { Button, cn, IconButton, useSteady } from './ui';
 
 const MOST_SENT = 50_000;
 const small = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
 const changed = (lines: CodeLine[]) => lines.flatMap(({ kind, raw }) => ((kind === 'add' || kind === 'del') && raw !== undefined ? raw : []));
+
+type Shown = Partial<FileDiff> & { text: string };
+const sameDiff = (one?: Shown, other?: Shown) => one?.text === other?.text && one?.mark === other?.mark && one?.undo?.kind === other?.undo?.kind && one?.undo?.what === other?.undo?.what;
 
 export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean; onQuote: (quote: string) => void }) {
    const say = useSay();
@@ -24,7 +28,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const path = tab.path!;
    const staged = !!tab.staged;
    const place = { worktreeId, path, staged, commit };
-   const [diff, setDiff] = useState<Partial<FileDiff> & { text: string }>();
+   const [diff, setDiff] = useSteady<Shown | undefined>(undefined, sameDiff);
    const [problem, setProblem] = useState('');
    const [busy, setBusy] = useState(false);
    // The note being written, on a row. VI: Ghi chú đang viết, trên một hàng.
@@ -37,12 +41,12 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const notes = useMemo(() => allNotes.filter((note) => isAt(note, place)), [allNotes, tab.id]);
    const viewed = useReview((review) => isViewed(review, place, diff?.mark ?? ''));
 
-   const load = useCallback(() => {
-      const read = commit ? api.git.commitDiff(worktreeId, commit, path, tab.from).then((text) => ({ text })) : api.git.diff(worktreeId, path, staged);
-      return read.then(
+   const load = useCallback((fresh = false) => {
+      const read = (): Promise<FileDiff | { text: string }> => (commit ? api.git.commitDiff(worktreeId, commit, path, tab.from).then((text) => ({ text })) : api.git.diff(worktreeId, path, staged));
+      return once(`diff:${tab.id}`, fresh, read).then(
          (next) => {
             setProblem('');
-            setDiff((before) => (before?.text === next.text && before.mark === (next as FileDiff).mark && before.undo?.kind === (next as FileDiff).undo?.kind && before.undo?.what === (next as FileDiff).undo?.what ? before : next));
+            setDiff(next);
          },
          (cause) => setProblem(reasonOf(cause))
       );
@@ -52,7 +56,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       void load();
       if (commit) return;
       // An agent may be changing the file meanwhile. VI: Agent có thể đang sửa file trong lúc này.
-      const timer = setInterval(() => void load(), 5000);
+      const timer = setInterval(() => unseen(worktreeId) || void load(), 5000);
       return () => clearInterval(timer);
    }, [visible, tab.id]);
 
@@ -61,9 +65,9 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       try {
          await work();
          getSelection()?.removeAllRanges();
-         await load();
+         await load(true);
       } catch (cause) {
-         await load();
+         await load(true);
          setProblem(reasonOf(cause));
       } finally {
          setBusy(false);
@@ -158,7 +162,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       </label>
    );
    const reload = (
-      <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={() => void load()} className="size-6">
+      <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={() => void load(true)} className="size-6">
          <RefreshCw />
       </IconButton>
    );

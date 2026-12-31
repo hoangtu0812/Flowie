@@ -3,7 +3,7 @@
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/words.ts';
-import { isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge } from '../src/places.ts';
+import { isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge, flowChoice } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -72,7 +72,7 @@ assert.deepEqual(unasked(runningOf('h', loose), [asks]).map(({ chatId }) => chat
 assert.deepEqual([{ name: 'shop', repo: 'Shop', branch: 'main' }, { name: 'Shop', repo: 'Shop', branch: 'dev' }, { name: 'Shop', repo: 'Shop' }, { name: 'wt', repo: 'Shop', branch: 'fix' }, { name: 'wt', repo: 'Shop' }].map(projectWords), [['Shop', 'main'], ['Shop', 'dev'], ['Shop', ''], ['fix', 'Shop'], ['wt', 'Shop']]);
 // The computer's own notes in the app's language, and nobody else's. VI: Ghi chú của chính máy tính theo ngôn ngữ của app, còn chữ của người khác thì giữ nguyên.
 setLanguage('vi');
-assert.deepEqual(['Resumed from the session history.', 'A copy of the session. Anything.', 'A new chat with what was said in Claude Code.', 'Handed off from Codex.', 'Flowie added the brief of FL-1 with 3 likely files.', 'Flowie added the brief of FL-1.', 'Codex reported an error.'].map(noteWords), ['Tiếp tục từ lịch sử phiên.', 'Bản sao của phiên. Phiên gốc giữ nguyên.', 'Chat mới, mang theo những gì đã nói trong Claude Code.', 'Nhận tiếp từ Codex.', 'Flowie đã thêm tóm tắt của FL-1 kèm 3 file có thể liên quan.', 'Flowie đã thêm tóm tắt của FL-1.', 'Codex reported an error.']);
+assert.deepEqual(['Resumed from the session history.', 'A copy of the session. Anything.', 'A new chat with what was said in Claude Code.', 'Handed off from Codex.', 'Flowie added the brief of FL-1 with 3 likely files.', 'Flowie added the brief of FL-1.', 'Flowie could not read FL-1, so its brief was not added.', 'Codex reported an error.'].map(noteWords), ['Tiếp tục từ lịch sử phiên.', 'Bản sao của phiên. Phiên gốc giữ nguyên.', 'Chat mới, mang theo những gì đã nói trong Claude Code.', 'Nhận tiếp từ Codex.', 'Flowie đã thêm tóm tắt của FL-1 kèm 3 file có thể liên quan.', 'Flowie đã thêm tóm tắt của FL-1.', 'Flowie không đọc được FL-1, nên chưa thêm tóm tắt của task này.', 'Codex reported an error.']);
 setLanguage('en');
 
 // What a row says. VI: Một dòng nói gì.
@@ -81,6 +81,14 @@ assert.equal(plainWords('## Done\n- see [the log](http://x) and `a.ts`\n```ts\nx
 // Only a command that shows whole can be allowed from the first screen. VI: Chỉ lệnh hiện trọn vẹn mới cho phép được từ màn đầu tiên.
 const inList = (tool, detail, kind = 'approval') => canAnswerInList({ kind, tool, detail });
 assert.deepEqual([inList('Bash', 'pnpm test'), inList('PowerShell', 'a\nb\nc'), inList('Bash', 'x'.repeat(121)), inList('Bash', 'a\nb\nc\nd'), inList('Bash', ''), inList('Edit', 'a.ts'), inList('AskUserQuestion', ''), inList('Bash', 'rm x', 'terminal')], [true, true, false, false, false, false, false, false]);
+
+// The project a flow runs in is chosen on its card, never by a plain yes; a computer that sends no list keeps its yes.
+// VI: Dự án để chạy quy trình được chọn trên thẻ của nó, không bao giờ bằng lời đồng ý suông; máy tính không gửi danh sách thì giữ nút đồng ý.
+const projects = [{ id: 'r::C:/shop', name: 'shop' }];
+assert.deepEqual(flowChoice({ task: 'DTD-1', projects }), { task: 'DTD-1', title: '', flow: '', projects, unread: true });
+assert.equal(flowChoice({ task: 'fix the total', flow: 'Short', projects: [] }).unread, false);
+assert.equal(flowChoice({ task: 'DTD-1' }), undefined);
+assert.equal(needLine({ kind: 'approval', tool: 'FlowieRun', chatId: 'c', worktree: 'Desk', detail: 'Run a flow?', choose: true }).text, 'Choose a project for the flow');
 
 // Where a screen stands and what is beside it. VI: Một màn đứng ở đâu và bên cạnh có gì.
 const session = (worktreeId, tabId) => ({ name: 'session', hostId: 'h', worktreeId, tabId });

@@ -16,7 +16,7 @@ import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, Sheet, 
 import { t } from './words';
 
 // A plan and an agent's questions are read and answered in the chat. VI: Kế hoạch và câu hỏi của agent được đọc và trả lời trong chat.
-const isInChat = (tool: string) => tool === 'AskUserQuestion' || tool === 'ExitPlanMode';
+const isInChat = ({ tool, choose }: NeedItem & { kind: 'approval' }) => !!choose || tool === 'AskUserQuestion' || tool === 'ExitPlanMode';
 
 // `place` names the computer when a list holds several. VI: `place` ghi tên máy khi danh sách có nhiều máy.
 export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedItem; place?: string }) {
@@ -28,7 +28,7 @@ export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedIte
          endAsking();
          return navigate({ name: 'flow', hostId, worktreeId: need.worktreeId, runId: need.runId });
       }
-      if (need.kind !== 'approval' || !isInChat(need.tool)) return ask(hostId, need);
+      if (need.kind !== 'approval' || !isInChat(need)) return ask(hostId, need);
       endAsking();
       openPlace(hostId, need.worktreeId, need.chatId);
    };
@@ -282,7 +282,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
          </View>
       );
    }
-   const inChat = isInChat(need.tool);
+   const inChat = isInChat(need);
    const answer = (decision: 'allow' | 'allow-session' | 'deny') =>
       send(decision === 'deny' ? t('Denied') : t('Allowed'), ['chat.answer', need.chatId, need.approvalId, { decision }]);
    const open = () => leave(() => openPlace(hostId, need.worktreeId, need.chatId));
@@ -290,7 +290,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
       <View style={body} {...calm}>
          {about(`${AGENT_NAMES[need.agent] ?? need.agent} · ${need.worktree} · ${computer}`)}
          <Text style={heading}>
-            {need.tool === 'AskUserQuestion' ? t('Agent question') : need.tool === 'ExitPlanMode' ? t('Review plan') : askTitle(need.tool, need.detail)}
+            {need.tool === 'AskUserQuestion' ? t('Agent question') : need.tool === 'ExitPlanMode' ? t('Review plan') : need.choose ? t('Choose a project for the flow') : askTitle(need.tool, need.detail)}
          </Text>
          {code(need.detail)}
          {!inChat && !isWhole(need.tool, need.detail) && (

@@ -132,4 +132,6 @@ test('the lead and the steps of a flow run only the few commands it goes on by w
    assert.equal(may('worker', 'flowie send --to coordinator --type question --text "Which port?"'), true);
    for (const command of ['flowie worker start --step dep --task "x"', 'flowie send --to w-1 --text "x"', 'flowie run open g2']) assert.equal(may('worker', command), false, command);
    assert.equal(runsFlow('Write', { command: 'flowie run show' }, 'lead'), false);
+   for (const command of ['flowie run start --task DTD-12', 'flowie run start --task "Fix the login" --flow "Short"']) assert.deepEqual([may('chat', command), may('worker', command)], [true, false], command);
+   for (const command of ['flowie run start --task DTD-12 --permission bypassPermissions', 'flowie run start --task DTD-12 && git push', 'flowie run start --task "$(id)"', 'flowie run open g2', 'flowie worker start --task "x"']) assert.equal(may('chat', command), false, command);
 });

@@ -56,10 +56,12 @@ async function begin(given, { start = true } = {}) {
       waiting: () => false,
       resets: () => host.at,
       changed: () => {},
+      log: (id, entries) => log.push(...entries.map((entry) => ({ run: id, ...entry }))),
    };
+   const log = [];
    const file = join(folder, `runs-${count}.json`);
    const open = (key = Promise.resolve(KEY)) => new runs.FlowRuns(file, key, host);
-   const all = { root, file, host, workers, told, nudged, stopped, halted, commit, open, it: open() };
+   const all = { root, file, host, log, workers, told, nudged, stopped, halted, commit, open, it: open() };
    if (start) all.id = (await all.it.start({ flow: given, task: { identifier: 'KV-1', title: 'cancel an order' }, worktreeId: root, lead: 'lead' })).id;
    all.view = () => all.it.views().find(({ id }) => id === all.id);
    all.state = (step) => all.view().steps.find(({ id }) => id === step).state;
@@ -72,7 +74,7 @@ async function begin(given, { start = true } = {}) {
       const where = apart ? `${root}-${id}` : (workers.get(id)?.worktreeId ?? root);
       if (apart) git(root, 'worktree', 'add', '-q', '-b', id, where, prepared.commit);
       workers.set(id, { id, chatId: `chat-${id}`, worktreeId: where, agent: prepared.options.agent, status: 'running' });
-      await all.it.began(prepared, id);
+      await all.it.began(prepared, id, `do ${step}`);
       return { ...prepared, id, where };
    };
    all.done = (id, summary = 'done', verdict) => all.it.finished(id, { summary, verdict });
@@ -413,7 +415,10 @@ test('a step that may only read has no result once files changed under it', asyn
 
 test('an agent out of usage stops its step and asks who goes on', async () => {
    const { go, view, state, ask, say, it, id, host, nudged } = await begin(samples()[1]);
-   host.at = new Date(2026, 11, 29, 23, 10).getTime();
+   // Always tomorrow: a time that has passed gives nothing to wait for, so a fixed day would fail once it is over.
+   // VI: Luôn là ngày mai: giờ đã qua thì không còn gì để chờ, nên một ngày cố định sẽ hỏng khi ngày đó qua đi.
+   const now = new Date();
+   host.at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 10).getTime();
    const c1 = await go('c1');
    it.broke(c1.id, "You've hit your limit · resets 11pm");
    await it.command('run.show', {}, 'lead');
@@ -604,4 +609,154 @@ test('documents written after the review keep it, and documents alone may leave 
    await refused(go('dep'), /just asked/);
    assert.equal(state('rc'), 'done');
    assert.deepEqual(ask('dep').facts.slice(0, 2).map(({ ok, words }) => [ok, words.en.replace(/[\da-f]{7}/, 'x')]), [[false, 'Code review: passed at x, and files were changed after it'], [false, 'Security review: passed over, only documents']]);
+});
+
+test('everything that happens in a run is in its log once and in its order, with what a sent-back review said (DTD-2329)', async () => {
+   const { go, done, say, commit, log, it, lead, open, workers } = await begin(samples()[0]);
+   const kinds = () => log.splice(0).map(({ kind, step, ask }) => [kind, step ?? ask?.step].filter(Boolean).join(' '));
+   assert.deepEqual([log[0].kind, log[0].task.identifier, log[0].steps.find(({ id }) => id === 'c1').name.en], ['start', 'KV-1', 'Code 1']);
+   const ba = await go('ba');
+   assert.deepEqual([log.at(-1).kind, log.at(-1).text, log.at(-1).round], ['brief', 'do ba', 1]);
+   await done(ba.id, 'Four rules.');
+   assert.deepEqual(kinds(), ['start', 'brief ba', 'report ba', 'ask g1']);
+   await say('g1', 'yes');
+   assert.deepEqual([log[0].label.en, log[0].by, kinds()], ['Approve and go on', 'desktop', ['answer g1']]);
+   await lead('run.skip', 'c2', { why: 'one part only' });
+   const c1 = await go('c1');
+   const at = commit('src/đơn hàng.ts', 'a\nb\n');
+   await done(c1.id, 'cancel works');
+   assert.deepEqual(log.at(-1), { run: log.at(-1).run, kind: 'report', step: 'c1', text: 'cancel works', commit: at, changed: { files: [{ path: 'src/đơn hàng.ts', plus: 2, minus: 0 }] } });
+   const rc = await go('rc');
+   const rs = await go('rs');
+   await done(rs.id, 'fine', 'pass');
+   await done(rc.id, 'a check is missing', 'fail');
+   // The failed review is off its step again, but what it said stays here. VI: Bước review chưa đạt đã được đưa về đầu, nhưng điều nó nói vẫn còn ở đây.
+   assert.deepEqual([log.at(-2).text, log.at(-2).verdict, log.at(-1)], ['a check is missing', 'fail', { run: log.at(-1).run, kind: 'back', from: ['rc'], to: ['c1'], round: 2 }]);
+   assert.deepEqual(kinds(), ['skip c2', 'brief c1', 'report c1', 'brief rc', 'brief rs', 'report rs', 'report rc', 'back']);
+
+   const again = await go('c1');
+   it.broke(again.id, 'the process died');
+   await lead('run.show');
+   it.resumed(again.id);
+   // Started again by itself, nothing is said twice. VI: Mở lại Flowie thì không điều gì được ghi hai lần.
+   const later = open();
+   await later.ready;
+   const run = later.views()[0].id;
+   await later.stop(run);
+   assert.deepEqual(kinds(), ['brief c1', 'broke c1', 'again c1', 'end']);
+
+   it.heard('lead', 'say', 'KV-1: cancel an order');
+   it.heard('lead', 'say', 'Hurry up');
+   it.heard('lead', 'said', 'I will.');
+   const chat = workers.get(c1.id).chatId;
+   it.heard(chat, 'said', 'never asked');
+   it.heard(chat, 'say', 'why so?');
+   it.heard(chat, 'said', 'Because.');
+   it.heard('another chat', 'say', 'hello');
+   assert.deepEqual(log.map(({ kind, step, text }) => [kind, step, text]), [['say', undefined, 'Hurry up'], ['said', undefined, 'I will.'], ['say', 'c1', 'why so?'], ['said', 'c1', 'Because.']]);
+});
+
+// Words for a bot that has not begun (DTD-2329): they open nothing, go once, with the brief, and are not lost without a word.
+// VI: Lời gửi một bot chưa bắt đầu (DTD-2329): không mở được gì, chỉ đi một lần, cùng đề bài, và không mất đi mà không nói gì.
+test('words for a bot that has not begun go into its brief once, and are said to be unsent when the task ends first', async () => {
+   const { go, done, say, commit, log, it, id, view, open, state, lead } = await begin(samples()[0]);
+   const ba = await go('ba');
+   await refused(it.tell(id, 'ba', 'hello'), /has just begun/);
+   for (const step of ['g1', 'in', 'nobody']) await refused(it.tell(id, step, 'yes'), /cannot be sent/);
+   await refused(it.tell(id, 'c1', '  '), /cannot be sent/);
+   await refused(it.tell(id, 'c1', 'x'.repeat(8001)), /longer than/);
+   await it.tell(id, 'c1', 'Mind the packed orders');
+   await it.tell(id, 'dep', 'Yes, deploy it');
+   await it.tell(id, 'rs', 'Look at the admin');
+   await it.tell(id, 'c1', 'A mistake');
+   await it.untell(id, view().told.at(-1).id);
+   await done(ba.id);
+   assert.equal(state('g1'), 'ask', 'the words opened no gate');
+   await say('g1', 'yes');
+   // Kept through a restart. VI: Vẫn còn sau khi mở lại Flowie.
+   const later = open();
+   await later.ready;
+   assert.deepEqual(later.views()[0].told.map(({ step, text }) => [step, text]), [['c1', 'Mind the packed orders'], ['dep', 'Yes, deploy it'], ['rs', 'Look at the admin']]);
+   log.splice(0);
+   const c1 = await go('c1');
+   assert.match(c1.words, /The person wrote this to you before you began.*approves nothing:\nMind the packed orders/);
+   assert.ok(!/admin|deploy it|mistake/.test(c1.words), 'only its own');
+   assert.deepEqual(log.map(({ kind, step, text }) => [kind, step, text]), [['say', 'c1', 'Mind the packed orders'], ['brief', 'c1', 'do c1']]);
+   await refused(it.untell(id, 'gone'), /just sent/);
+   commit('src/a.ts');
+   await done(c1.id);
+   await lead('run.skip', 'c2', { why: 'one part only' });
+   assert.ok(!/packed/.test((await go('rc')).words));
+   await it.stop(id);
+   assert.deepEqual(log.slice(-3).map(({ kind, step }) => [kind, step]), [['unsent', 'dep'], ['unsent', 'rs'], ['end', undefined]]);
+   assert.equal(view().told, undefined);
+   await refused(it.tell(id, 'c1', 'more'), /has ended/);
+});
+
+test('of two tasks in one project only one is asked about a deploy or deploys, and the other is asked when that is over (DTD-2329)', async () => {
+   const dep = { name: 'x', use: '', steps: [flow.step('dep', 'dep', 'en')], links: [] };
+   const gated = { name: 'y', use: '', steps: [flow.step('gate', 'g', 'en'), flow.step('dep', 'dep', 'en')], links: [flow.line('g', 'dep')] };
+   const { root, host, it, id, go, say, state, done, told, open } = await begin(dep);
+   host.folderOf = (place) => place.split('::')[1] ?? place;
+   const beside = async (name, given, project = root) => {
+      git(root, 'worktree', 'add', '-q', '-b', name, `${root}-${name}`);
+      return (await it.start({ flow: given, task: { identifier: name, title: name }, worktreeId: `${project}::${root}-${name}`, lead: name })).id;
+   };
+   const at = (run, step, runs = it) => runs.views().find((one) => one.id === run).steps.find((one) => one.id === step);
+   // Goes on by itself, a little after. VI: Tự đi tiếp, sau đó một chút.
+   const comes = async (run, step, wanted) => {
+      for (const end = Date.now() + 20_000; at(run, step).state !== wanted && Date.now() < end; ) await new Promise((next) => setTimeout(next, 25));
+      assert.equal(at(run, step).state, wanted);
+   };
+   await refused(go('dep'), /just asked/);
+
+   // Not at a gate that lets a deploy go, nor before the step itself; another project does not wait. VI: Không hỏi ở chốt cho deploy đi, cũng không hỏi trước chính bước đó; dự án khác thì không phải chờ.
+   const [two, three, other] = [await beside('two', gated), await beside('three', dep), await beside('other', dep, 'elsewhere')];
+   await refused(it.prepare({ step: 'dep' }, 'three'), /another task of this project/);
+   await refused(it.prepare({ step: 'dep' }, 'other'), /just asked/);
+   assert.deepEqual([at(two, 'g').state, at(two, 'g').note.vi, at(three, 'dep').state, at(other, 'dep').state], ['idle', 'Chờ KV-1 deploy xong', 'idle', 'ask']);
+   assert.doesNotMatch((await it.command('run.show', {}, 'three')), /Can start now/);
+   await say('dep', 'yes');
+   await it.tick();
+   assert.equal(at(two, 'g').state, 'idle');
+   const { id: worker } = await go('dep');
+   assert.equal(state('dep'), 'run');
+   await it.tick();
+   assert.equal(at(two, 'g').state, 'idle');
+
+   await done(worker);
+   await comes(two, 'g', 'ask');
+   // The one that waited longest is asked, and only that one. VI: Lần chờ lâu nhất được hỏi, và chỉ mình nó.
+   assert.deepEqual([at(two, 'g').state, at(three, 'dep').state, at(three, 'dep').note.vi], ['ask', 'idle', 'Chờ KV-1 deploy xong']);
+   await it.stop(two);
+   await comes(three, 'dep', 'ask');
+   // Only opening the pull request takes no turn. VI: Chỉ mở pull request thì không giữ lượt.
+   const four = await beside('four', gated);
+   assert.equal(at(four, 'g').state, 'idle');
+   const ask = it.views().find((one) => one.id === three).asks[0];
+   await it.answer(three, ask.id, 'pr', ask.commit);
+   await comes(four, 'g', 'ask');
+   assert.match(told.at(-1), /pull request only/);
+   const later = open();
+   await later.ready;
+   assert.deepEqual([at(four, 'g', later).state, later.views().find((one) => one.id === id).state], ['ask', 'done']);
+});
+
+test('a deploy that is over gives the turn on, also when its gate was approved for an earlier commit (DTD-2329)', async () => {
+   const longer = { name: 'x', use: '', steps: [flow.step('gate', 'g', 'en'), flow.step('dep', 'dep', 'en'), flow.step('own', 'after', 'en')], links: [flow.line('g', 'dep'), flow.line('dep', 'after')] };
+   const { root, host, it, go, say, state, done, commit } = await begin(longer);
+   host.folderOf = (place) => place.split('::')[1] ?? place;
+   await it.tick();
+   await say('g', 'yes');
+   commit('later.md');
+   await refused(go('dep'), /just asked/);
+   await say('dep', 'yes');
+   git(root, 'worktree', 'add', '-q', '-b', 'second', `${root}-second`);
+   const { id: two } = await it.start({ flow: { name: 'y', use: '', steps: [flow.step('dep', 'dep', 'en')], links: [] }, task: { title: 'second' }, worktreeId: `${root}::${root}-second`, lead: 'second' });
+   const other = () => it.views().find(({ id }) => id === two).steps[0].state;
+   await refused(it.prepare({ step: 'dep' }, 'second'), /another task of this project/);
+   await done((await go('dep')).id);
+   assert.deepEqual([state('dep'), state('after')], ['done', 'idle']);
+   for (const end = Date.now() + 5000; other() !== 'ask' && Date.now() < end; ) await new Promise((next) => setTimeout(next, 25));
+   assert.equal(other(), 'ask');
 });

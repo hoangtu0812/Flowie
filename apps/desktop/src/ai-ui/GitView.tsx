@@ -9,8 +9,9 @@ import { api } from './api';
 import { reasonOf } from './CodeView';
 import { changesOf, readGit } from './git-status';
 import { graphOf, type GraphRow } from './graph';
+import { once } from './once';
 import { UndoButton } from './RightPanels';
-import { openContentTab, patchTab, showProblem, useApp, useSay, worktreeById } from './store';
+import { openContentTab, patchTab, showProblem, unseen, useApp, useSay, worktreeById } from './store';
 import { PaneBar } from './Tile';
 import { cn, IconButton, shortTimeAgo } from './ui';
 
@@ -148,25 +149,30 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const chosen = tab.commit;
    const choose = useCallback((commit?: string) => patchTab(worktreeId, tab.id, { commit }), [worktreeId, tab.id]);
 
-   const load = useCallback(async () => {
+   // The commits show as soon as they are read: finding the changes looks at every file, which takes long on a slow disk or in WSL.
+   // VI: Commit hiện ngay khi đọc xong: tìm thay đổi thì phải xem mọi file, rất lâu trên ổ đĩa chậm hay trong WSL.
+   const load = useCallback(async (fresh = false) => {
+      const past = once(`history:${tab.id}:${most}`, fresh, () => api.git.history(worktreeId, most, version.current?.most === most ? version.current.is : undefined));
       try {
-         const known = version.current?.most === most ? version.current.is : undefined;
-         const [read, state] = await Promise.all([api.git.history(worktreeId, most, known), readGit(worktreeId)]);
+         await Promise.all([
+            past.then((read) => {
+               setNow(Date.now());
+               if (!read.commits) return;
+               version.current = { most, is: read.version };
+               setCommits(read.commits);
+               setMore(!!read.more);
+            }),
+            readGit(worktreeId, fresh).then((state) => setStatus((before) => (JSON.stringify(before) === JSON.stringify(state) ? before : state))),
+         ]);
          setProblem('');
-         setStatus((before) => (JSON.stringify(before) === JSON.stringify(state) ? before : state));
-         setNow(Date.now());
-         if (!read.commits) return;
-         version.current = { most, is: read.version };
-         setCommits(read.commits);
-         setMore(!!read.more);
       } catch (cause) {
          setProblem(reasonOf(cause));
       }
-   }, [worktreeId, most]);
+   }, [worktreeId, tab.id, most]);
    useEffect(() => {
       if (!visible) return;
       void load();
-      const timer = setInterval(() => void load(), 5000);
+      const timer = setInterval(() => unseen(worktreeId) || void load(), 5000);
       return () => clearInterval(timer);
    }, [visible, load]);
 
@@ -218,10 +224,11 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
       } catch (cause) {
          showProblem(cause);
       }
-      await load();
+      await load(true);
       setBusy('');
    };
    const merged = useApp((state) => state.merged.includes(worktreeId) || state.pullRequests[worktreeId]?.pr?.state === 'merged');
+   const branch = status ? status.branch || 'HEAD' : worktreeById(worktreeId)?.branch || 'HEAD';
    const chosenAt = shown.findIndex(({ hash }) => hash === chosen);
    const action = 'size-7 [&_svg]:size-[17px]';
    const place = [status?.ahead && `↑${status.ahead}`, status?.behind && `↓${status.behind}`].filter(Boolean).join(' ');
@@ -229,12 +236,12 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
       <div data-pane={tab.id} data-git className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false} className="min-h-10 flex-nowrap gap-1.5 py-1">
             <GitBranch className="size-3.5 shrink-0" data-tile-icon />
-            <button type="button" data-tile-name title={say({ vi: `${status?.branch || 'HEAD'} · bấm để chuyển nhánh`, en: `${status?.branch || 'HEAD'} · press to switch branch` })} onClick={() => useApp.setState({ switching: worktreeId })} className="flex min-w-0 items-center gap-0.5 rounded font-medium text-foreground hover:text-hot">
-               <span className="min-w-0 truncate">{status?.branch || 'HEAD'}</span>
+            <button type="button" data-tile-name title={say({ vi: `${branch} · bấm để chuyển nhánh`, en: `${branch} · press to switch branch` })} onClick={() => useApp.setState({ switching: worktreeId })} className="flex min-w-0 items-center gap-0.5 rounded font-medium text-foreground hover:text-hot">
+               <span className="min-w-0 truncate">{branch}</span>
                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
             </button>
             <span className="min-w-0 flex-1 truncate whitespace-nowrap" title={say({ vi: '↑ chưa push, ↓ chưa pull', en: '↑ not pushed, ↓ not pulled' })}>
-               {place || (merged ? say({ vi: 'đã merge', en: 'merged' }) : status?.hasUpstream ? say({ vi: 'đã đồng bộ', en: 'up to date' }) : '')}
+               {!status ? !problem && say({ vi: 'Đang đọc thay đổi…', en: 'Reading changes…' }) : place || (merged ? say({ vi: 'đã merge', en: 'merged' }) : status.hasUpstream ? say({ vi: 'đã đồng bộ', en: 'up to date' }) : '')}
             </span>
             <IconButton label={say({ vi: 'Tìm commit', en: 'Find a commit' })} active={searching} className={cn(action, '@max-[300px]/tile:hidden')} onClick={() => (setSearching(!searching), setQuery(''))}>
                <Search />
@@ -301,6 +308,7 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
             {shown.map((commit, index) => (
                <Row key={commit.hash} commit={commit} row={words.length ? undefined : graph[index]} columns={columns} chosen={commit.hash === chosen} now={now} unstaged={commit.hash === WORK ? unstaged : undefined} onChoose={onChoose} />
             ))}
+            {!commits && !problem && <p role="status" className="px-4 text-[13px] text-muted-foreground">{say({ vi: 'Đang đọc các commit…', en: 'Reading the commits…' })}</p>}
             {commits && !shown.length && (
                <p className="px-4 text-[13px] text-muted-foreground">{words.length ? say({ vi: 'Không có commit nào khớp.', en: 'No commit matches.' }) : say({ vi: 'Chưa có commit nào.', en: 'No commits yet.' })}</p>
             )}

@@ -2,6 +2,7 @@
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/navigation/messages.vi';
 import { useApprovalsStore } from '@/features/approvals/approvals-store';
+import { useChatStore } from '@/features/chat/chat-store';
 
 import {
    SidebarGroup,
@@ -36,6 +37,7 @@ import {
    Inbox,
    LifeBuoy,
    Mailbox,
+   MessagesSquare,
    MonitorCog,
    Plus,
 } from 'lucide-react';
@@ -46,6 +48,7 @@ import {
  */
 const inboxItems = [
    { name: 'Inbox', url: '/inbox', icon: Inbox },
+   { name: 'Chat', url: '/chat', icon: MessagesSquare },
    { name: 'Reviews', url: '/reviews', icon: GitPullRequestArrow },
    { name: 'Approvals', url: '/approvals', icon: ClipboardCheck },
    { name: 'Service Desk', url: '/service-desk', icon: LifeBuoy },
@@ -56,6 +59,7 @@ const inboxItems = [
 
 const ITEM_KEYS: Record<string, SidebarItemKey> = {
    'Inbox': 'inbox',
+   'Chat': 'chat',
    'Reviews': 'reviews',
    'Approvals': 'approvals',
    'Service Desk': 'service-desk',
@@ -68,12 +72,10 @@ export function NavInbox() {
    const tx = useMessages(messages);
    const { orgId } = useParams<{ orgId: string }>();
    const { visibility, badgeStyle, order } = useSidebarPrefsStore();
-   const { notifications, getUnreadCount } = useNotificationsStore();
+   const { getUnreadCount, documentEvent } = useNotificationsStore();
    const loadApprovals = useApprovalsStore((state) => state.load);
    const waiting = useApprovalsStore((state) => state.approvals?.waiting.length ?? 0);
-   // Notifications arrive newest first, so a new document event changes this id.
-   // VI: Thông báo mới nhất đứng đầu, nên có sự kiện tài liệu mới thì id này đổi.
-   const latestDocumentEvent = notifications.find((item) => item.entityType === 'document')?.id;
+   const chatUnread = useChatStore((state) => state.unread);
    const [mounted, setMounted] = useState(false);
    useEffect(() => setMounted(true), []);
    // Flowie Desktop gathers everything about AI in a group of its own; from bridge version 4 the group
@@ -85,11 +87,12 @@ export function NavInbox() {
 
    useEffect(() => {
       void loadApprovals();
-   }, [loadApprovals, orgId, latestDocumentEvent]);
+   }, [loadApprovals, orgId, documentEvent]);
 
    const unread = mounted ? getUnreadCount() : 0;
    const badges: Partial<Record<SidebarItemKey, number>> = {
       inbox: unread,
+      chat: mounted ? chatUnread : 0,
       approvals: mounted ? waiting : 0,
    };
 
@@ -119,7 +122,14 @@ export function NavInbox() {
                   </Link>
                </SidebarMenuButton>
                {badge > 0 && (
-                  <SidebarMenuBadge className="text-muted-foreground">
+                  <SidebarMenuBadge
+                     className={
+                        // A person is waiting for an answer, so Chat stands out. VI: Có người đang chờ trả lời nên Chat nổi hơn.
+                        item.name === 'Chat' && badgeStyle === 'count'
+                           ? 'rounded-full bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-[active=true]/menu-button:text-primary-foreground'
+                           : 'text-muted-foreground'
+                     }
+                  >
                      {badgeStyle === 'count' ? (
                         badge > 99 ? (
                            '99+'

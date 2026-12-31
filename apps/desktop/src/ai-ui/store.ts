@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import { chatFeed, upsert, type ChatView } from './chat-feed';
 import { agentsOf, type AgentsSettings } from '../ai/agent-settings';
 import { isCustom } from '../ai/custom-agent';
+import type { Pm } from '../ai/flow-saved';
 import type { ActiveTheme } from '../ai/theme-format';
 import { DESK } from '../ai/types';
 import type {
@@ -36,6 +37,7 @@ import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
 import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
+import { linuxOf } from '../ai/wsl';
 import { deskOf, landing, shownAt, stillShown, tabsByDesk } from './desk-of';
 import { across, GAPS, isEmpty, leaves, readTree, TILE, type Layout, type LayoutNode, type Tiles } from './tiles';
 
@@ -73,6 +75,8 @@ type State = WorkspaceSession & {
    closedTabs: (Tab & { desk?: string })[];
    lang: 'vi' | 'en';
    dark: boolean;
+   // A screen reader is in use, which reads past what is in view (workspace.ts). VI: Đang dùng trình đọc màn hình, thứ đọc cả phần ngoài khung nhìn (workspace.ts).
+   reader?: boolean;
    // The custom theme in use (DTD-1783); none means following the Flowie page. VI: Theme tự tạo đang dùng (DTD-1783); không có nghĩa là theo trang Flowie.
    theme?: ActiveTheme;
    // Whether a person can see the pane: false while it is behind the Flowie page or its window is hidden or
@@ -596,8 +600,8 @@ export const linkOf = (repo: Repo, connection = get().settings?.flowie) => (repo
 
 // Adds the folder the person picks, or `folder`, as a project; with Flowie connected it asks which Flowie project that is.
 // VI: Thêm thư mục người dùng chọn, hoặc `folder`, làm dự án; khi đã kết nối Flowie thì hỏi đó là dự án Flowie nào.
-export async function addRepo(folder?: string) {
-   const repo = folder ? await api.repos.add(folder) : await api.repos.pick();
+export async function addRepo(folder?: string, forFlow?: boolean) {
+   const repo = folder ? await api.repos.add(folder) : await api.repos.pick(forFlow);
    if (!repo) return undefined;
    await refresh();
    if (get().settings?.flowie && !linkOf(repo)) set({ linking: { repoId: repo.id, added: true } });
@@ -659,6 +663,15 @@ export function preferredAgent(): AgentId | undefined {
    return (
       installed.find(({ id }) => id === settings?.defaultAgent)?.id ?? installed[0]?.id ?? undefined
    );
+}
+
+// The PM of a project that chose none: the person's usual agent, with the access set for it. VI: PM của dự án chưa chọn: agent quen dùng của người dùng, với quyền đã đặt cho nó.
+export function usualPm(): Pm {
+   const own = preferredAgent();
+   const agent = own && !isCustom(own) ? own : 'claude';
+   const { permission, each } = agentSettings();
+   const mode = each[agent]?.permission ?? permission;
+   return { agent, permission: mode === 'plan' || (mode === 'auto' && agent !== 'claude') ? 'default' : mode };
 }
 
 export const selectWorktree = (worktreeId: string | null) => set({ activeWorktreeId: worktreeId === DESK ? null : worktreeId, view: 'workspace' });
@@ -951,7 +964,7 @@ export function useSay() {
 export const detailIn = (words: ReturnType<typeof useSay>, detail?: string) => (detail === CUT.en ? words(CUT) : detail);
 
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', flow: 'Flow', tasks: 'Tasks', diff: 'Diff', file: 'File', browser: 'Browser' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', flow: 'Team', tasks: 'Tasks', diff: 'Diff', file: 'File', browser: 'Browser' };
 
 // Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
@@ -969,6 +982,12 @@ export const patchTab = (worktreeId: string, id: string, change: Partial<Tab>) =
 // VI: Lần chạy mà người dùng đã mở hay viết vào thì từ đó là chat thường của họ, không gì đóng hộ nữa (runs.ts).
 export const ownRun = (tab: Tab) => tab.automation && patchTab(tab.worktreeId, tab.id, { automation: undefined });
 
+// Whether a repeated read may be skipped. The pane is never throttled, so `document.hidden` stays false for a window that is put away. For a
+// project inside WSL such reads would keep its Linux running with nobody looking.
+// VI: Lần đọc lặp lại có được bỏ qua không. Pane không bao giờ bị giảm tốc nên `document.hidden` vẫn là false khi cửa sổ đã được cất đi. Với dự
+// VI: án trong WSL, đọc như vậy sẽ giữ bản Linux của nó chạy mãi dù không ai xem.
+export const unseen = (worktreeId: string) =>
+   document.hidden || (get().shown === false && !!linuxOf(get().listings.find(({ worktrees }) => worktrees.some(({ id }) => id === worktreeId))?.repo.path ?? ''));
 export const isGit = (worktreeId: string) => {
    const repoId = worktreeById(worktreeId)?.repoId;
    return get().listings.some(({ repo }) => repo.id === repoId && repo.kind === 'git');
@@ -999,7 +1018,7 @@ export function openContentTab(
       id: uid(),
       worktreeId,
       contentType,
-      label: label ?? (path ? path.split('/').pop()! : contentType === 'flow' && get().lang === 'vi' ? 'Quy trình' : NAMES[contentType]),
+      label: label ?? (path ? path.split('/').pop()! : contentType === 'flow' && get().lang === 'vi' ? 'Đội' : NAMES[contentType]),
       customLabel: null,
       path,
       staged,

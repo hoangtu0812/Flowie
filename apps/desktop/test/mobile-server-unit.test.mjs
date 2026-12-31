@@ -326,6 +326,33 @@ test('an error tells a phone and the log no full path, and keeps what is needed 
    await rm(folder, { recursive: true, force: true });
 });
 
+// Off until allowed, and asked here again however the phone calls (DTD-2306). VI: Tắt cho tới khi được phép, và luôn được kiểm lại ở đây dù điện thoại gọi cách nào (DTD-2306).
+test('a phone stops a program only after the computer has let it, and every try is written down', async () => {
+   const folder = await mkdtemp(join(tmpdir(), 'flowie-stop-'));
+   const ran = [];
+   const server = new MobileServer(folder, { call: async (method, args) => void ran.push([method, ...args]) }, keys);
+   const send = async (method, ...args) => {
+      const answers = [];
+      const session = { device: { id: 'a', name: 'P' }, socket: { readyState: 1, OPEN: 1, send: (answer) => answers.push(answer) }, channel: { seal: (body) => body } };
+      server.sessions.add(session);
+      await server.call(session, { type: 'call', id: 1, method, args });
+      return answers[0].error?.message;
+   };
+   assert.equal(server.status().stop, false);
+   assert.match(await send('mobile.stopProcess', 7, 'then', false), /does not let phones stop programs/);
+   assert.match(await send('mobile.allowStop', true), /Not allowed/);
+   assert.deepEqual(ran, []);
+   assert.equal(server.allowStop(true).stop, true);
+   assert.equal(await send('mobile.stopProcess', 7, 'then', false), undefined);
+   assert.equal(new MobileServer(folder, {}, keys).status().stop, true);
+   assert.equal(server.allowStop(false).stop, false);
+   assert.match(await send('mobile.stopProcess', 7, 'then', true), /does not let/);
+   assert.deepEqual(ran, [['mobile.stopProcess', 7, 'then', false]]);
+   const log = (await readFile(join(folder, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line)).filter(({ event }) => event !== 'call');
+   assert.deepEqual(log.map(({ event, why, done, allowed }) => [event, why ?? done ?? allowed]), [['refused', 'phones may not stop programs'], ['stop', true], ['result', true], ['stop', false], ['refused', 'phones may not stop programs']]);
+   await rm(folder, { recursive: true, force: true });
+});
+
 test('a phone cannot push while the computer does not let it, even by calling it straight, and both are written down', async () => {
    const folder = await mkdtemp(join(tmpdir(), 'flowie-push-'));
    const ran = [];
@@ -341,20 +368,23 @@ test('a phone cannot push while the computer does not let it, even by calling it
    assert.equal(server.status().push, true);
    assert.equal(await send('mobile.push', 'w', 'main', 'abc'), 'ok');
    assert.equal(server.allowPush(false).push, false);
+   assert.deepEqual([server.status().deploy, server.allowDeploy(false).deploy], [true, false]);
    assert.match(await send('mobile.push', 'w', 'main', 'abc'), /does not let phones push/);
    assert.equal(await send('mobile.pull', 'w', 'bad', 'abc'), 'No.');
    assert.deepEqual(ran, ['mobile.push', 'mobile.pull']);
    // Kept over a restart, and over a key that is lost. VI: Còn nguyên sau khi khởi động lại, và khi khoá bị mất.
-   assert.equal(new MobileServer(folder, host, keys).status().push, false);
+   const again = new MobileServer(folder, host, keys).status();
+   assert.deepEqual([again.push, again.deploy], [false, false]);
    const lost = new MobileServer(folder, host, { ...keys, open: async () => undefined });
    await lost.unlock();
-   assert.equal(lost.status().push, false);
+   assert.deepEqual([lost.status().push, lost.status().deploy], [false, false]);
    const log = (await readFile(join(folder, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line)).map(({ event, method, args, done, failed, allowed }) => [event, method, args, done ?? failed ?? allowed]);
    const args = ['w', 'main', 'abc'];
    assert.deepEqual(log, [
       ['call', 'mobile.push', args, undefined],
       ['result', 'mobile.push', args, true],
       ['push', undefined, undefined, false],
+      ['deploy', undefined, undefined, false],
       ['call', 'mobile.push', args, undefined],
       ['refused', 'mobile.push', undefined, undefined],
       ['call', 'mobile.pull', ['w', 'bad', 'abc'], undefined],

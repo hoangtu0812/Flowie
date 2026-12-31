@@ -2,15 +2,17 @@
    "expo": {
       "name": "Flowie AI",
       "slug": "flowie-mobile",
-      "version": "0.22.0",
+      "version": "0.26.2",
       "icon": "./assets/icon.png",
       "scheme": "flowie",
       "orientation": "default",
       "userInterfaceStyle": "automatic",
       "newArchEnabled": true,
       "ios": {
-         "bundleIdentifier": "vn.com.bsr.flowie.mobile",
+         "bundleIdentifier": "app.flowie.mobile.beta",
+         "supportsTablet": true,
          "infoPlist": {
+            "CFBundleDisplayName": "Flowie AI Beta",
             "NSCameraUsageDescription": "Flowie scans the pairing code shown on your computer and takes photos for your chats.",
             "NSLocalNetworkUsageDescription": "Flowie connects to Flowie on your computer over your network.",
             "NSAppTransportSecurity": {
@@ -19,7 +21,7 @@
          }
       },
       "android": {
-         "versionCode": 24,
+         "versionCode": 30,
          "package": "vn.com.bsr.flowie.mobile",
          "adaptiveIcon": {
             "foregroundImage": "./assets/adaptive-icon.png",

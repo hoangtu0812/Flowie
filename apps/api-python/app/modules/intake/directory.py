@@ -15,7 +15,6 @@ from time import monotonic
 from typing import Any
 
 import httpx
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.clock import utcnow
@@ -31,14 +30,13 @@ from ..identity.queries import (
     UPSERT_MICROSOFT_USER_SELECT_USER_IDENTITIES_2 as LINKED_SELECT_USER_IDENTITIES,
 )
 from ..sharepoint.graph import GRAPH, LOGIN
-from .commands import NEW_PERSON_INSERT_USERS
+from .commands import ACCOUNT_LOCK, NEW_PERSON_INSERT_USERS
 from .queries import BY_EMAIL_SELECT_USERS
 
 FIELDS = "id,displayName,mail,userPrincipalName,accountEnabled,userType"
 OBJECT_ID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 SHOWN = 10
 _tokens: dict[tuple[str, str], tuple[str, float]] = {}
-ACCOUNT_LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended('microsoft-account:' || :account, 0))")
 
 
 @dataclass(frozen=True, slots=True)

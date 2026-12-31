@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pageErrors } from './page-errors';
 
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
@@ -50,8 +51,7 @@ test('member invitation offers searchable existing users with retry and keyboard
    page,
    context,
 }, testInfo) => {
-   const errors: string[] = [];
-   page.on('pageerror', (error) => errors.push(error.message));
+   const errors = pageErrors(page);
    const signed = await context.request.post(`${api}/auth/login`, {
       data: { email: fixture.email, password: fixture.password },
    });

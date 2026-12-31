@@ -2,17 +2,27 @@ name: mobile-manifest
 
 # Checks the Android manifest `expo prebuild` makes for the phone app: <application> must allow cleartext
 # traffic, or a release APK cannot open the ws:// pairing connection. Runs on pull requests that touch the
-# phone app, and by hand, after the app's type check and its own small checks (words, keys, message text). It
-# builds no APK and deploys nothing.
+# phone app or a file it shares with Desktop, and by hand, after the app's type check and its own small checks
+# (words, keys, message text). It builds no APK and deploys nothing.
 # VI: Kiểm manifest Android mà `expo prebuild` tạo cho app điện thoại: <application> phải cho phép cleartext,
-# VI: nếu không APK release không mở được kết nối ghép đôi ws://. Chạy ở pull request đụng tới app điện thoại,
-# VI: và chạy tay, sau bước kiểm kiểu và các bài kiểm nhỏ của app (câu chữ, phím, nội dung tin nhắn). Không build
-# VI: APK và không deploy gì.
+# VI: nếu không APK release không mở được kết nối ghép đôi ws://. Chạy ở pull request đụng tới app điện thoại
+# VI: hoặc file nó dùng chung với Desktop, và chạy tay, sau bước kiểm kiểu và các bài kiểm nhỏ của app (câu chữ,
+# VI: phím, nội dung tin nhắn). Không build APK và không deploy gì.
 on:
   pull_request:
     branches: [main]
     paths:
       - 'apps/mobile/**'
+      # What the app copies or reads of Desktop and the themes; scripts/check-shared.mjs keeps this whole.
+      # VI: Những gì app chép hoặc đọc từ Desktop và các theme; scripts/check-shared.mjs giữ cho danh sách này đủ.
+      - 'apps/desktop/THIRD_PARTY_NOTICES.md'
+      - 'apps/desktop/src/ai/flow-edit.ts'
+      - 'apps/desktop/src/ai/flow.ts'
+      - 'apps/desktop/src/ai-ui/flow-layout.ts'
+      - 'apps/desktop/src/ai-ui/flow-setup.ts'
+      - 'apps/desktop/src/ai-ui/flow-words.ts'
+      - 'apps/desktop/src/ai-ui/styles.css'
+      - 'packages/themes/src/theme-format.ts'
       - '.github/workflows/mobile-manifest.yml'
   workflow_dispatch:
 

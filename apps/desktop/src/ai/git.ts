@@ -2,13 +2,14 @@
 // the checks before a removal.
 // VI: Git, qua chương trình git: liệt kê, thêm, xoá worktree và các bước
 // VI: kiểm tra trước khi xoá.
-import { execFile } from 'node:child_process';
+import { execFile, type ExecFileException } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { dirname, join, toNamespacedPath } from 'node:path';
-import { promisify } from 'node:util';
+import { dirname, join, resolve, toNamespacedPath } from 'node:path';
 import { ownEnv } from './node-path';
+import { linuxOf, linuxPath, windowsPath } from './wsl';
+import { inLinux, linuxEnv, wordsOf, wslFailed } from './wsl-program';
 
-const run = promisify(execFile);
 const mac = process.platform === 'darwin';
 
 // A failure with words of its own; git's own failures are shown as git wrote them.
@@ -40,6 +41,50 @@ export function silent(name: string, cause: unknown) {
    return Object.assign(problem, { cause });
 }
 
+// Git refuses a folder that belongs to another account, as one inside WSL does, until the person says it may be opened. Git's own
+// words end with the command for exactly this folder; it is shown and never run here, since it takes a protection away.
+// VI: Git từ chối thư mục thuộc tài khoản khác, như thư mục trong WSL, cho tới khi người dùng cho phép mở. Lời của git kết thúc bằng lệnh
+// VI: cho đúng thư mục này; lệnh chỉ được hiện ra chứ không bao giờ chạy ở đây, vì nó gỡ bỏ một lớp bảo vệ.
+export class NotOwned extends Problem {
+   constructor(command: string, distro = '') {
+      super(
+         `Git không mở thư mục này vì nó thuộc về một tài khoản khác. Nếu bạn tin thư mục này, hãy chạy lệnh sau trong terminal${distro && ` ${distro}`} rồi thử lại: ${command}`,
+         `Git does not open this folder because it belongs to another account. If you trust it, run this in ${distro ? `the ${distro}` : 'a'} terminal and try again: ${command}`
+      );
+   }
+}
+// The Linux a project is in cannot be used, so nothing is known about its repository. VI: Không dùng được bản Linux chứa dự án, nên không biết gì về repository của nó.
+export class NoLinux extends Problem {}
+// Git's own words, or a problem that says more than they do. `safe.directory` is the setting's name, so it is there in every language git speaks.
+// VI: Lời của chính git, hoặc một lỗi nói rõ hơn. `safe.directory` là tên thiết lập, nên git nói tiếng nào cũng có.
+const failure = (said: string, distro: string | undefined, folder: string) => {
+   const command = /^\s*(git config --global --add safe\.directory .+?)\s*$/m.exec(said)?.[1];
+   if (command) return new NotOwned(command, distro);
+   // A worktree that Windows' git made inside WSL is written down with an address only Windows knows. Putting that right writes in the
+   // person's `.git` and takes the worktree from Windows' git, so the command is shown and never run here.
+   // VI: Worktree do git của Windows tạo trong WSL được ghi bằng địa chỉ chỉ Windows hiểu. Sửa điều đó là ghi vào `.git` của người dùng và khiến
+   // VI: git của Windows không dùng được worktree nữa, nên lệnh chỉ được hiện ra chứ không bao giờ chạy ở đây.
+   const project = distro && /not a git repository: (\/\/wsl.+?)\/\.git\/worktrees\/[^/]+\s*$/im.exec(said)?.[1];
+   if (project) {
+      const quoted = (path: string) => `'${linuxPath(path).replaceAll("'", "'\\''")}'`;
+      const repair = `git -C ${quoted(project)} worktree repair ${quoted(folder)}`;
+      return new Problem(`Worktree này do git của Windows tạo, nên git trong ${distro} chưa đọc được. Hãy chạy lệnh sau trong terminal ${distro} rồi thử lại; sau đó git của Windows không dùng được worktree này nữa: ${repair}`, `Windows' git made this worktree, so git in ${distro} cannot read it yet. Run this in the ${distro} terminal and try again; Windows' git can no longer use the worktree after that: ${repair}`);
+   }
+   // Another git answers there than the one on Windows, with its own sign-in and network. VI: Ở đó là một git khác với git trên Windows, có đăng nhập và mạng riêng.
+   if (distro && /could not resolve host/i.test(said)) {
+      return new Problem(`Chưa lấy về hay đẩy lên được gì: ${distro} không tìm được địa chỉ của máy chủ. Chỗ cần sửa là mạng hoặc DNS trong ${distro}, không phải Flowie. Git báo: ${said}`, `Nothing was fetched or pushed: ${distro} could not find the server's address. What needs fixing is the network or DNS inside ${distro}, not Flowie. Git said: ${said}`);
+   }
+   if (distro && /terminal prompts disabled|could not read (Username|Password)|Authentication failed|Permission denied \(|Host key verification failed/i.test(said)) {
+      return new Problem(`Git trong ${distro} chưa đăng nhập được vào máy chủ. Hãy chạy \`git fetch\` một lần trong terminal ${distro} để đăng nhập rồi thử lại. Git báo: ${said}`, `Git in ${distro} could not sign in to the server. Run \`git fetch\` once in the ${distro} terminal to sign in, then try again. Git said: ${said}`);
+   }
+   return new Error(said);
+};
+
+// Options for a command that only looks. `git diff` writes the index again where files only have a new time, and holds index.lock
+// meanwhile, so a commit made at that moment is refused; GIT_OPTIONAL_LOCKS stops this for `git status` alone.
+// VI: Tuỳ chọn cho lệnh chỉ xem. `git diff` ghi lại index khi có file chỉ đổi giờ sửa, và giữ index.lock trong lúc đó, nên commit đúng lúc
+// VI: ấy bị từ chối; GIT_OPTIONAL_LOCKS chỉ ngăn được việc này với `git status`.
+export const LOOKING = ['-c', 'diff.autoRefreshIndex=false'];
 // The GitHub login owning a remote address, over https or ssh; undefined anywhere else.
 // VI: Login GitHub sở hữu một địa chỉ remote, qua https hay ssh; nơi khác thì undefined.
 export function githubOwner(url: string) {
@@ -62,75 +107,100 @@ export async function ignoredGitPaths(folder: string, paths: string[]) {
 
 // `git diff --no-index` says "they differ" with exit code 1, which is the answer here, not a failure.
 // VI: `git diff --no-index` báo "có khác nhau" bằng mã thoát 1, ở đây đó là câu trả lời chứ không phải lỗi.
-export async function gitDiffWithText(folder: string, file: string, text: string) {
-   const args = ['diff', '--no-index', '--no-color', '--ignore-cr-at-eol', '--', file, '-'];
-   return runGit(folder, args, text).catch((cause: Error) => {
-      const { code, stdout } = (cause.cause ?? {}) as { code?: unknown; stdout?: string };
-      if (code === 1 && typeof stdout === 'string') return stdout.trimEnd();
-      throw cause;
-   });
-}
+export const gitDiffWithText = async (folder: string, file: string, text: string) =>
+   (await gitBytes(folder, ['diff', '--no-index', '--no-color', '--ignore-cr-at-eol', '--', file, '-'], Buffer.from(text), [0, 1])).toString('utf8').trimEnd();
 
-export const gitOptions = (extra: Record<string, string> = {}) => ({
+const gitOptions = (given: Record<string, string>, linux: boolean) => ({
    // Windows looks for a program in the current folder first, and a repository must not be able
    // to bring its own git.exe.
    // VI: Windows tìm chương trình ở thư mục hiện tại trước, mà repository thì không được mang
    // VI: theo git.exe của nó.
    cwd: dirname(process.execPath),
    windowsHide: true,
-   env: {
-      ...ownEnv(),
+   env: linux ? linuxEnv(ownEnv(), given) : { ...ownEnv(), ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }), ...given },
+});
+
+// How git is started for a folder: the git of the Linux it is in, or this computer's. One place for every call, since two gits writing one
+// index undo each other's work: each finds every file changed in what the other wrote down.
+// VI: Git được mở thế nào cho một thư mục: git của bản Linux chứa nó, hoặc git của máy này. Một chỗ cho mọi lời gọi, vì hai git cùng ghi một
+// VI: index thì phá việc của nhau: bên này thấy mọi file đều đã đổi so với những gì bên kia ghi.
+export function gitCommand(folder: string, args: string[], extra: Record<string, string> = {}) {
+   const distro = linuxOf(folder);
+   const given = {
       // Nobody answers a question on a terminal here. VI: Ở đây không ai trả lời câu hỏi trên terminal.
       GIT_TERMINAL_PROMPT: '0',
       // Reading must not get in the way of an agent using git at the same moment.
       // VI: Việc đọc không được cản agent đang dùng git cùng lúc.
       GIT_OPTIONAL_LOCKS: '0',
-      ...(mac && { PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` }),
+      // ssh asks on the terminal wsl.exe gives it, past git, and would wait there unseen: this has it ask a program that says no. The
+      // person's own ssh settings stay in use, which GIT_SSH_COMMAND would replace.
+      // shortcut: OpenSSH before 8.4 (Ubuntu 20.04) ignores it and waits until git is stopped; use BatchMode there if someone meets it.
+      // VI: ssh hỏi trên terminal mà wsl.exe cấp cho nó, không qua git, và sẽ chờ ở đó mà không ai thấy: hai biến này khiến nó hỏi một chương
+      // VI: trình luôn từ chối. Cấu hình ssh của người dùng vẫn có hiệu lực, còn GIT_SSH_COMMAND thì thay mất nó.
+      // VI: shortcut: OpenSSH trước 8.4 (Ubuntu 20.04) bỏ qua nó và chờ tới khi git bị dừng; dùng BatchMode ở đó nếu có người gặp.
+      ...(distro && { SSH_ASKPASS: '/bin/false', SSH_ASKPASS_REQUIRE: 'force' }),
       ...extra,
-   },
-});
+   };
+   // Git's own clean-up forgets a worktree whose folder it cannot find for three months, and in Linux it finds none on a Windows drive.
+   // VI: Việc tự dọn của git quên worktree nào ba tháng không thấy thư mục, mà ở Linux nó không thấy thư mục nào trên ổ của Windows.
+   // A repository made in Linux says that files have a run permission. Windows sees none, and would commit every script without it.
+   // VI: Repository tạo trong Linux ghi rằng file có quyền chạy. Windows không thấy quyền nào, và sẽ commit mọi script mà không có quyền đó.
+   const unseen = process.platform === 'win32' ? ['-c', 'core.fileMode=false'] : [];
+   const [program, all] = distro ? inLinux(distro, 'git', ['-c', 'gc.worktreePruneExpire=never', '-C', linuxPath(folder), ...args]) : ['git', [...unseen, '-C', folder, ...args]];
+   return { program, args: all, options: gitOptions(given, !!distro) };
+}
+
+type Ran = { out: Buffer; err: Buffer; error: (Partial<Omit<ExecFileException, 'code'>> & { code?: unknown }) | null };
+const start = (folder: string, args: string[], input: Buffer | undefined, timeout: number, extra?: Record<string, string>) =>
+   new Promise<Ran>((done) => {
+      const none = Buffer.alloc(0);
+      try {
+         const git = gitCommand(folder, args, extra);
+         const child = execFile(git.program, git.args, { ...git.options, encoding: 'buffer', maxBuffer: 2 ** 26, timeout }, (error, out, err) => done({ error, out, err }));
+         // Git can exit before consuming stdin; its exit status says how it went. VI: Git có thể thoát trước khi đọc hết stdin; mã thoát cho biết kết quả.
+         child.stdin?.on('error', () => {});
+         child.stdin?.end(input);
+      } catch (error) {
+         // Not even started, as with a command line that is too long. VI: Còn chưa chạy được, như khi dòng lệnh quá dài.
+         done({ error: error as Error, out: none, err: none });
+      }
+   });
+// `told` is ordinary output that says why. VI: `told` là phần output thường nói lý do.
+function problemOf(folder: string, { error, out, err }: Ran, told = '') {
+   const distro = linuxOf(folder);
+   const words = err.toString('utf8').trim();
+   const why = () => {
+      if (distro && error?.code === 'ENOENT') return new NoLinux('Máy này chưa có WSL.', 'WSL is not installed on this computer.');
+      if (error?.code === 'ENOENT') return new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.');
+      if (distro && wslFailed(error?.code)) {
+         const own = [wordsOf(out), wordsOf(err)].filter(Boolean).join('\n');
+         return new NoLinux(`WSL không mở được ${distro}: ${own || 'không rõ lý do'}`, `WSL could not open ${distro}: ${own || 'no reason given'}`);
+      }
+      if (distro && /execvpe\(git\) failed/.test(words)) {
+         return new NoLinux(`${distro} chưa có git. Hãy cài git trong terminal ${distro}, ví dụ \`sudo apt install git\`, rồi thử lại.`, `${distro} has no git. Install it in the ${distro} terminal, for example with \`sudo apt install git\`, then try again.`);
+      }
+      const said = words || told;
+      return said ? failure(said, distro, folder) : silent('Git', error);
+   };
+   return Object.assign(why(), { cause: error });
+}
 
 // Git's output byte for byte, for patches and file contents. `fine` holds the exit codes that are an answer, not a failure.
 // VI: Kết quả của git đúng từng byte, cho bản vá và nội dung file. `fine` là các mã thoát được coi là câu trả lời, không phải lỗi.
 export async function gitBytes(folder: string, args: string[], input?: Buffer, fine = [0]): Promise<Buffer> {
-   return new Promise((done, fail) => {
-      const child = execFile(
-         'git',
-         ['-C', folder, ...args],
-         { ...gitOptions(), encoding: 'buffer', maxBuffer: 2 ** 26, timeout: 60_000 },
-         (error, stdout, stderr) => {
-            if (!error || fine.includes(error.code as number)) return done(stdout);
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fail(new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.'));
-            const said = stderr.toString('utf8').trim();
-            fail(said ? new Error(said, { cause: error }) : silent('Git', error));
-         }
-      );
-      child.stdin?.on('error', () => {});
-      child.stdin?.end(input);
-   });
+   const ran = await start(folder, args, input, 60_000);
+   if (!ran.error || fine.includes(ran.error.code as number)) return ran.out;
+   throw problemOf(folder, ran);
 }
 
 async function runGit(folder: string, args: string[], ignoreInput?: string, extra: Record<string, string> = {}) {
-   try {
-      const child = run('git', ['-C', folder, ...args], { ...gitOptions(extra), maxBuffer: 2 ** 26, timeout: 10 * 60_000 });
-      if (ignoreInput !== undefined) {
-         // Git can exit before consuming stdin. Its exit status is handled below.
-         // VI: Git có thể thoát trước khi đọc hết stdin. Mã thoát được xử lý bên dưới.
-         child.child.stdin?.on('error', () => {});
-         child.child.stdin?.end(ignoreInput);
-      }
-      const { stdout } = await child;
-      return stdout.trimEnd();
-   } catch (error) {
-      const { code, stderr, stdout } = error as { code?: unknown; stderr?: string; stdout?: string };
-      if (ignoreInput !== undefined && code === 1 && args[0] === 'check-ignore') return '';
-      if (code === 'ENOENT') {
-         throw new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.');
-      }
-      // "nothing to commit" and a merge's conflicts come as ordinary output. VI: "nothing to commit" và xung đột khi merge được in như output thường.
-      const said = stderr?.trim() || (typeof code === 'number' && stdout?.trim().split('\n').slice(-3).join('\n'));
-      throw said ? new Error(said, { cause: error }) : silent('Git', error);
-   }
+   const ran = await start(folder, args, ignoreInput === undefined ? undefined : Buffer.from(ignoreInput), 10 * 60_000, extra);
+   const out = ran.out.toString('utf8');
+   if (!ran.error) return out.trimEnd();
+   const { code } = ran.error;
+   if (ignoreInput !== undefined && code === 1 && args[0] === 'check-ignore') return '';
+   // "nothing to commit" and a merge's conflicts come as ordinary output. VI: "nothing to commit" và xung đột khi merge được in như output thường.
+   throw problemOf(folder, ran, typeof code === 'number' ? out.trim().split('\n').slice(-3).join('\n') : '');
 }
 
 export type GitWorktree = {
@@ -168,17 +238,26 @@ export function parseWorktrees(text: string): GitWorktree[] {
 }
 
 export const listWorktrees = async (repoPath: string) =>
-   parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain'));
+   parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain')).map((one) => {
+      const path = windowsPath(repoPath, one.path);
+      // Git in Linux takes every worktree that Windows' git made for gone. VI: Git trong Linux coi mọi worktree do git của Windows tạo là đã mất.
+      return { ...one, path, prunable: one.prunable && !(linuxOf(repoPath) && existsSync(path)) };
+   });
 
-export const repoRoot = (folder: string) => git(folder, 'rev-parse', '--show-toplevel');
+// The paths `git rev-parse` answers with, one to a line, as this computer opens them. VI: Các đường dẫn `git rev-parse` trả lời, mỗi dòng một, theo cách máy này mở được.
+export const gitPaths = async (folder: string, ...names: string[]) =>
+   (await git(folder, 'rev-parse', ...names.flatMap((name) => ['--git-path', name]))).split('\n').map((path) => resolve(folder, windowsPath(folder, path.trim())));
+
+export const repoRoot = async (folder: string) => windowsPath(folder, await git(folder, 'rev-parse', '--show-toplevel'));
 
 // The common git folder, the same for a repo and all its linked worktrees.
 // VI: Thư mục git chung, giống nhau cho repo và mọi worktree liên kết của nó.
-export const commonDir = (folder: string) =>
-   git(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+export const commonDir = async (folder: string) =>
+   windowsPath(folder, await git(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
 
-export async function isValidBranchName(name: string) {
-   return git('.', 'check-ref-format', '--branch', name).then(
+// `folder` only says whose git is asked. VI: `folder` chỉ cho biết hỏi git nào.
+export async function isValidBranchName(name: string, folder = '.') {
+   return git(folder, 'check-ref-format', '--branch', name).then(
       () => true,
       () => false
    );
@@ -215,13 +294,20 @@ export async function addWorktree(
    branch: string,
    { existing, base }: { existing: boolean; base: string }
 ) {
-   if (existing) return git(repoPath, 'worktree', 'add', path, branch);
-   return git(repoPath, 'worktree', 'add', '--no-track', '-b', branch, path, base);
+   if (existing) return git(repoPath, 'worktree', 'add', '--', linuxPath(path), branch);
+   return git(repoPath, 'worktree', 'add', '--no-track', '-b', branch, '--', linuxPath(path), base);
 }
 
 // What removing would lose. VI: Những gì sẽ mất nếu xoá.
 export async function unsavedWork(path: string) {
-   const files = (await git(path, 'status', '--porcelain').catch(() => ''))
+   const files = (
+      await git(path, 'status', '--porcelain').catch((cause) => {
+         // Only a folder that is gone has nothing in it; any other failure says nothing about what would be lost.
+         // VI: Chỉ thư mục đã mất mới không còn gì; mọi lỗi khác đều không nói được sẽ mất những gì.
+         if (cause instanceof NoLinux || existsSync(path)) throw cause;
+         return '';
+      })
+   )
       .split('\n')
       .filter(Boolean).length;
    const commits = Number(
@@ -237,17 +323,19 @@ export async function unsavedWork(path: string) {
 // VI: Git như việc dọn worktree đã merge chạy nó: lịch sử đúng như object ghi, tắt replace ref và graft để
 // VI: `git replace --graft` không làm commit chưa push trông như đã merge, tắt fsmonitor và untracked cache để status đọc
 // VI: đĩa thật, và bật đường dẫn dài để Windows xoá được node_modules/.pnpm.
-const STRICT = {
+const strict = (folder: string) => ({
    GIT_NO_REPLACE_OBJECTS: '1',
-   GIT_GRAFT_FILE: process.platform === 'win32' ? 'NUL' : '/dev/null',
-};
+   GIT_GRAFT_FILE: process.platform === 'win32' && !linuxOf(folder) ? 'NUL' : '/dev/null',
+});
 export const strictGit = (folder: string, ...args: string[]) =>
    runGit(
       folder,
       ['-c', 'core.longpaths=true', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'advice.graftFileDeprecated=false', ...args],
       undefined,
-      STRICT
+      strict(folder)
    );
+// Where git keeps its own record of a worktree. VI: Nơi git giữ bản ghi riêng về một worktree.
+export const recordOf = async (worktree: string) => windowsPath(worktree, await strictGit(worktree, 'rev-parse', '--absolute-git-dir'));
 
 // origin's default branch as a fully qualified remote-tracking ref (never a short name, which a local
 // branch called `origin/main` could answer), refreshed now from the configured origin, and the commit it
@@ -395,8 +483,13 @@ export async function keptContent(path: string, spare = new Set<string>()) {
 // changed or untracked files and a lock, deletes the folder and its own record. Never used on the main one.
 // VI: `git worktree remove` không có --force trừ khi người dùng đã chọn bỏ thay đổi: git kiểm tra lại file đã đổi hay chưa
 // VI: theo dõi và khoá, xoá thư mục và bản ghi của chính nó. Không bao giờ dùng cho worktree chính.
-export const removeWorktree = (repoPath: string, path: string, force: boolean) =>
-   strictGit(repoPath, 'worktree', 'remove', ...(force ? ['--force'] : []), '--', path);
+// One that Windows' git made for a project inside WSL is unknown to git in Linux: Windows' git removes it, run from outside that folder.
+// VI: Worktree do git của Windows tạo cho dự án trong WSL thì git trong Linux không biết: git của Windows xoá nó, chạy từ ngoài thư mục đó.
+export async function removeWorktree(repoPath: string, path: string, force: boolean) {
+   const remove = ['worktree', 'remove', ...(force ? ['--force'] : []), '--', linuxPath(path)];
+   if (linuxOf(repoPath) && !linuxOf(path)) return strictGit(dirname(path), `--git-dir=${await commonDir(path)}`, ...remove);
+   return strictGit(repoPath, ...remove);
+}
 
 // The branch is deleted only when it holds nothing that is not elsewhere, judged on the real history (no
 // replace refs or grafts); otherwise it is kept.

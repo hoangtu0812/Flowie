@@ -3,9 +3,11 @@
 // VI: Preload của pane: vẽ AI Workspace vào ai.html, nơi CSP không cho nạp hay chạy gì. Style được build
 // VI: sẵn và nhúng vào (scripts/build-ui.mjs).
 import css from 'ai-ui.css';
+import bots from './bots.svg';
 import { listenToAutomations, openPlace, refreshAutomations } from './automation-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
+import { listenToMovement } from './beat';
 import { App } from './App';
 import { listenToFlows, refreshFlows } from './flows';
 import { KeepRest } from './KeepRest';
@@ -43,9 +45,11 @@ api.app.on('app:theme', (theme) => {
 });
 // styles.css then moves less. VI: Khi đó styles.css cho chuyển động thưa hơn.
 api.app.on('app:software-drawn', (yes) => document.documentElement.toggleAttribute('data-software-drawn', !!yes));
+api.app.on('app:reader', (reader) => useApp.setState({ reader: !!reader }));
 addEventListener('error', ({ error }) => error && api.app.crash(error));
 addEventListener('unhandledrejection', ({ reason }) => api.app.crash(reason));
 listenToTheme();
+listenToMovement();
 api.app.on('app:update', (update) => useApp.setState({ update }));
 api.app.on('app:shown', (shown) => useApp.setState({ shown: shown === true }));
 // Restart or Later is asked in a dialog; any other answer is shown as the pane's notices are.
@@ -111,6 +115,8 @@ addEventListener('DOMContentLoaded', () => {
    document.head.append(style);
    document.documentElement.classList.toggle('dark', useApp.getState().dark);
    document.documentElement.style.setProperty('--spring', SPRING);
+   // The one sheet of the team's bots (TeamBot.tsx). VI: Tờ hình duy nhất của các bot trong đội (TeamBot.tsx).
+   document.documentElement.style.setProperty('--team-bots', `url(${JSON.stringify(bots)})`);
    createRoot(document.getElementById('root')!, { onCaughtError: api.app.crash, onUncaughtError: api.app.crash }).render(
       <KeepRest whole>
          <App />

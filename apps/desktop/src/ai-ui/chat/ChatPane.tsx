@@ -37,6 +37,7 @@ import { isCustom } from '../../ai/custom-agent';
 import { CUT } from '../../ai/turn';
 import { DESK, type AgentId, type AgentState, type ChatModel, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
+import { onBeat } from '../beat';
 import {
    addToBox,
    AGENT_NAMES,
@@ -66,7 +67,7 @@ import { openWorkers, showWorkerChat, startWorker, useWorkers } from '../workers
 import { giveTask } from '../flows';
 import { reasonOf } from '../CodeView';
 import { PaneBar, TileName } from '../Tile';
-import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
+import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, Running, StatusGlyph, useTicking } from '../ui';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
@@ -260,8 +261,8 @@ export function doing(records: ChatRecord[]) {
    return last?.kind === 'text' && !last.done ? { vi: 'Đang viết', en: 'Writing' } : { vi: 'Đang nghĩ', en: 'Thinking' };
 }
 
-// The line right over the message box while a turn runs (DTD-2155). Its clock writes itself, so the chat is not drawn ten times a second.
-// VI: Dòng ngay trên ô nhập khi lượt đang chạy (DTD-2155). Đồng hồ tự ghi số của nó, nên chat không phải vẽ lại mười lần mỗi giây.
+// The line right over the message box while a turn runs (DTD-2155). Its clock writes itself, so the chat is not drawn on every beat.
+// VI: Dòng ngay trên ô nhập khi lượt đang chạy (DTD-2155). Đồng hồ tự ghi số của nó, nên chat không phải vẽ lại ở mỗi nhịp.
 function WorkingLine({ records, since, visible }: { records: ChatRecord[]; since?: number; visible: boolean }) {
    const say = useSay();
    const clock = useRef<HTMLSpanElement>(null);
@@ -273,8 +274,7 @@ function WorkingLine({ records, since, visible }: { records: ChatRecord[]; since
       };
       write();
       if (!visible) return;
-      const timer = setInterval(write, 100);
-      return () => clearInterval(timer);
+      return onBeat(write);
    }, [since, visible]);
    return (
       <div data-working-for className="mx-auto flex h-7 w-[calc(100%-20px)] max-w-[var(--chat-width)] shrink-0 items-center gap-[9px] px-1.5 text-[13px] whitespace-nowrap">
@@ -404,14 +404,9 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    }, [visible]);
 
    // "Working for" counts up each second. VI: "Working for" đếm lên mỗi giây.
-   const [, tick] = useState(0);
    const working =
       state?.status === 'working' || state?.status === 'starting' || state?.status === 'waiting';
-   useEffect(() => {
-      if (!working || !visible) return;
-      const timer = setInterval(() => tick((count) => count + 1), 1000);
-      return () => clearInterval(timer);
-   }, [working, visible]);
+   useTicking(working && visible);
 
    // Escape stops the turn of the chat in front. Menus, dialogs and the find box hear it first and keep it to themselves.
    // VI: Escape dừng lượt của chat ở phía trước. Menu, hộp thoại và ô tìm nghe trước và giữ phím đó cho mình.
@@ -507,16 +502,18 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
          </div>
          {state && state.queued.some(({ quiet }) => !quiet) && (
             <div className="flex flex-col gap-1.5 pb-1.5">
+               {/* In a narrow chat the words have the first line and the buttons the next. VI: Trong chat hẹp, lời nhắn nằm dòng đầu, các nút nằm dòng sau. */}
                {state.queued
                   .filter(({ quiet }) => !quiet)
                   .map(({ id, text, attachments, task }) => (
                      <div
                         key={id}
-                        className="mx-auto flex w-[calc(100%-44px)] max-w-[var(--chat-width)] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
+                        data-waiting-message
+                        className="mx-auto flex w-[calc(100%-44px)] max-w-[var(--chat-width)] items-center gap-2 @max-[440px]/tile:flex-wrap @max-[440px]/tile:gap-y-1 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
                      >
                         <Clock className="size-[14px] shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate">{text}</span>
-                        <span className="rounded-full bg-foreground/8 px-2 text-2xs text-muted-foreground">
+                        <span className="min-w-0 flex-1 truncate @max-[440px]/tile:basis-[calc(100%-22px)]">{text}</span>
+                        <span className="@max-[440px]/tile:mr-auto rounded-full bg-foreground/8 px-2 text-2xs text-muted-foreground">
                            Queued
                         </span>
                         {(!working || (JOINS.has(state.agent) && !state.switchTo)) && (
@@ -772,20 +769,98 @@ function Said({ user }: { user: NonNullable<Turn['user']> }) {
 }
 
 // How the cards of a turn are shown; see ToolCard. VI: Thẻ của một lượt hiện thế nào; xem ToolCard.
-type Shown = { root?: string; live?: boolean; fresh?: boolean; denied?: Set<string> };
+type Shown = { root?: string; fresh?: boolean; denied?: Set<string> };
 
 // While a turn runs each step is a card of its own; a finished one folds its runs of steps.
 // VI: Khi lượt đang chạy, mỗi bước là một thẻ riêng; lượt đã xong thì gấp các chuỗi bước.
-export function Work({ records, ...shown }: { records: ChatRecord[] } & Shown) {
-   const items = groupWork(records).flatMap((item): WorkItem[] => (shown.live && item.kind === 'steps' ? item.records.map((record) => ({ kind: 'one', record })) : [item]));
+export function Work({ records, live, ...shown }: { records: ChatRecord[]; live?: boolean } & Shown) {
+   const items = groupWork(records).flatMap((item): WorkItem[] => (live && item.kind === 'steps' ? item.records.map((record) => ({ kind: 'one', record })) : [item]));
+   const pieces = (some: WorkItem[], fresh = shown.fresh) =>
+      some.map((item) => <WorkPiece key={item.kind === 'one' ? `${item.record.kind}:${item.record.id}` : `${item.kind}:${item.records[0].id}`} item={item} {...shown} fresh={fresh} />);
+   if (!live) return <>{pieces(items)}</>;
+   const parts = Array.from({ length: Math.ceil(items.length / PART) }, (_none, at) => items.slice(at * PART, (at + 1) * PART));
    return (
       <>
-         {items.map((item) => (
-            <WorkPiece key={item.kind === 'one' ? `${item.record.kind}:${item.record.id}` : `${item.kind}:${item.records[0].id}`} item={item} {...shown} />
+         {parts.map((some, at) => (
+            // The marks beside the scrollbar measure what the person said, so that stays on the page. A request that waits is not in the
+            // turn at all: it stands over the box. VI: Các vạch cạnh thanh cuộn đo lời người dùng nói, nên lời đó ở lại trang. Yêu cầu
+            // VI: đang chờ trả lời thì không nằm trong lượt: nó đứng trên ô nhập.
+            <Part key={at} count={some.length} close={isCard(parts[at - 1]?.at(-1)) && isCard(some[0])} stays={at >= parts.length - 2 || some.some((item) => item.kind === 'one' && item.record.kind === 'user')}>
+               {(back) => pieces(some, shown.fresh && !back)}
+            </Part>
          ))}
       </>
    );
 }
+
+const isCard = (item?: WorkItem) => item?.kind === 'one' && item.record.kind === 'tool' && !item.record.parent;
+// The open turn can run for hours, and thousands of steps on the page took the window's memory and a whole processor core (DTD-2361).
+// So its work is cut in parts, and one far from view leaves an empty space of its own height until it comes near. A part stays when it
+// is one of the last two, which hold more than the tallest tile shows, or while something in it is in use: words picked, the focus,
+// anything the person has pressed. Find needs every word on the page, and so does a screen reader, which reads past what is in view.
+// VI: Lượt đang mở có thể chạy hàng giờ, và hàng nghìn bước trên trang từng chiếm bộ nhớ của cửa sổ cùng trọn một nhân CPU (DTD-2361).
+// VI: Vì vậy phần việc của nó được cắt thành cụm, và cụm ở xa khung nhìn để lại khoảng trống đúng chiều cao cho tới khi lại gần. Cụm được
+// VI: giữ khi là một trong hai cụm cuối, vốn dài hơn phần mà ô cao nhất hiện được, hoặc khi có thứ trong đó đang dùng: chữ đang chọn, focus,
+// VI: bất kỳ gì người dùng đã bấm. Tìm cần mọi chữ có trên trang, và trình đọc màn hình cũng vậy vì nó đọc cả phần ngoài khung nhìn.
+const PART = 40;
+// How far from view a part comes back, in pixels. VI: Cụm hiện lại khi còn cách khung nhìn bao xa, tính bằng pixel.
+const NEAR = 1500;
+// A step's height with the space under it, for a part that came while the chat was out of sight and has no height yet.
+// VI: Chiều cao một bước cùng khoảng trống bên dưới, cho cụm xuất hiện khi chat không hiện và chưa có chiều cao.
+const STEP = 46;
+// `close`: a card follows a card, as `.chat-card + .chat-card` in styles.css has it. VI: `close`: thẻ nối tiếp thẻ, như `.chat-card + .chat-card` trong styles.css.
+function Part({ count, close, stays, children }: { count: number; close: boolean; stays: boolean; children: (back: boolean) => ReactNode }) {
+   const box = useRef<HTMLDivElement>(null);
+   const [away, setAway] = useState<number>();
+   const pressed = useRef(false);
+   const measured = useRef(false);
+   const whole = useApp((state) => !!state.reader || (!!state.finding && box.current?.closest<HTMLElement>('[data-pane]')?.dataset.pane === state.finding.tabId));
+   const gone = away !== undefined && !stays && !whole;
+   // What comes back does not slide in again. VI: Thứ hiện lại thì không trượt vào lần nữa.
+   const back = useRef(false);
+   if (gone) back.current = true;
+   useEffect(() => {
+      if (stays) return;
+      const one = box.current!;
+      const root = one.closest<HTMLElement>('[data-find]')!;
+      const near = new IntersectionObserver((looks) => {
+         // Looks can come together: the last is how it is now. VI: Các lần xét có thể tới cùng lúc: lần cuối là tình trạng hiện giờ.
+         const { isIntersecting, boundingClientRect: { height } } = looks.at(-1)!;
+         measured.current ||= height > 0;
+         if (isIntersecting) return setAway(undefined);
+         if (pressed.current || one.contains(document.activeElement) || picked(one)) return;
+         if (height) setAway(height);
+         else if (!measured.current && !root.clientHeight) setAway(count * STEP);
+      }, { root, rootMargin: `${NEAR}px 0px` });
+      near.observe(one);
+      // Shown again after it was out of sight, it is looked at again. VI: Hiện lại sau khi khuất thì được xét lại.
+      const again = () => (near.unobserve(one), near.observe(one));
+      const shown = new ResizeObserver(again);
+      shown.observe(root);
+      let held = false;
+      const select = () => {
+         const was = held;
+         held = picked(one);
+         if (held) setAway(undefined);
+         else if (was) again();
+      };
+      document.addEventListener('selectionchange', select);
+      return () => {
+         near.disconnect();
+         shown.disconnect();
+         document.removeEventListener('selectionchange', select);
+      };
+   }, [stays]);
+   return (
+      <div ref={box} data-part={gone ? 'away' : 'here'} style={gone ? { height: away } : undefined} className={cn('flex flex-col gap-3.5', close && 'mt-[-5px]')} onClickCapture={() => void (pressed.current = true)}>
+         {!gone && children(back.current)}
+      </div>
+   );
+}
+const picked = (one: Element) => {
+   const now = getSelection();
+   return !!now && !now.isCollapsed && now.containsNode(one, true);
+};
 
 function OneRecord({ record, ...shown }: { record: ChatRecord } & Shown) {
    return (
@@ -811,9 +886,7 @@ function WorkPiece({ item, ...how }: { item: WorkItem } & Shown) {
                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[13px] text-muted-foreground"
             >
                {running ? (
-                  <span className="inline-flex size-[15px] shrink-0 items-center justify-center">
-                     <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
-                  </span>
+                  <Running className="size-[15px] text-agent-working" />
                ) : (
                   <SquareTerminal className={cn('size-[15px] shrink-0', failed && 'text-destructive')} />
                )}
@@ -901,7 +974,7 @@ function TurnActions({ turn, chatId }: { turn: Turn; chatId: string }) {
 const Nested = ({ nested, children }: { nested: boolean; children: ReactNode }) =>
    nested ? <div className="border-l border-border pl-3">{children}</div> : <>{children}</>;
 
-function Item({ record, root, live, fresh, denied }: { record: ChatRecord } & Shown) {
+function Item({ record, root, fresh, denied }: { record: ChatRecord } & Shown) {
    const [open, setOpen] = useState(false);
    switch (record.kind) {
       case 'user':
@@ -928,7 +1001,7 @@ function Item({ record, root, live, fresh, denied }: { record: ChatRecord } & Sh
             </div>
          ) : null;
       case 'tool':
-         return <ToolCard tool={record} root={root} live={live} fresh={fresh} denied={denied?.has(record.id)} />;
+         return <ToolCard tool={record} root={root} fresh={fresh} denied={denied?.has(record.id)} />;
       case 'approval': {
          const allowed = record.state === 'allowed';
          // Needs no yes of its own, and its step is the row. VI: Không cần cho phép riêng, và bước của nó đã là một dòng.
@@ -1047,17 +1120,19 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
          data-orchestration={record.event}
          className="flex flex-col gap-1.5 rounded-[10px] border border-border px-3.5 py-2"
       >
-         <div className="flex items-center gap-2 text-[13px]">
+         {/* In a narrow chat the title and the model have a line each: beside the label and a 12-hour time nothing is left for them.
+             VI: Trong chat hẹp, tên và model mỗi thứ một dòng: cạnh nhãn và giờ kiểu 12 tiếng thì không còn chỗ cho chúng. */}
+         <div className="flex items-center gap-2 text-[13px] @max-[440px]/tile:flex-wrap @max-[440px]/tile:gap-y-0.5">
             <AgentLogo agent={record.agent} />
-            <span className="shrink-0 text-muted-foreground">{label}</span>
-            <b className="min-w-0 truncate font-semibold">{title}</b>
+            <span className="shrink-0 text-muted-foreground @max-[440px]/tile:flex-1 @max-[440px]/tile:truncate">{label}</span>
+            <b className="min-w-0 truncate font-semibold @max-[440px]/tile:order-last @max-[440px]/tile:basis-full">{title}</b>
             {record.chatId && (
                <IconButton label={`Open ${record.worker}`} className="size-5" onClick={go}>
                   <ArrowUpRight />
                </IconButton>
             )}
             {(record.model || record.effort) && (
-               <span className="min-w-0 truncate text-xs text-muted-foreground" data-worker-model>
+               <span className="min-w-0 truncate text-xs text-muted-foreground @max-[440px]/tile:order-last @max-[440px]/tile:basis-full" data-worker-model>
                   {startedWith(record, say, chat?.models ?? offered, chat?.runs)}
                </span>
             )}
@@ -1151,7 +1226,7 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
             onClick={() => setOpen(!open)}
             className="inline-flex h-7 items-center gap-2 rounded-full border border-border bg-background px-3 text-[13px] shadow-sm hover:bg-foreground/4"
          >
-            <span className="size-[9px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+            <Running />
             {rows.length} running
             {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
          </button>

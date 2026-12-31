@@ -1000,6 +1000,19 @@ body:has(> [data-dim]) [data-dock-neck] {
       opacity: 0;
    }
 }
+/* Room for the button of a row reached with the keys. Each rule ends in a named part: Tailwind's `group-has-*` ends in `*`, which had the
+   browser match every element of the window again at each change, such as each second a chat counts (DTD-2303).
+   VI: Chừa chỗ cho nút của dòng khi tới bằng bàn phím. Mỗi quy tắc kết thúc ở một phần có tên: `group-has-*` của Tailwind kết thúc bằng
+   VI: `*`, khiến trình duyệt xét lại mọi phần tử của cửa sổ ở mỗi thay đổi, như mỗi giây một chat đếm (DTD-2303). */
+[data-tab-row]:has([data-row-tool]:focus-visible) [data-row-open] {
+   padding-right: 44px;
+}
+[data-tab-row]:has([data-row-tool]:focus-visible) [data-row-end='keeps'] {
+   visibility: hidden;
+}
+[data-tab-row]:has([data-row-tool]:focus-visible) [data-row-end='goes'] {
+   display: none;
+}
 /* Over every desk, which stays where it is behind. VI: Phủ lên mọi bàn, còn các bàn vẫn ở nguyên phía sau. */
 .overview {
    background: color-mix(in srgb, var(--shell-frame) 88%, transparent);
@@ -1670,6 +1683,79 @@ mark {
    .flow-ask {
       border-color: color-mix(in srgb, var(--agent-question) 60%, transparent);
    }
+}
+
+/* The room of the team (DTD-2329). Its pictures come from one sheet, and only the three dots of who works ever repeat: a third
+   of their turn is one step of the shared beat (beat.ts).
+   VI: Phòng của đội (DTD-2329). Các hình lấy từ một tờ, và chỉ ba chấm của bot đang làm là lặp lại: một phần ba
+   VI: vòng của chúng là một nấc của nhịp chung (beat.ts). */
+.team-bot {
+   display: block;
+   width: 133.34%;
+   height: 133.34%;
+   margin: -16.67% 0 0 -16.67%;
+   background: var(--team-bots) 0 0 / 800% 800% no-repeat;
+}
+.team-bot.whole {
+   width: 100%;
+   height: 100%;
+   margin: 0;
+}
+.team-dots {
+   display: inline-flex;
+   gap: 3px;
+}
+.team-dots i {
+   width: 5px;
+   height: 5px;
+   border-radius: 1.5px;
+   background: var(--agent-working);
+   opacity: 0.3;
+}
+@keyframes team-dot {
+   0% {
+      opacity: 1;
+   }
+   33.3%,
+   100% {
+      opacity: 0.3;
+   }
+}
+@media (prefers-reduced-motion: no-preference) {
+   .team-dots i {
+      animation: team-dot 0.375s step-end infinite;
+   }
+   .team-dots i:nth-child(2) {
+      animation-delay: -0.25s;
+   }
+   .team-dots i:nth-child(3) {
+      animation-delay: -0.125s;
+   }
+   .team-new {
+      animation: team-new 0.22s ease-out;
+   }
+}
+@keyframes team-new {
+   from {
+      opacity: 0;
+      transform: translateY(6px);
+   }
+}
+/* Its bars keep their own height in every layout. The column at the right leaves room for the window's own buttons where they lie over it.
+   VI: Các thanh của nó giữ chiều cao riêng ở mọi bố cục. Cột bên phải chừa chỗ cho nút của cửa sổ khi chúng nằm đè lên. */
+.tile [data-tile-bar].team-head {
+   height: 60px;
+   border-radius: 0;
+}
+.tile [data-tile-bar].team-tabs {
+   height: auto;
+   border-radius: 0;
+}
+[data-caption='right'] .tile[data-edge~='right'] .team-side {
+   padding-top: 40px;
+}
+.team-guest [data-tile-bar] {
+   display: none;
 }
 
 /* The drawing board (DTD-2282). VI: Bảng vẽ quy trình (DTD-2282). */

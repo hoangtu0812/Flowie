@@ -3,7 +3,7 @@
 import { BookText, Brain, Bug, CircleCheck, CircleDashed, CircleMinus, CircleX, CodeXml, Crown, Database, FileText, FlaskConical, GitBranch, Globe, Languages, Paintbrush, Puzzle, Rocket, ScanEye, Send, ShieldCheck, ShieldQuestion, Smartphone, SquareTerminal, Tag, Timer, UserCheck, UserRound, UserRoundSearch, Wrench, type LucideIcon } from 'lucide-react';
 import { KINDS, type FlowStep } from '../ai/flow';
 import type { StepState } from '../ai/flow-runs';
-import { cn } from './ui';
+import { cn, Running } from './ui';
 
 export const ICONS: Record<string, LucideIcon> = {
    crown: Crown, 'user-round-search': UserRoundSearch, 'user-round': UserRound, 'code-xml': CodeXml, 'scan-eye': ScanEye, 'shield-check': ShieldCheck, 'flask-conical': FlaskConical, 'file-text': FileText,
@@ -26,7 +26,7 @@ const GLYPHS: Record<Exclude<StepState, 'run'>, [LucideIcon, string]> = {
    idle: [CircleDashed, ''], ask: [ShieldQuestion, 'text-agent-question'], done: [CircleCheck, 'text-agent-done'], fail: [CircleX, 'text-destructive'], skip: [CircleMinus, ''], limit: [Timer, 'text-agent-question'],
 };
 export function Glyph({ state, className = 'size-[15px]' }: { state: StepState; className?: string }) {
-   if (state === 'run') return <span className={cn(className, 'block shrink-0 rounded-full border-2 border-agent-working border-r-transparent motion-safe:animate-[spin_1s_linear_infinite]')} />;
+   if (state === 'run') return <Running className={cn(className, 'text-agent-working')} />;
    const [Icon, tone] = GLYPHS[state];
    return <Icon className={cn(className, 'shrink-0', tone)} strokeWidth={2.1} />;
 }

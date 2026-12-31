@@ -131,6 +131,9 @@ export type NeedItem =
         approvalId: string;
         tool: string;
         detail: string;
+        // Its answer is a choice made on the card in the chat (`FLOW_TOOL` with `projects`), so a plain yes is not offered.
+        // VI: Câu trả lời là một lựa chọn trên thẻ trong chat (`FLOW_TOOL` kèm `projects`), nên không mời đồng ý suông.
+        choose?: true;
         at: number;
      }
    // An agent in a terminal that waits for approval; it is answered in the terminal.
@@ -252,6 +255,34 @@ export type PhoneMergeWay = 'merge' | 'squash' | 'rebase';
 export type PhoneBranches = { names: string[] };
 export type PhoneNewWorktree = { worktreeId: string; branch: string; chatId?: string; ptyId?: string };
 
+// The runs of GitHub Actions or Azure Pipelines (DTD-2306), what waits or runs first. `mobile.runs(worktreeId, repo, most)` reads those of one of
+// `repos`: the worktree's own, first in the list, and the others linked to the same Flowie project; without `repo` its own. `branch` is the one
+// checked out there. `problem` is why the service could not be asked, and `none` says there is nothing to ask. `mobile.runSteps(worktreeId, repo,
+// project, run)` reads the stages, jobs and steps of a run in order, and `mobile.runLog(worktreeId, repo, project, run, log, step)` the end of a
+// step's log, where a line may start with `##[error]`, `##[warning]` and the like.
+// VI: Các lượt chạy của GitHub Actions hoặc Azure Pipelines (DTD-2306), lượt đang chờ hay đang chạy đứng đầu. `mobile.runs(worktreeId, repo, most)`
+// VI: đọc các lượt của một repo trong `repos`: repo của chính worktree đứng đầu, rồi các repo khác liên kết với cùng dự án Flowie; không có `repo` là
+// VI: repo của chính nó. `branch` là nhánh đang mở ở đó. `problem` là lý do không hỏi được dịch vụ, còn `none` nghĩa là không có gì để hỏi.
+// VI: `mobile.runSteps(worktreeId, repo, project, run)` đọc các stage, job và bước của một lượt theo thứ tự, và `mobile.runLog(worktreeId, repo,
+// VI: project, run, log, step)` đọc phần cuối log của một bước, trong đó một dòng có thể bắt đầu bằng `##[error]`, `##[warning]` và tương tự.
+export type PhoneRun = { id: number; project: string; name: string; number: string; branch: string; pr?: string; state: PhoneCheck['state']; at: number; tookMs?: number; url: string };
+export type PhoneRuns = { hosting: 'github' | 'azure' | 'none'; repos: { id: string; name: string }[]; branch: string; runs: PhoneRun[]; more: boolean; problem?: { vi: string; en: string } };
+export type PhoneRunStep = { id: string; name: string; kind: 'stage' | 'job' | 'step'; depth: number; state: PhoneCheck['state']; tookMs?: number; since?: number; log?: number };
+export type PhoneRunLog = { lines: string[]; cut: boolean };
+
+// What the chats and terminals of the computer are running (`mobile.processes()`, DTD-2306), with Flowie itself. The command line stays on the
+// computer, as it may hold a key: `file` is only the name of the script a program such as Node.js runs. `in` is the program that started it,
+// `what` says it is the agent of its chat or the shell of its terminal, `cpu` is a share of the whole computer in percent, `forMs` how long it
+// has run. `mobile.stopProcess(pid, startedAt, force)` asks one to end, or with `force` ends it and all it started; it is refused unless `mayStop`,
+// for a part of Flowie, and when that number no longer belongs to the program started then.
+// VI: Những gì chat và terminal trên máy tính đang chạy (`mobile.processes()`, DTD-2306), kèm chính Flowie. Dòng lệnh ở lại máy tính vì có thể chứa
+// VI: khoá: `file` chỉ là tên file mà một chương trình như Node.js đang chạy. `in` là chương trình đã mở nó, `what` cho biết nó là agent của chat hay
+// VI: shell của terminal, `cpu` là phần trăm của cả máy, `forMs` là đã chạy bao lâu. `mobile.stopProcess(pid, startedAt, force)` yêu cầu một chương
+// VI: trình kết thúc, hoặc với `force` thì dừng nó cùng mọi thứ nó đã mở; bị từ chối khi không `mayStop`, khi là một phần của Flowie, và khi số đó
+// VI: không còn thuộc chương trình đã mở vào lúc ấy.
+export type PhoneProcess = { pid: number; startedAt: string; name: string; file?: string; in?: number; what?: 'agent' | 'shell'; own?: boolean; cpu: number; memory: number; forMs: number; worktreeId?: string; chatId?: string; ptyId?: string; agent?: string };
+export type PhoneProcesses = { rows: PhoneProcess[]; totalMemory: number; mayStop: boolean };
+
 // The commits of the branch a worktree is on, and one of them with its files (phone.ts); `refs` are the branches and tags on it.
 // `hidden` counts the files left out because they may hold secrets.
 // VI: Các commit của nhánh mà worktree đang mở, và một commit kèm các file (phone.ts); `refs` là nhánh và tag nằm trên commit.
@@ -301,11 +332,13 @@ export type PhoneTaskPage = { id: string; title: string; status?: string; parent
 // A run of a flow (DTD-2281) as the computer shows it, with the questions only the person answers. `mobile.answerFlow(run, ask, option, commit)`
 // answers one, for the commit it was asked about; `deploy` on a question says that a yes lets a deploy go. `mobile.flows(worktreeId, language)`
 // returns the flows saved for a project, `mobile.startFlow(worktreeId, { flow, rev, task, fresh })` gives a task to one of them by its place in
-// that list.
+// that list. When the desk has its number of tasks at work, the task waits: the answer says `waiting`, and it is among the runs as one with
+// `waiting`, no lead yet, and a step whose note says which it is in the queue and why. A phone cannot change the queue.
 // VI: Một lần chạy của quy trình (DTD-2281) như máy tính hiện nó, kèm những câu hỏi chỉ người dùng trả lời. `mobile.answerFlow(run, ask, option,
 // VI: commit)` trả lời một câu, cho đúng commit mà nó hỏi; `deploy` trên câu hỏi cho biết đồng ý là cho deploy đi. `mobile.flows(worktreeId,
 // VI: language)` trả các quy trình đã lưu của một dự án, `mobile.startFlow(worktreeId, { flow, rev, task, fresh })` giao một task cho một quy trình
-// VI: theo vị trí của nó trong danh sách đó.
+// VI: theo vị trí của nó trong danh sách đó. Khi bàn đã đủ số task đang làm thì task phải chờ: câu trả lời có `waiting`, và nó nằm trong các lần chạy
+// VI: dưới dạng một lần có `waiting`, chưa có trưởng nhóm, và một bước mà ghi chú nói nó đứng thứ mấy và vì sao. Điện thoại không đổi được hàng chờ.
 type Both = { vi: string; en: string };
 export type PhoneFlowState = 'idle' | 'run' | 'ask' | 'done' | 'fail' | 'skip' | 'limit';
 export type PhoneFlowStep = { id: string; kind: string; name: Both; icon: string; agent?: string; model?: string; access: string; what: string; state: PhoneFlowState; note?: Both; startedAt?: number; endedAt?: number; chatId?: string; worktreeId?: string; optional?: boolean };
@@ -320,6 +353,7 @@ export type PhoneFlowRun = {
    // The chat that leads it. VI: Chat dẫn dắt nó.
    lead: string;
    state: 'run' | 'ask' | 'done' | 'stopped';
+   waiting?: true;
    round: number;
    commit?: string;
    startedAt: number;
@@ -333,7 +367,8 @@ export type PhoneFlowRun = {
 export type HomeView = {
    // For a phone that asked with `{ flows: true }`: the runs that go on and the newest of those that ended. A computer without flows sends none.
    // VI: Dành cho điện thoại đã hỏi kèm `{ flows: true }`: các lần chạy còn đang đi và những lần kết thúc gần nhất. Máy tính chưa có quy trình thì không gửi.
-   flows?: { runs: PhoneFlowRun[] };
+   // `deploy` is false while the person at the computer lets no phone approve a deploy. VI: `deploy` là false khi người ở máy tính không cho điện thoại duyệt deploy.
+   flows?: { runs: PhoneFlowRun[]; deploy?: boolean };
    // For a phone that asked with `{ desks: true }`: the desk on the computer's screen, while its window is open; the computer also answers
    // the calls about sessions, `mobile.front` and `mobile.watch({ tails })`.
    // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời

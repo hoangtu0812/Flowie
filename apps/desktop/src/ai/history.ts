@@ -102,7 +102,7 @@ export async function branchesOf(root: string, base: string): Promise<Branches> 
 // VI: Đưa nhánh khác vào thư mục này: nhánh chính ở bản mới nhất, nhánh khác giữ nguyên như đang có, hoặc nhánh mới từ `base` mới
 // VI: nhất. Còn thay đổi chưa commit thì không làm gì, để không thay đổi nào rơi vào nhánh không phải của nó.
 export async function switchBranch(root: string, name: string, base: string, create: boolean) {
-   if (!(await isValidBranchName(name))) throw new Problem(`Tên nhánh không hợp lệ: ${name}`, `Not a valid branch name: ${name}`);
+   if (!(await isValidBranchName(name, root))) throw new Problem(`Tên nhánh không hợp lệ: ${name}`, `Not a valid branch name: ${name}`);
    const changed = (await git(root, 'status', '--porcelain', '--untracked-files=no')).split('\n').filter(Boolean).length;
    if (changed) {
       throw new Problem(

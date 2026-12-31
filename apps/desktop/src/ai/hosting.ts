@@ -6,12 +6,16 @@
 // VI: được mở bằng chính Python của Azure CLI), nên tiêu đề hay mô tả không bao giờ thành lệnh. Nơi khác là
 // VI: "không có hosting": chỉ có Push.
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathOfPerson } from './agents';
 import { programInShim } from './agent-path';
 import { git, Problem, silent } from './git';
+import { linuxOf } from './wsl';
+import { isAsleep } from './wsl-program';
 
 const run = promisify(execFile);
 const windows = process.platform === 'win32';
@@ -76,6 +80,31 @@ async function tool(name: 'gh' | 'az'): Promise<{ program: string; prefix: strin
    return undefined;
 }
 
+// Both programs ask Windows' git which repository a folder belongs to, and it refuses one inside WSL. They get a folder that only holds the
+// project's remotes, without a name or password written into an address.
+// VI: Cả hai chương trình hỏi git của Windows xem thư mục thuộc repository nào, và git đó từ chối thư mục trong WSL. Chúng được đưa một thư
+// VI: mục chỉ chứa các remote của dự án, bỏ tên hay mật khẩu ghi trong địa chỉ.
+const making = new Map<string, Promise<string>>();
+async function placeFor(root: string) {
+   if (!linuxOf(root)) return root;
+   const remotes = (await git(root, 'config', '--null', '--get-regexp', '^remote\\..*\\.(url|gh-resolved)$').catch(() => ''))
+      .split('\0')
+      .filter(Boolean)
+      .map((one) => [one.slice(0, one.indexOf('\n')), one.slice(one.indexOf('\n') + 1).replace(/^(https?:\/\/)[^/@]*@/i, '$1')]);
+   const place = join(tmpdir(), 'flowie-remotes', createHash('sha256').update(JSON.stringify(remotes)).digest('hex').slice(0, 32));
+   if (existsSync(join(place, 'ready'))) return place;
+   const make = async () => {
+      mkdirSync(place, { recursive: true });
+      await git(place, 'init', '-q');
+      for (const [key, value] of remotes) await git(place, 'config', '--replace-all', key, value);
+      writeFileSync(join(place, 'ready'), '');
+      return place;
+   };
+   // Asked for by several at once. VI: Có thể được hỏi nhiều nơi cùng lúc.
+   if (!making.has(place)) making.set(place, make().finally(() => making.delete(place)));
+   return making.get(place)!;
+}
+
 async function call(name: 'gh' | 'az', root: string, args: string[]) {
    const found = await tool(name);
    if (!found) {
@@ -90,7 +119,7 @@ async function call(name: 'gh' | 'az', root: string, args: string[]) {
    }
    try {
       const { stdout } = await run(found.program, [...found.prefix, ...args], {
-         cwd: root,
+         cwd: await placeFor(root),
          windowsHide: true,
          maxBuffer: 2 ** 26,
          timeout: 60_000,
@@ -455,9 +484,9 @@ export async function pipelinesOf(root: string, top: number, pipeline?: number):
 async function workflowsOf(root: string, top: number, workflow?: number): Promise<Pipelines> {
    const [all, runs] = await Promise.all([
       call('gh', root, ['workflow', 'list', '--limit', '200', '--json', 'id,name']).then((text) => answerOf(text) as { id: number; name: string }[]),
-      call('gh', root, ['run', 'list', '--limit', String(top), ...(workflow ? ['--workflow', String(workflow)] : []), '--json', 'databaseId,number,workflowName,headBranch,status,conclusion,createdAt,url']).then(
+      call('gh', root, ['run', 'list', '--limit', String(top), ...(workflow ? ['--workflow', String(workflow)] : []), '--json', 'databaseId,number,workflowName,headBranch,status,conclusion,createdAt,startedAt,updatedAt,url']).then(
          (text) =>
-            answerOf(text) as { databaseId: number; number: number; workflowName: string; headBranch: string; status: string; conclusion?: string; createdAt: string; url: string }[]
+            answerOf(text) as { databaseId: number; number: number; workflowName: string; headBranch: string; status: string; conclusion?: string; createdAt: string; startedAt?: string; updatedAt?: string; url: string }[]
       ),
    ]);
    return {
@@ -471,11 +500,13 @@ async function workflowsOf(root: string, top: number, workflow?: number): Promis
          branch: run.headBranch,
          state: workflowState(run.status, run.conclusion),
          at: Date.parse(run.createdAt),
+         tookMs: run.status === 'completed' ? lasted(run.startedAt, run.updatedAt) : undefined,
          url: run.url,
       })),
    };
 }
 
+const lasted = (from?: string | null, to?: string | null) => Math.max(0, Date.parse(to ?? '') - Date.parse(from ?? '')) || undefined;
 const workflowState = (status: string, conclusion?: string) =>
    status !== 'completed' ? 'pending' : conclusion === 'cancelled' ? 'skipped' : gitHubState(conclusion ?? '');
 
@@ -527,6 +558,8 @@ async function azurePipelinesOf(root: string, top: number, pipeline?: number): P
                status: string;
                result?: string | null;
                queueTime: string;
+               startTime?: string | null;
+               finishTime?: string | null;
                url: string;
             }[]
       ),
@@ -543,6 +576,7 @@ async function azurePipelinesOf(root: string, top: number, pipeline?: number): P
          pr: /^refs\/pull\/(\d+)\//.exec(run.sourceBranch)?.[1],
          state: runState(run.status, run.result),
          at: Date.parse(run.queueTime),
+         tookMs: lasted(run.startTime, run.finishTime),
          url: run.url.replace(/\/_apis\/build\/Builds\//i, '/_build/results?buildId='),
       })),
    };
@@ -698,6 +732,10 @@ type MinePull = {
 // shortcut: the 100 newest open pull requests (20 on Azure DevOps when each needs a question of its own); page through
 // them when a project has more. VI: 100 pull request đang mở mới nhất (20 trên Azure DevOps khi mỗi cái cần hỏi riêng).
 export async function pullEvents(root: string, kind: PullEventKind): Promise<PullEvent[]> {
+   // Asked on a timer, so it does not start a Linux that is off; the next time finds what is still open. VI: Được hỏi theo giờ, nên không bật bản Linux đang tắt; lần sau vẫn thấy những gì còn mở.
+   if (await isAsleep(root)) {
+      throw new Problem('Dự án này nằm trong WSL và bản Linux đó đang tắt, nên chưa hỏi. Flowie hỏi lại khi nó chạy.', 'This project is inside WSL and that Linux is off, so nothing was asked. Flowie asks again once it runs.');
+   }
    const hosting = await hostingOf(root);
    if (hosting === 'none') throw new Problem('Origin của dự án này không phải GitHub hay Azure DevOps.', 'This project’s origin is not on GitHub or Azure DevOps.');
    const commentsOf = (facts: PullEvent['facts'], said: { id: string; who: string; text: string; path?: string; line?: number }[]): PullEvent[] => {

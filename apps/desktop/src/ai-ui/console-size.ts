@@ -103,6 +103,41 @@ function resizeAsConsole(screen: Terminal) {
    };
 }
 
+const same = (one: Size, other: Size) => one.cols === other.cols && one.rows === other.rows;
+
+// The same on macOS and Linux (DTD-2354), where the terminal itself says in its output from where a size counts, and that is `told`. A shell
+// redraws its prompt by going up the rows it had at the size before. On a screen that is wider already the prompt has fewer rows, and the
+// shell clears lines above it. A terminal that never said a size, one of a daemon from before an update, has the screen changed at once.
+// VI: Việc tương tự trên macOS và Linux (DTD-2354): ở đó chính terminal báo trong output rằng cỡ mới tính từ đâu, và đó là `told`. Shell vẽ lại
+// VI: dấu nhắc bằng cách lùi lên số hàng nó có ở cỡ trước. Trên màn hình đã rộng ra thì dấu nhắc ít hàng hơn, và shell xóa mất các dòng ở
+// VI: trên. Terminal chưa từng báo cỡ, tức là của daemon có từ trước khi cập nhật, thì màn hình đổi ngay.
+export function sizeWithOutput(screen: Terminal, ask: (size: Size) => void) {
+   let tells = false;
+   let coming: Size | undefined;
+   let waiting: ReturnType<typeof setTimeout> | undefined;
+   const stop = () => {
+      clearTimeout(waiting);
+      coming = undefined;
+   };
+   return {
+      want: (next: Size) => {
+         if (same(next, coming ?? screen)) return;
+         stop();
+         if (tells) {
+            coming = next;
+            waiting = setTimeout(() => (stop(), screen.resize(next.cols, next.rows)), WAIT);
+         } else screen.resize(next.cols, next.rows);
+         ask(next);
+      },
+      told: (size: Size) => {
+         tells = true;
+         if (coming && same(size, coming)) stop();
+         screen.resize(size.cols, size.rows);
+      },
+      stop,
+   };
+}
+
 // Gives a screen its sizes at the right place in the output: a size counts from where the console starts to print its screen again, as output
 // of the old size can still come after the size was asked for. `write` of the screen looks for that place. `ask` tells the terminal a size.
 // VI: Cho màn hình nhận cỡ ở đúng chỗ trong output: cỡ mới tính từ chỗ console bắt đầu in lại màn hình, vì output của cỡ cũ còn có thể tới sau
@@ -110,7 +145,6 @@ function resizeAsConsole(screen: Terminal) {
 export function sizeWithConsole(screen: Terminal, ask: (size: Size) => void) {
    resizeAsConsole(screen);
    const plain = screen.write.bind(screen);
-   const same = (one: Size, other: Size) => one.cols === other.cols && one.rows === other.rows;
    // The size of what is written now, the one the console is to print for, and the one wanted after it. VI: Cỡ của phần đang ghi, cỡ mà console sắp in cho, và cỡ muốn có sau đó.
    let size: Size = { cols: screen.cols, rows: screen.rows };
    let coming: (Size & { done?: () => void }) | undefined;

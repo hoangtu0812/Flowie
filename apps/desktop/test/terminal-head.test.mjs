@@ -118,12 +118,34 @@ test('the icon says that a command runs, that it failed, or neither', async () =
    await type('tab-0', script('waits.mjs'));
    await until('it runs', async () => (await icon.getAttribute('data-head-state')) === 'working');
    assert.match(await name('tab-0').innerText(), /waits\.mjs/);
-   const turning = await css(icon.locator('span'), 'width', 'height', 'borderTopWidth', 'borderTopColor', 'animationName', 'animationDuration', 'animationIterationCount');
-   assert.deepEqual(turning, { width: '12px', height: '12px', borderTopWidth: '2px', borderTopColor: await colour('--agent-working'), animationName: 'spin', animationDuration: '1s', animationIterationCount: 'infinite' });
+   const dots = icon.locator('svg[data-running]');
+   const turning = await css(dots, 'width', 'height', 'color', 'animationName', 'animationDuration', 'animationIterationCount');
+   assert.deepEqual(turning, { width: '14px', height: '14px', color: await colour('--agent-working'), animationName: 'spin', animationDuration: '1s', animationIterationCount: 'infinite' });
+   // The light goes from dot to dot: every angle is that of a dot, and between two looks it moved by whole steps, no more than the time
+   // allows (DTD-2363). A slow computer draws so seldom that several steps lie between two looks, so the looks are not counted.
+   // VI: Điểm sáng đi từ chấm này sang chấm kia: góc nào cũng là góc của một chấm, và giữa hai lần xem nó đi trọn số nấc, không nhiều hơn
+   // VI: thời gian cho phép (DTD-2363). Máy chậm vẽ thưa tới mức giữa hai lần xem có nhiều nấc, nên không đếm số lần xem.
+   assert.equal(await dots.locator('circle').count(), 8);
+   const looks = await dots.evaluate(async (one) => {
+      const [turn] = one.getAnimations();
+      const seen = [];
+      for (const end = performance.now() + 2500; performance.now() < end; await new Promise(requestAnimationFrame)) {
+         const { a, b } = new DOMMatrix(getComputedStyle(one).transform);
+         if (turn.playState === 'paused') seen.push({ at: performance.now(), time: turn.currentTime, angle: (Math.atan2(b, a) * 180) / Math.PI });
+      }
+      return seen;
+   });
+   const whole = (steps) => Math.abs(steps - Math.round(steps)) < 0.001;
+   const moves = looks.slice(1).map(({ at, time, angle }, n) => ({ took: at - looks[n].at, steps: (time - looks[n].time) / 125, angle })).filter(({ steps }) => steps);
+   const told = JSON.stringify(moves);
+   console.log(`looks ${looks.length}, moves ${moves.length}, most steps between two looks ${Math.max(...moves.map(({ steps }) => steps))}`);
+   assert.ok(moves.length > 2, told);
+   assert.ok(looks.every(({ angle }) => whole(angle / 45)), told);
+   assert.ok(moves.every(({ steps, took }) => whole(steps) && steps > 0 && steps <= took / 125 + 2), told);
    // The same mark in the list. VI: Cùng dấu đó ở danh sách.
    const row = tabRows(pane, 'terminal').first();
    assert.match(await row.innerText(), /waits\.mjs/);
-   assert.deepEqual(await css(row.locator('.border-agent-working'), 'width', 'borderTopColor', 'animationDuration'), { width: '12px', borderTopColor: turning.borderTopColor, animationDuration: '1s' });
+   assert.deepEqual(await css(row.locator('svg[data-running]'), 'width', 'color', 'animationDuration'), { width: '14px', color: turning.color, animationDuration: '1s' });
    await shot(pane, 'running');
    await until('its program is there', async () => /waiting/.test(await screen('tab-0')));
    await pane.keyboard.press('Control+C');
@@ -181,20 +203,41 @@ test('a narrow tile leaves the parts out one by one, by its own width, and keeps
    const long = `echo '${'a long command '.repeat(12).trim()}'`;
    await type('tab-0', long);
    await until('its name', async () => (await name('tab-0').innerText()) === long);
-   for (const [width, shown] of [[700, 'size,changed,branch,folder'], [641, 'size,changed,branch,folder'], [639, 'changed,branch,folder'], [546, 'changed,branch,folder'], [544, 'branch,folder'], [451, 'branch,folder'], [449, 'folder'], [351, 'folder'], [349, ''], [200, '']]) {
-      await wide('tab-0', width);
-      const seen = async () => (await Promise.all(parts.map(async (one) => (await part('tab-0', one).isVisible()) && one))).filter(Boolean).join();
-      await until(`${width} px: ${shown || 'the name only'}`, async () => (await seen()) === shown, 3_000);
-      const bar = await tile('tab-0').locator('[data-tile-bar]').evaluate((node) => {
-         const box = node.getBoundingClientRect();
-         const strong = node.querySelector('strong');
-         return { name: strong.getBoundingClientRect().width, cut: strong.scrollWidth > strong.clientWidth, title: strong.title, out: [...node.querySelectorAll('strong, button, [role=img]')].filter((one) => one.checkVisibility({ opacityProperty: true }) && one.getBoundingClientRect().right > box.right + 1).length };
-      });
-      if (width > 350) assert.equal(await part('tab-0', 'folder').evaluate((node) => node.scrollWidth <= node.clientWidth), true, `${width} px: a short folder is whole`);
-      assert.ok(bar.name >= 40 && bar.cut && bar.title === long && !bar.out, `${width} px: ${JSON.stringify(bar)}`);
-      await shot(tile('tab-0'), `width-${width}`);
+   // Under the pointer the bar also has the tile's buttons, and then the folder gives way too. The tile shrinks away from the pointer only at
+   // some width, and a slow computer hears of that late: so the pointer goes first.
+   // VI: Khi con trỏ ở trên ô, thanh có thêm các nút của ô, và khi đó thư mục cũng co lại. Ô chỉ thu ra khỏi con trỏ ở một bề rộng nào đó, và
+   // VI: máy chậm biết việc ấy trễ: nên cho con trỏ rời đi trước.
+   await pane.mouse.move(2, 2);
+   await until('the buttons are away', () => tile('tab-0').evaluate((node) => !node.hasAttribute('data-pointed') && node.querySelector('[data-tile-buttons]').getBoundingClientRect().width === 0));
+   const sizes = () => tile('tab-0').locator('[data-tile-bar]').evaluate((bar) => Object.fromEntries(['state', 'name', 'folder', 'branch'].map((name) => {
+      const one = bar.querySelector(name === 'name' ? 'strong' : `[data-head-${name}]`);
+      const { left, width } = one.getBoundingClientRect();
+      return [name, { left, width, scroll: one.scrollWidth, client: one.clientWidth, ...(name === 'state' && { is: one.dataset.headState }) }];
+   })));
+   try {
+      for (const [width, shown] of [[700, 'size,changed,branch,folder'], [641, 'size,changed,branch,folder'], [639, 'changed,branch,folder'], [546, 'changed,branch,folder'], [544, 'branch,folder'], [451, 'branch,folder'], [449, 'folder'], [351, 'folder'], [349, ''], [200, '']]) {
+         await wide('tab-0', width);
+         const seen = async () => (await Promise.all(parts.map(async (one) => (await part('tab-0', one).isVisible()) && one))).filter(Boolean).join();
+         await until(`${width} px: ${shown || 'the name only'}`, async () => (await seen()) === shown, 3_000);
+         const bar = await tile('tab-0').locator('[data-tile-bar]').evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            const strong = node.querySelector('strong');
+            return { name: strong.getBoundingClientRect().width, cut: strong.scrollWidth > strong.clientWidth, title: strong.title, out: [...node.querySelectorAll('strong, button, [role=img]')].filter((one) => one.checkVisibility({ opacityProperty: true }) && one.getBoundingClientRect().right > box.right + 1).length };
+         });
+         if (width > 350) {
+            const now = await sizes();
+            if (now.folder.scroll > now.folder.client) {
+               await pane.waitForTimeout(1000);
+               assert.fail(`${width} px: a short folder is cut: ${JSON.stringify(now)}, and a second later ${JSON.stringify(await sizes())}`);
+            }
+         }
+         assert.ok(bar.name >= 40 && bar.cut && bar.title === long && !bar.out, `${width} px: ${JSON.stringify(bar)}`);
+         await shot(tile('tab-0'), `width-${width}`);
+      }
+   } finally {
+      // The tests after this one need its own width again. VI: Các test sau cần ô trở lại đúng bề rộng của nó.
+      await wide('tab-0');
    }
-   await wide('tab-0');
 });
 
 test('the branch opens Git and the number of files opens Diff, at the desk of the worktree the terminal is in', async () => {

@@ -6,7 +6,7 @@
 // VI: thường; ngoài ra chỉ bấm được vị trí của lỗi, và chỉ mở được file của một dự án.
 import type { Terminal } from '@xterm/xterm';
 import { File, Folder } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Tab } from '../ai/types';
 import { HEAD, LEFT, MOST, ROW, type Kind, type Place, type Row, type Tone, type Words } from '../ai/readable';
@@ -16,7 +16,7 @@ import { faceOf, initials } from './GitView';
 import { come } from './motion';
 import { inWorktree } from './result-extras';
 import { openContentTab, useApp, useSay } from './store';
-import { cn } from './ui';
+import { cn, useSteady } from './ui';
 
 export function useReadable() {
    const off = useApp((state) => state.settings?.readable);
@@ -33,7 +33,7 @@ const same = (one: Seen, other: Seen) =>
 
 export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal; commands: Commands }) {
    const say = useSay();
-   const [seen, setSeen] = useState(NONE);
+   const [seen, setSeen] = useSteady(NONE, same);
    // Inside xterm's own screen, where a turn of the wheel still scrolls it. VI: Nằm trong chính màn hình của xterm, nơi lăn chuột vẫn cuộn được nó.
    const host = useMemo(() => Object.assign(document.createElement('div'), { className: 'pointer-events-none absolute inset-0 z-[8] overflow-hidden' }), []);
    useEffect(() => {
@@ -55,7 +55,7 @@ export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal;
          const results = commands.results();
          const busy = commands.busy();
          const next = results.length || busy !== undefined ? { y: screen.buffer.active.viewportY, cell: area.clientHeight / screen.rows, busy, results } : NONE;
-         setSeen((before) => (same(before, next) ? before : next));
+         setSeen(next);
       };
       const drawn = screen.onRender(look);
       look();

@@ -201,7 +201,7 @@ export function stepsLabel(tools: { name: string; input: { [key: string]: unknow
    return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-const isEdit = (tool: string) => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Patch'].includes(tool);
+export const isEdit = (tool: string) => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Patch'].includes(tool);
 // Tools whose question is written here; any other may bring its own title. VI: Các tool có câu hỏi viết sẵn ở đây; tool khác có thể mang tiêu đề riêng.
 export const hasOwnTitle = (tool: string) => isCommand(tool) || tool === 'ExitPlanMode' || isEdit(tool);
 // The question a permission asks, on its card and its sheet. VI: Câu hỏi của một yêu cầu cấp quyền, trên thẻ và trên bảng.
@@ -210,6 +210,15 @@ export function askTitle(tool: string, target: string) {
    if (tool === 'ExitPlanMode') return t('Start this plan?');
    if (isEdit(tool)) return t('Edit {0}?', base(target) || t('file'));
    return t('Use {0}?', tool);
+}
+
+// The card that asks in which project of the computer a flow runs (DTD-2359); nothing for a computer that sends no list
+// (0.54.0 and older). VI: Thẻ hỏi quy trình chạy trong dự án nào của máy tính (DTD-2359); không có gì với máy tính không gửi danh sách
+// VI: (từ 0.54.0 về trước).
+export function flowChoice(input: { [key: string]: unknown }) {
+   if (!Array.isArray(input.projects)) return undefined;
+   const [task, title] = [str(input.task), str(input.title)];
+   return { task, title, flow: str(input.flow), projects: input.projects as { id: string; name: string }[], unread: !title && /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(task) };
 }
 
 // What a request asks, in one line of a list, and who asks: the chat's own name when the computer lists it.
@@ -222,6 +231,7 @@ export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'ru
       (tab && tabTitle(tab)) ||
       view?.running?.find(({ chatId }) => chatId === need.chatId)?.title ||
       need.worktree;
+   if (need.choose) return { title, text: t('Choose a project for the flow') };
    if (need.tool === 'AskUserQuestion') return { title, text: t('Has a question') };
    if (need.tool === 'ExitPlanMode') return { title, text: t('Review its plan') };
    if (isCommand(need.tool)) return { title, text: t('Run: {0}', need.detail) };
@@ -636,6 +646,8 @@ export function noteWords(text: string) {
    if (text.startsWith('Resumed from the session history')) return t('Resumed from the session history.');
    if (text.startsWith('Continued from the terminal')) return t('Continued from the terminal.');
    if (text.startsWith('A copy of the session')) return t('A copy of the session. The session itself stays as it is.');
+   const unread = /^Flowie could not read (.+), so its brief was not added\.$/.exec(text);
+   if (unread) return t('Flowie could not read {0}, so its brief was not added.', unread[1]);
    if (!from) return text;
    if (text.startsWith('A new chat')) return t('A new chat with what was said in {0}.', from[1]);
    if (text.startsWith('Handed off')) return t('Handed off from {0}.', from[1]);
@@ -723,6 +735,10 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: route.task.id, place: view?.worktrees.find(({ id }) => id === route.worktreeId)?.repo ?? '' };
       case 'files':
          return { title: t('Files'), place: placeOf(route.worktreeId) };
+      case 'run':
+         return { title: `${route.run.name} ${route.run.number}`, place: placeOf(route.worktreeId) };
+      case 'log':
+         return { title: route.step.name, place: placeOf(route.worktreeId) };
       case 'commit':
          return { title: t('Commit'), place: route.hash.slice(0, 9) };
       case 'diff':

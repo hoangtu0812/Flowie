@@ -8,7 +8,7 @@ import { NewWorktree } from './new-worktree';
 import { DESK, placeName, problemText, tabOf } from './places';
 import { Pressable } from './press';
 import type { PhoneOpenOptions } from './protocol';
-import { call, endOpening, hostOf, isOld, navigate, openPlace, refresh, show, toast, useStore } from './store';
+import { call, endOpening, hostOf, isOld, navigate, openTab, show, toast, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { AgentIcon, Icon, IconButton, PickRow, Sheet, SheetRow, type IconName } from './ui';
@@ -82,12 +82,8 @@ export function OpenSheet() {
       busy.current = true;
       setMaking(true);
       try {
-         const made = await call<{ chatId?: string; ptyId?: string }>(hostId, 'mobile.openTab', chosen, kind);
+         await openTab(hostId, chosen, kind, place);
          endOpening();
-         // The computer lists the tab once its window has saved it. VI: Máy tính liệt kê tab sau khi cửa sổ đã lưu nó.
-         setTimeout(() => refresh(hostId, 0), 1000);
-         if (made.ptyId) show({ name: 'terminal', hostId, ptyId: made.ptyId, title: place });
-         else openPlace(hostId, chosen, made.chatId);
       } catch (cause) {
          toast(t('Could not open: {0}', (cause as Error).message));
       } finally {

@@ -19,6 +19,7 @@ import { MODES, wider } from './agent-settings';
 import type { FlowRuns, Prepared } from './flow-runs';
 import { settleBotMail, type OldAsked } from './old-bots';
 import { Problem } from './git';
+import { FLOW_TOOL } from './flow';
 import { BROWSER_TOOL } from './local-page';
 import { nameOfTask, sanitizeWorktreeName } from './naming';
 import { GUIDES, workerPreamble } from './orchestration-guide';
@@ -774,7 +775,7 @@ export class Orchestration {
       this.save();
       if (plan) {
          try {
-            await this.flows!.began(plan, id);
+            await this.flows!.began(plan, id, given.task);
          } catch (error) {
             this.end(worker);
             throw error;
@@ -832,7 +833,7 @@ export class Orchestration {
    // A step done once before goes back to its worker, which still holds what it read. VI: Bước từng làm thì quay lại đúng worker của nó, vì nó vẫn giữ những gì đã đọc.
    private async stepAgain(plan: Prepared, options: Record<string, unknown>, caller: Caller) {
       const worker = this.pick(plan.again!, caller);
-      await this.flows!.began(plan, worker.id);
+      await this.flows!.began(plan, worker.id, options.task);
       if (finished(worker)) worker.again = true;
       worker.brief = plan.words;
       try {
@@ -1280,7 +1281,7 @@ export class Orchestration {
 
    private mayApprove(worker: Worker, asked: Approval) {
       const own = worker.coordinator.startsWith('chat:') ? this.host.chatPermission?.(worker.coordinator.slice(5)) : undefined;
-      return this.host.settings().coordinatorApproves && asked.toolName !== 'ExitPlanMode' && asked.toolName !== BROWSER_TOOL && own !== 'plan';
+      return this.host.settings().coordinatorApproves && asked.toolName !== 'ExitPlanMode' && asked.toolName !== BROWSER_TOOL && asked.toolName !== FLOW_TOOL && own !== 'plan';
    }
 
    // A question takes one `--answer` for each thing it asks, in order. VI: Câu hỏi cần một `--answer` cho mỗi điều nó hỏi, theo thứ tự.

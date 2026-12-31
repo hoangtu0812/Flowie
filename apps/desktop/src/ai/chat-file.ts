@@ -28,9 +28,11 @@ export function missingChatFile() {
 // with the same prefix or a symlink out of the root must still stay outside the tab.
 // VI: Tab Files nhận đường dẫn tương đối với thư mục gốc. Tiến trình chính dùng đường dẫn thật
 // VI: nên thư mục anh em có cùng tiền tố hoặc symlink trỏ ra ngoài vẫn nằm ngoài phạm vi tab.
+// A root inside WSL has the separators of Windows, but the letters of Linux: `A` and `a` are two files there.
+// VI: Thư mục gốc trong WSL dùng dấu phân cách của Windows nhưng tên như Linux: ở đó `A` và `a` là hai file.
 export function fileInChatRoot(root: string, file: string) {
    const windowsPath = drive.test(root);
-   const normalize = (path: string) => windowsPath ? path.replaceAll('\\', '/') : path;
+   const normalize = (path: string) => windowsPath || network.test(root) ? path.replaceAll('\\', '/') : path;
    const prefix = normalize(root).replace(/\/+$/, '') + '/';
    const path = normalize(file);
    const compare = (path: string) => windowsPath ? path.toLowerCase() : path;

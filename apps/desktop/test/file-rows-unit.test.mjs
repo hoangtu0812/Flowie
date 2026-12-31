@@ -120,12 +120,26 @@ test('ticking changes one character, only where a task is', () => {
 });
 
 test('a file written anew does not hold the screen', () => {
-   const body = (word) => Array.from({ length: 5000 }, (_one, index) => `   const ${word}${index} = compute(${word}, ${index}, options.values[${index}]);`);
-   const now = body('next');
-   const diff = ['@@ -1,5000 +1,5000 @@', ...body('old').map((line) => `-${line}`), ...now.map((line) => `+${line}`)].join('\n');
-   const started = performance.now();
-   const rows = fileRows(now.join('\n'), diff);
-   const took = performance.now() - started;
-   assert.ok(rows.length >= 5000);
-   assert.ok(took < 700, `${Math.round(took)} ms`);
+   // Four times the lines may take four times as long, not sixteen. The best of a few turns, as other work on the machine only makes one slower.
+   // VI: Số dòng gấp bốn thì được lâu gấp bốn, không phải mười sáu. Lấy lượt nhanh nhất, vì việc khác trên máy chỉ làm một lượt chậm đi.
+   // Up to ten rounds, and one good one is enough: a busy machine has a quiet moment, code that takes sixteen times as long has none.
+   // VI: Tối đa mười vòng, một vòng tốt là đủ: máy bận vẫn có lúc rảnh, còn mã lâu gấp mười sáu thì không vòng nào đạt.
+   const best = (count) => {
+      const body = (word) => Array.from({ length: count }, (_one, index) => `   const ${word}${index} = compute(${word}, ${index}, options.values[${index}]);`);
+      const now = body('next');
+      const diff = [`@@ -1,${count} +1,${count} @@`, ...body('old').map((line) => `-${line}`), ...now.map((line) => `+${line}`)].join('\n');
+      return Math.min(...Array.from({ length: 5 }, () => {
+         const started = performance.now();
+         const rows = fileRows(now.join('\n'), diff);
+         const took = performance.now() - started;
+         assert.ok(rows.length >= count);
+         return took;
+      }));
+   };
+   let one, four;
+   for (let round = 1; round <= 10 && !(four < one * 9 + 5); round++) {
+      [one, four] = [best(1250), best(5000)];
+      console.log(`# round ${round}: ${one.toFixed(1)} ms, and ${four.toFixed(1)} ms for four times as much`);
+   }
+   assert.ok(four < one * 9 + 5, `${one.toFixed(1)} ms, and ${four.toFixed(1)} ms for four times as much`);
 });

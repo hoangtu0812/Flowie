@@ -16,9 +16,19 @@ const repoOf = (worktreeId: string) => worktreeId.split('::')[0];
 const order = (one: PhoneFlowRun, other: PhoneFlowRun) => Number(!!one.endedAt) - Number(!!other.endedAt) || Number(!!other.asks.length) - Number(!!one.asks.length) || other.startedAt - one.startedAt;
 export const runsAt = (runs: PhoneFlowRun[], worktreeId: string) => runs.filter((run) => worktreeId === SHARED || repoOf(run.worktreeId) === repoOf(worktreeId)).sort(order);
 
-// The step a run is at: one that needs the person, one at work, or the last that ended. VI: Bước mà lần chạy đang ở: bước cần người dùng, bước đang làm, hoặc bước kết thúc sau cùng.
-export const busyOf = ({ steps, asks }: PhoneFlowRun): PhoneFlowStep | undefined =>
-   steps.find(({ id }) => id === asks[0]?.step) ?? steps.find(({ state }) => state === 'ask') ?? steps.filter(({ state }) => state === 'run').at(-1) ?? [...steps].sort((one, other) => (other.endedAt ?? 0) - (one.endedAt ?? 0))[0];
+// A run that stands still because a step of it could not go on, which the computer sends as one still running. A check that is not satisfied
+// sends the work back at once or asks, so a failed step beside none at work is one that broke; the lead's own step may be at work all the while.
+// VI: Một lần chạy đứng yên vì có bước không làm tiếp được, mà máy tính vẫn gửi như đang chạy. Bước kiểm chưa đạt thì trả việc lại ngay hoặc hỏi, nên
+// VI: bước lỗi mà không có bước nào đang làm là bước bị hỏng; riêng bước của trưởng nhóm có thể vẫn đang làm trong suốt thời gian đó.
+export const isBroken = ({ state, waiting, steps }: PhoneFlowRun) =>
+   state === 'run' && !waiting && steps.some((step) => step.state === 'fail') && !steps.some((step) => step.kind !== 'in' && ['run', 'ask', 'limit'].includes(step.state));
+
+// The step a run is at: one that needs the person, one that broke, one at work, or the last that ended.
+// VI: Bước mà lần chạy đang ở: bước cần người dùng, bước bị hỏng, bước đang làm, hoặc bước kết thúc sau cùng.
+export function busyOf(run: PhoneFlowRun): PhoneFlowStep | undefined {
+   const { steps, asks } = run;
+   return steps.find(({ id }) => id === asks[0]?.step) ?? steps.find(({ state }) => state === (isBroken(run) ? 'fail' : 'ask')) ?? steps.filter(({ state }) => state === 'run').at(-1) ?? [...steps].sort((one, other) => (other.endedAt ?? 0) - (one.endedAt ?? 0))[0];
+}
 export const doing = ({ note, state }: PhoneFlowStep) => (note ? say(note) : t(STEP_STATES[state]));
 export function nowOf(run: PhoneFlowRun) {
    if (run.state === 'done') return t('Done');
@@ -53,6 +63,10 @@ export function runsByDesk(runs: PhoneFlowRun[] = [], desks: string[], now: numb
 
 // The answers that let a deploy or a pull request go are asked once more. VI: Câu trả lời cho deploy hay pull request đi thì được hỏi lại một lần nữa.
 export const asksAgain = (ask: PhoneFlowAsk, option: string) => !!ask.deploy && option !== 'back' && option !== 'stop';
+
+// An answer the computer lets no phone give: the yes to a deploy, while that is turned off there. A computer from before says nothing and
+// takes it. VI: Câu trả lời mà máy tính không nhận từ điện thoại: lời đồng ý deploy, khi việc đó bị tắt ở máy tính. Máy tính bản trước không nói gì và vẫn nhận.
+export const barred = (ask: PhoneFlowAsk, option: string, deploy?: boolean) => deploy === false && !!ask.deploy && option === 'yes';
 
 // "KV-12: cancel an order" names a task and says it; words alone are a task without a name. VI: "KV-12: huỷ đơn hàng" vừa có mã vừa có việc; chỉ có chữ thì là việc không có mã.
 const GIVEN = /^\s*([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z]+)*-\d+)\s*:?\s*/;

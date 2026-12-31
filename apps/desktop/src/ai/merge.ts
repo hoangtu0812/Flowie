@@ -6,9 +6,9 @@
 // VI: như merge bắt đầu ở đây.
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { chmod, lstat, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { git, isValidBranchName, Problem } from './git';
+import { lstat, readFile } from 'node:fs/promises';
+import { modesOf, setMode } from './disk';
+import { git, gitPaths, isValidBranchName, Problem } from './git';
 import { inside, MOST_BYTES, workMark } from './source';
 import type { ConflictSide, ConflictView, MergeState } from './types';
 import { writeWhole } from './whole-file';
@@ -21,10 +21,8 @@ const SIGNS: [string, MergeState['kind']][] = [
    ['CHERRY_PICK_HEAD', 'cherry-pick'],
    ['REVERT_HEAD', 'revert'],
 ];
-const pathsOf = async (root: string, ...names: string[]) =>
-   (await git(root, 'rev-parse', ...names.flatMap((name) => ['--git-path', name]))).split('\n').map((path) => resolve(root, path.trim()));
 async function kindOf(root: string) {
-   const paths = await pathsOf(root, ...SIGNS.map(([name]) => name));
+   const paths = await gitPaths(root, ...SIGNS.map(([name]) => name));
    return SIGNS.find((_, index) => existsSync(paths[index]))?.[1];
 }
 
@@ -48,7 +46,7 @@ const short = (root: string, ref: string) => git(root, 'rev-parse', '--short', '
 export async function mergeOf(root: string): Promise<MergeState | undefined> {
    const [kind, entries] = await Promise.all([kindOf(root), unmerged(root)]);
    if (!kind && !entries.length) return undefined;
-   const said = kind === 'merge' ? await readFile((await pathsOf(root, 'MERGE_MSG'))[0], 'utf8').catch(() => '') : '';
+   const said = kind === 'merge' ? await readFile((await gitPaths(root, 'MERGE_MSG'))[0], 'utf8').catch(() => '') : '';
    return {
       kind: kind ?? 'other',
       ours: (await git(root, 'branch', '--show-current').catch(() => '')) || (await short(root, 'HEAD')),
@@ -105,7 +103,7 @@ async function readConflict(root: string, file: string) {
       : bytes?.subarray(0, 8000).includes(0) ? 'binary'
       : undefined;
    const rows = !why && bytes ? clashesIn(bytes.toString('latin1')) : undefined;
-   return { full, entry, version, mode: about?.mode, rows, why: why ?? (rows ? undefined : ('marks' as const)) };
+   return { full, entry, version, rows, why: why ?? (rows ? undefined : ('marks' as const)) };
 }
 
 const MOST_SHOWN = 8000;
@@ -142,8 +140,9 @@ export async function resolveConflict(root: string, file: string, side: Conflict
       const chosen = clashes[part];
       if (!chosen) throw new Problem('Không có chỗ xung đột này.', 'There is no such conflict.');
       const text = rows!.map((row) => (typeof row === 'string' ? row : row !== chosen ? row.whole : side === 'both' ? row.ours + row.theirs : row[side])).join('');
+      const mode = (await modesOf(root, [file])).get(file);
       writeWhole(full, Buffer.from(text, 'latin1'));
-      await chmod(full, now.mode!);
+      if (mode !== undefined) await setMode(root, file, mode);
       if (clashes.length === 1) await stage();
       return;
    }
@@ -157,7 +156,7 @@ export async function resolveConflict(root: string, file: string, side: Conflict
 // Merges the newest `branch` of origin into the branch open here. Conflicts are no failure: they are what `mergeOf` then tells.
 // VI: Merge bản mới nhất của `branch` trên origin vào nhánh đang mở. Xung đột không phải là lỗi: `mergeOf` sẽ cho biết chúng.
 export async function bringIn(root: string, branch: string) {
-   if (!(await isValidBranchName(branch))) throw new Problem(`Tên nhánh không hợp lệ: ${branch}`, `Not a valid branch name: ${branch}`);
+   if (!(await isValidBranchName(branch, root))) throw new Problem(`Tên nhánh không hợp lệ: ${branch}`, `Not a valid branch name: ${branch}`);
    const state = await mergeOf(root);
    if (state) {
       throw state.kind === 'other'

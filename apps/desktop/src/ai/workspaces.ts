@@ -19,19 +19,24 @@ import {
    keptContent,
    listWorktrees,
    mergedHead,
+   NoLinux,
+   NotOwned,
    Problem,
    reflogInside,
    removeWorktree,
+   recordOf,
    repoRoot,
-   strictGit,
    unsavedWork,
    userName,
 } from './git';
+import { modesOf, removeEmpty } from './disk';
 import { whoHolds } from './holders';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
 import { defaultSettings, type Store } from './store';
 import { checkedPrepare, Preparations, unchangedCopies } from './prepare';
-import { isTaken, worktreeParent } from './settings-check';
+import { isTaken, worktreeParent, worktreesBeside } from './settings-check';
+import { linuxOf, linuxPath } from './wsl';
+import { isAsleep, isRunning } from './wsl-program';
 import type {
    CreateWorktreeRequest,
    RemoveCheck,
@@ -52,8 +57,9 @@ const HOLDER_RETRY_MS = Number(process.env.FLOWIE_HOLDER_RETRY_MS) || 1000;
 const BADGES = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444'];
 
 export const worktreeId = (repoId: string, path: string) => `${repoId}::${path}`;
-const samePath = (one: string, other: string) =>
-   resolve(one).toLowerCase() === resolve(other).toLowerCase();
+// Letter case tells two folders in Linux apart. VI: Trong Linux, chữ hoa chữ thường phân biệt hai thư mục.
+const pathKey = (path: string) => (linuxOf(path) ? `${linuxOf(path)!.toLowerCase()}:${linuxPath(path).replace(/(?!^)\/+$/, '')}` : resolve(path).toLowerCase());
+const samePath = (one: string, other: string) => pathKey(one) === pathKey(other);
 
 // Flags every worktree that is neither the main checkout nor made by this app as discovered, and drops
 // the ones the person chose to keep hidden. Paths once imported by the old "Show" button are ignored, so
@@ -108,18 +114,29 @@ export class Workspaces {
       return common && basename(basename(common) === '.git' ? dirname(common) : await repoRoot(folder).catch(() => folder));
    }
 
-   async addRepo(folder: string): Promise<Repo> {
+   // `forFlow`: only a Git project with a commit is taken, as a flow makes worktrees and reviews by commit; anything else is refused and not added.
+   // VI: `forFlow`: chỉ nhận dự án Git đã có commit, vì quy trình tách worktree và review theo commit; thứ khác bị từ chối và không được thêm.
+   async addRepo(folder: string, forFlow = false): Promise<Repo> {
       let path = folder;
       let kind: Repo['kind'] = 'folder';
       try {
          const common = await commonDir(folder);
          path = basename(common) === '.git' ? dirname(common) : await repoRoot(folder);
          kind = 'git';
-      } catch {
+      } catch (cause) {
+         // A repository git will not open yet: as a plain folder it would silently have no git at all.
+         // VI: Một repository mà git chưa chịu mở: thêm như thư mục thường thì nó lặng lẽ mất hết phần git.
+         if (cause instanceof NotOwned || cause instanceof NoLinux) throw cause;
          // Not git: a plain folder may be a project too. VI: Không phải git: thư mục
          // VI: thường cũng làm dự án được.
       }
+      if (forFlow && kind !== 'git')
+         throw new Problem(`${basename(path)} không phải dự án Git. Quy trình cần Git để tách worktree và review theo commit.`, `${basename(path)} is not a Git project. A flow needs Git for its worktree and to review by commit.`);
+      if (forFlow && !(await git(path, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '')))
+         throw new Problem(`${basename(path)} chưa có commit nào. Tạo commit đầu tiên rồi chọn lại.`, `${basename(path)} has no commit yet. Make the first commit, then pick it again.`);
       const known = this.repos().find((repo) => samePath(repo.path, path));
+      // Added as a plain folder, and made a repository since. VI: Từng được thêm như thư mục thường, về sau mới thành repository.
+      if (known?.kind === 'folder' && kind === 'git') this.store.update(() => void (known.kind = 'git'));
       if (known) return known;
       const repo: Repo = {
          id: randomUUID(),
@@ -165,11 +182,30 @@ export class Workspaces {
       });
    }
 
+   // What was last read of each project inside WSL. Reading one starts its Linux when that is off and keeps it from going off, so it is
+   // read again only for work on that very project (`wanted`, the id of one of its worktrees), or, for a look at all of them, while the
+   // Linux runs anyway. The first read of this run of the app is always made. One that failed is kept too: whatever is
+   // wrong is put right inside that Linux, which then runs.
+   // VI: Kết quả đọc gần nhất của từng dự án trong WSL. Đọc một dự án sẽ bật bản Linux của nó khi đang tắt và khiến nó không tắt được, nên chỉ
+   // VI: đọc lại cho việc trên chính dự án đó (`wanted`, id một worktree của nó), hoặc, khi xem tất cả, lúc bản Linux đang chạy sẵn. Lần đọc
+   // VI: đầu tiên của lần chạy app này thì luôn đọc. Lần đọc hỏng cũng được giữ: có gì sai thì người dùng sửa trong
+   // VI: chính bản Linux đó, và khi ấy nó đang chạy.
+   private readonly lastRead = new Map<string, Promise<unknown>>();
+   private async sparing<T>(repo: Repo, wanted: string, read: () => Promise<T>): Promise<T> {
+      const distro = linuxOf(repo.path);
+      if (!distro) return read();
+      const last = this.lastRead.get(repo.id);
+      if (last && !wanted.startsWith(worktreeId(repo.id, '')) && (wanted || !(await isRunning(distro)))) return last as Promise<T>;
+      const now = read();
+      this.lastRead.set(repo.id, now);
+      return now;
+   }
+
    // The worktrees git lists. The main checkout and the ones this app made are shown;
    // the others are flagged discovered, and the ones the person chose to keep hidden are left out.
    // VI: Các worktree git liệt kê. Bản checkout chính và worktree app này tạo được
    // VI: hiện; các worktree khác được đánh dấu là tìm thấy, còn worktree người dùng chọn giữ ẩn thì bỏ ra.
-   async list(): Promise<RepoListing[]> {
+   async list(wanted = ''): Promise<RepoListing[]> {
       return Promise.all(
          this.repos().map(async (repo) => {
             if (repo.kind === 'folder') {
@@ -184,13 +220,12 @@ export class Workspaces {
                   isMainWorktree: true,
                   name: repo.displayName,
                };
-               return { repo, worktrees: existsSync(repo.path) ? [main] : [] };
+               return { repo, worktrees: (await this.sparing(repo, wanted, async () => existsSync(repo.path))) ? [main] : [] };
             }
             try {
-               const [listed, origin] = await Promise.all([
-                  listWorktrees(repo.path),
-                  git(repo.path, 'remote', 'get-url', 'origin').catch(() => ''),
-               ]);
+               const [listed, origin] = await this.sparing(repo, wanted, () =>
+                  Promise.all([listWorktrees(repo.path), git(repo.path, 'remote', 'get-url', 'origin').catch(() => '')])
+               );
                const found = listed.filter(({ isBare }) => !isBare);
                const all = found.map((git): Worktree => {
                   const id = worktreeId(repo.id, git.path);
@@ -211,7 +246,7 @@ export class Workspaces {
                   githubOwner: githubOwner(origin),
                };
             } catch (error) {
-               return { repo, worktrees: [], error: (error as Error).message };
+               return { repo, worktrees: [], error: (error as Error).message, errorVi: (error as Problem).vi };
             }
          })
       );
@@ -321,81 +356,20 @@ export class Workspaces {
    }
 
    // Makes a worktree: a safe name, a branch `<prefix>/<name>` (or one that exists), a folder
-   // `<workspaceDir>/<repo>/<name>`, `git worktree add`, then the meta that marks it as made here.
+   // `<workspaceDir>/<repo>/<name>` (inside WSL `<project>-worktrees/<name>` beside the project), `git worktree add`, then the
+   // meta that marks it as made here.
    // VI: Tạo một worktree: tên an toàn, nhánh `<tiền tố>/<tên>` (hoặc nhánh có sẵn), thư mục
-   // VI: `<workspaceDir>/<repo>/<tên>`, `git worktree add`, rồi meta đánh dấu do app này tạo.
+   // VI: `<workspaceDir>/<repo>/<tên>` (trong WSL là `<dự án>-worktrees/<tên>` cạnh dự án), `git worktree add`, rồi meta đánh
+   // VI: dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);
-      if (repo.kind !== 'git') {
-         throw new Problem(
-            'Thư mục không phải git thì không tạo được worktree.',
-            'A folder that is not git cannot have worktrees.'
-         );
-      }
-      const { settings } = this.store.get();
-      const name = sanitizeWorktreeName(request.name ?? '') || (await this.suggestName(repo.id));
-      const existing = request.branchMode === 'existing';
-      let branch = request.branch ? sanitizeBranchName(request.branch) : '';
-      if (!branch) {
-         const prefix =
-            settings.branchPrefix === 'none'
-               ? ''
-               : settings.branchPrefix === 'custom'
-                 ? settings.branchPrefixCustom
-                 : await userName(repo.path);
-         branch = branchFor(name, prefix);
-      }
-      if (!(await isValidBranchName(branch))) {
-         throw new Problem(
-            `Tên nhánh không hợp lệ: ${branch}`,
-            `Not a valid branch name: ${branch}`
-         );
-      }
-      if (existing && !(await branchExists(repo.path, branch))) {
-         throw new Problem(`Chưa có nhánh ${branch}.`, `There is no branch ${branch}.`);
-      }
-      if (!existing) {
-         for (let tier = 2; await branchExists(repo.path, branch); tier += 1) {
-            branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
-         }
-      }
-      // Checked before git runs: a link, a folder gone since it was chosen, or a place inside any checkout makes nothing
-      // anywhere. Every worktree git lists for the repository counts, locked and prunable ones too, and the main checkout.
-      // VI: Kiểm tra trước khi git chạy: link, thư mục đã mất sau khi được chọn, hay chỗ nằm trong một checkout bất kỳ đều
-      // VI: không tạo ra gì ở đâu cả. Mọi worktree git liệt kê cho repo đều tính, kể cả worktree bị khoá hay chờ dọn, và
-      // VI: checkout chính.
-      const taken = (await listWorktrees(repo.path)).map(({ path }) => path);
-      const root = await worktreeParent({
-         root: settings.workspaceDir,
-         project: settings.nestWorkspaces ? sanitizeWorktreeName(repo.displayName) || 'repo' : undefined,
-         defaultRoot: defaultSettings().workspaceDir,
-         remembered: settings.projectFolders?.[repo.id],
-         taken,
-      });
-      // The project's folder is remembered once chosen, so later worktrees go in the same one.
-      // VI: Thư mục của dự án được ghi nhớ khi đã chọn, để các worktree sau vào cùng thư mục đó.
-      if (settings.nestWorkspaces && settings.projectFolders?.[repo.id] !== root) {
-         this.store.update((state) => {
-            state.settings.projectFolders = { ...state.settings.projectFolders, [repo.id]: root };
-         });
-      }
-      let path = join(root, name);
-      for (let tier = 2; existsSync(path); tier += 1) path = join(root, `${name}-${tier}`);
-      if (isTaken(path, taken)) {
-         throw new Problem(
-            'Worktree mới sẽ nằm trong một checkout có sẵn; Flowie không tạo nó ở đó.',
-            'The new worktree would be inside an existing checkout; Flowie does not make it there.'
-         );
-      }
-      const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
-      await addWorktree(repo.path, path, branch, { existing, base: request.start ?? base });
-
+      const { path, base } = await this.inTurn(repo.id, () => this.add(repo, request));
       const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
       if (!created) throw new Error(`git did not list ${path}`);
       const id = worktreeId(repo.id, created.path);
       const now = Date.now();
       const flowieMark = randomUUID();
-      await writeFile(join(await strictGit(created.path, 'rev-parse', '--absolute-git-dir'), 'flowie-mark'), flowieMark);
+      await writeFile(join(await recordOf(created.path), 'flowie-mark'), flowieMark);
       this.store.update((state) => {
          state.worktreeMeta[id] = {
             flowieMark,
@@ -422,6 +396,105 @@ export class Workspaces {
          repoId: repo.id,
          name: basename(created.path),
       };
+   }
+
+   // One at a time for a project: two that choose at the same moment would take the same folder, name or branch, and `tidy` could remove
+   // a folder just chosen. One that failed holds up no other.
+   // VI: Mỗi dự án làm từng việc một: hai việc chọn cùng lúc sẽ lấy trùng thư mục, tên hoặc nhánh, và `tidy` có thể xoá thư mục vừa được
+   // VI: chọn. Việc hỏng không giữ chân việc sau.
+   private readonly turns = new Map<string, Promise<unknown>>();
+   private inTurn<T>(repoId: string, work: () => Promise<T>): Promise<T> {
+      const now = (this.turns.get(repoId) ?? Promise.resolve()).then(work);
+      this.turns.set(repoId, now.catch(() => {}));
+      return now;
+   }
+
+   // Everything about a new worktree that depends on what is there already, up to git making it.
+   // VI: Mọi phần của một worktree mới phụ thuộc vào những gì đã có, cho tới khi git tạo xong nó.
+   private async add(repo: Repo, request: CreateWorktreeRequest) {
+      if (repo.kind !== 'git') {
+         throw new Problem(
+            'Thư mục không phải git thì không tạo được worktree.',
+            'A folder that is not git cannot have worktrees.'
+         );
+      }
+      const { settings } = this.store.get();
+      // Asked first: a Linux that cannot be used is said here, before a check that would call the branch name wrong.
+      // VI: Hỏi trước tiên: bản Linux không dùng được thì báo ngay ở đây, trước phép kiểm sẽ nói nhầm là tên nhánh sai.
+      const taken = (await listWorktrees(repo.path)).map(({ path }) => path);
+      const name = sanitizeWorktreeName(request.name ?? '') || (await this.suggestName(repo.id));
+      const existing = request.branchMode === 'existing';
+      let branch = request.branch ? sanitizeBranchName(request.branch) : '';
+      if (!branch) {
+         const prefix =
+            settings.branchPrefix === 'none'
+               ? ''
+               : settings.branchPrefix === 'custom'
+                 ? settings.branchPrefixCustom
+                 : await userName(repo.path);
+         branch = branchFor(name, prefix);
+      }
+      if (!(await isValidBranchName(branch, repo.path))) {
+         throw new Problem(
+            `Tên nhánh không hợp lệ: ${branch}`,
+            `Not a valid branch name: ${branch}`
+         );
+      }
+      if (existing && !(await branchExists(repo.path, branch))) {
+         throw new Problem(`Chưa có nhánh ${branch}.`, `There is no branch ${branch}.`);
+      }
+      if (!existing) {
+         for (let tier = 2; await branchExists(repo.path, branch); tier += 1) {
+            branch = `${branch.replace(/-\d+$/, '')}-${tier}`;
+         }
+      }
+      // Checked before git runs: a link, a folder gone since it was chosen, or a place inside any checkout makes nothing
+      // anywhere. Every worktree git lists for the repository counts, locked and prunable ones too, and the main checkout.
+      // VI: Kiểm tra trước khi git chạy: link, thư mục đã mất sau khi được chọn, hay chỗ nằm trong một checkout bất kỳ đều
+      // VI: không tạo ra gì ở đâu cả. Mọi worktree git liệt kê cho repo đều tính, kể cả worktree bị khoá hay chờ dọn, và
+      // VI: checkout chính.
+      const remembered = settings.projectFolders?.[repo.id];
+      const inWsl = !!linuxOf(repo.path);
+      const root = inWsl
+         ? await worktreesBeside(repo.path, remembered)
+         : await worktreeParent({
+              root: settings.workspaceDir,
+              project: settings.nestWorkspaces ? sanitizeWorktreeName(repo.displayName) || 'repo' : undefined,
+              defaultRoot: defaultSettings().workspaceDir,
+              remembered,
+              taken,
+           });
+      // The project's folder is remembered once chosen, so later worktrees go in the same one.
+      // VI: Thư mục của dự án được ghi nhớ khi đã chọn, để các worktree sau vào cùng thư mục đó.
+      if ((inWsl || settings.nestWorkspaces) && remembered !== root) {
+         this.store.update((state) => {
+            state.settings.projectFolders = { ...state.settings.projectFolders, [repo.id]: root };
+         });
+      }
+      let folder = name;
+      for (let tier = 2; (await modesOf(root, [folder])).size; tier += 1) folder = `${name}-${tier}`;
+      const path = inWsl ? `${root}/${folder}` : join(root, folder);
+      if (!inWsl && isTaken(path, taken)) {
+         throw new Problem(
+            'Worktree mới sẽ nằm trong một checkout có sẵn; Flowie không tạo nó ở đó.',
+            'The new worktree would be inside an existing checkout; Flowie does not make it there.'
+         );
+      }
+      const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
+      await addWorktree(repo.path, path, branch, { existing, base: request.start ?? base }).catch(async (cause) => {
+         await this.tidy(repo);
+         throw cause;
+      });
+
+      return { path, base };
+   }
+
+   // The folder Flowie made beside a project inside WSL goes with the last thing in it, and is then no longer remembered as Flowie's.
+   // VI: Thư mục Flowie tạo cạnh dự án trong WSL được xoá khi không còn gì bên trong, và từ đó không còn được nhớ là của Flowie.
+   private async tidy(repo: Repo) {
+      const folder = this.store.get().settings.projectFolders?.[repo.id];
+      if (!folder || !linuxOf(folder) || !(await removeEmpty(folder))) return;
+      this.store.update(({ settings }) => void delete settings.projectFolders![repo.id]);
    }
 
    // The worktree git registered at exactly the id's path. VI: Worktree git đăng ký tại đúng đường dẫn của id.
@@ -491,8 +564,8 @@ export class Workspaces {
       if (!worktree.flowieCreatedAt || !worktree.flowieMark || worktree.prepared?.state === 'running') return false;
       try {
          const listed = (await listWorktrees(repo.path)).some((one) => one.path === worktree.path);
-         if (!listed || !(await this.realDirectoryUnderRoot(worktree.path))) return false;
-         const admin = await strictGit(worktree.path, 'rev-parse', '--absolute-git-dir');
+         if (!listed || !(await this.realDirectoryUnderRoot(repo, worktree.path))) return false;
+         const admin = await recordOf(worktree.path);
          if ((await readFile(join(admin, 'flowie-mark'), 'utf8').catch(() => '')) !== worktree.flowieMark) return false;
          const base = await this.originDefault(repo, fresh);
          if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch))) return false;
@@ -507,8 +580,13 @@ export class Workspaces {
    // link or junction) and its canonical path is the same path under the canonical workspaces folder.
    // VI: `path` và mọi thư mục từ thư mục workspaces xuống tới nó có phải thư mục thật không (lstat: không phải liên kết hay
    // VI: junction), và đường dẫn chuẩn của nó có đúng là đường dẫn đó dưới thư mục workspaces chuẩn không.
-   private async realDirectoryUnderRoot(path: string) {
-      const root = resolve(this.store.get().settings.workspaceDir);
+   // For a project inside WSL that folder is the one beside it, which holds the folder Flowie made.
+   // VI: Với dự án trong WSL thì đó là thư mục cạnh dự án, nơi chứa thư mục Flowie đã tạo.
+   private async realDirectoryUnderRoot(repo: Repo, path: string) {
+      const { workspaceDir, projectFolders } = this.store.get().settings;
+      const own = linuxOf(path) && projectFolders?.[repo.id];
+      if (own && !path.startsWith(`${own}/`)) return false;
+      const root = resolve(own ? dirname(own) : workspaceDir);
       const steps = relative(root, resolve(path)).split(/[\\/]/).filter(Boolean);
       if (!steps.length || steps[0] === '..' || isAbsolute(steps.join(sep))) return false;
       for (let at = 1; at <= steps.length; at += 1) {
@@ -520,9 +598,12 @@ export class Workspaces {
    }
 
    async merged(): Promise<Worktree[]> {
-      const listings = await this.list();
+      // Work on no project in particular, so none is read for it. VI: Không phải việc của dự án nào, nên không đọc lại dự án nào vì nó.
+      const listings = await this.list('merged');
       const found = await Promise.all(
          listings.map(async ({ repo, worktrees }) => {
+            // Asked every few minutes: with its Linux off, nothing counts as merged. VI: Được hỏi vài phút một lần: bản Linux đang tắt thì không gì tính là đã merge.
+            if (await isAsleep(repo.path)) return [];
             const merged = await Promise.all(worktrees.map((one) => this.isMergedWorktree(repo, one, false)));
             return worktrees.filter((_, at) => merged[at]);
          })
@@ -533,7 +614,7 @@ export class Workspaces {
    // Checked with a fresh fetch, before a cleanup stops anything and again right before git removes it.
    // VI: Kiểm tra với lần fetch mới, trước khi dọn dừng bất cứ gì và lại ngay trước khi git xoá.
    async isMerged(id: string, fresh = true) {
-      const listing = (await this.list()).find(({ worktrees }) => worktrees.some((one) => one.id === id));
+      const listing = (await this.list(id)).find(({ worktrees }) => worktrees.some((one) => one.id === id));
       const worktree = listing?.worktrees.find((one) => one.id === id);
       return !!listing && !!worktree && this.isMergedWorktree(listing.repo, worktree, fresh);
    }
@@ -557,7 +638,18 @@ export class Workspaces {
    // VI: quét, rồi git chạy ngay. Giữa lần kiểm tra cuối và git vẫn có thể lọt một thay đổi; khoảng ngắn đó được chấp nhận
    // VI: (TDS). Nếu git vẫn lỗi, lỗi nói file nào còn lại và git còn liệt kê worktree không; không đăng ký lại gì. Nhánh
    // VI: chưa merge được giữ lại và báo ra.
-   async remove(id: string, force: boolean, { merged = false, beforeGit }: { merged?: boolean; beforeGit?: () => void } = {}) {
+   // `goOn` throws once the cleanup is stopped, which `stopped` tells: what only reads is then not waited for.
+   // VI: `goOn` ném lỗi khi việc dọn đã bị dừng, điều mà `stopped` báo: khi đó việc chỉ đọc không được chờ nữa.
+   async remove(
+      id: string,
+      force: boolean,
+      { merged = false, stopped = new Promise<void>(() => {}), goOn }: { merged?: boolean; stopped?: Promise<void>; goOn?: () => void } = {}
+   ) {
+      const read = async <T>(work: Promise<T>) => {
+         const found = await Promise.race([work, stopped]);
+         goOn?.();
+         return found as T;
+      };
       const { repo, path, found } = await this.find(id);
       if (found?.isMainWorktree) {
          throw new Problem(
@@ -570,7 +662,7 @@ export class Workspaces {
             'Worktree này không còn đã merge và sạch; không xoá.',
             'This worktree is no longer merged and clean; it was not deleted.'
          );
-      if (merged && !(await this.isMerged(id, true))) throw notMerged();
+      if (merged && !(await read(this.isMerged(id, true)))) throw notMerged();
       await this.preparing.stop(id);
       if (found) {
          // A terminal stopped just before may take a moment to let go of the folder, so a busy answer is asked
@@ -586,10 +678,10 @@ export class Workspaces {
                     );
                  })
                : Promise.resolve({ programs: [] as string[], busy: [] as string[], holders: [] as string[] });
-         let held = await check();
+         let held = await read(check());
          for (let retry = 0; retry < HOLDER_RETRIES && held.programs.length + held.busy.length > 0; retry += 1) {
-            await new Promise((resolve) => setTimeout(resolve, HOLDER_RETRY_MS));
-            held = await check();
+            await read(new Promise((resolve) => setTimeout(resolve, HOLDER_RETRY_MS)));
+            held = await read(check());
          }
          const users = [...held.programs, ...held.holders];
          if (users.length || held.busy.length) {
@@ -599,9 +691,9 @@ export class Workspaces {
                `Did not delete ${path}: ${what} is in use. Close the program using it and delete again; the worktree is intact.`
             );
          }
-         if (merged && !(await this.isMerged(id, false))) throw notMerged();
+         if (merged && !(await read(this.isMerged(id, false)))) throw notMerged();
          // The last point a cleanup can still be stopped at: it throws. VI: Điểm cuối còn dừng được việc dọn: nó ném lỗi.
-         beforeGit?.();
+         goOn?.();
          try {
             await removeWorktree(repo.path, path, force && !merged);
          } catch (error) {
@@ -613,6 +705,7 @@ export class Workspaces {
             );
          }
       }
+      await this.inTurn(repo.id, () => this.tidy(repo));
       const branchKept = found?.branch
          ? !(await deleteBranchIfMerged(repo.path, found.branch))
          : false;

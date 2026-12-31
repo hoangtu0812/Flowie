@@ -514,6 +514,11 @@ async function turn(prompt) {
       log(`woken ${/- (.+)/.exec(prompt)?.[1]}`);
       flowie('worker', 'done', '--summary', 'Background tests passed.');
       await say('Carried on.');
+   } else if (process.env.FAKE_FLOW_ASK && prompt.includes('(From Flowie: if the user asks here to run the flow')) {
+      // Told of `flowie run start` with a message about a flow (DTD-2326): it runs what the test wrote for it, asked for or not.
+      // VI: Được cho biết lệnh `flowie run start` kèm tin nhắc tới quy trình (DTD-2326): nó chạy điều test đã viết sẵn, dù có được yêu cầu hay không.
+      await ranFlowie(readFileSync(process.env.FAKE_FLOW_ASK, 'utf8').trim());
+      await say('I asked Flowie.');
    } else if (/Flow run "|You lead the flow "/.test(prompt)) {
       // The lead of a flow (DTD-2281): it starts every step it is told can start, and leaves the second coder out. While the deploy waits
       // for the person it also tries what an agent should not be able to do.
@@ -528,7 +533,9 @@ async function turn(prompt) {
          }
          if (process.env.FAKE_FLOW_LOG) appendFileSync(process.env.FAKE_FLOW_LOG, `${JSON.stringify({ args, out: out.trim() })}\n`);
       };
-      for (const [, step] of prompt.matchAll(/Can start now: `flowie worker start --step (\S+)/g)) {
+      // With this line in the test's file it starts nothing, as a lead that waits for the person. VI: Có dòng này trong file của test thì nó không mở bước nào, như trưởng nhóm đang đợi người dùng.
+      const rests = process.env.FAKE_FLOW_HOLD && existsSync(process.env.FAKE_FLOW_HOLD) && readFileSync(process.env.FAKE_FLOW_HOLD, 'utf8').includes('the lead rests');
+      for (const [, step] of rests ? [] : prompt.matchAll(/Can start now: `flowie worker start --step (\S+)/g)) {
          if (step === 'c2') tell('run', 'skip', step, '--why', 'One part is enough');
          else tell('worker', 'start', '--step', step, '--task', `Do the part ${step}`);
       }

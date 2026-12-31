@@ -62,6 +62,9 @@ test('the open tabs are tiles, and after another desk the terminal and the half-
    await count(3);
    for (const kind of ['terminal', 'agent-session', 'git']) await tile(kind).waitFor();
    const commits = pane.locator('[data-git] [role=listbox]');
+   // The row of the changes comes after the commits and would move the place by its height (git-slow.test.mjs).
+   // VI: Hàng thay đổi tới sau các commit và sẽ dời vị trí đi đúng chiều cao của nó (git-slow.test.mjs).
+   await commits.locator('[data-commit=work]').waitFor();
    await until('commits to scroll', () => commits.evaluate((one) => ((one.scrollTop = 300), one.scrollTop === 300)));
    const box = pane.locator(`[data-chat="${chatId}"] textarea`);
    await box.fill('not sent yet');

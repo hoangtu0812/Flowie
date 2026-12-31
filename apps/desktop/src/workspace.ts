@@ -223,7 +223,7 @@ async function answerDaemon(method: string, args: unknown[]) {
       return answerBrowser(contents, method, args);
    }
    const listed = workspaces!;
-   const all = async () => (await listed.list()).flatMap(({ worktrees }) => worktrees);
+   const all = async (wanted?: string) => (await listed.list(wanted)).flatMap(({ worktrees }) => worktrees);
    const place = (worktree: Awaited<ReturnType<typeof all>>[number]) => ({
       id: worktree.id,
       name: worktree.displayName || worktree.name,
@@ -243,13 +243,14 @@ async function answerDaemon(method: string, args: unknown[]) {
       const linked = settingsStore().get().repos.some((repo) => repo.id === String(worktreeId).split('::')[0] && repo.flowie?.address === address);
       return address && (given || linked) ? flowie!.task(String(id)) : undefined;
    }
+   if (method === 'app.pid') return process.pid;
    // For a phone (DTD-2170), checked by the daemon. VI: Cho điện thoại (DTD-2170), daemon đã kiểm tra.
    if (method === 'task.list') return flowie!.phoneTasks(String(args[0]), args[1] === true);
    if (method === 'task.page') return flowie!.phoneTask(String(args[0]), String(args[1]));
    if (method === 'worktree.list') return (await all()).map(place);
    if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {
-      const found = (await all()).find(({ id }) => id === args[0]);
+      const found = (await all(String(args[0]))).find(({ id }) => id === args[0]);
       if (!found) throw new Problem('Không có worktree này.', 'There is no such worktree.');
       return place(found);
    }
@@ -560,10 +561,14 @@ function createPane() {
    // Settings › General and the top bar download a version that Check mode only offered.
    // VI: Settings › General và thanh trên tải bản mà chế độ Check chỉ báo có.
    contents.ipc.on('app:update-download', downloadAvailable);
+   // Chromium turns this on when a screen reader, or anything else that reads the window that way, asks for it (Windows and macOS).
+   // VI: Chromium bật nó khi trình đọc màn hình, hoặc chương trình khác đọc cửa sổ theo cách đó, yêu cầu (Windows và macOS).
+   const tellReader = () => contents.send('app:reader', app.isAccessibilitySupportEnabled());
    contents.on('did-finish-load', () => {
       sendPresentation();
       contents.send('app:update', updateStatus());
       contents.send('app:keychain', keychain);
+      tellReader();
       // Without a graphics card (a virtual machine, Remote Desktop, a driver that is blocked) the processor draws every frame.
       // VI: Không có card đồ hoạ (máy ảo, Remote Desktop, driver bị chặn) thì bộ xử lý phải vẽ mọi khung hình.
       contents.send('app:software-drawn', !app.getGPUFeatureStatus().gpu_compositing?.startsWith('enabled'));
@@ -576,7 +581,11 @@ function createPane() {
       if (reason !== 'clean-exit') contents.reload();
    });
    nativeTheme.on('updated', sendPresentation);
-   contents.once('destroyed', () => nativeTheme.removeListener('updated', sendPresentation));
+   app.on('accessibility-support-changed', tellReader);
+   contents.once('destroyed', () => {
+      nativeTheme.removeListener('updated', sendPresentation);
+      app.off('accessibility-support-changed', tellReader);
+   });
    window.contentView.addChildView(view);
    contents.loadFile(join(__dirname, '../ai.html')).catch((error) => console.error(error));
    return view;

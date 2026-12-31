@@ -1,0 +1,346 @@
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { pinWebAppearance } from './web-appearance';
+
+const api = 'http://localhost:4000/api/v1';
+const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
+   slug: string;
+   workspace_id: string;
+   email: string;
+   deskRequesterEmail: string;
+   chatMemberEmail: string;
+   password: string;
+   issues: { identifier: string; title: string }[];
+};
+const PNG = Buffer.from(
+   'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC',
+   'base64'
+);
+
+type Options = Parameters<Browser['newContext']>[0];
+
+/** A signed-in person in a browser of their own. VI: Một người đã đăng nhập trong trình duyệt riêng. */
+async function person(browser: Browser, email: string, options: Options = {}): Promise<Page> {
+   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
+   const signed = await context.request.post(`${api}/auth/login`, {
+      data: { email, password: fixture.password },
+   });
+   expect(signed.ok()).toBeTruthy();
+   const page = await context.newPage();
+   page.setDefaultTimeout(10_000);
+   await pinWebAppearance(page);
+   return page;
+}
+const me = async (page: Page) =>
+   (await (await page.request.get(`${api}/users/me`)).json()).data as { id: string; name: string };
+const conversation = async (page: Page, userIds: string[], name?: string) =>
+   (
+      await (
+         await page.request.post(`${api}/chat/conversations`, {
+            data: { workspaceId: fixture.workspace_id, userIds, name },
+         })
+      ).json()
+   ).data.id as string;
+const say = (page: Page, id: string, content: string, mentionIds: string[] = []) =>
+   page.request.post(`${api}/chat/conversations/${id}/messages`, { data: { content, mentionIds } });
+const chat = (page: Page) => page.getByTestId('chat');
+const bubble = (page: Page, text: string) =>
+   page.locator('[data-message]').filter({ hasText: text });
+/** The actions show over the bubble, not the whole row. VI: Các thao tác hiện khi trỏ vào bong bóng, không phải cả dòng. */
+const point = (message: Locator) => message.locator('[role="toolbar"]').locator('..').hover();
+async function write(page: Page, text: string) {
+   const field = chat(page).locator('form textarea').last();
+   await field.fill(text);
+   await field.press('Enter');
+}
+
+test('two people write to each other in real time and a third cannot look in', async ({
+   browser,
+}) => {
+   const stamp = Date.now();
+   const [owner, lan, outsider] = await Promise.all([
+      person(browser, fixture.email),
+      person(browser, fixture.deskRequesterEmail),
+      person(browser, fixture.chatMemberEmail),
+   ]);
+   try {
+      await lan.goto(`/${fixture.slug}/my-issues`);
+      await owner.goto(`/${fixture.slug}/chat`);
+      await chat(owner).getByRole('button', { name: 'New chat' }).first().click();
+      const dialog = owner.getByRole('dialog', { name: 'New chat' });
+      await dialog.getByLabel('Search people').fill('requester');
+      await dialog.getByRole('checkbox', { name: 'Regression Requester' }).click();
+      await dialog.getByRole('button', { name: 'Start chat' }).click();
+      await expect(owner).toHaveURL(new RegExp(`/${fixture.slug}/chat/[a-z0-9]+$`));
+      const link = owner.url();
+      await write(owner, `Hello ${stamp} **bold** <b>not html</b>`);
+      await expect(bubble(owner, `Hello ${stamp}`).locator('strong')).toHaveText('bold');
+
+      // The other person hears of it on a page that is not Chat. VI: Người kia biết tin ngay ở trang không phải Chat.
+      const item = lan.locator('[data-sidebar="menu-item"]', {
+         has: lan.getByRole('link', { name: 'Chat', exact: true }),
+      });
+      await expect(item.locator('[data-sidebar="menu-badge"]')).toHaveText(/^\d+$/);
+      await item.getByRole('link').click();
+      await expect(lan).toHaveTitle(/^\(\d+\) Chat/);
+      await chat(lan)
+         .getByRole('link', { name: /Regression Owner/ })
+         .first()
+         .click();
+      await expect(bubble(lan, `Hello ${stamp}`)).toContainText('<b>not html</b>');
+      await expect(lan).toHaveTitle(/^Regression Owner - Chat/);
+      await expect(owner.getByTestId('seen-by')).toHaveText('Seen');
+
+      await chat(lan).locator('form textarea').pressSequentially('Hi');
+      await expect(chat(owner).getByText('Requester is typing…')).toBeVisible();
+      await write(lan, `Answer ${stamp}`);
+      await expect(bubble(owner, `Answer ${stamp}`)).toBeVisible();
+      await expect(chat(owner).getByText('Requester is typing…')).toHaveCount(0);
+
+      const answer = bubble(owner, `Answer ${stamp}`);
+      await point(answer);
+      await answer.getByRole('button', { name: 'React with 👍' }).click();
+      await expect(
+         bubble(lan, `Answer ${stamp}`).getByRole('button', { name: '👍 1' })
+      ).toBeVisible();
+      await point(answer);
+      await answer.getByRole('button', { name: 'Reply' }).click();
+      await write(owner, `Quoted ${stamp}`);
+      await expect(bubble(lan, `Quoted ${stamp}`)).toContainText(`Answer ${stamp}`);
+
+      const mine = lan
+         .locator('[data-message]')
+         .filter({ hasText: `Answer ${stamp}` })
+         .first();
+      await point(mine);
+      await mine.getByRole('button', { name: 'Edit' }).click();
+      await lan.getByLabel('Edit message').fill(`Changed ${stamp}`);
+      await lan.getByRole('button', { name: 'Save' }).click();
+      await expect(bubble(owner, `Changed ${stamp}`).first()).toContainText('edited');
+      await expect(bubble(owner, `Quoted ${stamp}`)).toContainText(`Changed ${stamp}`);
+      const changed = bubble(lan, `Changed ${stamp}`).first();
+      await point(changed);
+      await changed.getByRole('button', { name: 'Delete' }).click();
+      await lan.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+      await expect(
+         owner.locator('[data-message]', { hasText: 'Message deleted.' }).first()
+      ).toBeVisible();
+      await expect(chat(owner).getByText(`Changed ${stamp}`)).toHaveCount(0);
+
+      await outsider.goto(link);
+      await expect(outsider.getByRole('heading', { name: 'Chat unavailable' })).toBeVisible();
+      await expect(outsider.getByText(`Hello ${stamp}`)).toHaveCount(0);
+      const id = link.split('/').at(-1);
+      expect(
+         (await outsider.request.get(`${api}/chat/conversations/${id}/messages`)).status()
+      ).toBe(404);
+   } finally {
+      await Promise.all([owner, lan, outsider].map((page) => page.context().close()));
+   }
+});
+
+test('a group carries mentions, files and tasks, and sends waiting messages once', async ({
+   browser,
+}) => {
+   const stamp = Date.now();
+   const [owner, requester, member] = await Promise.all([
+      person(browser, fixture.email),
+      person(browser, fixture.deskRequesterEmail),
+      person(browser, fixture.chatMemberEmail),
+   ]);
+   try {
+      const people = await Promise.all([me(requester), me(member)]);
+      const id = await conversation(
+         owner,
+         people.map((one) => one.id),
+         `Group ${stamp}`
+      );
+      await say(requester, id, `Please look ${stamp}`);
+      await owner.goto(`/${fixture.slug}/chat/${id}`);
+      await expect(owner.getByRole('heading', { name: `Group ${stamp}` })).toBeVisible();
+      await expect(chat(owner).getByText('3 members', { exact: false }).first()).toBeVisible();
+      await expect(owner.locator('[data-new-messages]')).toBeVisible();
+
+      const field = chat(owner).locator('form textarea');
+      await field.fill('@requester');
+      await owner.getByRole('option', { name: 'Regression Requester' }).click();
+      await field.pressSequentially(`see ${fixture.issues[0].identifier}`);
+      await owner
+         .getByTestId('chat-photo')
+         .setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: PNG });
+      await expect(chat(owner).getByRole('button', { name: 'Remove shot.png' })).toBeVisible();
+      await expect(chat(owner).getByText('Uploading…')).toHaveCount(0);
+      await field.press('Enter');
+      const sent = bubble(owner, '@Regression Requester');
+      await expect(sent.locator('[data-task-card]')).toContainText(fixture.issues[0].title);
+      await expect(sent.getByRole('img', { name: 'shot.png' })).toBeVisible();
+      // This person is in no team, so the card tells only the code. VI: Người này không ở nhóm nào nên thẻ chỉ có mã.
+      await requester.goto(`/${fixture.slug}/chat/${id}`);
+      await expect(
+         requester.getByText(`${fixture.issues[0].identifier} · No access to this task`).first()
+      ).toBeVisible();
+      await expect(requester.getByText(fixture.issues[0].title)).toHaveCount(0);
+
+      const asked = bubble(owner, `Please look ${stamp}`);
+      await point(asked);
+      await asked.getByRole('button', { name: 'Create task' }).click();
+      const dialog = owner.getByRole('dialog', { name: 'Create task from message' });
+      await expect(dialog.getByLabel('Title')).toHaveValue(`Please look ${stamp}`);
+      await expect(dialog.getByLabel('Description')).toHaveValue(
+         `Regression Requester: Please look ${stamp}`
+      );
+      await dialog.getByRole('combobox', { name: 'Project' }).click();
+      await owner.getByRole('option', { name: 'Regression project' }).first().click();
+      await dialog.getByRole('button', { name: 'Create task' }).click();
+      await expect(asked.locator('[data-task-card]')).toContainText(`Please look ${stamp}`);
+
+      // The first try is lost on the way back: the client key keeps the second from sending twice.
+      // VI: Lần đầu mất câu trả lời: client key giữ cho lần thứ hai không gửi trùng.
+      let lost = 0;
+      await owner.route(`**/chat/conversations/${id}/messages`, async (route) => {
+         if (route.request().method() !== 'POST' || lost++) return route.continue();
+         await route.fetch();
+         await route.abort();
+      });
+      await write(owner, `Once ${stamp}`);
+      await expect.poll(() => lost, { timeout: 15_000 }).toBe(2);
+      await expect(owner.locator('[data-outgoing]')).toHaveCount(0);
+      await expect(bubble(owner, `Once ${stamp}`)).toHaveCount(1);
+      await expect(bubble(requester, `Once ${stamp}`)).toHaveCount(1);
+
+      const details = owner.getByRole('complementary', { name: 'Group details' });
+      if (!(await details.isVisible()))
+         await owner.getByRole('button', { name: 'Details' }).click();
+      await expect(details.getByText('shot.png')).toBeVisible();
+      await details
+         .getByRole('button', { name: 'Remove Regression Colleague Lan from the group' })
+         .click();
+      await expect(details.getByText('Regression Colleague Lan')).toHaveCount(0);
+      await requester.getByRole('button', { name: 'Details' }).click();
+      await requester.getByRole('button', { name: 'Leave group...' }).click();
+      await requester.getByRole('button', { name: 'Leave', exact: true }).click();
+      await expect(requester).toHaveURL(new RegExp('/chat$'));
+      await expect(requester.getByText(`Group ${stamp}`)).toHaveCount(0);
+   } finally {
+      await Promise.all([owner, requester, member].map((page) => page.context().close()));
+   }
+});
+
+test('a phone shows one screen at a time inside another app', async ({ browser }) => {
+   const stamp = Date.now();
+   const [phone, other] = await Promise.all([
+      person(browser, fixture.email, { viewport: { width: 390, height: 780 }, hasTouch: true }),
+      person(browser, fixture.deskRequesterEmail),
+   ]);
+   try {
+      const id = await conversation(other, [(await me(phone)).id]);
+      await say(other, id, `Phone ${stamp}`);
+      await phone.addInitScript(() => {
+         const posted: string[] = [];
+         Object.assign(window, {
+            posted,
+            ReactNativeWebView: { postMessage: (message: string) => posted.push(message) },
+         });
+      });
+      await phone.goto(`/${fixture.slug}/chat?embed=1`);
+      await expect(phone).toHaveTitle(/^\(\d+\) Chat/);
+      await expect(phone.locator('[data-slot="sidebar-trigger"]')).toBeHidden();
+      await phone.getByRole('button', { name: 'Back', exact: true }).click();
+      expect(
+         await phone.evaluate(() => (window as unknown as { posted: string[] }).posted)
+      ).toEqual(['chat:back']);
+      await phone.locator(`[data-conversation="${id}"]`).click();
+      await expect(bubble(phone, `Phone ${stamp}`)).toBeVisible();
+      await expect(phone.getByRole('region', { name: 'Chats' })).toBeHidden();
+      await expect
+         .poll(() => phone.evaluate(() => document.documentElement.scrollWidth))
+         .toBeLessThanOrEqual(390);
+
+      const text = bubble(phone, `Phone ${stamp}`).getByText(`Phone ${stamp}`);
+      const box = (await text.boundingBox())!;
+      const point = {
+         pointerType: 'touch',
+         clientX: box.x + 5,
+         clientY: box.y + 5,
+         bubbles: true,
+      };
+      await text.dispatchEvent('pointerdown', point);
+      const sheet = phone.getByRole('dialog', { name: 'Message actions' });
+      await expect(sheet).toBeVisible();
+      await text.dispatchEvent('pointerup', point);
+      await sheet.getByRole('button', { name: 'Reply' }).click();
+      await expect(phone.getByText('Replying to Regression Requester')).toBeVisible();
+      await phone.getByRole('textbox').fill(`From phone ${stamp}`);
+      await phone.getByRole('button', { name: 'Send' }).click();
+      await expect(bubble(phone, `From phone ${stamp}`)).toContainText(`Phone ${stamp}`);
+
+      await phone.getByRole('button', { name: 'Details' }).click();
+      await expect(phone.getByRole('heading', { name: 'Chat details' })).toBeVisible();
+      await phone.goBack();
+      await expect(bubble(phone, `From phone ${stamp}`)).toBeVisible();
+      // The mark outlives the address it came with. VI: Dấu nhúng còn lại sau khi địa chỉ đã đổi.
+      await phone.reload();
+      await expect(phone.locator('html')).toHaveAttribute('data-embed', '1');
+      await phone.getByRole('link', { name: 'Back to chats' }).click();
+      await expect(phone.getByRole('region', { name: 'Chats' })).toBeVisible();
+   } finally {
+      await Promise.all([phone, other].map((page) => page.context().close()));
+   }
+});
+
+test('a direct message notifies a person who is elsewhere, without its text', async ({
+   browser,
+}) => {
+   const stamp = Date.now();
+   const [owner, requester, member] = await Promise.all([
+      person(browser, fixture.email),
+      person(browser, fixture.deskRequesterEmail),
+      person(browser, fixture.chatMemberEmail),
+   ]);
+   try {
+      await owner.addInitScript(() => {
+         const shown: { title: string; body?: string }[] = [];
+         class FakeNotification {
+            static permission = 'granted';
+            onclick?: () => void;
+            constructor(title: string, options?: NotificationOptions) {
+               shown.push({ title, body: options?.body });
+            }
+            close() {}
+         }
+         class CountedSocket extends WebSocket {
+            constructor(...parts: ConstructorParameters<typeof WebSocket>) {
+               super(...parts);
+               this.addEventListener('open', () => Object.assign(window, { listening: true }));
+            }
+         }
+         Object.assign(window, { shown, Notification: FakeNotification, WebSocket: CountedSocket });
+         Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' });
+      });
+      await owner.route('**/api/v1/notifications/channels?*', (route) =>
+         route.fulfill({ json: { data: { desktopEnabled: true } } })
+      );
+      const self = await me(owner);
+      const others = await Promise.all([me(requester), me(member)]);
+      const direct = await conversation(requester, [self.id]);
+      const group = await conversation(
+         owner,
+         others.map((one) => one.id),
+         `Quiet ${stamp}`
+      );
+      await owner.goto(`/${fixture.slug}/my-issues`);
+      await owner.waitForFunction(() => 'listening' in window);
+      const shown = () => owner.evaluate(() => (window as unknown as { shown: unknown[] }).shown);
+      await say(requester, group, `Ordinary ${stamp}`);
+      await say(requester, direct, `Secret ${stamp}`);
+      await expect
+         .poll(shown)
+         .toEqual([{ title: 'Regression Requester', body: 'Sent you a message' }]);
+      await say(requester, group, `@${self.name} hi`, [self.id]);
+      await expect
+         .poll(async () => (await shown()).at(-1))
+         .toEqual({ title: `Quiet ${stamp}`, body: 'Regression Requester mentioned you' });
+   } finally {
+      await Promise.all([owner, requester, member].map((page) => page.context().close()));
+   }
+});

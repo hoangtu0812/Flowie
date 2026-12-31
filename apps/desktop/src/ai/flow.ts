@@ -115,6 +115,9 @@ export function inLang<T extends Flow>(flow: T, lang: keyof Words): T {
    return { ...flow, name: own(flow.name), use: own(flow.use), steps: flow.steps.map((one) => ({ ...one, name: own(one.name), what: own(one.what) })) };
 }
 
+// The card that asks the person whether a chat may start a run (flow-ask.ts). VI: Thẻ hỏi người dùng có cho một chat bắt đầu lần chạy không (flow-ask.ts).
+export const FLOW_TOOL = 'FlowieRun';
+
 /* ---- the graph ---- */
 export const find = (flow: Flow, id: string) => flow.steps.find((one) => one.id === id);
 const onward = (flow: Flow) => flow.links.filter(({ kind }) => kind !== 'fail');

@@ -250,7 +250,10 @@ function AppUpdate() {
    const checking = useStore((state) => state.checking);
    const fetching = useStore((state) => state.fetching);
    const [notes, setNotes] = useState(false);
-   const state = checking
+   const isAndroid = Platform.OS === 'android';
+   const state = !isAndroid
+      ? t('New versions come through TestFlight.')
+      : checking
       ? t('Checking…')
       : found
         ? t('Version {0} is available', found.version)
@@ -276,7 +279,7 @@ function AppUpdate() {
                   <LinkRow label={t('Download in the browser')} onPress={() => downloadInBrowser(found.url)} />
                </>
             )}
-            <LinkRow label={t('Check for updates')} disabled={checking} onPress={() => void checkUpdate(true)} />
+            {isAndroid && <LinkRow label={t('Check for updates')} disabled={checking} onPress={() => void checkUpdate(true)} />}
          </Group>
          <Sheet title={`Flowie AI ${found?.version ?? ''}`} open={notes && !!found} close={() => setNotes(false)}>
             <View style={{ paddingHorizontal: 16 }}>{found && <Markdown text={(language() === 'vi' && found.vi) || found.notes} />}</View>
@@ -409,6 +412,7 @@ export function Settings() {
                <Group>
                   {(
                      [
+                        ...(Platform.OS === 'android' ? [['live', t('Progress on the lock screen'), t('One notice that updates itself and keeps the connection while agents work')] as const] : []),
                         ['needs', t('Agent needs you'), t('Permissions, questions and plans')],
                         ['done', t('Agent finished'), ''],
                         ['failed', t('Turn failed'), ''],
@@ -428,7 +432,7 @@ export function Settings() {
                </Group>
                <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Tap a notification to open its chat. A command to run has Allow and Deny on it while the app lock is off. Notifications require the app to be running, even in the background.')}
                   {Platform.OS === 'android' &&
-                     ' ' + t('Newer Android versions cut its connection seconds after you leave it: under “Allow in the background”, open Battery and choose Unrestricted.')}
+                     ' ' + t('With no agent at work, or with the progress notice off, newer Android versions cut its connection seconds after you leave it. To stay connected all day, open “Allow in the background”, then Battery, and choose Unrestricted.')}
 </Text>
             </View>
             <View style={{ gap: 8 }}>

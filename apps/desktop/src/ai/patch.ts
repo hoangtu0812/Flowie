@@ -6,8 +6,7 @@
 // VI: Byte đi qua dạng latin1, mỗi byte một ký tự, nên file ở bảng mã nào cũng giữ nguyên.
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { git, gitBytes, Problem } from './git';
+import { git, gitBytes, gitPaths, LOOKING, Problem } from './git';
 import { fileMark, inside, markOf, MOST_BYTES, workMark } from './source';
 import type { FileDiff, FileLook, LinesAction } from './types';
 
@@ -22,7 +21,7 @@ async function rawDiff(root: string, file: string, staged: boolean) {
          return gitBytes(root, ['diff', '--no-index', ...PLAIN, '--', '/dev/null', file], undefined, [0, 1]);
       }
    }
-   return gitBytes(root, ['--literal-pathspecs', 'diff', ...(staged ? ['--cached'] : []), ...PLAIN, '--', file]);
+   return gitBytes(root, [...LOOKING, '--literal-pathspecs', 'diff', ...(staged ? ['--cached'] : []), ...PLAIN, '--', file]);
 }
 
 const versionOf = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -44,13 +43,12 @@ const indexes = new Map<string, string>();
 export async function lookAt(root: string, file: string, known?: string): Promise<FileLook | undefined> {
    inside(root, file);
    if (!indexes.has(root)) {
-      const index = await git(root, 'rev-parse', '--git-path', 'index').catch(() => '');
-      indexes.set(root, index && resolve(root, index));
+      indexes.set(root, await gitPaths(root, 'index').then(([index]) => index, () => ''));
    }
    const index = indexes.get(root)!;
    const mark = [await workMark(root, file), index && (await fileMark(index))].join('|');
    if (mark === known) return undefined;
-   const bytes = index ? await gitBytes(root, ['--literal-pathspecs', 'diff', ...PLAIN, '-U0', '--ignore-cr-at-eol', '--', file]).catch(() => undefined) : undefined;
+   const bytes = index ? await gitBytes(root, [...LOOKING, '--literal-pathspecs', 'diff', ...PLAIN, '-U0', '--ignore-cr-at-eol', '--', file]).catch(() => undefined) : undefined;
    return { mark, diff: bytes && bytes.length <= MOST_BYTES * 2 ? bytes.toString('utf8') : '' };
 }
 

@@ -131,3 +131,8 @@ QUEUE_EMAIL_INSERT_NOTIFICATIONS = text("""WITH made AS (
         INSERT INTO notifications(id, workspace_id, user_id, type, entity_type, entity_id, data, created_at)
         VALUES (:id, :workspace_id, :user_id, 'intake.email', 'intake-submission', :submission_id, CAST(:data AS jsonb), :now) RETURNING id)
     INSERT INTO notification_email_deliveries(notification_id) SELECT id FROM made ON CONFLICT DO NOTHING""")
+
+
+# One person signing in and one being picked from the directory must not both create the account.
+# VI: Một người đang đăng nhập và đang được chọn từ danh bạ không được tạo hai tài khoản.
+ACCOUNT_LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended('microsoft-account:' || :account, 0))")

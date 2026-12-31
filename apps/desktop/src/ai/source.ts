@@ -4,16 +4,24 @@
 // VI: Quản lý mã nguồn và file của một worktree: thay đổi chia thành đã stage
 // VI: và chưa, diff của chúng, stage, huỷ thay đổi, commit, push, các commit trên nhánh, và file của
 // VI: worktree.
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
-import { git, gitDiffWithText, Problem } from './git';
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { remove } from './disk';
+import { git, gitDiffWithText, LOOKING, Problem } from './git';
 import type { Change, GitHead, SourceStatus } from './types';
+import { linuxOf } from './wsl';
 
 const MOST_FILES = 2000;
 export const MOST_BYTES = 1_000_000;
 
 // A file named by the interface must stay inside the worktree. VI: File giao diện nêu phải nằm trong worktree.
 export function inside(root: string, file: string) {
+   // Linux allows `a\b` as the name of one file, and Windows reads it as `b` in the folder `a`: another file would be read, changed or deleted.
+   // VI: Linux cho phép `a\b` là tên của một file, còn Windows đọc nó là `b` trong thư mục `a`: một file khác sẽ bị đọc, sửa hoặc xoá.
+   const distro = file.includes('\\') && linuxOf(root);
+   if (distro) {
+      throw new Problem(`Tên file ${file} có dấu \\, thứ Windows coi là dấu ngăn thư mục, nên Flowie chưa làm gì. Hãy làm việc này trong terminal ${distro}.`, `The file name ${file} has a \\, which Windows takes for a folder, so nothing was done. Do this in the ${distro} terminal.`);
+   }
    const full = resolve(root, file);
    const away = relative(root, full);
    if (!file || away.startsWith('..') || isAbsolute(away)) {
@@ -60,7 +68,7 @@ function numstat(text: string) {
 // VI: Chỉ nhánh và các con số, trong một lần chạy git, cho thứ luôn hiện trên màn hình; đọc cả trạng thái phải chạy hơn mười lần.
 export async function headOf(root: string): Promise<GitHead> {
    const head: GitHead = { branch: '', ahead: 0, behind: 0, changed: 0 };
-   const entries = (await git(root, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z')).split('\0');
+   const entries = (await git(root, ...LOOKING, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z')).split('\0');
    for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       const [, branch] = /^# branch\.head (.*)$/.exec(entry) ?? [];
@@ -82,9 +90,9 @@ export async function changesOf(root: string, counted = false): Promise<Pick<Sou
    const staged: Change[] = [];
    const unstaged: Change[] = [];
    const [porcelain, cachedStat, workStat, marks] = await Promise.all([
-      git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
+      git(root, ...LOOKING, 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
       git(root, 'diff', '--cached', '--numstat').catch(() => ''),
-      git(root, 'diff', '--numstat').catch(() => ''),
+      git(root, ...LOOKING, 'diff', '--numstat').catch(() => ''),
       stagedMarks(root),
    ]);
    const entries = porcelain.split('\0').filter(Boolean);
@@ -139,7 +147,7 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    let branchRemoved = 0;
    let commits: SourceStatus['commits'] = [];
    if (mergeBase) {
-      for (const [, [added, removed]] of numstat(await git(root, 'diff', '--numstat', mergeBase))) {
+      for (const [added, removed] of numstat(await git(root, ...LOOKING, 'diff', '--numstat', mergeBase)).values()) {
          branchAdded += added;
          branchRemoved += removed;
       }
@@ -186,13 +194,15 @@ async function readText(full: string) {
 
 export const readWorktreeFile = (root: string, file: string) => readText(inside(root, file));
 
+// With `/`, which git in Linux needs and git on Windows takes too. VI: Dùng `/`, thứ git trong Linux cần và git trên Windows cũng nhận.
 const names = (root: string, files: string[]) =>
-   files.map((file) => relative(root, inside(root, file)));
+   files.map((file) => relative(root, inside(root, file)).replaceAll(sep, '/'));
 
 // Names are taken letter by letter: `[id].tsx` is one file, not a pattern that also matches `i.tsx`.
 // VI: Tên được hiểu đúng từng chữ: `[id].tsx` là một file, không phải mẫu khớp cả `i.tsx`.
-export const stage = (root: string, files: string[]) =>
-   git(root, '--literal-pathspecs', 'add', '--', ...names(root, files));
+export async function stage(root: string, files: string[]) {
+   await git(root, '--literal-pathspecs', 'add', '--', ...names(root, files));
+}
 
 export const unstage = (root: string, files: string[]) =>
    git(root, '--literal-pathspecs', 'restore', '--staged', '--', ...names(root, files));
@@ -206,7 +216,7 @@ export async function discard(root: string, files: string[]) {
          () => false
       );
       if (tracked) await git(root, '--literal-pathspecs', 'restore', '--worktree', '--', file);
-      else await rm(join(root, file), { force: true, recursive: true });
+      else await remove(root, file);
    }
 }
 

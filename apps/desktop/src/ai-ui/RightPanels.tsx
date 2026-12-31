@@ -7,7 +7,6 @@ import {
    CircleCheck,
    Circle,
    CircleDashed,
-   LoaderCircle,
    CircleX,
    ExternalLink,
    GitPullRequest,
@@ -42,9 +41,9 @@ import { MAC } from './keys';
 import { isViewed, useReview } from './review';
 import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
-import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, useApp, useSay } from './store';
+import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, unseen, useApp, useSay } from './store';
 import { InTile, PaneBar, Where } from './Tile';
-import { Button, cn, Dialog, IconButton, Popover } from './ui';
+import { Button, cn, Dialog, IconButton, Popover, Running } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
    'M': 'text-agent-working',
@@ -72,16 +71,27 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const message = useApp((state) => state.commitDrafts[worktreeId] ?? '');
    const setMessage = (text: string) => useApp.setState(({ commitDrafts }) => ({ commitDrafts: { ...commitDrafts, [worktreeId]: text } }));
    const [busy, setBusy] = useState(false);
-   const load = () => void readGit(worktreeId).then(setStatus, showProblem);
+   // A read can outlast its worktree: it fails once the folder goes, and that must not take the place of the notice that the branch was kept.
+   // Nothing is said while a dialog that deletes is open, nor once this column is closed or shows another worktree.
+   // VI: Một lần đọc có thể còn chạy khi worktree đã mất: thư mục mất thì nó hỏng, và lỗi đó không được chiếm chỗ của thông báo nhánh được giữ
+   // VI: lại. Không báo gì khi hộp thoại xoá đang mở, và khi cột này đã đóng hay đã sang worktree khác.
+   const open = useRef(true);
+   const failed = (cause: unknown) => {
+      const { removing, cleaning } = useApp.getState();
+      if (open.current && !removing && !cleaning) showProblem(cause);
+   };
+   const load = (fresh = false) => void readGit(worktreeId, fresh).then(setStatus, failed);
    const pull = useApp((state) => state.pullRequests[worktreeId]);
    const [creating, setCreating] = useState(false);
    const [writing, setWriting] = useState(false);
    useEffect(() => {
+      open.current = true;
       load();
       void loadPullRequest(worktreeId).catch(() => {});
-      const timer = setInterval(load, 5000);
-      const slow = setInterval(() => void loadPullRequest(worktreeId).catch(() => {}), 30_000);
+      const timer = setInterval(() => unseen(worktreeId) || load(), 5000);
+      const slow = setInterval(() => unseen(worktreeId) || void loadPullRequest(worktreeId).catch(() => {}), 30_000);
       return () => {
+         open.current = false;
          clearInterval(timer);
          clearInterval(slow);
       };
@@ -102,10 +112,10 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
          showProblem(cause);
       } finally {
          setBusy(false);
-         load();
+         load(true);
       }
    };
-   if (!status) return <p className="m-0 p-3.5 text-muted-foreground">…</p>;
+   if (!status) return <p className="m-0 p-3.5 text-muted-foreground">{say({ vi: 'Đang đọc thay đổi…', en: 'Reading changes…' })}</p>;
    // Files in conflict have their own list. VI: File xung đột có danh sách riêng.
    const { merge } = status;
    const [staged, unstaged] = [status.staged, status.unstaged].map((list) => list.filter(({ path }) => !merge?.files.some((file) => file.path === path)));
@@ -136,7 +146,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                </IconButton>
                <IconButton
                   label={say({ vi: 'Tải lại', en: 'Refresh' })}
-                  onClick={load}
+                  onClick={() => load(true)}
                   className="size-6"
                >
                   <RefreshCw />
@@ -667,14 +677,14 @@ export function CheckGlyph({ state }: { state: 'success' | 'failure' | 'pending'
    if (useContext(InTile)) {
       if (state === 'success') return <Check className="size-4 shrink-0 text-added" />;
       if (state === 'failure') return <X className="size-4 shrink-0 text-removed" />;
-      if (state === 'pending') return <LoaderCircle className="size-4 shrink-0 text-agent-working motion-safe:animate-spin" />;
+      if (state === 'pending') return <Running className="size-4 text-agent-working" />;
       if (state === 'waiting') return <Circle className="size-4 shrink-0 p-px text-muted-foreground" />;
       return <CircleDashed className="size-4 shrink-0 p-px text-muted-foreground" />;
    }
    if (state === 'waiting') return <Circle className="size-[14px] shrink-0 text-muted-foreground" />;
    if (state === 'success') return <CircleCheck className="size-[14px] shrink-0 text-agent-done" />;
    if (state === 'failure') return <CircleX className="size-[14px] shrink-0 text-destructive" />;
-   if (state === 'pending') return <CircleDashed className="size-[14px] shrink-0 text-agent-working motion-safe:animate-spin" />;
+   if (state === 'pending') return <Running className="size-3.5 text-agent-working" />;
    return <CircleDashed className="size-[14px] shrink-0 text-muted-foreground" />;
 }
 
@@ -942,7 +952,7 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
    };
    useEffect(() => {
       reload();
-      const timer = setInterval(() => void loadPullRequest(worktreeId).catch(() => {}), 30_000);
+      const timer = setInterval(() => unseen(worktreeId) || void loadPullRequest(worktreeId).catch(() => {}), 30_000);
       return () => clearInterval(timer);
    }, [worktreeId]);
    const again = (
@@ -1054,7 +1064,7 @@ function ReviewNotes({ worktreeId, pr, asked }: { worktreeId: string; pr: number
             (cause) => !gone && setProblem(reasonOf(cause))
          );
       load();
-      const timer = setInterval(load, 120_000);
+      const timer = setInterval(() => unseen(worktreeId) || load(), 120_000);
       return () => {
          gone = true;
          clearInterval(timer);

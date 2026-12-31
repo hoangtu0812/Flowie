@@ -3,10 +3,10 @@
 // VI: Những gì tab file hiện và lưu (DTD-2015): chữ kèm thứ cần để ghi lại đúng như cũ (bảng mã và kiểu xuống dòng), và ảnh.
 // VI: Lưu không bao giờ đè lên file đã đổi kể từ lúc đọc, và không bao giờ ra ngoài worktree.
 import { createHash } from 'node:crypto';
-import { chmodSync } from 'node:fs';
 import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { fileInChatRoot } from './chat-file';
+import { modesOf, setMode } from './disk';
 import { Problem } from './git';
 import { inside, MOST_BYTES } from './source';
 import type { OpenedFile, SavedFile } from './types';
@@ -107,8 +107,9 @@ export async function saveFile(root: string, file: string, text: string, version
    if (!before.encoding) throw new Problem('File này không phải UTF-8 nên không sửa được ở đây.', 'This file is not UTF-8, so it cannot be edited here.');
    const next = encode(withEndings(before.text, text), before.encoding);
    if (next.length > MOST_BYTES * 2) throw new Problem('File quá lớn để lưu ở đây.', 'This file is too large to save here.');
-   const mode = bytes && (await stat(full)).mode & 0o7777;
-   writeWhole(full, next, { mode });
-   if (mode !== undefined) chmodSync(full, mode);
+   const [folder, name] = [dirname(full), basename(full)];
+   const mode = (await modesOf(folder, [name])).get(name);
+   writeWhole(full, next, mode === undefined ? {} : { mode: mode & 0o7777 });
+   if (mode !== undefined) await setMode(folder, name, mode & 0o7777);
    return { version: hashOf(next) };
 }

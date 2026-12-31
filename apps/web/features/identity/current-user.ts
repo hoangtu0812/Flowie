@@ -1,6 +1,12 @@
 import { authenticatedFetch } from '@/lib/workspaces';
 import { responseData } from '@/lib/http';
-type CurrentUser = { id: string; name?: string; email?: string; isPlatformAdmin?: boolean };
+type CurrentUser = {
+   id: string;
+   name?: string;
+   email?: string;
+   avatarUrl?: string | null;
+   isPlatformAdmin?: boolean;
+};
 let pending: Promise<CurrentUser> | undefined;
 /** Coalesce simultaneous identity reads without caching an account across sessions. */
 export function loadCurrentUser(): Promise<CurrentUser> {

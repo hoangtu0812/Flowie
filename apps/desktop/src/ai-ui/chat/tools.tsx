@@ -21,19 +21,21 @@ import {
    Search,
    SquareTerminal,
    X,
+   Workflow,
    Wrench,
    type LucideIcon,
 } from 'lucide-react';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { ChatRecord } from '../../ai/types';
 import { diffCounts } from '../../ai/diff';
+import { FLOW_TOOL } from '../../ai/flow';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import { diffLines, type CodeLine } from '../../ai/quote';
 import { changedWords } from '../../ai/words';
 import { useColours } from '../colours';
 import { CodeText } from '../highlight';
 import { say, useApp, useSay } from '../store';
-import { cn } from '../ui';
+import { cn, Running } from '../ui';
 import { isCommand, pageStep, took } from './activity';
 import { AttachmentChip } from './Attachment';
 
@@ -152,6 +154,8 @@ function describe(name: string, input: Input, root?: string): ToolSummary {
          return { icon: ListChecks, verb: 'Updated the to-do list', target: '' };
       case BROWSER_TOOL:
          return { icon: Globe, verb: say({ vi: 'dùng trang', en: 'the page' }), target: hostOf(str(input.origin)) };
+      case FLOW_TOOL:
+         return { icon: Workflow, verb: say({ vi: 'chạy quy trình cho', en: 'the flow for' }), target: str(input.task) };
       case 'ExitPlanMode':
          return { icon: ListChecks, verb: 'Proposed a plan', target: '' };
       default:
@@ -374,23 +378,17 @@ const Tag = ({ look, icon: Icon, children }: { look?: string; icon?: LucideIcon;
 );
 
 const EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'Patch']);
-// An edit longer than this waits for a press: drawing thousands of lines unasked holds the window.
-// VI: Lần sửa dài hơn mức này chờ được bấm: tự vẽ hàng nghìn dòng sẽ làm đứng cửa sổ.
-const MOST_LINES = 400;
-
-// `live`: in the turn that runs now, where edits and commands show what they did without a press. `fresh`: it has just come, and
-// slides in. `denied`: the person said no to it.
-// VI: `live`: nằm trong lượt đang chạy, ở đó thẻ sửa và chạy lệnh hiện luôn kết quả không cần bấm. `fresh`: vừa mới có, và trượt vào.
-// VI: `denied`: người dùng đã từ chối nó.
-export const ToolCard = memo(function ToolCard({ tool, root, live, fresh, denied }: { tool: Tool; root?: string; live?: boolean; fresh?: boolean; denied?: boolean }) {
+// One line until the person opens it, also while the turn runs: a long result would push what the agent says out of sight.
+// `fresh`: it has just come, and slides in. `denied`: the person said no to it.
+// VI: Chỉ một dòng cho tới khi người dùng mở, kể cả khi lượt đang chạy: kết quả dài sẽ đẩy lời agent ra khỏi khung nhìn.
+// VI: `fresh`: vừa mới có, và trượt vào. `denied`: người dùng đã từ chối nó.
+export const ToolCard = memo(function ToolCard({ tool, root, fresh, denied }: { tool: Tool; root?: string; fresh?: boolean; denied?: boolean }) {
    const say = useSay();
    const lang = useApp((state) => state.lang);
-   const [chosen, setOpen] = useState<boolean>();
+   const [open, setOpen] = useState(false);
    const [entered] = useState(fresh);
    const { name, input, result, patch, done, isError } = tool;
    const { icon: Icon, verb, target, added, removed } = describeTool(name, input, root, result, patch);
-   const shows = !!done && !isError && (EDITS.has(name) || (isCommand(name) && !!result?.trim() && !pageStep(tool)));
-   const open = chosen ?? (!!live && shows && (added ?? 0) + (removed ?? 0) <= MOST_LINES);
    const shot = done && !isError && pageStep(tool) === 'shot' ? result?.trim().split('\n').at(-1) : undefined;
    // An edit that went well says so with its lines; the agent's own confirmation adds nothing.
    // VI: Lần sửa thành công đã nói bằng các dòng của nó; lời xác nhận của agent không thêm gì.
@@ -411,7 +409,7 @@ export const ToolCard = memo(function ToolCard({ tool, root, live, fresh, denied
                <span className="shrink-0 font-mono text-[12px]" data-took>{shortly(tool.endedAt - tool.startedAt, lang)}</span>
             )}
             {!done ? (
-               <span role="img" aria-label={say({ vi: 'Đang chạy', en: 'Running' })} className="mx-1 size-3 shrink-0 animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+               <Running label={say({ vi: 'Đang chạy', en: 'Running' })} className="mx-[3px] size-3.5 text-agent-working" />
             ) : denied ? (
                <Tag>{say({ vi: 'Đã từ chối', en: 'Denied' })}</Tag>
             ) : isError ? (
@@ -426,7 +424,7 @@ export const ToolCard = memo(function ToolCard({ tool, root, live, fresh, denied
             </span>
          )}
          {open && (
-            <div className={cn(chosen && 'chat-card-open')}>
+            <div className="chat-card-open">
                <ToolDetail name={name} input={input} root={root} patch={patch} bare />
                {answer && <Output text={answer} bad={isError && !denied} />}
             </div>

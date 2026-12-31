@@ -21,14 +21,34 @@ def readable_records_select_notifications_sql(notification_scope) -> TextClause:
     )
 
 
-def list_notifications_select_notifications_sql(notification_scope) -> TextClause:
+def _inbox_scope(notification_scope) -> str:
+    return f'''workspace_id = :workspace_id AND user_id = :user_id
+               AND {notification_scope(actor=':user_id')}
+               AND (:include_snoozed OR snoozed_until IS NULL OR snoozed_until<=:now)'''
+
+
+def list_notifications_select_notifications_sql(
+    notification_scope, *, oldest: bool = False, unread_first: bool = False
+) -> TextClause:
+    order = ('(read_at IS NOT NULL),' if unread_first else '') + (
+        'created_at ASC,id ASC' if oldest else 'created_at DESC,id DESC'
+    )
+    # LIMIT NULL returns every row, for callers that send no limit.
+    # VI: LIMIT NULL trả mọi dòng, cho nơi gọi không gửi limit.
     return text(
         f'''SELECT id, workspace_id, user_id, type, entity_type, entity_id, data, read_at, created_at, snoozed_until
                FROM notifications n
-               WHERE workspace_id = :workspace_id AND user_id = :user_id
-               AND {notification_scope(actor=':user_id')}
-               AND (:include_snoozed OR snoozed_until IS NULL OR snoozed_until<=:now)
-               ORDER BY created_at DESC'''
+               WHERE {_inbox_scope(notification_scope)}
+               AND (NOT :unread_only OR read_at IS NULL)
+               AND (CAST(:entity_type AS text) IS NULL OR entity_type = CAST(:entity_type AS text))
+               ORDER BY {order}
+               LIMIT CAST(:limit AS bigint)'''
+    )
+
+
+def unread_count_select_notifications_sql(notification_scope) -> TextClause:
+    return text(
+        f'SELECT count(*) FROM notifications n WHERE read_at IS NULL AND {_inbox_scope(notification_scope)}'
     )
 
 

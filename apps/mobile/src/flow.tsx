@@ -10,7 +10,7 @@ import { Problem, useWords, Words } from './crew';
 import type { Flow } from './flow.generated';
 import { FlowChart, StepChip, StepGlyph, useStepInk } from './flow-chart';
 import { FlowSetup } from './flow-setup';
-import { asksAgain, busyOf, doing, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
+import { asksAgain, barred, busyOf, doing, isBroken, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
 import { buzz } from './haptics';
 import { LostAnswer } from './link';
 import { Markdown } from './markdown';
@@ -66,7 +66,7 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
    const pills = run && now && (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 10 }}>
          <Pill here icon={<Icon name="Workflow" size={16} color={colors.text} />} label={t('Flow')} />
-         <Pill icon={leader ? <AgentIcon agent={leader} size={16} /> : <Icon name="MessageSquare" size={16} color={colors.muted} />} label={t('Lead')} press={() => openChat(hostId, run.worktreeId, run.lead)} />
+         {!run.waiting && <Pill icon={leader ? <AgentIcon agent={leader} size={16} /> : <Icon name="MessageSquare" size={16} color={colors.muted} />} label={t('Lead')} press={() => openChat(hostId, run.worktreeId, run.lead)} />}
          {now.kind !== 'in' && <Pill icon={now.agent ? <AgentIcon agent={now.agent} size={16} /> : <StepChip step={now} size={16} />} label={say(now.name)} press={() => (setSetsUp(false), setPicked(now.id))} />}
       </ScrollView>
    );
@@ -103,7 +103,7 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
                   <>
                      {/* It keeps its own margins. VI: Nó tự chừa lề của mình. */}
                      <View style={{ marginHorizontal: -12 }}><FlowChart key={run.id} run={drawn!} press={({ id }) => setPicked(id)} /></View>
-                     {!!run.endedAt && <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', fontSize: 14, lineHeight: 20, color: run.state === 'done' ? colors.added : colors.muted }}>{nowOf(run)}</Text>}
+                     {(!!run.endedAt || run.waiting) && <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', fontSize: 14, lineHeight: 20, color: run.state === 'done' ? colors.added : colors.muted }}>{nowOf(run)}</Text>}
                   </>
                ) : !view ? (
                   <Skeleton rows={4} />
@@ -142,7 +142,7 @@ function RunRow({ run, here, press }: { run: PhoneFlowRun; here: boolean; press:
    return (
       <ListRow
          here={here}
-         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
+         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.waiting ? 'idle' : isBroken(run) ? 'fail' : run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
          title={taskName(run)}
          about={nowOf(run)}
          attention={!!run.asks.length}
@@ -158,6 +158,7 @@ function RunRow({ run, here, press }: { run: PhoneFlowRun; here: boolean; press:
 function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; run: PhoneFlowRun; ask: PhoneFlowAsk; problem: string; setProblem: (problem: string) => void }) {
    const { colors } = useColors();
    const online = useStore((state) => state.status[hostId] === 'online');
+   const deploy = useStore((state) => state.homes[hostId]?.flows?.deploy);
    const calm = useCalm(ask.id);
    const bottom = useBottom();
    const { height } = useWindowDimensions();
@@ -197,6 +198,7 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
    // A little lighter than the question's own ground. VI: Sáng hơn nền của câu hỏi một chút.
    const plain = { flexGrow: 1, flexBasis: side ? '45%' : 'auto' } as const;
    const quiet = mix(colors.text, mix(colors.attention, colors.card, 0.11), 0.08);
+   const notHere = barred(ask, 'yes', deploy) && <Text prose accessibilityLiveRegion="polite" style={{ width: '100%', fontSize: 13, lineHeight: 18, color: colors.text }}>{t('Approve this deploy on the computer. It does not let phones approve one.')}</Text>;
    const tell = !!problem && <Text accessibilityLiveRegion="polite" style={{ fontSize: 13, lineHeight: 18, color: colors.error }}>{problem}</Text>;
    return (
       // At the lower edge over its whole width, and never taller than leaves some of the chart in view: its words scroll, its answers stay. On a
@@ -208,6 +210,8 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
             <View accessible accessibilityLiveRegion="polite">
                <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{say(ask.title)}</Text>
             </View>
+            {/* With the words and not with the answers, which must all stay in view with very large letters too. VI: Nằm cùng phần chữ chứ không cùng các câu trả lời, vì các câu trả lời phải luôn thấy đủ, kể cả với chữ rất to. */}
+            {notHere}
             {/* What was not good enough comes before the words, so it is seen without a scroll. VI: Điều chưa đạt đứng trước lời dẫn, để thấy được mà không phải cuộn. */}
             {warnings.map(({ words }) => <Fact key={words.en} ok={false} text={say(words)} />)}
             <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>{say(ask.text)}</Text>
@@ -219,7 +223,7 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ flexDirection: side ? 'row' : 'column', flexWrap: side ? 'wrap' : 'nowrap', gap: 8 }}>
             {!reading && tell}
             {ask.options.map(({ id, label, main }) => (
-               <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off} busy={busy === id && !reading} onPress={() => press(id)} />
+               <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off || barred(ask, id, deploy)} busy={busy === id && !reading} onPress={() => press(id)} />
             ))}
          </ScrollView>
          <Sheet
@@ -230,7 +234,8 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
                sure && (
                   <View style={{ gap: 8, padding: 16, paddingBottom: 4 }}>
                      {tell}
-                     <Button wide variant="primary" icon="Rocket" label={say(ask.options.find(({ id }) => id === sure)!.label)} disabled={off} busy={!!busy} onPress={() => void answer(sure)} />
+                     {barred(ask, sure, deploy) && notHere}
+                     <Button wide variant="primary" icon="Rocket" label={say(ask.options.find(({ id }) => id === sure)!.label)} disabled={off || barred(ask, sure, deploy)} busy={!!busy} onPress={() => void answer(sure)} />
                      <Text prose style={{ textAlign: 'center', fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('This approval is written down: who, when, from which device and for which commit.')}</Text>
                   </View>
                )
@@ -379,10 +384,11 @@ function GiveSheet({ hostId, worktreeId, open, close, given }: { hostId: string;
       setBusy(true);
       setProblem('');
       try {
-         const run = await callOnce<{ runId: string }>(hostId, (once.current ||= newOnce()), 'mobile.startFlow', place, { flow: at, rev: saved!.rev, task, fresh, lang: language() });
+         const run = await callOnce<{ runId: string; waiting?: true }>(hostId, (once.current ||= newOnce()), 'mobile.startFlow', place, { flow: at, rev: saved!.rev, task, fresh, lang: language() });
          once.current = '';
          setText('');
          given(run.runId);
+         if (run.waiting) toast(t('It waits in the queue of this desk.'));
          refresh(hostId, 0);
          close();
       } catch (cause) {
