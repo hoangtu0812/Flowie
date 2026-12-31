@@ -535,6 +535,9 @@ export type ConflictView = {
 };
 export type ConflictSide = 'ours' | 'theirs' | 'both' | 'done';
 
+// Kept per chat: on disk, in the daemon and in the window. VI: Số bản ghi giữ cho mỗi chat: trên đĩa, trong daemon và trong cửa sổ.
+export const MOST_RECORDS = 3000;
+
 // A native chat with a coding agent: what the person and the
 // agent said, the tools it ran with their results, the permissions it asked for, and each finished turn.
 // VI: Chat native với coding agent: người dùng và agent nói gì,

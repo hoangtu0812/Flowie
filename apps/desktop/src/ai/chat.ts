@@ -45,10 +45,8 @@ import type { SessionRoot } from './processes';
 import { currentPlace, currentRecord, folderOfOld } from './old-bots';
 import { CUT } from './turn';
 import { tasksIn } from './chat-tasks';
-import { tokensOf, type ChatTask } from './types';
+import { MOST_RECORDS, tokensOf, type ChatTask } from './types';
 
-// Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
-const MOST_RECORDS = 3000;
 const NOTHING: Spent = { turns: 0, tokens: 0, priced: 0, costUsd: 0 };
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

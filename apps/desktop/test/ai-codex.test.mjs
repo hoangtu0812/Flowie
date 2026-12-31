@@ -408,10 +408,10 @@ test('a Claude chat moves to Codex with the conversation so far', async () => {
    await pane.getByRole('button', { name: 'GPT Fake', exact: true }).click();
    await pane.getByText('Switches to Codex for your next message').waitFor();
    await send('what did I say');
+   await chat().getByText('Switched from Claude Code to Codex').waitFor();
    // The chat of another branch stands beside it and is not the one asked. VI: Chat của nhánh khác đứng cạnh nó và không phải chat được hỏi.
    assert.ok((await pane.locator('[data-chat]:visible').count()) > 1);
    assert.equal(await pane.locator('[data-chat]:visible', { hasText: 'what did I say' }).count(), 1);
-   await chat().getByText('Switched from Claude Code to Codex').waitFor();
    await chat()
       .getByText(/Echo: what did I say \| model gpt-fake .* new .* \| carried \| knew claude/)
       .waitFor();
