@@ -360,6 +360,10 @@ export class ClaudeEngine implements Engine {
          }
          case 'assistant':
             if (!parent) this.cached(message.message.usage?.cache_creation);
+            if (!parent && message.message.usage) {
+               const { input_tokens: fresh, cache_read_input_tokens: read, cache_creation_input_tokens: made } = message.message.usage;
+               room.state.context = (fresh ?? 0) + (read ?? 0) + (made ?? 0) || room.state.context;
+            }
             for (const block of message.message.content) {
                if (block.type === 'text' || block.type === 'thinking') {
                   const text = block.type === 'text' ? block.text : block.thinking;

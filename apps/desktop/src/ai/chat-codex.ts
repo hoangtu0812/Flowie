@@ -456,6 +456,7 @@ export class CodexEngine implements Engine {
             if (this.turnId && str(params.turnId) === this.turnId) this.before ??= less(count, codexUse(last));
             else this.before = count;
             this.counted = count;
+            room.state.context = tokensOf(codexUse(last));
             return;
          }
          case 'turn/started':

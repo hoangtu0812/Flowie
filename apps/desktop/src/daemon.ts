@@ -32,7 +32,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { app, nativeImage, Notification, powerMonitor, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
-import { Attachments } from './ai/attachments';
+import { Attachments, imageTypeOf } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
 import { Chats, type ChatChange, type ChatRules } from './ai/chat';
 import { ChatMoves } from './ai/chat-move';
@@ -46,8 +46,9 @@ import { FlowAsk, speaksOfFlow } from './ai/flow-ask';
 import { FLOW_HINT } from './ai/orchestration-guide';
 import { BUILDERS, propose, readGuides } from './ai/flow-propose';
 import { FlowLogs } from './ai/flow-log';
+import { FlowPm } from './ai/flow-pm';
 import { jobNamed, jobsOf, teamOf } from './ai/flow-jobs';
-import type { Agreed, JobSide, PmSide } from './ai/flow-plan';
+import type { Agreed, JobSide, RoomLine } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
@@ -118,6 +119,8 @@ const SLOW_ASK_MS = 10 * 60_000;
 // VI: App nhận sự kiện và trả lời câu hỏi của daemon; CLI `flowie` chỉ được chạy lệnh.
 // `behind`: events were left out because it reads too slowly. VI: `behind`: đã bỏ bớt sự kiện vì nó đọc quá chậm.
 type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli'; behind?: boolean };
+// What an agent calls the tools that write files. VI: Tên các công cụ ghi file của agent.
+const WRITERS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'];
 
 const ORCHESTRATION: Settings['orchestration'] = {
    enabled: true,
@@ -376,7 +379,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // Where chats that are not open here work, for `tabsOf`. A chat moves only while it is open here, so its journal is read once and again only after it was. VI: Nơi làm việc của các chat chưa mở
    // VI: ở đây, cho `tabsOf`. Chat chỉ chuyển chỗ khi đang mở ở đây, nên journal của nó được đọc một lần, và chỉ đọc lại sau khi chat đã được mở.
    const resting: Record<string, string> = {};
-   const chats = new Chats(
+   const chats: Chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
          // Only orchestration's stall clock needs to hear an agent is alive; the screens do not.
@@ -385,6 +388,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (channel === 'ai:chat:closed') {
             browser.closed(String(values[0]));
             flowAsk.closed(String(values[0]));
+            pm.closed(String(values[0]));
             return callers.revoke(`chat:${values[0]}`);
          }
          event(channel, ...values);
@@ -401,7 +405,9 @@ function serve(home: string, appKey: string, pipe: string) {
          else if (record?.kind === 'turn') flowAsk.ended(String(values[0]));
          if (record?.kind === 'user') flows.heard(String(values[0]), 'say', record.text);
          else if (record?.kind === 'turn' && !record.isError) flows.heard(String(values[0]), 'said', turnOf(String(values[0])).last);
+         if (record?.kind === 'turn') pm.ended(String(values[0]), { reply: turnOf(String(values[0])).reply, failed: record.isError, stopped: !!record.stopped, error: record.error, context: chats.stateOf(String(values[0]))?.context });
          if (channel === 'ai:chat:state') {
+            if ((values[1] as ChatState).status === 'failed') pm.ended(String(values[0]), { reply: '', failed: true, stopped: false, error: turnOf(String(values[0])).error });
             delete resting[String(values[0])];
             changed();
             automations.chatChanged(String(values[0]));
@@ -419,8 +425,15 @@ function serve(home: string, appKey: string, pipe: string) {
          return folder;
       },
       ({ chatId, worktreeId }) =>
-         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`) }),
+         // The PM starts no worker, so it is not told how. VI: PM không mở worker, nên không được chỉ cách.
+         flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`), ...(pm.deskOf(chatId) && { FLOWIE_ORCHESTRATION: '' }) }),
       (state): ChatRules => {
+         // The PM of a room reads only, and runs only its own commands without a question (flow-pm.ts). VI: PM của phòng chỉ đọc, và chỉ các lệnh của chính nó là chạy mà không phải hỏi (flow-pm.ts).
+         // Another `flowie` command is refused at once: `orch.run` would refuse it whatever the person answers. VI: Lệnh `flowie` khác bị từ chối ngay: dù người dùng trả lời thế nào thì `orch.run` cũng từ chối.
+         if (pm.deskOf(state.chatId)) {
+            const allow = (toolName: string, input: Record<string, unknown>) => (WRITERS.includes(toolName) && 'never') || runsFlow(toolName, input, 'pm') || readsGuide(toolName, input) || (/\bflowie\b/.test(unwrapped(String(input.command ?? '').trim()).split(/\s/)[0]!) && 'never');
+            return { allow, noMcp: true, readOnly: true };
+         }
          const worker = orchestration.workers().find(({ chatId }) => chatId === state.chatId);
          // Its steps in the browser tab, and the screenshots they made. VI: Các bước của nó trong tab trình duyệt, và ảnh chụp từ các bước đó.
          // The lead of a flow and its steps' workers go on without a question for each `flowie` command; a step that may only read is
@@ -429,7 +442,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const role = flows.leadBy(state.chatId) ? 'lead' : worker && flows.has(worker.id) ? 'worker' : undefined;
          const readOnly = !!worker && flows.readsOnly(worker.id);
          const allow = (toolName: string, input: Record<string, unknown>) =>
-            (readOnly && ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'].includes(toolName) && 'never') ||
+            (readOnly && WRITERS.includes(toolName) && 'never') ||
             ((!!role || !worker) && runsFlow(toolName, input, role ?? 'chat')) ||
             readsGuide(toolName, input) ||
             !!browserStep(toolName, unwrapped(String(input.command ?? '').trim())) ||
@@ -442,7 +455,9 @@ function serve(home: string, appKey: string, pipe: string) {
       // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat ở Bàn chung không có (DTD-1823).
       // A task given to the chat (`task`) is the one, and is read on the shared desk too, which has no files to name.
       // VI: Task được giao cho chat (`task`) thì lấy đúng nó, và ở Bàn chung cũng đọc, chỉ là ở đó không có file nào để nêu.
-      async ({ worktreeId }, text, task) => {
+      async ({ chatId, worktreeId }, text, task) => {
+         // The PM gets the tasks with the state of the room. VI: PM nhận các task cùng với tình trạng phòng.
+         if (pm.deskOf(chatId)) return undefined;
          const cwd = folders.get(worktreeId);
          if (!cwd || (!task && !inWorktree(worktreeId))) return undefined;
          const id = task ?? taskIdIn(text) ?? taskIdOfBranch((await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => '')).trim());
@@ -655,13 +670,15 @@ function serve(home: string, appKey: string, pipe: string) {
          undefined,
    });
 
+   // When the agent's usage starts afresh, if it is used up. VI: Khi nào hạn mức của agent làm mới, nếu đã hết.
+   const resetsOf = async (agent: AgentId) => {
+      const { windows = [] } = (await phoneUsage(true).catch(() => [])).find((one) => one.agent === agent) ?? {};
+      return Math.max(0, ...windows.flatMap(({ usedPercent, resetsAt }) => (usedPercent >= 99 && resetsAt ? [resetsAt] : []))) || undefined;
+   };
    // The runs of flows (DTD-2281). VI: Các lần chạy quy trình (DTD-2281).
    const sealKey = flowKey(join(home, 'flow-key'));
    const shelf = new FlowShelf(join(home, 'flows.json'), sealKey);
    const logs = new FlowLogs(join(home, 'flow-logs'), sealKey);
-   // The PMs of the rooms, whose own half comes with DTD-2428. Until then no room has one, so no job is led by Flowie.
-   // VI: Các PM của phòng, nửa còn lại nằm ở DTD-2428. Trước đó chưa phòng nào có PM, nên chưa việc nào do Flowie dẫn.
-   const pms: PmSide = { part: () => ({ pm: { agent: 'claude', state: 'new' }, plans: [] }), deskOf: () => undefined, note: () => {}, refit: () => {}, wake: () => {} };
    const flows: FlowRuns = new FlowRuns(join(home, 'flow-runs.json'), sealKey, {
       git: (folder, ...args) => git(folder, ...args),
       work: (folder, ...args) => gitWork(folder, args),
@@ -678,10 +695,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
          if (chatId) void orchestration.tell(chatId, text);
       },
-      resets: async (agent) => {
-         const { windows = [] } = (await phoneUsage(true).catch(() => [])).find((one) => one.agent === agent) ?? {};
-         return Math.max(0, ...windows.flatMap(({ usedPercent, resetsAt }) => (usedPercent >= 99 && resetsAt ? [resetsAt] : []))) || undefined;
-      },
+      resets: (agent) => resetsOf(agent),
       changed: () => {
          event('flow:changed');
          notices.flows(flows.views());
@@ -700,8 +714,8 @@ function serve(home: string, appKey: string, pipe: string) {
          if (chatId) void chats.lower(chatId, mode).catch((cause: unknown) => console.error('[daemon] lowering a bot:', cause));
       },
       team: (desk) => rooms.teamOf(deskAt(desk)),
-      note: (desk, line) => pms.note(deskAt(desk), line),
-      wake: (desk, why, text, job) => pms.wake(deskAt(desk), why, text, job),
+      note: (desk, line) => pm.note(deskAt(desk), line),
+      wake: (desk, why, text, job) => pm.wake(deskAt(desk), why, text, job),
    });
    orchestration.flows = flows;
    // The desk of each repository, as last read from the app's file (savedWorkspace), so that a file that cannot be read for a moment takes no
@@ -729,7 +743,7 @@ function serve(home: string, appKey: string, pipe: string) {
    setInterval(() => {
       if (ticking) return;
       ticking = true;
-      void flows.tick().finally(() => (savedWorkspace(), rooms.look(), (ticking = false)));
+      void flows.tick().finally(() => (savedWorkspace(), rooms.look(), pm.tick(), (ticking = false)));
    }, Number(process.env.FLOWIE_FLOW_TICK_MS) || 20_000).unref();
    const flowAgents = async () => (await phoneAgents()).map(({ id }) => id).filter((id) => !isCustom(id));
    // The project a worktree belongs to, whose flows it uses. VI: Dự án của một worktree, nơi có các quy trình nó dùng.
@@ -792,7 +806,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Một việc do Flowie dẫn: trong worktree riêng, và chat mà các bot hỏi là PM của phòng. Không mở chat nào cho nó.
    const startJob = async ({ agreed, flow, desk, queued }: { agreed: Pick<Agreed, 'plan' | 'consent'>; flow: Agreed['flow']; desk: string; queued: string }) => {
       await flows.ready;
-      const lead = pms.part(desk).pm.chatId;
+      const lead = pm.part(desk).pm.chatId;
       if (!lead) throw new Problem('Phòng này chưa có PM.', 'This room has no PM yet.');
       const { task } = agreed.plan;
       flows.mayLead({ ...agreed, flow }, desk);
@@ -822,6 +836,24 @@ function serve(home: string, appKey: string, pipe: string) {
          await rooms.give(desk, { task: plan.task, flow, desk, worktreeId: desk, agreed: { plan, consent } });
       },
    };
+   // The standing PM of each project (DTD-2428). VI: PM cố định của mỗi dự án (DTD-2428).
+   const pm: FlowPm = new FlowPm(join(home, 'flow-pm.json'), sealKey, new FlowLogs<RoomLine>(join(home, 'flow-pm-logs'), sealKey), {
+      ...jobSide,
+      team: async (desk) => (await rooms.ready, rooms.teamOf(desk)),
+      // shortcut: Flowie's own flows are named in Vietnamese, as the daemon does not know the window's language; take it from `pm.open` when that is asked for.
+      // VI: shortcut: quy trình có sẵn của Flowie mang tên tiếng Việt, vì daemon không biết ngôn ngữ của cửa sổ; khi cần thì lấy nó từ `pm.open`.
+      flows: async (desk) => shelf.of(projectOf(desk), 'vi', await flowAgents()),
+      task: async (desk, identifier) => (await ask('task.read', [identifier, desk, true])) as TaskFacts | undefined,
+      agents: () => flowAgents(),
+      resets: (agent) => resetsOf(agent),
+      deskOf: (place) => deskAt(place),
+      // Asks first whatever the person's own default for new chats is. VI: Luôn hỏi trước, dù mặc định của người dùng cho chat mới là gì.
+      open: (chatId, desk, agent, model) => openChat(chatId, desk, agent, worktreePath(desk), { permissionMode: 'default', ...(model && { model }) }),
+      isOpen: (chatId) => !!chats.stateOf(chatId),
+      send: (chatId, card, text, files) => chats.notify(chatId, card, text, undefined, [], files),
+      close: (chatId) => chats.close(chatId),
+      changed: () => event('flow:changed'),
+   });
    // `desk` is a place as the window knows it. A job with a chat of its own takes none of these. VI: `desk` là một nơi theo cách cửa sổ gọi. Việc có chat riêng dẫn thì không nhận lệnh nào trong số này.
    const onJob = async (desk: string, id: string, what: 'pause' | 'resume' | 'first') => {
       await Promise.all([flows.ready, rooms.ready]);
@@ -834,7 +866,7 @@ function serve(home: string, appKey: string, pipe: string) {
       rooms.look();
    };
    orchestration.jobs = async (command, options, chatId) => {
-      const desk = chatId && pms.deskOf(chatId);
+      const desk = chatId && pm.deskOf(chatId);
       if (!desk) throw new Problem('Chỉ PM của một phòng dùng được lệnh này.', 'Only the PM of a room can use this command.');
       await Promise.all([flows.ready, rooms.ready]);
       const job = jobNamed(jobsAt(desk), options.id);
@@ -858,7 +890,12 @@ function serve(home: string, appKey: string, pipe: string) {
       const chat = typeof wanted.chatId === 'string' ? chats.stateOf(wanted.chatId) : undefined;
       return rooms.give(desk, { worktreeId: place, ...(chat && { agent: chat.agent, permissionMode: chat.permissionMode, model: chat.model, effort: chat.effort }), ...wanted, desk });
    };
-   const roomAt = (desk: unknown) => (worktreePath(String(desk)), deskAt(String(desk)));
+   // Only a Git project has a room. VI: Chỉ dự án Git mới có phòng.
+   const roomAt = (desk: unknown) => {
+      const id = projectOf(desk);
+      if (!gitRepos().some((one) => one.id === id)) throw new Problem('Chỉ dự án Git mới có phòng PM.', 'Only a Git project has a room with a PM.');
+      return deskAt(String(desk));
+   };
    const gitRepos = () => (savedWorkspace().repos ?? []).filter(({ kind }) => kind !== 'folder');
    const flowAsk = new FlowAsk({
       chat: (chatId) => {
@@ -1065,6 +1102,9 @@ function serve(home: string, appKey: string, pipe: string) {
       // The fourth value is always empty: a daemon of 0.41.0 reads a list there. VI: Giá trị thứ tư luôn rỗng: daemon của 0.41.0 đọc một danh sách ở đó.
       'chat.message': (chatId, text, attachments, _mentions, now, task) => {
          browser.messaged(String(chatId));
+         // Written in the PM's own chat, with no card on the screen: it goes to the PM and is never a yes. VI: Viết thẳng trong chat của PM, không kèm thẻ đang hiện: tin tới PM và không bao giờ là lời đồng ý.
+         const room = pm.deskOf(String(chatId));
+         if (room) return pm.send(room, String(text ?? ''), Array.isArray(attachments) ? attachments : []);
          notRemoving(chats.stateOf(String(chatId))?.worktreeId);
          flowAsk.sent(String(chatId), String(text ?? ''), Array.isArray(attachments) && attachments.length > 0, task ? String(task) : undefined);
          return chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], now === true, task ? String(task) : undefined);
@@ -1072,6 +1112,7 @@ function serve(home: string, appKey: string, pipe: string) {
       // A chat goes on in another worktree (chat-move.ts). VI: Chat làm tiếp ở worktree khác (chat-move.ts).
       'chat.moveLook': (chatId) => moves.look(String(chatId)),
       'chat.move': (chatId, given, now) => {
+         if (pm.deskOf(String(chatId))) throw new Problem('Chat của PM ở lại với dự án của nó.', 'The chat of the PM stays with its project.');
          const { to, keep, files, seen, message, made } = (given ?? {}) as Record<string, unknown>;
          const { branch, at, from } = (made ?? {}) as Record<string, unknown>;
          if (typeof to !== 'string' || (keep !== 'take' && keep !== 'commit' && keep !== 'leave')) throw new Problem('Yêu cầu chuyển chat không hợp lệ.', 'This request to move the chat is not valid.');
@@ -1091,6 +1132,12 @@ function serve(home: string, appKey: string, pipe: string) {
       'browser.access': () => browser.list(),
       'browser.stop': (chatId) => browser.stop(String(chatId)),
       'chat.configure': (chatId, change) => {
+         // The PM may only read, whoever asks for more. VI: PM chỉ được đọc, dù ai xin thêm quyền.
+         const room = pm.deskOf(String(chatId));
+         if (room) {
+            if (!change?.agent && !change?.model) throw new Problem('PM chỉ được đọc; ở đây chỉ đổi được agent và model của nó.', 'The PM may only read; only its agent and model can be changed here.');
+            return pm.choose(room, change.agent ?? pm.part(room).pm.agent, change.model);
+         }
          const before = chats.stateOf(chatId)?.permissionMode;
          const done = chats.configure(chatId, change);
          orchestration.modeChanged(chatId, before);
@@ -1112,8 +1159,11 @@ function serve(home: string, appKey: string, pipe: string) {
             if (caller.ptyId) orchestration.tellTerminal(caller.ptyId);
             return heard;
          }
+         // The PM plans and tells; whatever starts, sends or allows something is not its to run. VI: PM lập kế hoạch và báo lại; lệnh nào bắt đầu, gửi đi hay cho phép điều gì thì không phải của nó.
+         if (pm.deskOf(caller.chatId) && !/^(room|plan|job|skills)\./.test(String(command))) throw new Problem('PM không dùng được lệnh này.', 'The PM of a room cannot run this command. Propose a plan instead: flowie plan propose.');
          if (/^automations\./.test(String(command))) return automations.command(String(command), options ?? {}, startOfCaller(caller));
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
+         if (/^(room|plan)\./.test(String(command))) return pm.command(String(command), options ?? {}, caller.chatId);
          if (command === 'run.start') return flowAsk.start(options ?? {}, caller.chatId);
          if (/^browser\./.test(String(command))) return browser.run(String(command), options ?? {}, caller.chatId);
          // Reads this computer only, so any caller may ask. VI: Chỉ đọc máy này, nên ai gọi cũng được.
@@ -1196,19 +1246,32 @@ function serve(home: string, appKey: string, pipe: string) {
       'flow.next': (desk) => rooms.next(deskAt(String(desk))),
       'flow.unqueue': (desk, id) => rooms.remove(deskAt(String(desk)), String(id)),
       'flow.most': (desk, most) => (desk === DESK || worktreePath(String(desk)), rooms.setMost(deskAt(String(desk)), Number(most))),
+      // The PM's part of the room (ai/flow-plan.ts, PM_CALLS). Only the window reaches these, never `flowie`: a yes here is the person's.
+      // VI: Phần của PM trong phòng (ai/flow-plan.ts, PM_CALLS). Chỉ cửa sổ gọi được, không bao giờ là `flowie`: lời đồng ý ở đây là của người dùng.
+      'pm.open': (desk) => pm.open(roomAt(desk)),
+      'pm.send': (desk, text, files, shown) => {
+         const room = roomAt(desk);
+         const given = (Array.isArray(files) ? files : []).map((path) => ({ path, name: basename(String(path)).replace(/^[\da-f]{8}-/, '') }));
+         const kept = attached.check(given, 'pm').map((one) => ({ ...one, mime: imageTypeOf(readFileSync(one.path)) ?? 'application/octet-stream' }));
+         return pm.send(room, String(text ?? '').slice(0, 100_000), kept, shown);
+      },
+      'pm.choose': (desk, agent, model) => pm.choose(roomAt(desk), agent, model),
+      'pm.agree': (desk, shown, commands) => pm.agree(roomAt(desk), shown, commands ?? undefined),
+      'pm.drop': (desk, plan) => pm.drop(roomAt(desk), String(plan)),
+      'pm.log': (desk, after) => pm.log(roomAt(desk), Number(after) || 0),
       // The room of a project's PM: only the window calls these (PM_CALLS in ai/flow-plan.ts). VI: Phòng PM của một dự án: chỉ cửa sổ gọi được (PM_CALLS trong ai/flow-plan.ts).
       'pm.rooms': async () => {
          const desks = [...new Set((savedWorkspace(), gitRepos()).map(({ id }) => deskOfRepo[id]).filter((desk) => desk !== undefined))];
-         return Promise.all(desks.map(async (desk) => ({ desk, ...pms.part(desk), ...(await jobSide.facts(desk)) })));
+         return Promise.all(desks.map(async (desk) => ({ desk, ...pm.part(desk), ...(await jobSide.facts(desk)) })));
       },
       'pm.team': async (desk, role, set) => {
          await rooms.setRole(roomAt(desk), String(role), set);
          flows.lowered(roomAt(desk), deskAt);
-         pms.refit(roomAt(desk));
+         pm.refit(roomAt(desk));
       },
       'pm.commands': async (desk, choice) => {
          await jobSide.commands(roomAt(desk), choice);
-         pms.refit(roomAt(desk));
+         pm.refit(roomAt(desk));
       },
       'pm.pause': (desk, job) => onJob(roomAt(desk), String(job), 'pause'),
       'pm.resume': (desk, job) => onJob(roomAt(desk), String(job), 'resume'),
@@ -2150,6 +2213,8 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') browser.messaged(String(args[0]));
+         const room = method === 'chat.message' && pm.deskOf(String(args[0]));
+         if (room) return pm.send(room, String(args[1] ?? ''), images.take(args[0], args[2]), undefined, by.name);
          if (method === 'chat.message') flowAsk.sent(String(args[0]), String(args[1] ?? ''), Array.isArray(args[2]) && args[2].length > 0, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]), false, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
