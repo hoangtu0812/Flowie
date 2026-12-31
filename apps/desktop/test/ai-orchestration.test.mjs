@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { deskLine, goToDesk, newWorktree, pressTile, showTab, tabRows, until } from './wait.mjs';
+import { branchMenu, openBranches, goToDesk, newWorktree, pressTile, showTab, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -485,9 +485,8 @@ test('a worker waiting on background tests is still woken after the app closes',
 });
 
 test('deleting the parent offers to delete its children too', async () => {
-   const lead = deskLine(pane, 'Lead');
-   await lead.hover();
-   await lead.getByRole('button', { name: 'Worktree actions' }).click();
+   await openBranches(pane, 'acme-web');
+   await branchMenu(pane, 'Lead');
    await pane.getByRole('button', { name: 'Delete worktree…' }).click();
    await pane.getByRole('button', { name: 'Delete this and 2 child worktree(s)' }).click();
    await until(

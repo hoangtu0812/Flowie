@@ -1,6 +1,7 @@
 // The Flowie mark, the count of what needs the person, the gear menu and the list of keyboard shortcuts.
 // VI: Logo Flowie, số việc cần người dùng, menu bánh răng và danh sách phím tắt.
-import { BookOpen, ExternalLink, Github, Keyboard, MessageSquareText, RefreshCw, RotateCcw, ScrollText, Settings, UserRound, X } from 'lucide-react';
+import { oldDesks, useUpgrade } from './upgrade';
+import { BookOpen, ExternalLink, Github, Info, Keyboard, MessageSquareText, RefreshCw, RotateCcw, ScrollText, Settings, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useUnread } from './automation-store';
@@ -80,6 +81,12 @@ export function GearMenu() {
                   <Settings />
                   {say({ vi: 'Cài đặt', en: 'Settings' })}
                </MenuItem>
+               {!!oldDesks().length && (
+                  <MenuItem role="menuitem" onClick={pick(() => useUpgrade.setState({ open: true }))}>
+                     <Info />
+                     {say({ vi: 'Bàn cũ của tôi ở đâu?', en: 'Where are my old desks?' })}
+                  </MenuItem>
+               )}
                <hr className="my-1 border-border" />
                <MenuItem role="menuitem" onClick={pick(() => useApp.setState({ shortcuts: true }))}>
                   <Keyboard />
@@ -184,9 +191,9 @@ export function Shortcuts() {
               ],
            ] as typeof groups)),
       [
-         { vi: 'Worktree', en: 'Worktrees' },
+         { vi: 'Dự án', en: 'Projects' },
          [
-            ['Ctrl N', { vi: 'Tạo worktree', en: 'New worktree' }],
+            ['Ctrl N', { vi: 'Chat mới, chọn dự án', en: 'New chat, in which project' }],
             ['Ctrl Enter', { vi: 'Tạo (trong hộp thoại)', en: 'Create (in the dialog)' }],
          ],
       ],

@@ -383,6 +383,8 @@ export const api = {
       send: (chatId: string, text: string, attachments?: ChatAttachment[], now = false, task?: string) =>
          call<void>('chat:send', chatId, text, attachments ?? [], now, task),
       tasks: (chatIds: string[]) => call<Record<string, ChatTask[]>>('chat:tasks', chatIds),
+      // When chats not opened yet last came to rest (chat-rest.ts). VI: Các chat chưa mở đã nghỉ từ lúc nào (chat-rest.ts).
+      rests: (chatIds: string[]) => call<Record<string, number>>('chat:rests', chatIds),
       dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => call<void>('chat:drop-task', chatId, worktreeId, agent, task),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),

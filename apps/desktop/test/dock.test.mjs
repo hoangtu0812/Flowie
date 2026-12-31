@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { painted, pressTile, until } from './wait.mjs';
-import { openWorkspaceApp } from './workspace-app.mjs';
+import { deskOf, openWorkspaceApp } from './workspace-app.mjs';
 
 const CLAUDE = fileURLToPath(new URL('fixtures/fake-claude.mjs', import.meta.url));
 const MAC = process.platform === 'darwin';
@@ -47,6 +47,11 @@ async function rises(what, inside) {
    assert.ok(menu.top >= 0 && menu.left >= 0 && menu.right <= width + 0.5, `${what} is in the window: ${JSON.stringify(menu)}`);
    await work.shot(`dock-${what}`);
 }
+// The + asks for a project first; what is no chat is its last line. VI: Nút + hỏi dự án trước; thứ không phải chat nằm ở dòng cuối.
+async function openMore() {
+   await button(/^New chat/).click();
+   await pane.getByRole('menuitem', { name: 'Open something else…' }).click();
+}
 const gone = (inside) => until(`${inside} is closed`, async () => (await popover(inside).count()) === 0);
 
 before(async () => {
@@ -65,8 +70,8 @@ before(async () => {
          await writeFile(join(repository, 'counts.mjs'), "let count = 0;\nsetInterval(() => console.log('count ' + ++count), 100);\n");
          git('add', '-A');
          git('commit', '-q', '-m', 'first version');
-         for (const name of ['stock', ...MORE]) git('worktree', 'add', '-q', '-b', `fix/${name}`, join(repository, '..', name));
       },
+      projects: ['stock', ...MORE],
       seed: (profile, worktreeId) => desksOf(profile, worktreeId, ['stock']),
    });
    pane = work.pane;
@@ -93,8 +98,7 @@ async function desksOf(profile, worktreeId, names) {
    const file = join(profile, 'ai-workspace.json');
    const saved = JSON.parse(await readFile(file, 'utf8'));
    for (const name of names) {
-      const id = worktreeId.replace(/checkout$/, name);
-      saved.worktreeMeta = { ...saved.worktreeMeta, [id]: { flowieCreatedAt: 1 } };
+      const id = deskOf(worktreeId, name);
       saved.session.tabsByWorktree[id] = [{ id: `${name}-0`, worktreeId: id, customLabel: null, createdAt: 1, label: 'Git', contentType: 'git' }];
       saved.session.activeTabByWorktree[id] = `${name}-0`;
    }
@@ -212,12 +216,14 @@ test('the usage in the bar says when a limit will be reached before it resets (D
 test('every menu rises from its button, one at a time, and closes with Escape', async () => {
    await send('ai:usage', [{ agent: 'claude', checkedAt: Date.now(), windows: [{ key: 'session', usedPercent: 41, resetsAt: Date.now() + 3_600_000 }, { key: 'weekly', usedPercent: 12, resetsAt: Date.now() + 86_400_000 }] }]);
    await dock().locator('[data-usage]').waitFor();
-   const menus = [['menu', 'Menu', '[data-dock-flowie]'], ['open', 'Open a tile, split', '[data-dock-open]'], ['bell', 'Just finished', '[data-dock-finished]']];
+   const menus = [['menu', 'Menu', '[data-dock-flowie]'], ['bell', 'Just finished', '[data-dock-finished]']];
    for (const [what, name, inside] of menus) {
       await button(name).click();
       await rises(what, inside);
       assert.equal(await pane.locator('[data-dock] [popover]:not(.leaving *)').count(), 1, 'the one before is gone');
    }
+   await openMore();
+   await rises('open', '[data-dock-open]');
    await dock().locator('[data-usage] > button').click();
    await rises('usage', '[data-usage-panel]');
    await desk('Checkout').getByRole('tab').click();
@@ -283,7 +289,7 @@ test('"+" opens beside, below or in the tile in front', async () => {
    const many = await tiles();
    const front = pane.locator('[data-tile][data-front]:visible');
    const old = await box(front);
-   await button('Open a tile, split').click();
+   await openMore();
    await popover('[data-dock-open]').getByRole('button', { name: 'Below' }).click();
    await popover('[data-dock-open]').getByRole('button', { name: 'Tasks' }).click();
    await tile('tasks').waitFor();
@@ -291,7 +297,7 @@ test('"+" opens beside, below or in the tile in front', async () => {
    assert.equal(await tiles(), many + 1);
    const now = await box(tile('tasks'));
    assert.ok(Math.abs(now.left - old.left) < 2 && now.top > old.top + 40, 'under it');
-   await button('Open a tile, split').click();
+   await openMore();
    assert.equal(await popover('[data-dock-open]').getByRole('button', { name: 'Below' }).getAttribute('aria-pressed'), 'true', 'as chosen last');
    await popover('[data-dock-open]').getByRole('button', { name: 'In this tile' }).click();
    await popover('[data-dock-open]').getByRole('button', { name: 'Workers' }).click();

@@ -12,15 +12,23 @@ import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { LAYOUTS } from './Layouts';
 import { matching } from './palette-match';
+import { labelOf } from './branch-label';
 import { isAway, tabsByDesk } from './desk-of';
-import { activateTab, allWorktrees, chooseLayout, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay, workOf, worktreeById } from './store';
+import { chatIn } from './NewChat';
+import { projectsOf } from './project-desks';
+import { useTabTasks } from './task-hands';
+import { useTasks } from './tasks';
+import { showTab } from './workers';
+import { activateTab, chooseLayout, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay, workOf, worktreeById } from './store';
 import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
 import { CORNER, CORNER_KEYS, OWN_DESK, renameInTile, SHELVE_KEYS, TabIcon, tabTitle, TOGETHER } from './Tile';
 import { cn, Dialog, Popover } from './ui';
 
-type Entry = { id: string; name: string; more?: string; word?: string; hint?: string; icon: ReactNode; run: () => void };
+// `note` stands beside the name. VI: `note` đứng cạnh tên.
+type Entry = { id: string; name: string; note?: string; more?: string; word?: string; hint?: string; icon: ReactNode; run: () => void };
 const MOST_FILES = 50;
+const FEW_CHATS = 8;
 
 export function Palette() {
    const open = useApp((state) => state.palette);
@@ -208,24 +216,30 @@ export function Opened({ docked }: { docked?: boolean }) {
       if (back) before.current?.focus?.({ preventScroll: true });
    };
 
+   const tabTasks = useTabTasks();
+   const some = !!query.trim();
    const places: Entry[] = useMemo(() => {
-      const waits = new Set(Object.values(state.agentStatus).filter(needsYou).map((status) => status.worktreeId));
-      const repoName = new Map(state.listings.map(({ repo }) => [repo.id, repo.displayName]));
-      const worktrees = allWorktrees()
-         .filter(({ discovered }) => !discovered)
-         .map((one) => ({
-            id: one.id,
-            name: one.displayName || one.name,
-            more: [repoName.get(one.repoId), one.branch].filter(Boolean).join(' · '),
-            hint:
-               one.id === state.activeWorktreeId
-                  ? say({ vi: 'worktree · đang mở', en: 'worktree · current' })
-                  : waits.has(one.id)
-                    ? say({ vi: 'worktree · đang chờ bạn', en: 'worktree · waiting on you' })
-                    : 'worktree',
-            icon: <FolderGit2 />,
-            run: () => selectWorktree(one.id),
-         }));
+      const tasks = tabTasks;
+      const titles = new Map(Object.values(useTasks.getState().boards).flatMap((board) => board.tasks.map(({ identifier, title }) => [identifier, title])));
+      const projects = projectsOf(state.listings);
+      const deskState = new Map(projects.map(({ id }) => [id, (tabsByDesk(state)[id] ?? []).some((tab) => { const status = state.agentStatus[`${tab.id}:main`]; return !!status && needsYou(status); })]));
+      const desks: Entry[] = projects.map(({ id, name }) => ({
+         id,
+         name,
+         hint: id === state.activeWorktreeId ? say({ vi: 'Dự án · đang mở', en: 'Project · current' }) : deskState.get(id) ? say({ vi: 'Dự án · đang chờ bạn', en: 'Project · waiting on you' }) : say({ vi: 'Dự án', en: 'Project' }),
+         icon: <FolderGit2 />,
+         run: () => selectWorktree(id),
+      }));
+      // Every chat, wherever it is: found by its name, its project, its branch, the old name of that desk, and its task.
+      // VI: Mọi chat, ở bất cứ đâu: tìm được theo tên, dự án, nhánh, tên cũ của bàn đó, và task của nó.
+      // Those of the desk in sight first; until something is typed only a few, so the commands stay near.
+      // VI: Chat của bàn đang xem đứng trước; khi chưa gõ gì thì chỉ hiện vài chat, để các lệnh vẫn ở gần.
+      const chats: Entry[] = Object.entries(tabsByDesk(state)).toSorted(([one], [other]) => Number(other === desk) - Number(one === desk)).flatMap(([at, all]) => all.filter(({ chatId }) => chatId).map((tab) => {
+         const label = labelOf(state.listings, tab.worktreeId);
+         const place = [projects.find(({ id }) => id === at)?.name ?? say({ vi: 'Bàn chung', en: 'Shared desk' }), label?.text].filter(Boolean).join(' · ');
+         const own = tasks[tab.id] ?? [];
+         return { id: tab.id, name: tabTitle(tab), more: [place, ...(label?.names ?? []), ...own.flatMap((id) => [id, titles.get(id)])].filter(Boolean).join(' '), note: place, hint: own.at(-1) ?? say({ vi: 'chat', en: 'chat' }), icon: <TabIcon tab={tab} />, run: () => showTab(tab) };
+      }));
       const kinds: Record<TabContent, string> = {
          terminal: say({ vi: 'tab terminal', en: 'terminal tab' }),
          'agent-session': say({ vi: 'tab chat', en: 'chat tab' }),
@@ -239,7 +253,7 @@ export function Opened({ docked }: { docked?: boolean }) {
          flow: say({ vi: 'đội bot, quy trình', en: 'team, flow' }),
          browser: say({ vi: 'trình duyệt', en: 'browser' }),
       };
-      const tabs = (desk ? (tabsByDesk(state)[desk] ?? []) : []).map((tab) => ({
+      const tabs = (desk ? (tabsByDesk(state)[desk] ?? []) : []).filter(({ chatId }) => !chatId).map((tab) => ({
          id: tab.id,
          name: tab.customLabel ?? tab.label,
          more: tab.path,
@@ -247,8 +261,8 @@ export function Opened({ docked }: { docked?: boolean }) {
          icon: <TabIcon tab={tab} />,
          run: () => activateTab(desk!, tab.id),
       }));
-      return [...worktrees, ...tabs];
-   }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, state.shownOn, desk, state.lang]);
+      return [...desks, ...(some ? chats : chats.slice(0, FEW_CHATS)), ...tabs];
+   }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, state.shownOn, desk, state.lang, tabTasks, some]);
    const menu = useBlocks(work);
    const blocks = useMemo(() => (desk ? named(menu) : []), [menu, desk]);
    const commands: Entry[] = useMemo(() => {
@@ -279,7 +293,9 @@ export function Opened({ docked }: { docked?: boolean }) {
          { id: 'overview', name: say({ vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }), hint: hotkey('Ctrl Shift O'), icon: <Layers />, run: toggleOverview },
          ...(worktreeId ? [{ id: 'search', name: say({ vi: 'Tìm trong file', en: 'Search in files' }), hint: hotkey('Ctrl Shift F'), icon: <FileSearch />, run: () => searchInFiles() }] : []),
          ...(worktreeId && isGit(worktreeId) ? [{ id: 'switch-branch', name: say({ vi: 'Chuyển nhánh', en: 'Switch branch' }), icon: <GitBranch />, run: () => useApp.setState({ switching: worktreeId }) }] : []),
-         { id: 'worktree', name: say({ vi: 'Tạo worktree', en: 'New worktree' }), hint: hotkey('Ctrl N'), icon: <Plus />, run: () => useApp.setState({ create: { open: true } }) },
+         ...projectsOf(state.listings).map(({ id, name }): Entry => ({ id: `chat-in:${id}`, name: say({ vi: `Chat mới ở ${name}`, en: `New chat in ${name}` }), more: 'new chat mới', hint: id === state.activeWorktreeId ? hotkey('Ctrl N') : undefined, icon: <Plus />, run: () => chatIn(id) })),
+         ...projectsOf(state.listings).filter(({ repos }) => repos.some(({ repo }) => repo.kind === 'git')).map(({ id, name }): Entry => ({ id: `branches:${id}`, name: say({ vi: `Các nhánh của ${name}`, en: `Branches of ${name}` }), more: 'worktree branch nhánh', icon: <GitBranch />, run: () => useApp.setState({ project: { id, show: 'branches' } }) })),
+         { id: 'worktree', name: say({ vi: 'Tạo worktree', en: 'New worktree' }), icon: <Plus />, run: () => useApp.setState({ create: { open: true } }) },
          ...(state.closedTabs.length ? [{ id: 'reopen', name: say({ vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }), hint: hotkey('Ctrl Shift T'), icon: <Undo2 />, run: reopenTab }] : []),
          { id: 'waiting', name: say({ vi: 'Tới agent đang chờ bạn', en: 'Next agent waiting on you' }), hint: hotkey('Ctrl Shift A'), icon: <ArrowRight />, run: openNextWaiting },
          { id: 'sidebar', name: say({ vi: 'Ẩn/hiện danh sách bên trái', en: 'Toggle the list on the left' }), more: 'sidebar', hint: hotkey('Ctrl B'), icon: <PanelLeft />, run: toggleSidebar },
@@ -293,7 +309,7 @@ export function Opened({ docked }: { docked?: boolean }) {
          ...LAYOUTS.map(({ id, name, icon: Icon }) => ({ id: `layout-${id}`, name: say({ vi: `Bố cục: ${name.vi}`, en: `Layout: ${name.en}` }), more: 'layout bố cục', hint: id === state.layout ? say({ vi: 'đang dùng', en: 'in use' }) : undefined, icon: <Icon />, run: () => chooseLayout(id) })),
          { id: 'shortcuts', name: say({ vi: 'Phím tắt', en: 'Keyboard shortcuts' }), more: 'keyboard shortcuts phím tắt', icon: <Keyboard />, run: () => useApp.setState({ shortcuts: true }) },
       ];
-   }, [blocks, state.closedTabs.length, state.corner, state.shownOn, state.layout, worktreeId, state.lang]);
+   }, [blocks, state.closedTabs.length, state.corner, state.shownOn, state.layout, state.listings, state.activeWorktreeId, worktreeId, state.lang]);
 
    const typed = query.trim();
    const found = [...matching(places, typed), ...(typed ? matching(fileEntries, typed, MOST_FILES) : [])];
@@ -328,8 +344,9 @@ export function Opened({ docked }: { docked?: boolean }) {
          className={cn('flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] [&_svg]:size-[15px] [&_svg]:shrink-0', index === at && 'bg-foreground/8')}
       >
          {entry.icon}
-         <span className="shrink-0 truncate">{entry.name}</span>
-         <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{entry.hint}</span>
+         <span className={cn('truncate', entry.note ? 'min-w-0' : 'shrink-0')}>{entry.name}</span>
+         {entry.note && <span className="min-w-0 shrink-[2] truncate text-xs text-muted-foreground">{entry.note}</span>}
+         <span className={cn('ml-auto truncate text-xs text-muted-foreground', entry.note ? 'shrink-0' : 'min-w-0')}>{entry.hint}</span>
       </div>
    );
    const label = 'px-2.5 pt-2 pb-1 text-2xs text-muted-foreground';
@@ -359,7 +376,7 @@ export function Opened({ docked }: { docked?: boolean }) {
                event.preventDefault();
             }}
             aria-label={say({ vi: 'Bảng lệnh', en: 'Command palette' })}
-            placeholder={say({ vi: 'Tới worktree, tab, file, hoặc chạy một lệnh', en: 'Go to a worktree, tab or file, or run a command' })}
+            placeholder={say({ vi: 'Tìm dự án, chat, nhánh, task hoặc lệnh', en: 'Find a project, chat, branch, task or command' })}
             className={docked ? 'min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground outline-none' : 'h-12 w-full shrink-0 rounded-t-xl border-b border-border bg-transparent px-4 text-sm outline-none'}
          />
    );

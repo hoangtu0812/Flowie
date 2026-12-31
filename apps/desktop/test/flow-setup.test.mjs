@@ -323,7 +323,7 @@ test('what was drawn in a worktree that is gone is saved from another tile of th
    const { rev } = await stored();
    work.git('worktree', 'remove', '--force', join(work.repository, '..', 'stock'));
    // Its board was left open there. VI: Bảng vẽ ở đó vẫn đang mở.
-   await goToDesk(pane, 'main');
+   await goToDesk(pane, 'Checkout');
    await tile().locator('[data-flow-tab]', { hasText: 'Drawn in stock' }).waitFor();
    await button('Save').click();
    await until('it is saved', async () => (await stored()).rev === rev + 1);

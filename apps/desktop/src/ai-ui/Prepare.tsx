@@ -5,8 +5,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Prepared, Repo } from '../ai/types';
 import { api } from './api';
+import { labelOf } from './branch-label';
 import { reasonOf } from './CodeView';
-import { agentWord, allWorktrees, openAgent, refresh, showProblem, useApp, useSay, worktreeById } from './store';
+import { projectsOf } from './project-desks';
+import { agentWord, allWorktrees, openAgent, refresh, showProblem, useApp, useSay } from './store';
 import { took } from './chat/activity';
 import { Button, Dialog, StatusGlyph, useSteady, useTicking } from './ui';
 
@@ -86,9 +88,11 @@ export function startPrepared() {
    for (const { id, prepared } of allWorktrees()) if (prepared?.state === 'done' && prepared.then) void openHeld(id).then(refresh, showProblem);
 }
 
+// Every worktree of the project the desk belongs to that has something to say. VI: Mọi worktree của dự án có bàn này mà đang có điều cần nói.
 export function PrepareBar({ worktreeId }: { worktreeId: string }) {
-   const prepared = useApp(() => worktreeById(worktreeId)?.prepared);
-   return prepared && (prepared.state !== 'done' || prepared.skipped.length) ? <Bar worktreeId={worktreeId} prepared={prepared} /> : null;
+   const listings = useApp((state) => state.listings);
+   const said = (projectsOf(listings).find(({ id }) => id === worktreeId)?.repos ?? []).flatMap(({ worktrees }) => worktrees).filter(({ prepared }) => prepared && (prepared.state !== 'done' || prepared.skipped.length));
+   return said.map(({ id, prepared }) => <Bar key={id} worktreeId={id} prepared={prepared!} />);
 }
 
 function Bar({ worktreeId, prepared }: { worktreeId: string; prepared: Prepared }) {
@@ -96,6 +100,7 @@ function Bar({ worktreeId, prepared }: { worktreeId: string; prepared: Prepared 
    const [open, setOpen] = useState(false);
    const { state, code, command, skipped, startedAt, then } = prepared;
    const running = state === 'running';
+   const label = useApp((state) => labelOf(state.listings, worktreeId));
    useTicking(running);
    const act = (what: Promise<unknown>) => void what.then(refresh, showProblem);
    const agent = then && agentWord(then.agent);
@@ -111,6 +116,7 @@ function Bar({ worktreeId, prepared }: { worktreeId: string; prepared: Prepared 
          <div className="flex flex-wrap items-center gap-2">
             <StatusGlyph state={running ? 'working' : state === 'done' ? 'done' : 'failed'} />
             <span role="status" className="shrink-0">{say(words)}</span>
+            {label && <span className="min-w-0 shrink truncate text-xs text-muted-foreground">{label.text}</span>}
             {command && <code className="min-w-0 truncate text-xs text-muted-foreground" title={command}>{command}</code>}
             {running && <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">{took(Date.now() - startedAt)}</span>}
             <span className="flex-1" />

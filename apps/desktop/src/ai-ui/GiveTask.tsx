@@ -6,6 +6,8 @@ import { nameOf, type Flow } from '../ai/flow';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type ChatPermissionMode } from '../ai/types';
 import { api, RequestFailed } from './api';
+import { labelOf } from './branch-label';
+import { projectsOf } from './project-desks';
 import type { Pm } from '../ai/flow-saved';
 import { modesOf } from './chat/Composer';
 import { addGitProject, gitProjects, setUpFlows, startRun, useDeskFor, useFlows, useRoom, type Giving } from './flows';
@@ -57,13 +59,11 @@ function Form({ giving }: { giving: Giving }) {
    const mode = wanted === 'auto' && agent !== 'claude' ? 'default' : wanted;
    const model = agent === pm.agent ? pm.model : undefined;
    const here = isGit(giving.place) ? worktreeById(giving.place) : undefined;
-   const projects = here ? [here] : gitProjects();
-   const places = projects.flatMap(({ id, displayName, name }) => [
-      { value: `new:${id}`, label: say({ vi: `Worktree mới, tách từ ${displayName || name}`, en: `A new worktree of ${displayName || name}` }) },
-      { value: `in:${id}`, label: here ? say({ vi: `Ngay trong ${displayName || name}`, en: `Here in ${displayName || name}` }) : say({ vi: `Trong ${displayName || name}`, en: `In ${displayName || name}` }) },
-   ]);
+   const desks = useApp((state) => state.deskOfRepo);
+   // The other repositories of its project can be chosen too. VI: Các repository khác cùng dự án cũng chọn được.
+   const projects = here ? [here, ...gitProjects().filter(({ id, repoId }) => id !== here.id && desks[repoId] === desks[here.repoId])] : gitProjects();
    // The desk of a plain folder has no project of its own, so none is taken for the person: they choose. VI: Bàn của một thư mục thường không có dự án của nó, nên không chọn thay người dùng: họ tự chọn.
-   const [where, setWhere] = useState(giving.place !== DESK && !here ? '' : (places[0]?.value ?? ''));
+   const [where, setWhere] = useState((giving.place === DESK || here) && projects[0] ? `new:${projects[0].id}` : '');
    const [adding, setAdding] = useState(false);
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
@@ -89,6 +89,16 @@ function Form({ giving }: { giving: Giving }) {
    };
    // The flows of the project the task goes to. VI: Các quy trình của dự án mà task sẽ vào.
    const place = leads ? giving.from!.worktreeId : where.replace(/^(new|in):/, '');
+   const own = where.startsWith('new:');
+   const listings = useApp((state) => state.listings);
+   const main = labelOf(listings, place)?.main !== false;
+   const nameOfBranch = labelOf(listings, place)?.branch ?? '';
+   // A project of several repositories asks which one; a worktree given by a tile keeps its branch's name. VI: Dự án có nhiều repository thì hỏi repo nào; worktree do một ô đưa vào thì giữ tên nhánh của nó.
+   const nameAt = (id: string) => {
+      const project = projectsOf(listings).find(({ repos }) => repos.some(({ repo }) => id.startsWith(`${repo.id}::`)));
+      const label = labelOf(listings, id);
+      return [project?.name, label?.repo, label && !label.main && label.branch].filter(Boolean).join(' · ') || worktreeById(id)?.name;
+   };
    const ready = !!flows?.length && !!place;
    useEffect(() => {
       let over = false;
@@ -216,9 +226,9 @@ function Form({ giving }: { giving: Giving }) {
             <div className={cn('grid grid-cols-1 gap-3', place ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
                {!!place && (
                   <label className="flex min-w-0 flex-col gap-1.5">
-                     {say({ vi: 'Làm ở đâu', en: 'Where' })}
-                     <select value={where} disabled={adding} onChange={(event) => (event.target.value === 'add' ? void add() : setWhere(event.target.value))} className={FIELD}>
-                        {places.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                     {say({ vi: 'Dự án', en: 'Project' })}
+                     <select value={place} disabled={adding} onChange={(event) => (event.target.value === 'add' ? void add() : setWhere(`new:${event.target.value}`))} className={FIELD}>
+                        {projects.map(({ id }) => <option key={id} value={id}>{nameAt(id)}</option>)}
                         {!here && <option value="add">{say({ vi: 'Thêm dự án khác…', en: 'Add another project…' })}</option>}
                      </select>
                   </label>
@@ -238,6 +248,28 @@ function Form({ giving }: { giving: Giving }) {
                      {(Object.keys(modesOf(agent)) as ChatPermissionMode[]).filter((one) => one !== 'plan' && (one !== 'auto' || agent === 'claude')).map((one) => <option key={one} value={one}>{modesOf(agent)[one].label}</option>)}
                   </select>
                </label>
+            </div>
+         )}
+         {!leads && !!place && (
+            <div role="radiogroup" aria-label={say({ vi: 'Làm ở đâu', en: 'Where' })} className="flex flex-col gap-[7px]" onKeyDown={(event) => {
+               if (!event.key.startsWith('Arrow')) return;
+               event.preventDefault();
+               setWhere(`${own ? 'in' : 'new'}:${place}`);
+               event.currentTarget.querySelector<HTMLElement>('[role=radio][tabindex="-1"]')?.focus();
+            }}>
+               <span aria-hidden>{say({ vi: 'Làm ở đâu', en: 'Where' })}</span>
+               {([
+                  ['new', { vi: 'Nhánh riêng', en: 'Own branch' }, { vi: 'Flowie tạo một nhánh từ main mới nhất, đặt tên theo task.', en: 'Flowie makes a branch from the newest main, named after the task.' }],
+                  ['in', main ? { vi: 'Nhánh chính', en: 'Main branch' } : { vi: `Nhánh ${nameOfBranch}`, en: `Branch ${nameOfBranch}` }, main ? { vi: 'Làm ngay trong thư mục chính, cùng chỗ với chat của bạn.', en: 'Works right in the main folder, beside your own chats.' } : { vi: 'Làm ngay trong worktree đang có của nhánh này.', en: 'Works right in the worktree this branch has.' }],
+               ] as const).map(([kind, name, about]) => {
+                  const on = where.startsWith(`${kind}:`);
+                  return (
+                     <button key={kind} type="button" role="radio" data-give-in={kind} aria-checked={on} tabIndex={on ? 0 : -1} onClick={() => setWhere(`${kind}:${place}`)} className={cn('flex w-full items-start gap-2.5 rounded-[9px] px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', on ? 'shadow-[0_0_0_2px_var(--hot)]' : 'shadow-[0_0_0_1px_var(--border)] hover:bg-foreground/4')}>
+                        <span aria-hidden className={cn('mt-[3px] size-3.5 shrink-0 rounded-full border', on ? 'border-[4px] border-hot' : 'border-muted-foreground')} />
+                        <span><b className="block font-medium">{say(name)}</b><span className="text-[12.5px] text-muted-foreground">{say(about)}</span></span>
+                     </button>
+                  );
+               })}
             </div>
          )}
          <p className="m-0 text-xs text-muted-foreground">{turn.now ? say({ vi: 'Bấm Giao thì đội bắt đầu trong phòng của bàn này.', en: 'Press Give and the team starts in the room of this desk.' }) : turn.room ? say({ vi: 'Bàn này có task đang chờ, nên task xếp vào cuối hàng chờ.', en: 'This desk has tasks waiting, so the task goes to the end of the queue.' }) : say({ vi: 'Phòng của bàn này đang đủ việc, nên task xếp vào hàng chờ.', en: 'The room of this desk is busy, so the task waits in its queue.' })}{' '}{say({ vi: 'Không bot nào có nhiều quyền hơn PM. Deploy luôn chờ bạn bấm mới bắt đầu.', en: 'No bot has more access than the PM. A deploy never starts before you press.' })}{unasked && ` ${say({ vi: 'Nhưng với quyền này, agent vẫn có thể tự gõ lệnh deploy trong shell mà không hỏi bạn.', en: 'With this access, though, an agent could still type a deploy command in its shell without asking you.' })}`}{!!held.length && ` ${say({ vi: `Với quyền này, ${held.join(', ')} sẽ hỏi bạn nhiều hơn quy trình định.`, en: `With this access, ${held.join(', ')} will ask you more than the flow means them to.` })}`}</p>

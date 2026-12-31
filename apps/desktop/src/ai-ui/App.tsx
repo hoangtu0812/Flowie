@@ -70,6 +70,10 @@ import { DeskList, PinButton } from './DeskList';
 import { Dock } from './Dock';
 import { TopBar, useWindowWidth } from './TopBar';
 import { MobilePage } from './MobilePage';
+import { askNewChat } from './NewChat';
+import { ProjectDialogs } from './ProjectDialogs';
+import { projectsOf } from './project-desks';
+import { Upgraded } from './Upgraded';
 import { move } from './motion';
 import { Where } from './Tile';
 import { ChatFeeds } from './chat/ChatFeeds';
@@ -126,7 +130,7 @@ const SHORTCUTS: Record<Shortcut, () => void> = {
    sidebar: toggleSidebar,
    right: toggleRight,
    overview: toggleOverview,
-   worktree: () => useApp.setState({ create: { open: true } }),
+   chat: askNewChat,
 };
 
 export function App() {
@@ -255,6 +259,7 @@ export function App() {
             {right && <RightSidebar follows={work} floating={rightFloats} />}
          </div>
          {docked && <Dock />}
+         <ProjectDialogs />
          <CreateWorktree />
          <StartWorker />
          <GiveTask />
@@ -267,6 +272,7 @@ export function App() {
          <LinkProject />
          <PrepareProject />
          <CleanUpMerged />
+         <Upgraded />
          <MobileDialog />
          <ChatFeeds />
          <UnsavedChanges />
@@ -468,14 +474,15 @@ function RemoveWorktree() {
 // VI: nên cái nào vừa thay đổi thì được giữ và nêu tên; nhánh trên remote không bao giờ bị đụng tới.
 function CleanUpMerged() {
    const say = useSay();
-   const repoId = useApp((state) => state.cleaning);
+   const id = useApp((state) => state.cleaning);
    const merged = useApp((state) => state.merged);
-   const listing = useApp((state) => state.listings.find(({ repo }) => repo.id === repoId));
+   const project = useApp((state) => projectsOf(state.listings).find((one) => one.id === id));
+   const tabs = useApp((state) => state.tabsByWorktree);
    const step = useApp((state) => state.cleanStep);
    const [busy, setBusy] = useState(false);
    const [stopping, setStopping] = useState(false);
    const stopped = useRef(false);
-   const chosen = (listing?.worktrees ?? []).filter(({ id }) => merged.includes(id));
+   const chosen = (project?.repos ?? []).flatMap(({ worktrees }) => worktrees).filter(({ id }) => merged.includes(id));
    const close = () => useApp.setState({ cleaning: undefined });
    // While it runs, Cancel and Escape stop it; the dialog closes once it has. VI: Khi đang chạy, Huỷ và Escape dừng nó; hộp thoại đóng khi đã dừng.
    const cancel = () => {
@@ -517,21 +524,21 @@ function CleanUpMerged() {
       }
    };
    return (
-      <Dialog open={!!repoId} onClose={cancel} width="w-[460px]">
+      <Dialog open={!!project} onClose={cancel} width="w-[460px]">
          <h2 className="m-0 text-lg font-semibold">
-            {say({ vi: 'Dọn các worktree đã merge?', en: 'Clean up merged worktrees?' })}
+            {say({ vi: `Dọn nhánh đã gộp của ${project?.name ?? ''}`, en: `Tidy merged branches of ${project?.name ?? ''}` })}
          </h2>
          <p className="m-0 text-muted-foreground">
             {say({
-               vi: 'Các worktree này đã merge vào nhánh chính, không có gì chưa commit hay chưa push, và chỉ có file build tạo lại được (như node_modules, dist). Thư mục và nhánh local của chúng sẽ bị xoá; nhánh trên remote được giữ.',
-               en: 'These worktrees are merged into the default branch with nothing uncommitted or unpushed, and only rebuildable output (such as node_modules, dist) besides. Their folders and local branches will be deleted; remote branches are kept.',
+               vi: 'Xoá thư mục worktree và nhánh trên máy này; nhánh trên remote được giữ. Mọi thay đổi ở đây đều đã commit, đã push và đã gộp; ngoài ra chỉ còn file build tạo lại được (như node_modules, dist). Chat vẫn còn và đọc lại được.',
+               en: 'This deletes the worktree folder and the branch on this computer; the remote branch is kept. Everything there is committed, pushed and merged; besides that there is only rebuildable output (such as node_modules, dist). The chats stay and can be read.',
             })}
          </p>
          <ul data-clean-list className="m-0 flex max-h-64 flex-col gap-1 overflow-auto p-0">
             {chosen.map((one) => (
                <li key={one.id} className="list-none">
-                  <span className="text-sm">{one.displayName || one.name}</span>
-                  <span className="ml-2 font-mono text-2xs text-muted-foreground">{one.branch}</span>
+                  <span className="font-mono text-[12.5px]">{one.branch || one.displayName || one.name}</span>
+                  <span className="block text-xs text-muted-foreground">{[project!.repos.length > 1 && project!.repos.find(({ repo }) => repo.id === one.repoId)?.repo.displayName, `${(tabs[one.id] ?? []).filter(({ chatId }) => chatId).length} chat`].filter(Boolean).join(' · ')}</span>
                </li>
             ))}
          </ul>
@@ -557,7 +564,7 @@ function CleanUpMerged() {
             >
                {busy
                   ? say({ vi: 'Đang dọn…', en: 'Cleaning up…' })
-                  : say({ vi: `Xoá ${chosen.length} worktree`, en: `Delete ${chosen.length} worktree(s)` })}
+                  : say({ vi: `Xoá ${chosen.length} nhánh`, en: `Delete ${chosen.length} branch${chosen.length === 1 ? '' : 'es'}` })}
             </Button>
          </div>
       </Dialog>

@@ -36,6 +36,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type R
 import { isCustom } from '../../ai/custom-agent';
 import { CUT } from '../../ai/turn';
 import { DESK, type AgentId, type AgentState, type ChatModel, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
+import { deskFor } from '../desk-of';
+import { projectsOf } from '../project-desks';
 import { api } from '../api';
 import { onBeat } from '../beat';
 import {
@@ -293,6 +295,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    const chat = useChats((chats) => chats[chatId]);
    const pending = useApp((state) => state.pendingStartupByTabId[tab.id]);
    const root = useApp(() => worktreeById(tab.worktreeId)?.path);
+   const projectName = useApp((state) => projectsOf(state.listings).find(({ id }) => id === deskFor(state, tab.worktreeId))?.name);
    const [failed, setFailed] = useState('');
    const scroller = useRef<HTMLDivElement>(null);
    const stuck = useRef(true);
@@ -581,7 +584,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                       VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. Trước, trong và sau yêu cầu
                       VI: vẫn là đúng ô nhập đó: thay ô mới sẽ làm mất chữ đang được gõ vào lúc ấy. */}
                   <div ref={dock} className={cn('@container', opening && 'is-opening')}>
-                     <Opening agent={agent} on={opening} visible={visible} />
+                     <Opening agent={agent} project={projectName ?? say({ vi: 'Bàn chung', en: 'Shared desk' })} on={opening} visible={visible} />
                      <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
                   </div>
                </>

@@ -500,6 +500,8 @@ export class Workspaces {
             'The new worktree would be inside an existing checkout; Flowie does not make it there.'
          );
       }
+      // Offline, or with no origin, it starts at the newest this computer has. VI: Không có mạng hoặc không có origin thì bắt đầu từ bản mới nhất máy này có.
+      if (request.fresh) await fetchedDefault(repo.path);
       const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
       await addWorktree(repo.path, path, branch, { existing, base: request.start ?? base }).catch(async (cause) => {
          await this.tidy(repo);

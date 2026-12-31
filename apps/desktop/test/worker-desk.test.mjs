@@ -1,7 +1,9 @@
 // A worker shown on the desk of the chat that gave it work (DTD-2195), in the real app: beside that chat in all three layouts, never in its
-// place when the desk is full, on a desk of its own when the person asks, and found again after a restart. The right column follows the tile in front.
+// place when the desk is full, and found again after a restart. A project is one desk (DTD-2401), so a worker in a worktree of its own is on it
+// too. The right column follows the tile in front.
 // VI: Worker hiện trên bàn của chat đã giao việc cho nó (DTD-2195), trong app thật: cạnh chat đó ở cả ba bố cục, không bao giờ chiếm chỗ của
-// VI: chat khi bàn đã đầy, ở bàn riêng khi người dùng yêu cầu, và vẫn đúng chỗ sau khi mở lại app. Cột phải đi theo ô đang ở trước.
+// VI: chat khi bàn đã đầy, và vẫn đúng chỗ sau khi mở lại app. Mỗi dự án là một bàn (DTD-2401), nên worker ở worktree riêng cũng nằm trên bàn đó.
+// VI: Cột phải đi theo ô đang ở trước.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -40,11 +42,6 @@ async function another() {
    return (await front().getAttribute('data-tile')) !== before;
 }
 const press = (key) => pane().keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+${key}`);
-// Pressed until the desk is there: the button goes with the first press. VI: Bấm tới khi có bàn đó: nút mất ngay sau cú bấm đầu.
-const ownDesk = async () => {
-   const desks = await pane().locator('[data-worktree-tab]').count();
-   await until('its own desk', async () => (await pane().locator('[data-worktree-tab]').count()) === desks + 1 || void (await front().getByRole('button', { name: 'Open its own desk' }).click({ timeout: 2_000 }).catch(() => {})));
-};
 const shot = async (name) => {
    if (!process.env.FLOWIE_SHOTS) return;
    await pane().waitForTimeout(600);
@@ -93,11 +90,6 @@ test('in each layout a worker comes beside the chat, and the desk stays', async 
       assert.equal(await tiles().count(), 2, name);
       assert.equal(await front().getAttribute('data-tile'), await idOf('first-part'));
       assert.equal(await pane().locator('[data-worktree-tab]').count(), 1, `${name}: no other desk was opened`);
-      // Whose files it works on is said on its bar. VI: Thanh của ô ghi nó làm việc trên file của ai.
-      const { worktreeId } = await workerOf('first-part');
-      assert.equal(await front().locator('[data-works-in]').getAttribute('data-works-in'), worktreeId);
-      assert.match(await front().locator('[data-works-in]').getAttribute('title'), /^Works in the worktree .*first-part.*\nBranch ./);
-      assert.equal(await tiles().first().locator('[data-works-in]').count(), 0, 'and not on the desk’s own');
       await shot(index);
       // Put away, it is on this desk's shelf. VI: Khi cất đi, nó nằm trong khay của bàn này.
       await choose('Put the tile on the shelf');
@@ -131,23 +123,8 @@ test('a second one shares the side of the first, and a full desk keeps the chat'
    assert.equal(await pane().locator(`[data-shelved="${await idOf('second-part')}"]:visible`).count(), 1);
 });
 
-test('a desk of its own is made on request, keeps what was typed, and is where the worker is found from then on', async () => {
-   await front().locator('[data-chat-input]').fill('Half a thought');
-   await ownDesk();
-   await until('it is alone there', async () => (await tiles().count()) === 1);
-   assert.equal(await front().locator('[data-chat-input]').innerText().catch(() => '') || await front().locator('[data-chat-input]').inputValue(), 'Half a thought');
-   assert.equal(await front().locator('[data-works-in]').count(), 0);
-   assert.equal((await workerOf('third-part')).status, 'running');
-   await shot('own');
-   await goToDesk(pane(), 'main');
-   await until('back at the chat', () => shows('Lead'));
-   assert.equal(await shows('third-part'), false);
-   await go('third-part');
-   await until('at its own desk again', async () => (await tiles().count()) === 1 && (await shows('third-part')));
-});
-
 test('the right column follows the tile in front, and what it asks about stays with its worktree', async () => {
-   await goToDesk(pane(), 'main');
+   await goToDesk(pane(), 'Checkout');
    await go('first-part');
    const { worktreeId } = await workerOf('first-part');
    const folder = worktreeId.slice(worktreeId.indexOf('::') + 2);
@@ -225,18 +202,18 @@ test('the right column follows the tile in front, and what it asks about stays w
    await right.getByRole('button', { name: /^Hide right sidebar/ }).click();
    await press('g');
    await until('Git of the worker', async () => (await front().getAttribute('data-tab-kind')) === 'git');
-   assert.equal(await front().locator('[data-works-in]').getAttribute('data-works-in'), worktreeId);
-   assert.ok(await pane().locator('[data-worktree-tab]').count() === 2, 'no other desk was opened');
+   assert.equal(await tabRows(pane(), 'git').locator('[data-branch]').getAttribute('data-branch'), 'test/first-part');
+   assert.ok(await pane().locator('[data-worktree-tab]').count() === 1, 'no other desk was opened');
    await tabRows(pane(), 'git', 'first-part').first().hover();
    await tabRows(pane(), 'git', 'first-part').first().getByRole('button', { name: /^Close/ }).click();
 });
 
-test('in each layout a file, Git and a terminal opened from a worker are its own, and its own desk outlives a restart', async () => {
+test('in each layout a file, Git and a terminal opened from a worker are its own, and the desk outlives a restart', async () => {
    const notes = (folder) => readFile(join(folder, 'notes.txt'), 'utf8');
    for (const [index, name] of LAYOUTS.entries()) {
       const worker = `layout-${index}`;
       await choose(`layout ${name}`);
-      await goToDesk(pane(), 'main');
+      await goToDesk(pane(), 'Checkout');
       await start(worker);
       // Under the chat, and not only there: which chat gave the work is read a moment after the tab.
       // VI: Đã nằm dưới chat, chứ không chỉ mới hiện: chat nào giao việc được đọc sau khi có tab một chút.
@@ -247,7 +224,7 @@ test('in each layout a file, Git and a terminal opened from a worker are its own
       const folder = worktreeId.slice(worktreeId.indexOf('::') + 2);
       const opened = async (kind) => {
          await until(`${name}: its ${kind}`, async () => (await front().getAttribute('data-tab-kind')) === kind);
-         assert.equal(await front().locator('[data-works-in]').getAttribute('data-works-in'), worktreeId);
+         assert.equal(await pane().locator('[data-tab-row][data-row-on] [data-branch]').getAttribute('data-branch'), `test/${worker}`);
          assert.ok(await shows('Lead'));
       };
       await openMenu(pane(), 'notes.txt');
@@ -272,38 +249,28 @@ test('in each layout a file, Git and a terminal opened from a worker are its own
       await until(`${name}: made there`, () => existsSync(join(folder, 'made.txt')));
       assert.ok(!existsSync(join(work.repository, 'made.txt')));
       await shot(`all-${index}`);
-      await go(worker);
-      await ownDesk();
-      await until(`${name}: at its own desk`, async () => (await shows(worker)) && !(await shows('Lead')));
-      const own = await tileIds();
-      await goToDesk(pane(), 'main');
-      await until(`${name}: back at the chat`, () => shows('Lead'));
-      assert.equal(await shows(worker), false);
       const main = await tileIds();
       const { shownOn } = await layout();
       await work.reopen();
       pane().setDefaultTimeout(20_000);
       await until(`${name}: the desk as it was`, async () => (await tileIds()).join() === main.join());
       assert.deepEqual((await layout()).shownOn, shownOn);
-      await go(worker);
-      await until(`${name}: its own desk as it was`, async () => (await tileIds()).join() === own.join());
       assert.equal((await workerOf(worker)).status, 'running');
    }
    await choose('layout Loose tiles');
 });
 
-test('both places come back after a restart, and closing the chat moves nothing', async () => {
-   await goToDesk(pane(), 'main');
+test('its place comes back after a restart, and closing the chat moves nothing', async () => {
+   await goToDesk(pane(), 'Checkout');
    await go('first-part');
    await until('beside the chat', () => shows('first-part'));
-   const [first, second, third] = await Promise.all(['first-part', 'second-part', 'third-part'].map(idOf));
+   const [first, second] = await Promise.all(['first-part', 'second-part'].map(idOf));
    const before = await layout();
-   assert.deepEqual([first, second, third].map((id) => before.shownOn[id]), [work.worktreeId, work.worktreeId, (await workerOf('third-part')).worktreeId]);
+   assert.deepEqual([first, second].map((id) => before.shownOn[id]), [work.worktreeId, work.worktreeId]);
    await work.reopen();
    pane().setDefaultTimeout(20_000);
    await until('the desk as it was', async () => (await shows('Lead')) && (await shows('first-part')));
    assert.deepEqual((await layout()).shownOn, before.shownOn);
-   assert.equal(await front().locator('[data-works-in]').count(), 1);
    const count = await tiles().count();
    await pane().locator('[data-tab-row]:not([data-worker-row])', { hasText: 'Lead' }).hover();
    await pane().locator('[data-tab-row]:not([data-worker-row])', { hasText: 'Lead' }).getByRole('button', { name: /^Close/ }).click();

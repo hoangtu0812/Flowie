@@ -371,6 +371,8 @@ export type CreateWorktreeRequest = {
    baseRef?: string;
    // The commit a new branch starts at, when that is not the base its changes go to. VI: Commit mà nhánh mới bắt đầu, khi đó không phải nhánh gốc mà thay đổi sẽ về.
    start?: string;
+   // Fetch the project's default branch first, so the new branch starts at the newest there is. VI: Fetch nhánh mặc định của dự án trước, để nhánh mới bắt đầu từ bản mới nhất.
+   fresh?: boolean;
    agent?: AgentId | null;
    prompt?: string;
    parentWorktreeId?: string;

@@ -78,7 +78,8 @@ export function Landscape({ visible, className }: { visible: boolean; className:
 
 // Stands on the message box. Once the first message is sent the name fades and the landscape stays, faint, behind the words.
 // VI: Đứng trên ô nhập. Gửi tin đầu tiên xong thì tên mờ dần, còn phong cảnh ở lại, nhạt, phía sau chữ.
-export function Opening({ agent, on, visible }: { agent: AgentId; on: boolean; visible: boolean }) {
+// `project`: where the chat is, under the agent's name. VI: `project`: chat thuộc đâu, nằm dưới tên agent.
+export function Opening({ agent, project, on, visible }: { agent: AgentId; project: string; on: boolean; visible: boolean }) {
    const version = useApp((state) => state.agents.find(({ id }) => id === agent)?.version);
    const [there, setThere] = useState(on);
    useEffect(() => {
@@ -98,7 +99,7 @@ export function Opening({ agent, on, visible }: { agent: AgentId; on: boolean; v
                <AgentLogo agent={agent} className="size-[1em]!" />
                <div data-opening-name className="min-w-0">
                   <div className="truncate pb-[0.08em] font-semibold tracking-[-0.045em] text-foreground">{AGENT_NAMES[agent]}</div>
-                  {version && <div className="text-[13px] leading-tight text-muted-foreground">{version}</div>}
+                  <div data-opening-project className="truncate text-[13px] leading-tight text-muted-foreground">{[project, version].filter(Boolean).join(' · ')}</div>
                </div>
             </div>
          )}

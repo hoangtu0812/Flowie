@@ -69,7 +69,7 @@ test('a narrow window keeps the middle whole and closes the list once a worktree
    await drawer().getByText('acme-web', { exact: true }).last().waitFor();
    assert.ok((await middle()) > 480, `the middle is ${await middle()} px`);
    await shot('sidebar');
-   await goToDesk(pane, 'main');
+   await goToDesk(pane, 'acme-web');
    await until('the drawer closed', async () => (await drawer().count()) === 0);
 });
 
@@ -98,7 +98,7 @@ test('in a wide window again, the list stands beside the middle', async () => {
 // On a page over the desks no tab is chosen, and the name of the open desk was cut to two letters (DTD-2276).
 // VI: Ở trang phủ lên các bàn thì không tab nào được chọn, và tên của bàn đang mở từng bị cắt còn hai chữ (DTD-2276).
 test('beside the pinned list at 760 px, the open desk can be read on a page too', async () => {
-   await goToDesk(pane, 'main');
+   await goToDesk(pane, 'acme-web');
    await pane.locator('[data-desk-list]').getByRole('button', { name: 'Automations' }).click();
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(760, 800));
    await until('760 px, the list still beside the page', async () => (await pane.evaluate(() => innerWidth)) === 760 && (await pane.locator('main').evaluate((node) => node.getBoundingClientRect().left)) > 260);
@@ -113,7 +113,7 @@ test('beside the pinned list at 760 px, the open desk can be read on a page too'
 });
 
 test('a window with no room for the pinned right column closes it, so it covers the tiles only once asked for', async () => {
-   await goToDesk(pane, 'main');
+   await goToDesk(pane, 'acme-web');
    await openRight(pane);
    await until('beside the middle', async () => (await right().getAttribute('data-right-sidebar')) === 'inline');
    await size(944);

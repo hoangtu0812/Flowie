@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, newWorktree, painted, readJson, tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, newWorktree, painted, projectMenu, readJson, tabRows, until } from './wait.mjs';
 
 const LEAD = '50000000-0000-4000-8000-000000002275';
 let work, bin, say;
@@ -34,8 +34,7 @@ const layout = async (name) => {
    await pane().keyboard.press('Enter');
 };
 const settings = async () => {
-   await pane().getByText('Checkout', { exact: true }).first().hover();
-   await pane().getByRole('button', { name: 'Project actions' }).first().click();
+   await projectMenu(pane(), 'Checkout');
    await pane().getByText('Set up new worktrees…').click();
    await dialog().waitFor();
 };
