@@ -38,7 +38,6 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-phone-flows-'));
    const port = await freePort();
    work = await openWorkspaceApp({
-      teamRoom: true,
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_ANSWER: join(bin, 'answer.json'), FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_MOBILE_PORT: String(port) },
       settings: { defaultAgent: 'claude', agents: { permission: 'acceptEdits', each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false } },
       make: async (repository, git) => {
@@ -94,7 +93,13 @@ test('a phone gives a task to a saved flow, and approves its deploy at the commi
    await until('the phone to hear that it may', async () => (await home()).flows.deploy);
    await goToDesk(work.pane, 'Checkout');
    await work.pane.locator('[data-mobile-page]').waitFor({ state: 'detached' });
+   // The same question stands open in the PM's room on the computer, and the phone's answer closes it there. VI: Cùng câu hỏi đó đang mở trong phòng PM trên máy tính, và câu trả lời từ điện thoại đóng nó ở đó.
+   await openMenu(work.pane, 'Team');
+   await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   const buttons = work.pane.locator(`[data-pm-room]:visible [data-pm-feed] [data-card="${ask.id}"] button`);
+   await buttons.first().waitFor();
    await phone.call('mobile.answerFlow', run.id, ask.id, 'yes', ask.commit);
+   await until('the card is closed on the computer', async () => (await buttons.count()) === 0);
    await assert.rejects(phone.call('mobile.answerFlow', run.id, ask.id, 'yes', ask.commit), /answered already/);
    await until('the run ended', async () => (await home()).flows.runs[0].state === 'done', 90_000);
    const log = (await readFile(join(work.profile, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
@@ -110,7 +115,8 @@ test('a phone saves the flows of a project and has one proposed, by the same rul
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    await zoomTile(pane.locator('[data-flow]:visible'));
-   await pane.getByRole('button', { name: 'Set up the team and the flows', exact: true }).click();
+   await pane.getByRole('button', { name: 'See the team', exact: true }).click();
+   await pane.getByRole('button', { name: 'See and change the flows', exact: true }).click();
    await pane.locator('[data-flow-tab]').first().click();
    await pane.locator('[data-flow-tab]').getByText('Short', { exact: true }).waitFor();
    const flows = structuredClone(now.flows);
@@ -174,7 +180,7 @@ test('a task a phone gives waits in the queue of its desk, says why, and goes on
    assert.deepEqual([second.waiting, second.worktreeId, third.waiting, third.worktreeId], [true, main.id, true, first.worktreeId]);
    await holdSaves(false);
    assert.deepEqual(await waits(), [[second.runId, 'Sort the orders', 'Number 1. This desk works on 1 at a time.'], [third.runId, 'Print the bill', 'Number 2. This desk works on 1 at a time.']]);
-   // On the computer all three stand in the room of that desk, the first with its Stop. VI: Trên máy tính cả ba nằm trong phòng của bàn đó, task đầu có nút Dừng.
+   // On the computer all three stand in the PM's room of that project, the first with its Stop. VI: Trên máy tính cả ba nằm trong phòng PM của dự án đó, task đầu có nút Dừng.
    const { pane } = work;
    const room = pane.locator('[data-flow]:visible');
    await goToDesk(pane, 'Checkout');
@@ -182,9 +188,9 @@ test('a task a phone gives waits in the queue of its desk, says why, and goes on
    await showTab(pane, 'flow');
    await zoomTile(room);
    await room.getByRole('button', { name: 'Back to the room', exact: true }).click();
-   await room.getByRole('button', { name: 'Stop Round the tax' }).waitFor();
-   if (!(await room.locator('[data-room-side]').count())) await room.getByRole('button', { name: 'Members and details', exact: true }).click();
-   for (const title of ['Sort the orders', 'Print the bill']) await room.locator('[data-queued]').getByText(title).waitFor();
+   for (const title of ['Sort the orders', 'Print the bill']) await room.locator('[data-pm-jobs] [data-job][data-state="queue"]').getByText(title).waitFor();
+   await room.locator(`[data-pm-jobs] [data-job="${first.runId}"]`).getByRole('button').first().click();
+   await room.locator('[data-pm-side]').getByRole('button', { name: 'Stop', exact: true }).waitFor();
    for (const method of ['flow.next', 'flow.unqueue', 'flow.most', 'flow.give', 'flow.stop']) await assert.rejects(phone.call(method, main.id, 3), /Not allowed/);
    await daemon('flow.stop', first.runId);
    await until('the phone hears why the queue is held', async () => /Number 1\. The queue is held, as the task before was stopped/.test((await waits())[0][2]));
