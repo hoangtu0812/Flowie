@@ -253,7 +253,9 @@ function readLayout(): Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 
 export function saveLayout(state: Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout' | 'loaded' | 'tabsByWorktree' | 'deskOfRepo'>) {
    const { tiles, shownOn, columns, corner, layout } = state;
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, shownOn: state.loaded ? forOlder(state) : shownOn, ...(marked && { away: shownOn }), columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } }));
+      const text = JSON.stringify({ tiles, shownOn: state.loaded ? forOlder(state) : shownOn, ...(marked && { away: shownOn }), columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } });
+      // A tab's new title changes nothing here, and terminals change theirs all the time. VI: Tiêu đề mới của tab không đổi gì ở đây, mà terminal thì đổi tiêu đề liên tục.
+      if (localStorage.getItem(LAYOUT_KEY) !== text) localStorage.setItem(LAYOUT_KEY, text);
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
@@ -582,11 +584,12 @@ export async function load() {
    const send = () => {
       // As it is now: a listener called before this one may have changed it further. VI: Đúng như lúc này: listener được gọi trước có thể đã đổi thêm.
       const now = get();
-      const desks = Object.fromEntries(Object.entries(now.tiles).map(([id, { root, active }]) => [id, { tiles: leaves(root).filter((one) => !isEmpty(one)), front: active }]));
+      const tabs = tabsByDesk(now);
+      const desks = Object.fromEntries([...new Set([...Object.keys(tabs), ...Object.keys(now.tiles)])].map((id) => [id, { tiles: now.tiles[id] ? leaves(now.tiles[id].root).filter((one) => !isEmpty(one)) : [], front: now.tiles[id]?.active ?? '', tabs: (tabs[id] ?? []).map((tab) => tab.id) }]));
       api.session.set({ ...(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession), desks });
    };
    useApp.subscribe((state, before) => {
-      if (state.tiles !== before.tiles || keys.some((key) => state[key] !== before[key])) send();
+      if (state.tiles !== before.tiles || tabsByDesk(state) !== tabsByDesk(before) || keys.some((key) => state[key] !== before[key])) send();
    });
    // What was read may have been put in order above, and one of an older version has no desks yet. A session that could not be read is not
    // written over. VI: Những gì đọc được có thể vừa được sắp lại ở trên, và phiên do bản cũ lưu chưa có `desks`. Phiên không đọc được thì không ghi đè.

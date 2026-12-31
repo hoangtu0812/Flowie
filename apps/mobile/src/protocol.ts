@@ -93,6 +93,23 @@ export type OverviewWorktree = {
    // VI: theo thứ tự, và ô ở trước; cửa sổ cũ hơn thì chưa cho biết.
    tiles?: string[];
    front?: string;
+   // Its folder is no longer there: what was said can be read, and nothing new opens in it. VI: Thư mục của nó không còn: nội dung đã nói vẫn đọc được, và không mở được gì mới trong đó.
+   gone?: true;
+};
+
+// A desk of the computer (`HomeView.projects`), one for each project and the shared one, whose `id` is 'desk' and which has no `repos`. `main`
+// is the worktree of the repository's own folder, where new work goes by default; `id` is the `main` of the first. `tabs` are all it shows, in
+// order, also those that work in another project; which worktree each works in is told by `worktrees`.
+// VI: Một bàn của máy tính (`HomeView.projects`), mỗi dự án một bàn, cộng Bàn chung có `id` là 'desk' và không có `repos`. `main` là worktree ở
+// VI: chính thư mục của repository, nơi việc mới mặc định làm; `id` là `main` của repository đầu tiên. `tabs` là mọi tab bàn đó hiện, theo thứ tự, kể
+// VI: cả tab làm việc ở dự án khác; tab nào làm ở worktree nào thì `worktrees` cho biết.
+export type PhoneProject = {
+   id: string;
+   name: string;
+   repos: { id: string; name: string; main: string }[];
+   tabs: string[];
+   tiles: string[];
+   front?: string;
 };
 
 // An agent session this computer keeps (`mobile.sessions(query)`), in Flowie or outside it; `how` it goes on is explained in desk.ts. `open`
@@ -374,6 +391,8 @@ export type HomeView = {
    // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời
    // VI: các lời gọi về phiên, `mobile.front` và `mobile.watch({ tails })`.
    desks?: { shown?: string };
+   // For a phone that asked with `{ desks: true, projects: true }`. VI: Cho điện thoại đã hỏi kèm `{ desks: true, projects: true }`.
+   projects?: PhoneProject[];
    // Beside `desks`: the chats at work or waiting for the person that no tab shows. VI: Đi cùng `desks`: các chat đang làm việc hoặc đang chờ người dùng mà không tab nào hiện.
    running?: { chatId: string; worktreeId: string; place: string; title: string; agent: string; status: string; last?: string }[];
    // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.

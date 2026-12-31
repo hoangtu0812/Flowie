@@ -26,8 +26,17 @@ pull request and commit references, which are for us.
 - Flowie Desktop: layouts saved with a desk for each worktree turn into one desk for each project without closing a chat, a terminal or a file, and the desk follows its repositories when they join or leave a project. A copy of the old layout is kept, and an older Flowie Desktop still shows the same desks. (DTD-2400)
   VI: Flowie Desktop: bố cục đã lưu theo kiểu mỗi worktree một desk chuyển thành mỗi dự án một desk mà không đóng chat, terminal hay file nào, và desk đi theo các repository khi chúng vào hoặc rời một dự án. Bố cục cũ có một bản sao, và bản Flowie Desktop cũ vẫn hiện đúng các desk đó. (DTD-2400)
 
+- Flowie Desktop: a task given from any branch waits in the one queue of its project, and the queues of its branches are joined in the order the tasks were given. Nothing starts again by itself, and a copy of the old queues is kept. After going back to an older version, a task may start while one of another branch still runs. (DTD-2400)
+  VI: Flowie Desktop: task giao từ bất kỳ nhánh nào cũng chờ trong một hàng chờ của dự án, và hàng chờ của các nhánh được gộp theo thứ tự đã giao. Không task nào tự chạy lại, và hàng chờ cũ có một bản sao. Nếu quay về bản cũ, có thể có task bắt đầu trong khi task của nhánh khác còn chạy. (DTD-2400)
+- A paired phone can open a chat, Git, files and tasks on the main branch of every project, also when nothing is open there on the computer. It refuses to open anything in a worktree whose folder is gone, and shows a branch an agent switched to as soon as its turn ends. Phone apps already installed keep one desk for each branch. (DTD-2400)
+  VI: Điện thoại đã ghép mở được chat, Git, file và task ở nhánh chính của mọi dự án, kể cả khi máy tính chưa mở gì ở đó. Worktree đã mất thư mục thì không mở được gì mới, và nhánh do agent chuyển hiện đúng ngay khi hết lượt. App điện thoại đang cài vẫn hiện mỗi nhánh một bàn. (DTD-2400)
+- Flowie Desktop: the Checks page of the phone also shows the repositories put in the same project, beside those linked to the same Flowie project. (DTD-2400)
+  VI: Flowie Desktop: trang Checks trên điện thoại hiện thêm các repository được gom cùng dự án, bên cạnh những repository liên kết cùng dự án Flowie. (DTD-2400)
+
 ### Fixed
 
+- Flowie Desktop: when the folder of a worktree was deleted outside the app, a chat or a terminal there says so instead of starting an agent in a folder that is gone. The chat can still be read. (DTD-2400)
+  VI: Flowie Desktop: khi thư mục của một worktree đã bị xoá ngoài app, chat và terminal ở đó báo rõ thay vì mở agent ở thư mục không còn. Chat vẫn đọc được. (DTD-2400)
 - Flowie Desktop: a git submodule, or a repository whose git files are kept in another folder, now opens in its own folder, also inside WSL. Its files, chats and terminals used to open among git's own files. Tabs left open there are not shown any more; open those chats again from Session history, with all projects shown. (DTD-2400, #781)
   VI: Flowie Desktop: git submodule, hoặc repository để file của git ở thư mục khác, nay mở đúng thư mục của nó, kể cả trong WSL. Trước đây file, chat và terminal của nó mở nhầm vào chỗ git giữ file riêng. Các tab còn mở ở chỗ cũ không hiện nữa; hãy mở lại các chat đó từ Lịch sử phiên, chọn xem mọi dự án. (DTD-2400, #781)
 

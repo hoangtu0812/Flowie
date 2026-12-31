@@ -23,6 +23,12 @@ export class Problem extends Error {
    }
 }
 
+// Nothing new starts in a folder that is gone: a chat or a terminal would come up somewhere else, or not at all.
+// VI: Không mở gì mới ở thư mục đã mất: chat hay terminal sẽ mở ở chỗ khác, hoặc không mở được.
+export const needFolder = (folder: string) => {
+   if (!existsSync(folder)) throw new Problem('Thư mục của worktree này không còn trên máy tính. Hãy chọn nơi khác để làm việc.', 'The folder of this worktree is no longer on the computer. Choose another place to work.');
+};
+
 // For a program that failed without a word of its own, as one stopped for taking too long. Node's message holds the whole
 // command line, which means nothing to the person: it goes to the log.
 // VI: Cho chương trình hỏng mà không tự nói gì, như khi bị dừng vì quá lâu. Câu lỗi của Node chứa cả dòng lệnh, vô nghĩa với

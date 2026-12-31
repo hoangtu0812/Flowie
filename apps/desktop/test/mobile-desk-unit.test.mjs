@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions } = require('../dist/mobile/desk.js');
+const { continueOf, GoneFolders, lastLines, phoneProjects, phoneSaid, phoneSessions, tilesOf } = require('../dist/mobile/desk.js');
 
 test('the last lines of a terminal are what its screen shows, without colours or lines written over', () => {
    assert.deepEqual(lastLines('one\r\ntwo\r\n\r\n$ '), ['one', 'two', '$']);
@@ -151,4 +151,45 @@ test('worktrees learn their branch first, then each pull request on its own, and
    assert.equal(told, heard);
    pulls.learn('r::/a', 'claude/x', { number: 468, state: 'merged' });
    assert.deepEqual([told, pulls.get('r::/a').pr.state], [heard + 1, 'merged']);
+});
+
+test('a branch switched by an agent is read again at once, and its pull request after that', async () => {
+   const { WorktreePulls } = require('../dist/mobile/machine.js');
+   let [branch, told] = ['main', 0];
+   const asked = [];
+   const pulls = new WorktreePulls(() => told++, async () => branch, async (_path, name) => (asked.push(name), { number: name === 'main' ? 1 : 2, state: 'open' }));
+   const all = [{ id: 'r::/a', path: '/a' }];
+   const rest = () => new Promise((done) => setTimeout(done, 20));
+   pulls.update(all);
+   await rest();
+   const before = told;
+   await pulls.again('r::/a');
+   await pulls.again('r::/never seen');
+   assert.deepEqual([told, asked], [before, ['main']], 'the same branch asks for nothing');
+   branch = 'fix';
+   await pulls.again('r::/a');
+   assert.deepEqual([pulls.get('r::/a'), told], [{ branch: 'fix', pr: undefined }, before + 1]);
+   pulls.update(all);
+   await rest();
+   assert.deepEqual(pulls.get('r::/a'), { branch: 'fix', pr: { number: 2, state: 'open' } });
+});
+
+test('a phone gets each project with its repositories and the tabs its desk shows, and an older one the tiles of each worktree', () => {
+   const [MAIN, SIDE, WEB, LIB] = ['api::/api', 'api::/api-side', 'web::/web', 'lib::/lib'];
+   const repos = [{ id: 'web', path: '/web', displayName: 'web', project: 'api' }, { id: 'api', path: '/api', displayName: 'api' }, { id: 'lib', path: '/lib', displayName: 'lib' }];
+   const at = (id, ...tabs) => ({ id, name: id, repo: id, tabs: tabs.map((one) => ({ id: one, kind: 'chat', label: one, status: 'idle' })) });
+   const worktrees = [at('desk', 'note'), at(MAIN, 'a'), at(SIDE, 'b', 'b2'), at(WEB), at(LIB, 'helper')];
+   const desks = { desk: { tiles: [], front: '', tabs: ['note'] }, [MAIN]: { tiles: ['b', 'helper', 'closed'], front: 'b', tabs: ['a', 'b', 'b2', 'helper', 'closed', 'flow'] } };
+   assert.deepEqual(phoneProjects(repos, desks, worktrees), [
+      { id: 'desk', name: 'Desk', repos: [], tabs: ['note'], tiles: [] },
+      { id: MAIN, name: 'api', repos: [{ id: 'api', name: 'api', main: MAIN }, { id: 'web', name: 'web', main: WEB }], tabs: ['a', 'b', 'b2', 'helper'], tiles: ['b', 'helper'], front: 'b' },
+      { id: LIB, name: 'lib', repos: [{ id: 'lib', name: 'lib', main: LIB }], tabs: ['helper'], tiles: [] },
+   ]);
+   const own = (id) => worktrees.find((one) => one.id === id).tabs;
+   assert.deepEqual([tilesOf(desks, MAIN, MAIN, own(MAIN)), tilesOf(desks, MAIN, SIDE, own(SIDE))], [{ tiles: [], front: undefined }, { tiles: ['b'], front: 'b' }]);
+   // Saved by a window from before, with a desk for each worktree. VI: Do cửa sổ bản trước lưu, mỗi worktree một bàn.
+   const old = { [MAIN]: { tiles: ['a'], front: 'a' }, [SIDE]: { tiles: ['b2'], front: 'b2' } };
+   assert.deepEqual(tilesOf(old, MAIN, SIDE, own(SIDE)), { tiles: ['b2'], front: 'b2' });
+   assert.deepEqual(phoneProjects(repos, old, worktrees)[1].tabs, ['a', 'b', 'b2']);
+   assert.deepEqual(phoneProjects(repos, undefined, worktrees)[1].tiles, []);
 });
