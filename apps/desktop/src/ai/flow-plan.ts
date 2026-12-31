@@ -19,6 +19,11 @@ export type PlanStep = {
    name: Words;
    agent?: AgentId;
    access: StepAccess;
+   // The access it gets when the person lets commands run by themselves (`Commands`), for the card to show before they press. Only while the
+   // project has not chosen, and only where it differs from `access`, which is then what "ask each time" gives.
+   // VI: Quyền của bước nếu người dùng cho tự chạy lệnh (`Commands`), để thẻ hiện ra trước khi họ bấm. Chỉ có khi dự án chưa chọn, và chỉ khi
+   // VI: khác `access`; lúc đó `access` chính là quyền khi chọn hỏi từng lệnh.
+   alone?: StepAccess;
    // What the PM asks of this bot; Flowie adds the rules of the step to it. Empty for a gate. VI: PM giao gì cho bot này; Flowie thêm các luật của bước. Chốt thì để trống.
    brief: string;
    // Why this job goes without the step; only one the flow marks as optional. VI: Vì sao việc này không cần bước đó; chỉ với bước quy trình cho phép bỏ.

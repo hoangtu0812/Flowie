@@ -200,5 +200,5 @@ test('what waits in the rooms an older daemon has for each worktree shows at the
    const all = roomOfDesk(rooms, 'r::/main', deskOf);
    assert.deepEqual([all.most, all.held, all.heldAt, all.queue.map(({ id, desk }) => [id, desk]), all.done.map(({ id }) => id)],
       [2, 'stopped', ['r::/side'], [['a', 'r::/main'], ['b', 'r::/side'], ['c', 'r::/main']], ['d2', 'd1']]);
-   assert.deepEqual(roomOfDesk([], 'r::/main', deskOf), { most: 1, held: undefined, queue: [], done: [], rooms: [], heldAt: [] });
+   assert.deepEqual(roomOfDesk([], 'r::/main', deskOf), { most: 2, held: undefined, queue: [], done: [], rooms: [], heldAt: [] });
 });

@@ -147,7 +147,7 @@ export function roomOfDesk(all: RoomView[], desk: string, deskOf: (id: string) =
    const own = all.filter((room) => deskOf(room.desk) === desk);
    const held = own.filter((room) => room.held && room.queue.length);
    return {
-      most: own.find((room) => room.desk === desk)?.most ?? 1,
+      most: own.find((room) => room.desk === desk)?.most ?? 2,
       held: held[0]?.held,
       queue: own.flatMap((room) => room.queue.map((one) => ({ ...one, desk: room.desk }))).toSorted((one, other) => one.at - other.at),
       done: own.length === 1 ? own[0]!.done : own.flatMap((room) => room.done).toSorted((one, other) => other.endedAt - one.endedAt),

@@ -188,6 +188,8 @@ test('the first yes of a project also says how commands run, by one of two butto
    await alone.waitFor();
    assert.equal(await button('Go ahead', card('plan-152')).count(), 0);
    assert.equal(await alone.getAttribute('class'), await each.getAttribute('class'), 'neither is chosen for the person');
+   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /commands alone: Automatic, asking each: Edit files/);
+   assert.match(await card('plan-152').locator('[data-plan-step="rc"]').innerText(), /Codex · Read only/, 'a bot that runs no code has one access');
    await card('plan-152').getByText(/protect the main branch on GitHub or Azure DevOps/).waitFor();
    await alone.click();
    assert.deepEqual(await told('pm.agree', 2), [work.worktreeId, { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, 'alone']);
@@ -309,7 +311,7 @@ test('a bot that asks to run a command waits in the strip and is answered in its
 // VI: Một bước dừng hai lần, và một kế hoạch đầu tiên có agent hỏi trước từng lệnh dù chọn gì.
 const STUCK = { id: 'ask-9', at: 1, step: 'c1', why: 'stuck', title: w('Code dừng hai lần. Làm gì tiếp?', 'Code stopped twice. What next?'), text: w('Phần đã làm còn nguyên.', 'What was done is still there.'), facts: [], options: [{ id: 'again', main: true, label: w('Chạy lại', 'Run it again') }, { id: 'agent:codex', label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'me', label: w('Tôi tự xử lý', 'I will deal with it') }, { id: 'stop', label: w('Dừng', 'Stop it') }] };
 const stopped = () => { const [job, ...rest] = ROOMS.working.jobs; return { ...ROOMS.working, jobs: [{ ...job, state: 'broken', now: undefined, asks: [STUCK], steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'fail' })) }, ...rest] }; };
-const asksOn = () => { const [open] = ROOMS.choose.plans; return { ...ROOMS.choose, plans: [{ ...open, steps: open.steps.map((step) => (step.kind === 'code' ? { ...step, agent: 'opencode' } : step)) }] }; };
+const asksOn = () => { const [open] = ROOMS.choose.plans; return { ...ROOMS.choose, plans: [{ ...open, steps: open.steps.map((step) => (step.kind === 'code' ? { ...step, agent: 'opencode', alone: undefined } : step)) }] }; };
 
 test('a step that stopped twice asks with the choices of the app', async () => {
    const answers = (await asked('flow.answer')).length;
@@ -404,8 +406,12 @@ test('the line of the room in the list is the PM, with its dots and what waits',
    assert.equal(await row.locator('.team-dots').count(), 0);
    // A bot's own request counts here too. VI: Yêu cầu của chính bot cũng được tính ở đây.
    const { at, more } = asking();
+   // Its chat is known by now, so a new request comes as the daemon sends it. VI: Lúc này chat của nó đã được biết, nên yêu cầu mới tới như daemon gửi.
    await put(at, JOURNAL.slice(0, 2), more);
+   await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-3' });
    await row.getByRole('button', { name: /3 jobs, 1 running, 1 for you/ }).waitFor();
+   await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-3', state: 'denied' });
+   await row.getByRole('button', { name: /3 jobs, 2 running/ }).waitFor();
    const filter = pane.locator('[data-list-filter]');
    await filter.fill('pm');
    await pane.locator('[data-found="1"]').waitFor();

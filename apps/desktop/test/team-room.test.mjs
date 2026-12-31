@@ -198,6 +198,8 @@ test('a bot has its own chat and terminal in the column, and that chat keeps its
 
 test('the next task waits in the queue; a stop holds it, and the dialog says so while the room is closed', async () => {
    const { pane } = work;
+   // One at a time, as the person sets it. VI: Mỗi lúc một task, như người dùng đặt.
+   await call('flow.most', work.worktreeId, 1);
    await button('Give a task').click();
    await give('KV-2: Round the tax');
    await dialog().getByText('waits in its queue').waitFor();

@@ -1711,3 +1711,56 @@ test('a step of a flow is a worker of its lead: never more access than the lead 
    await run.run('send', { to: began[0], type: 'handoff', text: 'go on' }, { ...lead, person: true });
    await run.run('send', { to: began[1], type: 'handoff', text: 'go on' }, lead);
 });
+
+test('a bot that Flowie starts for a step: the access of the step, no word in the PM’s chat, and its reports go to the run (DTD-2427)', async () => {
+   const modes = { lead: 'plan' };
+   const { run, opened, hooks, said } = setup(modes);
+   hooks.settings = { autoClose: false };
+   const [began, heard] = [[], []];
+   const plan = { runId: 'run', step: { id: 'c1' }, commit: 'abc', words: 'You do the step "Code".', place: 'r::/idle', told: [], options: { name: 'Code', agent: 'claude', permission: 'acceptEdits', worktree: 'r::/idle' } };
+   run.flows = {
+      has: () => true, resumed: () => {}, leadBy: () => undefined, closedTo: () => undefined, prepare: () => assert.fail('only a lead’s command is looked at'),
+      began: async (_plan, id, brief) => began.push([id, brief]), finished: async () => 'more',
+      ...Object.fromEntries(['broke', 'quiet', 'remark', 'asksPm'].map((name) => [name, (...args) => heard.push([name, ...args]) > 0])),
+   };
+   await run.openStep(plan, 'the brief', 'lead', 'r::/idle');
+   assert.deepEqual([opened.length, opened[0].mode, began.length, began[0][1]], [1, 'acceptEdits', 1, 'the brief']);
+   const [worker] = run.workers();
+   assert.deepEqual([worker.led, worker.coordinator], [true, 'chat:lead']);
+   const before_ = said.filter(({ chatId }) => chatId === 'lead').length;
+   // The PM may only read, and its bots keep what the person gave them. VI: PM chỉ được đọc, còn bot của nó giữ mức người dùng đã cho.
+   run.modeChanged('lead', 'acceptEdits');
+   assert.deepEqual(hooks.lowered ?? [], []);
+   const bot = { chatId: worker.chatId, worktreeId: worker.worktreeId };
+   await run.run('send', { to: 'coordinator', type: 'question', text: 'Which one?' }, bot);
+   assert.deepEqual(heard.at(-1), ['asksPm', worker.id, 'Which one?']);
+   await run.run('worker.done', { summary: 'ok' }, bot);
+   assert.equal(run.workers()[0].summary, 'ok');
+   assert.equal(said.filter(({ chatId }) => chatId === 'lead').length, before_, 'the PM is not woken');
+   // No command of a chat starts a bot this way, and a job is named by nobody but the PM. VI: Không lệnh nào của chat mở bot theo cách này, và không ai ngoài PM gọi được một việc.
+   await assert.rejects(run.run('job.show', { id: 'KV-1' }, lead), /not valid|Unknown command|Lệnh không hợp lệ/);
+});
+
+test('the jobs and the team of a room are made from the runs, the queue and the flows (DTD-2427)', async () => {
+   const { jobsOf, jobNamed, teamOf } = await bundle('src/ai/flow-jobs.ts', 'flow-jobs');
+   const step = (id, kind, state) => ({ id, kind, state, name: { vi: id, en: id }, icon: 'x', what: '', access: 'read' });
+   const run = (id, more) => ({ id, rev: 1, flow: { name: 'F' }, task: { identifier: id.toUpperCase(), title: id }, worktreeId: 'w', desk: 'd', lead: 'pm', state: 'run', round: 1, startedAt: 1, links: [], asks: [], led: true, steps: [step('in', 'in', 'done'), step('one', 'code', 'done'), step('two', 'code', 'run')], ...more });
+   const stuck = { id: 'q', step: 'two', at: 1, why: 'stuck', title: { vi: 'k', en: 'stuck' }, options: [{ id: 'again' }, { id: 'stop' }] };
+   const jobs = jobsOf(
+      [run('kv-1'), run('kv-2', { state: 'ask', asks: [stuck] }), run('kv-3', { paused: 'person' }), run('kv-4', { state: 'ask', asks: [{ ...stuck, why: 'gate' }] }), run('kv-5', { state: 'done', endedAt: 9 }), run('kv-6', { led: undefined })],
+      [{ id: 'kv-7', at: 1, given: { task: { title: 'later' }, flow: { name: 'F', steps: [{ id: 'one', kind: 'code', name: '' }] }, agreed: { plan: { after: 'kv-1' } } } }]
+   );
+   assert.deepEqual(jobs.map(({ id, state }) => [id, state]), [['kv-4', 'ask'], ['kv-2', 'broken'], ['kv-1', 'run'], ['kv-6', 'run'], ['kv-3', 'paused'], ['kv-7', 'queue'], ['kv-5', 'done']]);
+   assert.deepEqual([jobs[2].now.role, jobs[3].lead, jobs[2].lead, jobs[5].place, jobs[5].after], ['code-2', 'pm', undefined, 1, 'kv-1']);
+   assert.equal(jobNamed(jobs, 'KV-2').id, 'kv-2');
+   assert.throws(() => jobNamed(jobs, 'kv-99'), (cause) => /KV-1/.test(cause.en));
+   const flow = { name: 'F', use: '', links: [], steps: [{ id: 'one', kind: 'code', agent: 'claude', model: 'm', name: '', what: '' }, { id: 'two', kind: 'code', agent: 'opencode', name: 'Second', what: '' }, { id: 'g', kind: 'gate', name: '' }, { id: 'r', kind: 'rc', agent: 'claude', name: '', what: '' }] };
+   const team = teamOf([flow], jobs, { team: { code: { agent: 'codex' } }, commands: 'alone' });
+   assert.deepEqual(team.map(({ id, agent, model, access, asks }) => [id, agent, model, access, asks]), [['code', 'codex', undefined, 'edit', undefined], ['code-2', 'opencode', undefined, 'edit', true], ['rc', 'claude', undefined, 'read', undefined]]);
+   assert.deepEqual(team[1].jobs, ['kv-4', 'kv-2', 'kv-1', 'kv-6', 'kv-3']);
+});
+
+test('the CLI passes the job a PM names', () => {
+   const { words, options } = cli.parse(['job', 'tell', 'KV-140', '--step', 'c1', '--text', 'in blue']);
+   assert.deepEqual(cli.commandOf(words, options), { command: 'job.tell', options: { step: 'c1', text: 'in blue', id: 'KV-140' } });
+});

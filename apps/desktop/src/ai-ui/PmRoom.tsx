@@ -399,7 +399,9 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
                   {step.kind === 'gate' ? <span aria-hidden className="grid size-[26px] shrink-0 place-items-center rounded-lg bg-agent-question/14 text-agent-question"><UserRound className="size-3.5" /></span> : <Bot steps={steps} id={roles[index]!} pose={step.skip ? 'sleep' : 'wait'} className={cn('size-[26px]', step.skip && 'opacity-45')} />}
                   <span className={cn('min-w-0 flex-1 pt-[3px] [overflow-wrap:anywhere]', step.skip && 'text-muted-foreground')}>
                      <b className="font-semibold">{say(step.name)}</b> {step.skip ? say({ vi: `bỏ qua: ${step.skip}`, en: `left out: ${step.skip}` }) : step.kind === 'gate' ? say({ vi: 'trước khi đi tiếp', en: 'before it goes on' }) : step.brief}
-                     {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {say(ACCESS_WORDS[step.access][0])}</small>}
+                     {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {choose && (step.kind === 'code' || step.kind === 'test')
+                        ? say({ vi: `tự chạy lệnh: ${ACCESS_WORDS[step.alone ?? step.access][0].vi}, hỏi từng lệnh: ${ACCESS_WORDS[step.access][0].vi}`, en: `commands alone: ${ACCESS_WORDS[step.alone ?? step.access][0].en}, asking each: ${ACCESS_WORDS[step.access][0].en}` })
+                        : say(ACCESS_WORDS[step.access][0])}</small>}
                   </span>
                </li>
             ))}
