@@ -328,7 +328,12 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    const records = chat?.records;
    const state = chat?.state;
    const turns = records ? turnsOf(records) : [];
-   const marked = !!records && records.filter(({ kind }) => kind === 'user').length > 1;
+   // Once there, the marks stay while a message is left: they take the scrollbar's place, and a box whose edge changes loses the reader's place.
+   // VI: Đã hiện thì các vạch ở lại khi còn tin: chúng đứng chỗ của thanh cuộn, và khung đổi lề thì mất chỗ người dùng đang đọc.
+   const sent = records?.filter(({ kind }) => kind === 'user').length ?? 0;
+   const marks = useRef(false);
+   marks.current ||= sent > 1;
+   const marked = marks.current && sent > 0;
    const plan = records ? planOf(records) : [];
    const approval = records
       ?.slice()
@@ -781,17 +786,29 @@ type Shown = { root?: string; fresh?: boolean; denied?: Set<string> };
 // VI: Khi lượt đang chạy, mỗi bước là một thẻ riêng; lượt đã xong thì gấp các chuỗi bước.
 export function Work({ records, live, ...shown }: { records: ChatRecord[]; live?: boolean } & Shown) {
    const items = groupWork(records).flatMap((item): WorkItem[] => (live && item.kind === 'steps' ? item.records.map((record) => ({ kind: 'one', record })) : [item]));
+   const starts = useRef(new Set<string>());
    const pieces = (some: WorkItem[], fresh = shown.fresh) =>
-      some.map((item) => <WorkPiece key={item.kind === 'one' ? `${item.record.kind}:${item.record.id}` : `${item.kind}:${item.records[0].id}`} item={item} {...shown} fresh={fresh} />);
+      some.map((item) => <WorkPiece key={keyOf(item)} item={item} {...shown} fresh={fresh} />);
    if (!live) return <>{pieces(items)}</>;
-   const parts = Array.from({ length: Math.ceil(items.length / PART) }, (_none, at) => items.slice(at * PART, (at + 1) * PART));
+   // A part goes on starting where it once did: when the oldest steps leave a very long turn (chat-feed.ts), the others stay as they are drawn,
+   // and the reader's place with them.
+   // VI: Cụm luôn bắt đầu ở chỗ nó đã bắt đầu: khi các bước cũ nhất rời một lượt rất dài (chat-feed.ts), các bước khác vẫn nguyên như đã vẽ, và
+   // VI: chỗ đang đọc cũng vậy.
+   const parts: WorkItem[][] = [];
+   for (const item of items) {
+      if (!parts.length || parts.at(-1)!.length === PART || starts.current.has(keyOf(item))) {
+         starts.current.add(keyOf(item));
+         parts.push([]);
+      }
+      parts.at(-1)!.push(item);
+   }
    return (
       <>
          {parts.map((some, at) => (
             // The marks beside the scrollbar measure what the person said, so that stays on the page. A request that waits is not in the
             // turn at all: it stands over the box. VI: Các vạch cạnh thanh cuộn đo lời người dùng nói, nên lời đó ở lại trang. Yêu cầu
             // VI: đang chờ trả lời thì không nằm trong lượt: nó đứng trên ô nhập.
-            <Part key={at} count={some.length} close={isCard(parts[at - 1]?.at(-1)) && isCard(some[0])} stays={at >= parts.length - 2 || some.some((item) => item.kind === 'one' && item.record.kind === 'user')}>
+            <Part key={keyOf(some[0])} count={some.length} close={isCard(parts[at - 1]?.at(-1)) && isCard(some[0])} stays={at >= parts.length - 2 || some.some((item) => item.kind === 'one' && item.record.kind === 'user')}>
                {(back) => pieces(some, shown.fresh && !back)}
             </Part>
          ))}
@@ -799,6 +816,7 @@ export function Work({ records, live, ...shown }: { records: ChatRecord[]; live?
    );
 }
 
+const keyOf = (item: WorkItem) => (item.kind === 'one' ? `${item.record.kind}:${item.record.id}` : `${item.kind}:${item.records[0].id}`);
 const isCard = (item?: WorkItem) => item?.kind === 'one' && item.record.kind === 'tool' && !item.record.parent;
 // The open turn can run for hours, and thousands of steps on the page took the window's memory and a whole processor core (DTD-2361).
 // So its work is cut in parts, and one far from view leaves an empty space of its own height until it comes near. A part stays when it

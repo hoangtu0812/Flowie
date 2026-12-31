@@ -40,18 +40,26 @@ export function unwrapped(command: string) {
 // VI: Hướng dẫn của chính Flowie, agent nào cũng đọc được mà không cần hỏi: chữ đi kèm app, và nếu không thì worker được dặn đọc
 // VI: sẽ dừng ở đó tới khi có người vào. Chỉ nhận đúng một lệnh thường, không có gì khác để shell chạy hay khai triển.
 export function readsGuide(toolName: string, input: Record<string, unknown>) {
-   const { words, options } = flowieOnly(toolName, input) ?? { words: [], options: {} };
+   const asked = flowieOnly(toolName, input);
+   return !!asked && guideOnly(asked);
+}
+type Asked = ReturnType<typeof parse>;
+function guideOnly({ words, options }: Asked) {
    if (words[0] !== 'skills' || Object.keys(options).some((key) => key !== 'json')) return false;
    return (words[1] === 'get' && words.length === 3) || (words[1] === 'list' && words.length === 2);
 }
 
 // What `flowie` is asked when the command is that one program and nothing more. VI: `flowie` được nhờ gì, khi lệnh chỉ gồm đúng chương trình đó.
 function flowieOnly(toolName: string, input: Record<string, unknown>) {
-   if (toolName !== 'Bash') return undefined;
-   const command = unwrapped(String(input.command ?? '').trim());
-   if (runsMore(command, true) || !/^[\p{L}\p{N} :.,@/+=_-]*$/u.test(command.replace(/"[^"]*"|'[^']*'/g, ''))) return undefined;
-   const [program, ...args] = wordsOf(command);
+   const [program, ...args] = (toolName === 'Bash' && plainWords(String(input.command ?? ''))) || [];
    return program === 'flowie' ? parse(args) : undefined;
+}
+
+// The words of a command that is one plain program and nothing the shell would run or expand; undefined for any other.
+// VI: Các từ của một lệnh chỉ gồm một chương trình thường, không có gì để shell chạy hay khai triển; lệnh khác thì undefined.
+export function plainWords(given: string) {
+   const command = unwrapped(given.trim());
+   return runsMore(command, true) || !/^[\p{L}\p{N} :.,@/+=_-]*$/u.test(command.replace(/"[^"]*"|'[^']*'/g, '')) ? undefined : wordsOf(command);
 }
 
 // The few commands a run of a flow goes on by, which the person allowed by starting it (DTD-2281): the lead starts its steps and says
@@ -62,8 +70,14 @@ function flowieOnly(toolName: string, input: Record<string, unknown>) {
 // VI: mục agent đang làm, để không thứ gì nó không đọc được lại được chuyển đi.
 // The PM of a room has the commands of PM_COMMANDS with the options written there, and none that takes a file (flow-pm.ts). VI: PM của phòng có các lệnh trong PM_COMMANDS với đúng tuỳ chọn ghi ở đó, và không lệnh nào nhận file (flow-pm.ts).
 // Any other chat may ask to start one, as Flowie then looks at what the person wrote (flow-ask.ts). VI: Chat khác thì được xin bắt đầu, vì khi đó Flowie xem người dùng đã viết gì (flow-ask.ts).
-export function runsFlow(toolName: string, input: Record<string, unknown>, role: 'lead' | 'worker' | 'chat' | 'pm') {
-   const { words, options } = flowieOnly(toolName, input) ?? { words: [], options: {} };
+type Role = 'lead' | 'worker' | 'chat' | 'pm';
+export function runsFlow(toolName: string, input: Record<string, unknown>, role: Role) {
+   const asked = flowieOnly(toolName, input);
+   return !!asked && goesOn(asked, role);
+}
+// Either of the two, for words no shell has read. VI: Một trong hai loại trên, cho các từ chưa qua shell nào.
+export const flowieMay = (asked: Asked, role: Role) => guideOnly(asked) || goesOn(asked, role);
+function goesOn({ words, options }: Asked, role: Role) {
    const command = words.slice(0, words[0] === 'send' ? 1 : 2).join(' ');
    const taken: Record<string, string[]> =
       role === 'lead'
