@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, claudeOnPath, deskOf, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, openMenu, openRight, pressTile, readJson, tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, openRight, readJson, tabRows, until } from './wait.mjs';
 
 const LAYOUTS = ['Loose tiles', 'Joined', 'Tabs at the side'];
 const LEAD = '50000000-0000-4000-8000-000000002195';
@@ -236,7 +236,9 @@ test('a worker in another project comes beside the chat, says where it works, an
    await work.reopen();
    pane().setDefaultTimeout(20_000);
    await until('there after a restart too', async () => (await tiles().count()) === 1 && (await shows('far-part')));
-   await pressTile(pane().locator(`[data-tile="${await idOf('far-part')}"]:visible`), 'Close tile');
+   // By its line: the card of the worker that waits may lie over the buttons of the tile. VI: Bằng dòng của nó: thẻ của worker đang chờ có thể che các nút của ô.
+   await row('far-part').hover();
+   await row('far-part').getByRole('button', { name: /^Close/ }).click();
    // An emptied desk stays while it is in sight. VI: Bàn đã trống vẫn ở lại khi còn đang xem.
    await goToDesk(pane(), 'Checkout');
    await until('its desk is gone', async () => (await pane().locator('[data-worktree-tab]').count()) === 1);
