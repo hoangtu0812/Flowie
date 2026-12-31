@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { dirname, join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { pathOfPerson, withFlowie } from './agents';
-import { Problem } from './git';
+import { needFolder, Problem } from './git';
 import { ownEnv } from './node-path';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
@@ -233,6 +233,7 @@ export class Ptys {
             reattached: true,
          };
       }
+      needFolder(options.cwd);
       // A terminal from before the daemon ended comes back with its screen and its agent's session.
       // VI: Terminal từ trước khi daemon dừng quay lại cùng màn hình và phiên agent của nó.
       const kept = options.ptyId && !known ? this.kept(options.ptyId) : undefined;

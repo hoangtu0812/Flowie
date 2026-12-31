@@ -35,6 +35,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: when the folder of a worktree was deleted outside the app, a chat or a terminal there says so instead of starting an agent in a folder that is gone. The chat can still be read. (DTD-2400)
+  VI: Flowie Desktop: khi thư mục của một worktree đã bị xoá ngoài app, chat và terminal ở đó báo rõ thay vì mở agent ở thư mục không còn. Chat vẫn đọc được. (DTD-2400)
 - Flowie Desktop: a git submodule, or a repository whose git files are kept in another folder, now opens in its own folder, also inside WSL. Its files, chats and terminals used to open among git's own files. Tabs left open there are not shown any more; open those chats again from Session history, with all projects shown. (DTD-2400, #781)
   VI: Flowie Desktop: git submodule, hoặc repository để file của git ở thư mục khác, nay mở đúng thư mục của nó, kể cả trong WSL. Trước đây file, chat và terminal của nó mở nhầm vào chỗ git giữ file riêng. Các tab còn mở ở chỗ cũ không hiện nữa; hãy mở lại các chat đó từ Lịch sử phiên, chọn xem mọi dự án. (DTD-2400, #781)
 

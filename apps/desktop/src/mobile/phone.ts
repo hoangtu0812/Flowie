@@ -5,7 +5,6 @@
 // VI: liệt kê và đọc file của worktree mà không ra ngoài, mở và đóng tab, và tạo, sửa, chạy hoặc xoá automation, không bao giờ
 // VI: đổi quyền của nó.
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, isValidBranchName, Problem } from '../ai/git';
@@ -508,10 +507,6 @@ export type TabHost = {
 
 export const needApp = (host: Pick<TabHost, 'attached'>) => {
    if (!host.attached()) throw new Problem('Hãy mở Flowie trên máy tính để làm việc này.', 'Open Flowie on the computer to do this.');
-};
-
-export const needFolder = (folder: string) => {
-   if (!existsSync(folder)) throw new Problem('Thư mục của worktree này không còn trên máy tính. Hãy chọn nơi khác để làm việc.', 'The folder of this worktree is no longer on the computer. Choose another place to work.');
 };
 
 export async function phoneOpenTab(host: TabHost, place: unknown, kind: unknown) {
