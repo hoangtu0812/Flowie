@@ -116,6 +116,6 @@ test('a job that waits in the queue begins after Flowie and its daemon were clos
    });
    assert.equal((await until('the queue is read', () => jobOf('Task B').catch(() => undefined))).state, 'queue');
    await rm(hold);
-   for (const title of ['Task A', 'Task B']) await until(`${title} waits for its deploy`, async () => (await jobOf(title))?.asks.some(({ deploy }) => deploy), 90_000);
+   for (const title of ['Task A', 'Task B']) await until(`${title} waits for its deploy`, async () => (await jobOf(title))?.asks.some(({ deploy }) => deploy), 90_000).catch(async (cause) => assert.fail(`${cause.message}\n${JSON.stringify({ jobs: (await room()).jobs, workers: await call('orch.workers') }, null, 1)}\n${(await readFile(log, 'utf8')).slice(-6000)}`));
    assert.equal((await call('flow.runs')).length, 3, 'none was begun twice');
 });
