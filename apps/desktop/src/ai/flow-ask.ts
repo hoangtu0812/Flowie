@@ -15,12 +15,12 @@ import type { ChatAnswer } from './types';
 // Shorter than the time agents give a command, as in browser-access.ts. VI: Ngắn hơn thời gian agent dành cho một lệnh, như ở browser-access.ts.
 const PATIENCE = 100_000;
 const LONGEST = 400;
-const ID = /^[a-z][a-z0-9]{1,9}-\d{1,6}$/i;
-const IDS = /(?<![\p{L}\p{N}-])[a-z][a-z0-9]{1,9}-\d{1,6}(?![\p{L}\p{N}-])/giu;
+export const ID = /^[a-z][a-z0-9]{1,9}-\d{1,6}$/i;
+export const IDS = /(?<![\p{L}\p{N}-])[a-z][a-z0-9]{1,9}-\d{1,6}(?![\p{L}\p{N}-])/giu;
 
-const plain = (text: string) => text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+export const plain = (text: string) => text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 // Many write Vietnamese without its marks. VI: Nhiều người gõ tiếng Việt không dấu.
-const bare = (text: string) => plain(text).normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+export const bare = (text: string) => plain(text).normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 const word = (words: string) => new RegExp(`(?<![\\p{L}\\p{N}-])(?:${words})(?![\\p{L}\\p{N}-])`, 'u');
 const FLOW = word('quy trinh|flows?|workflows?');
 // The request comes first, after a polite opening at most: later in a sentence the same words may tell, explain or plan it.
@@ -36,7 +36,7 @@ const HOLD = word(
       'dung|khong|chua|thoi|huy|ngung|neu|doi|cho toi khi|lat|toi nay|truoc|roi'
 );
 // What is pasted or quoted may be the words of somebody else. VI: Phần dán vào hoặc trích dẫn có thể là lời của người khác.
-const QUOTED = /[\r\n`"“”„‘«»>?]|:\/\/|'[^']+'/;
+export const QUOTED = /[\r\n`"“”„‘«»>?]|:\/\/|'[^']+'/;
 
 const exactly = (part: string) => word(part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 export const speaksOfFlow = (words: string) => FLOW.test(bare(words));

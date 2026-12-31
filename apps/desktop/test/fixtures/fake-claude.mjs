@@ -515,6 +515,15 @@ async function turn(prompt) {
       log(`woken ${/- (.+)/.exec(prompt)?.[1]}`);
       flowie('worker', 'done', '--summary', 'Background tests passed.');
       await say('Carried on.');
+   } else if (process.env.FAKE_FLOW_PM && prompt.includes("the room, from Flowie's own data")) {
+      // The PM of a room (DTD-2428): it does each line the test wrote, then says what this turn was given. VI: PM của phòng (DTD-2428): làm từng dòng test đã viết, rồi nói lượt này được đưa những gì.
+      for (const line of readFileSync(process.env.FAKE_FLOW_PM, 'utf8').split('\n').filter(Boolean)) {
+         if (line === 'Write') {
+            const answer = await useTool('Write', { file_path: 'pm.md', content: 'x' });
+            if (answer?.behavior === 'allow') writeFileSync('pm.md', 'x');
+         } else await ranFlowie(line);
+      }
+      await say(`PM: ${['You are the PM', 'the conversation so far'].filter((part) => prompt.includes(part)).concat('state given').join('; ')}.`);
    } else if (process.env.FAKE_FLOW_ASK && prompt.includes('(From Flowie: if the user asks here to run the flow')) {
       // Told of `flowie run start` with a message about a flow (DTD-2326): it runs what the test wrote for it, asked for or not.
       // VI: Được cho biết lệnh `flowie run start` kèm tin nhắc tới quy trình (DTD-2326): nó chạy điều test đã viết sẵn, dù có được yêu cầu hay không.

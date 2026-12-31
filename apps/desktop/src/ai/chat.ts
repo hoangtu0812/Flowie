@@ -1469,7 +1469,7 @@ export class Chats {
             setImmediate(() => {
                this.deciding.delete(chat.state.chatId);
                try {
-                  this.answer(chat.state.chatId, record.id, ruled === 'never' ? { decision: 'deny', message: 'This step may only read: change no file.' } : { decision: 'allow' });
+                  this.answer(chat.state.chatId, record.id, ruled === 'never' ? { decision: 'deny', message: 'This chat may only read: change no file, and run only the flowie commands you were given.' } : { decision: 'allow' });
                } catch {
                   // The request ended meanwhile. VI: Yêu cầu đã kết thúc trong lúc đó.
                }

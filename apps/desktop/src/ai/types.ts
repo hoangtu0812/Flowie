@@ -692,6 +692,8 @@ export type ChatState = {
    // What Claude Code guesses the person says next, offered in the empty message box until a turn starts.
    // VI: Điều Claude Code đoán người dùng sẽ nói tiếp, gợi ý trong ô nhập còn trống cho tới khi một lượt bắt đầu.
    suggestion?: string;
+   // How many tokens the agent read at its last step, which is how full its context is; only Claude Code and Codex say. VI: Agent đã đọc bao nhiêu token ở bước gần nhất, tức ngữ cảnh đang đầy tới đâu; chỉ Claude Code và Codex cho biết.
+   context?: number;
    // What this chat's turns used together. VI: Các lượt của chat này cộng lại đã dùng bao nhiêu.
    spent?: Spent;
    // The worktree this chat goes to when its turn ends, and why it could not go there (chat-move.ts). `moving` while it goes: a
