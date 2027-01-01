@@ -1,7 +1,7 @@
 // What a project of the list on the left can do (DeskList.tsx), and what a worktree of it shows and can do (ProjectDialogs.tsx).
 // VI: Những việc làm được với một dự án trong danh sách bên trái (DeskList.tsx), và những gì một worktree của nó hiện cũng như làm được
 // VI: (ProjectDialogs.tsx).
-import { Ellipsis, FolderGit2, GitBranch, GitFork, GitMerge, GitPullRequest, Github, Link2, PackageCheck, Plus, SquareTerminal, Trash2, Workflow, X } from 'lucide-react';
+import { Brain, Ellipsis, FolderGit2, GitBranch, GitFork, GitMerge, GitPullRequest, Github, Link2, PackageCheck, Plus, SquareTerminal, Trash2, Workflow, X } from 'lucide-react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DESK, type Tab, type Worktree } from '../ai/types';
@@ -11,6 +11,7 @@ import { settleEdits } from './edits';
 import { tabsByDesk } from './desk-of';
 import { giveTask } from './flows';
 import { chatIn } from './NewChat';
+import { openMemory } from './SettingsMemory';
 import type { Project } from './project-desks';
 import { addRepo, allWorktrees, closeDrawer, closeTab, linkOf, newTab, refresh, selectWorktree, showProblem, useApp, useSay } from './store';
 import { CheckGlyph, checksSummary } from './RightPanels';
@@ -100,6 +101,7 @@ export function ProjectItems({ project: { id, repos }, onPick, onAsk }: { projec
          <MenuItem onClick={act(() => (selectWorktree(id), closeDrawer(), void newTab(id).catch(showProblem)))}><SquareTerminal />{say({ vi: 'Terminal mới', en: 'New terminal' })}</MenuItem>
          {!!git.length && <MenuItem onClick={act(() => giveTask({ place: id }))}><Workflow />{say({ vi: 'Giao task…', en: 'Give a task…' })}</MenuItem>}
          <Rule />
+         <MenuItem onClick={act(() => (openMemory(id), closeDrawer()))}><Brain />{say({ vi: 'Sổ nhớ của dự án…', en: 'This project’s memory…' })}</MenuItem>
          <MenuItem hint={repos.length} onClick={act(() => useApp.setState({ project: { id, show: 'repos' } }))}><FolderGit2 />{say({ vi: 'Các repo của dự án…', en: 'Repos of this project…' })}</MenuItem>
          {!!git.length && (
             <>

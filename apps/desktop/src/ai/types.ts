@@ -706,6 +706,8 @@ export type ChatState = {
    suggestion?: string;
    // How many tokens the agent read at its last step, which is how full its context is; only Claude Code and Codex say. VI: Agent đã đọc bao nhiêu token ở bước gần nhất, tức ngữ cảnh đang đầy tới đâu; chỉ Claude Code và Codex cho biết.
    context?: number;
+   // How many lines of each notes book (memory.ts) the agent was given last; missing when none. VI: Agent đã được đưa bao nhiêu dòng của mỗi sổ nhớ (memory.ts) ở lần gần nhất; không có thì bỏ trống.
+   notes?: { soul: number; own: number };
    // What this chat's turns used together. VI: Các lượt của chat này cộng lại đã dùng bao nhiêu.
    spent?: Spent;
    // The worktree this chat goes to when its turn ends, and why it could not go there (chat-move.ts). `moving` while it goes: a

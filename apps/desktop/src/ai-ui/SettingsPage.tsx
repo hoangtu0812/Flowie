@@ -9,6 +9,7 @@
 import {
    ArrowLeft,
    Bell,
+   Brain,
    CalendarClock,
    ChevronRight,
    Gauge,
@@ -47,6 +48,7 @@ import {
 } from './store';
 import { AgentSettingsPage, AGENTS_TEXT } from './SettingsAgents';
 import { FlowieSettings, FLOWIE_TEXT } from './FlowieSettings';
+import { MemorySettings, MEMORY_TEXT } from './SettingsMemory';
 import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
 import { LAYOUT_TEXT, LayoutChoice } from './Layouts';
 import { Heading, withCode, type Words } from './settings-ui';
@@ -55,7 +57,7 @@ import { AgentLogo, Button, cn, IconButton } from './ui';
 import { nameOf } from './ThemePicker';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
-export type SectionId = 'general' | 'flowie' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
+export type SectionId = 'general' | 'flowie' | 'agents' | 'memory' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
 
 // Every fixed label of every section, in both languages: the sections show these and search looks through these,
 // so whatever a person reads on a section, in either language, finds it.
@@ -105,6 +107,7 @@ const TEXT = {
    },
    flowie: FLOWIE_TEXT,
    agents: AGENTS_TEXT,
+   memory: MEMORY_TEXT,
    appearance: {
       ...LAYOUT_TEXT,
       inUse: { vi: 'Đang dùng', en: 'In use' },
@@ -193,6 +196,17 @@ const SECTIONS: {
          en: 'Agents on this computer: how they open, permissions, versions and chat history.',
       },
       page: () => <AgentSettingsPage />,
+   },
+   {
+      id: 'memory',
+      group: { vi: 'Agent', en: 'Agents' },
+      icon: <Brain />,
+      title: { vi: 'Bộ nhớ', en: 'Memory' },
+      about: {
+         vi: 'Điều mọi agent, PM và bot đọc ở đầu mỗi phiên. Chỉ khi bạn bấm thì mới có dòng được lưu.',
+         en: 'What every agent, PM and bot reads at the start of each session. A line is saved only when you press.',
+      },
+      page: () => <MemorySettings />,
    },
    {
       id: 'orchestration',
