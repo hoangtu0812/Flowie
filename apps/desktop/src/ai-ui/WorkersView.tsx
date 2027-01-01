@@ -53,9 +53,25 @@ export function WorkersView({ tab, visible }: { tab: Tab; visible: boolean }) {
    // something is typed in one, they stay where they are, so nothing slides away under a click.
    // VI: Worker cần người dùng lên trước. Khi con trỏ đang ở trên các dòng, hay trên thẻ ở góc vừa hiện đè lên chúng, hoặc đang gõ
    // VI: trong một dòng, chúng đứng yên, để không gì trượt mất dưới cú bấm.
+   // When what the pointer is on goes away, as the card does once it is answered, `:hover` holds nowhere until the browser has looked again, and
+   // then `pointerover` comes. Until it does, the lines stay too. What fades out is on the page once more, in `.leaving` (motion.ts).
+   // VI: Khi thứ nằm dưới con trỏ biến mất, như thẻ sau khi được trả lời, `:hover` không đúng ở đâu cả cho tới khi trình duyệt xem lại, rồi
+   // VI: `pointerover` mới tới. Trước lúc đó các dòng cũng đứng yên. Thứ đang mờ dần thì lại nằm trên trang, trong `.leaving` (motion.ts).
+   const pointed = useRef<Element | undefined>(undefined);
+   useEffect(() => {
+      const over = ({ target }: Event) => void (pointed.current = target as Element);
+      const away = () => void (pointed.current = undefined);
+      addEventListener('pointerover', over, true);
+      document.documentElement.addEventListener('pointerleave', away);
+      return () => {
+         removeEventListener('pointerover', over, true);
+         document.documentElement.removeEventListener('pointerleave', away);
+      };
+   }, []);
    const first = useRef<string[]>([]);
    const [, redraw] = useState(0);
-   if (!list.current?.matches(':hover') && !document.querySelector('[data-reply-card]:hover') && !(document.activeElement instanceof HTMLInputElement && list.current?.contains(document.activeElement))) {
+   const gone = !!pointed.current && (!pointed.current.isConnected || !!pointed.current.closest('.leaving'));
+   if (!gone && !list.current?.matches(':hover') && !document.querySelector('[data-reply-card]:hover') && !(document.activeElement instanceof HTMLInputElement && list.current?.contains(document.activeElement))) {
       first.current = workers.filter((worker) => needs(workerState(worker, liveOf(worker), workers))).map(({ id }) => id);
    }
    const asksIn = ({ rows }: { rows: Under[] }) => Number(rows.some(({ worker }) => first.current.includes(worker.id)));

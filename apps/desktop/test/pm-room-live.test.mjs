@@ -121,7 +121,8 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
       await result.locator('[data-see-changes]').click();
       await here.locator('[data-changed-file]').first().waitFor();
       await result.getByRole('button', { name: 'See the thread' }).click();
-      assert.equal(await here.locator('[data-pm-counts]').innerText(), 'free');
+      // The job that ended wakes the PM, which answers first. VI: Việc vừa xong gọi PM dậy, và PM trả lời trước đã.
+      await until('the PM is free', async () => (await here.locator('[data-pm-counts]').innerText()) === 'free');
       const side = alone.pane.locator('[data-pm-side]:visible');
       await side.getByRole('tab', { name: 'Chart' }).click();
       await side.locator('[data-step][data-state="skip"]').getByText('The project is on neither GitHub nor Azure DevOps, so the job ends with its branch').waitFor();

@@ -59,6 +59,10 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: phần trao đổi của một việc PM mà điện thoại đã ghép đọc được bỏ khoá và thư mục của máy tính trước khi cắt ở 20.000 ký tự, nên chỗ cắt không còn sót phần nào của chúng.
 - Flowie Desktop: the file that describes what a phone and the computer send each other is word for word the same in both apps again; nothing changes in use. (DTD-2431, #834)
   VI: Flowie Desktop: file mô tả những gì điện thoại và máy tính gửi cho nhau lại giống hệt nhau từng chữ ở cả hai app; cách dùng không đổi.
+- Desktop: the lines of the Workers tile no longer change places under the pointer at the moment the card of a request closes over them, so a press no longer lands on another worker. The card also comes back when its request is scrolled out of sight. (#845)
+  VI: Desktop: các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ đúng lúc thẻ yêu cầu nằm đè lên chúng đóng lại, nên cú bấm không còn rơi vào worker khác. Thẻ cũng hiện lại khi yêu cầu của nó bị cuộn khuất.
+- Tests: the scrolling test of 600 tasks measures a slow result again, up to three times, as a macOS test machine draws at half its rate for a while. The limit is the same, and a list that is really slow still fails. (#845)
+  VI: Kiểm thử: bài cuộn 600 task đo lại khi kết quả chậm, tối đa ba lần, vì máy thử macOS có lúc chỉ vẽ nửa nhịp. Ngưỡng giữ nguyên, và danh sách chậm thật vẫn bị báo hỏng.
 
 ## [0.52.0] — 2027-01-01 13:18 +07
 
