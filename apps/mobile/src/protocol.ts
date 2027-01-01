@@ -151,6 +151,8 @@ export type NeedItem =
         approvalId: string;
         tool: string;
         detail: string;
+        // Why the agent wants to run this command, in its own words, in Flowie Desktop after 0.66.0. VI: Vì sao agent muốn chạy lệnh này, theo lời của chính nó, từ Flowie Desktop sau 0.66.0.
+        why?: string;
         // Its answer is a choice made on the card in the chat (`FLOW_TOOL` with `projects`), so a plain yes is not offered.
         // VI: Câu trả lời là một lựa chọn trên thẻ trong chat (`FLOW_TOOL` kèm `projects`), nên không mời đồng ý suông.
         choose?: true;
@@ -449,9 +451,13 @@ export type PhonePlan = Omit<PhonePlanShown, 'taskShown'> & {
    mind?: string[];
    newTask?: string;
    flow: string;
-   steps: { id: string; kind: string; name: Both; agent?: string; access: string; brief: string; skip?: boolean }[];
+   steps: { id: string; kind: string; name: Both; agent?: string; access: string; brief: string; skip?: boolean; why?: string | Both }[];
    after?: string;
    choose?: true;
+   // In Flowie Desktop after 0.66.0, as `why` of a step that is left out: the files the PM expects to change, and what the version before said.
+   // VI: Từ Flowie Desktop sau 0.66.0, cũng như `why` của bước bị bỏ: các file PM dự kiến sửa, và bản trước đã ghi gì.
+   files?: string[];
+   before?: { goal: string; todo?: string[]; mind?: string[] };
 };
 export type PhoneRoomAsk = PhoneFlowAsk & { merge?: { into: string } };
 export type PhoneJob = {
@@ -491,7 +497,17 @@ export type PhoneRoom = {
    team: { id: string; kind: string; name: Both; icon: string; what: string; agent?: string; model?: string; access: string; asks?: true; jobs: string[] }[];
    plans: PhonePlan[];
    jobs: PhoneJob[];
+   // In Flowie Desktop after 0.66.0, only when the PM reads the person's own folder, which may be older than `branch`: by how many commits, as far as is known.
+   // VI: Từ Flowie Desktop sau 0.66.0, chỉ có khi PM đọc chính thư mục của người dùng, vốn có thể cũ hơn `branch`: thiếu bao nhiêu commit, theo những gì đã biết.
+   folder?: { branch: string; behind?: number };
+   // The computer answers `mobile.jobChanges` and `mobile.jobDiff`. VI: Máy tính trả lời `mobile.jobChanges` và `mobile.jobDiff`.
+   changes?: true;
 };
+// What a job changed up to `commit`: `mobile.jobChanges(desk, job)`. One file of it comes from `mobile.jobDiff(desk, job, commit, path)` as `PhoneCode`. Both only
+// read. `hidden` counts the files that may hold secrets, which are not sent; `more`, those beyond the list.
+// VI: Một việc đã đổi gì tới `commit`: `mobile.jobChanges(desk, job)`. Một file trong đó lấy bằng `mobile.jobDiff(desk, job, commit, path)`, trả về `PhoneCode`. Cả hai
+// VI: chỉ đọc. `hidden` đếm các file có thể chứa bí mật nên không gửi; `more` đếm các file ngoài danh sách.
+export type PhoneJobChanges = { commit: string; files: PhoneChange[]; hidden: number; more: number };
 export type PhoneRoomLine = { n: number; at: number } & (
    // `card`: pressed on that card of `choices`. VI: `card`: được bấm trên thẻ `choices` đó.
    | { kind: 'say'; text: string; files?: number; by?: string; card?: string }

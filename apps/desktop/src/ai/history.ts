@@ -61,7 +61,12 @@ export async function commitDetails(root: string, hash: string): Promise<CommitD
       gitBytes(root, [...SHOW, '--numstat', '-z', hash, '--']),
    ]);
    const [full, parents, author, email, at, ...message] = about.toString('utf8').split('\x1f');
-   const status = names.toString('utf8').split('\0').filter(Boolean);
+   return { hash: full, parents: parents.split(' ').filter(Boolean), author, email, at: Number(at) * 1000, message: message.join('\x1f').trim(), files: changedFiles(names.toString('utf8'), counts.toString('utf8')) };
+}
+
+// The files of a change, from `--name-status -z` and `--numstat -z` of one and the same diff. VI: Các file của một thay đổi, từ `--name-status -z` và `--numstat -z` của cùng một diff.
+export function changedFiles(names: string, counts: string) {
+   const status = names.split('\0').filter(Boolean);
    const files: CommitDetails['files'] = [];
    for (let index = 0; index < status.length; ) {
       const letter = status[index++][0];
@@ -70,7 +75,7 @@ export async function commitDetails(root: string, hash: string): Promise<CommitD
    }
    // "added TAB removed TAB path", or an empty path followed by the old and the new one. VI: "thêm TAB bớt TAB đường dẫn", hoặc đường dẫn trống rồi tới tên cũ và tên mới.
    const byPath = new Map(files.map((file) => [file.path, file]));
-   const stats = counts.toString('utf8').split('\0');
+   const stats = counts.split('\0');
    for (let index = 0; index < stats.length; index++) {
       const [added, removed, ...name] = stats[index].split('\t');
       if (removed === undefined) continue;
@@ -79,7 +84,7 @@ export async function commitDetails(root: string, hash: string): Promise<CommitD
       const file = byPath.get(path);
       if (file) Object.assign(file, { added: Number(added) || 0, removed: Number(removed) || 0 });
    }
-   return { hash: full, parents: parents.split(' ').filter(Boolean), author, email, at: Number(at) * 1000, message: message.join('\x1f').trim(), files };
+   return files;
 }
 
 export const commitDiff = async (root: string, hash: string, path: string, from?: string) =>
