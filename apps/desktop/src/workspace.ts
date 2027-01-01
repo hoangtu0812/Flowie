@@ -6,6 +6,7 @@ import { app, dialog, Menu, nativeTheme, net, safeStorage, session, WebContentsV
 import { answerPane, gitWriting } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
+import type { NewTask } from './ai/flow-pm';
 import { flowieAddress } from './ai/flowie';
 import { FlowieLink } from './ai/flowie-link';
 import { setupState } from './ai/prepare';
@@ -248,6 +249,8 @@ async function answerDaemon(method: string, args: unknown[]) {
       const linked = settingsStore().get().repos.some((repo) => repo.id === String(worktreeId).split('::')[0] && repo.flowie?.address === address);
       return address && (given || linked) ? flowie!.task(String(id)) : undefined;
    }
+   // The task of a plan of the PM (DTD-2441), which only a yes of the person leads to (flow-pm.ts). VI: Task của một kế hoạch do PM lập (DTD-2441), chỉ được tạo sau lời đồng ý của người dùng (flow-pm.ts).
+   if (method === 'task.create') return flowie!.createFor(String(args[0]), args[1] as NewTask, String(args[2]));
    if (method === 'app.pid') return process.pid;
    // For a phone (DTD-2170), checked by the daemon. VI: Cho điện thoại (DTD-2170), daemon đã kiểm tra.
    if (method === 'task.list') return flowie!.phoneTasks(String(args[0]), args[1] === true);

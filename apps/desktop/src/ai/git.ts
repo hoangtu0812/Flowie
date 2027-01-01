@@ -89,7 +89,7 @@ const failure = (said: string, distro: string | undefined, folder: string) => {
    if (distro && /could not resolve host/i.test(said)) {
       return new Problem(`Chưa lấy về hay đẩy lên được gì: ${distro} không tìm được địa chỉ của máy chủ. Chỗ cần sửa là mạng hoặc DNS trong ${distro}, không phải Flowie. Git báo: ${said}`, `Nothing was fetched or pushed: ${distro} could not find the server's address. What needs fixing is the network or DNS inside ${distro}, not Flowie. Git said: ${said}`);
    }
-   if (distro && /terminal prompts disabled|could not read (Username|Password)|Authentication failed|Permission denied \(|Host key verification failed/i.test(said)) {
+   if (distro && SIGN_IN.test(said)) {
       return new Problem(`Git trong ${distro} chưa đăng nhập được vào máy chủ. Hãy chạy \`git fetch\` một lần trong terminal ${distro} để đăng nhập rồi thử lại. Git báo: ${said}`, `Git in ${distro} could not sign in to the server. Run \`git fetch\` once in the ${distro} terminal to sign in, then try again. Git said: ${said}`);
    }
    return new Error(said);
@@ -102,6 +102,9 @@ const failure = (said: string, distro: string | undefined, folder: string) => {
 export const LOOKING = ['-c', 'diff.autoRefreshIndex=false'];
 // The GitHub login owning a remote address, over https or ssh; undefined anywhere else.
 // VI: Login GitHub sở hữu một địa chỉ remote, qua https hay ssh; nơi khác thì undefined.
+// What git says when the server did not let it in. VI: Những gì git nói khi máy chủ không cho nó vào.
+export const SIGN_IN = /terminal prompts disabled|could not read (Username|Password)|unable to get password from user|Authentication failed|Permission denied \(|Host key verification failed/i;
+
 export function githubOwner(url: string) {
    return /^(?:https?:\/\/(?:[^@/]*@)?|ssh:\/\/(?:[^@/]*@)?|[^@/:]*@)?github\.com[:/]([\w-]{1,39})\/[\w.-]+?(?:\.git)?\/?$/i.exec(
       url.trim()
@@ -362,7 +365,13 @@ export async function fetchBase(repoPath: string, base: string) {
    const branch = rest.join('/');
    try {
       if (!branch || !(await git(repoPath, 'remote')).split('\n').includes(remote!)) return true;
-      await git(repoPath, 'fetch', '--quiet', '--no-tags', remote!, `+refs/heads/${branch}:refs/remotes/${base}`);
+      const fetch = (...more: string[]) => git(repoPath, 'fetch', '--quiet', ...more, '--no-tags', remote!, `+refs/heads/${branch}:refs/remotes/${base}`);
+      // FETCH_HEAD is the person's. Git before 2.29, as in an older Linux under WSL, cannot leave it alone.
+      // VI: FETCH_HEAD là của người dùng. Git trước 2.29, như trong một Linux cũ của WSL, không chừa nó ra được.
+      await fetch('--no-write-fetch-head').catch((cause: unknown) => {
+         if (!/unknown option/.test(String(cause))) throw cause;
+         return fetch();
+      });
       return true;
    } catch {
       return false;

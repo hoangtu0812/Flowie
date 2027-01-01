@@ -54,7 +54,7 @@ test('the PM proposes, words begin nothing before the choice of how commands run
    await call('pm.open', work.worktreeId);
    for (const role of ['code', 'rc', 'dep']) await call('pm.team', work.worktreeId, role, { agent: 'claude' });
    assert.deepEqual([(await room()).most, (await room()).commands, (await room()).jobs], [2, undefined, []]);
-   await writeFile(wish, 'flowie plan propose --task KV-7 --goal "The port can be set." --flow "Đường ngắn" --brief "c1: Ask which port first" --brief "rc: Read the change" --brief "dep: Open the pull request"');
+   await writeFile(wish, 'flowie plan propose --task KV-7 --goal "The port can be set." --do "Do it" --flow "Đường ngắn" --brief "c1: Ask which port first" --brief "rc: Read the change" --brief "dep: Open the pull request"');
    await call('pm.send', work.worktreeId, 'cho đổi cổng của máy chủ, KV-7', []);
    const [{ plan }] = await until('the card', async () => ((await lines('plan')).length ? lines('plan') : undefined), 60_000);
    await until('the PM answered', async () => (await lines('said')).length === 1, 60_000);
@@ -153,7 +153,7 @@ test('Flowie commits the work, the review follows, and only the person’s butto
 test('a Codex bot that runs commands by itself is made to ask at once, in the middle of its turn', async () => {
    await call('pm.commands', work.worktreeId, 'alone');
    await call('pm.team', work.worktreeId, 'code', { agent: 'codex' });
-   await writeFile(wish, 'flowie plan propose --task KV-8 --goal "Codex works." --flow "Đường ngắn" --brief "c1: Work until you are stopped" --brief "rc: Read the change" --brief "dep: Open the pull request" --file readme.md');
+   await writeFile(wish, 'flowie plan propose --task KV-8 --goal "Codex works." --do "Do it" --flow "Đường ngắn" --brief "c1: Work until you are stopped" --brief "rc: Read the change" --brief "dep: Open the pull request" --file readme.md');
    await call('pm.send', work.worktreeId, 'làm KV-8', []);
    const plan = await until('the card', async () => (await room()).plans[0], 60_000);
    // Its only file is there, and still it is the file that is named, not what it says (DTD-2443). VI: File duy nhất của nó có thật, vậy mà vẫn là tên file, không phải nội dung (DTD-2443).

@@ -18,7 +18,7 @@ const lines = async (kind) => (await call('pm.log', work.worktreeId, 0)).filter(
 // The person asks and the played PM proposes a plan; its later turns, such as the one at the end of a job, propose nothing.
 // VI: Người dùng nhờ và PM đóng giả đề xuất một kế hoạch; các lượt sau của nó, như lượt khi việc xong, không đề xuất gì.
 const planned = async (title) => {
-   await writeFile(wish, `flowie plan propose --task "${title}" --goal "${title}" --flow "Đường ngắn" --brief "c1: Write" --brief "rc: Read" --brief "dep: Open the pull request"`);
+   await writeFile(wish, `flowie plan propose --task "${title}" --goal "${title}" --do "Do it" --flow "Đường ngắn" --brief "c1: Write" --brief "rc: Read" --brief "dep: Open the pull request"`);
    await call('pm.send', work.worktreeId, title, []);
    const plan = await until(`the plan ${title}`, async () => (await room()).plans.find(({ task }) => task.title === title), 60_000);
    await writeFile(wish, '');

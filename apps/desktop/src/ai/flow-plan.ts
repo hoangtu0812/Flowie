@@ -46,6 +46,17 @@ export type Plan = {
    at: number;
    task: RoomTask;
    goal: string;
+   // What will be done, in a few lines for the person, and what they should weigh before they agree: in their language, as the PM wrote it
+   // (DTD-2444). A plan from before has neither. VI: Những gì sẽ làm, trong vài dòng cho người dùng, và điều họ nên cân nhắc trước khi đồng ý: bằng
+   // VI: ngôn ngữ của họ, do PM viết (DTD-2444). Kế hoạch từ trước không có cả hai.
+   todo?: string[];
+   mind?: string[];
+   // On the yes the app makes a task in this project of Flowie, named here, and gives its id to the job (DTD-2441). The person can turn it off;
+   // the PM cannot touch it. VI: Khi người dùng đồng ý, app tạo một task trong dự án Flowie có tên này, rồi gắn mã vào việc (DTD-2441). Người dùng tắt
+   // VI: được; PM không đụng tới được.
+   newTask?: string;
+   // What the version before said, for the card to show what changed. Only shown, so it is no part of the hash. VI: Bản trước đã ghi gì, để thẻ cho thấy phần vừa đổi. Chỉ để hiện nên không nằm trong hash.
+   before?: Pick<Plan, 'goal' | 'todo' | 'mind'>;
    flow: string;
    // Every step of the flow but those of the kind `in`, which the PM itself has done with this plan. VI: Mọi bước của quy trình trừ loại `in`, phần mà PM đã làm xong khi lập kế hoạch này.
    steps: PlanStep[];
@@ -140,7 +151,14 @@ export type Job = {
    // One for each step, in the order of the flow. VI: Mỗi bước một mục, theo thứ tự của quy trình.
    steps: { id: string; role: RoleId; kind: StepKind; name: Words; state: StepState }[];
    // What goes on now, and since when. VI: Đang làm gì, từ lúc nào.
-   now?: { step: string; role: RoleId; words: Words; since: number };
+   // `quiet`: when its bot last showed a sign of work, only once that is some minutes ago. VI: `quiet`: lần cuối bot của nó có dấu hiệu đang làm, chỉ có khi đã qua vài phút.
+   now?: { step: string; role: RoleId; words: Words; since: number; quiet?: number };
+   // What the person was promised and told to mind, from the plan they agreed to. VI: Điều người dùng được hứa và được nhắc để ý, từ kế hoạch họ đã đồng ý.
+   goal?: string;
+   mind?: string[];
+   // The round it is in, and the last one before the person is asked. VI: Đang ở vòng mấy, và vòng cuối trước khi hỏi người dùng.
+   round?: number;
+   rounds?: number;
    // What only the person answers, with `flow.answer`. VI: Điều chỉ người dùng trả lời được, bằng `flow.answer`.
    asks: Ask[];
    overlaps?: Overlap[];
@@ -167,13 +185,28 @@ export type PmState = {
    resetsAt?: number;
    other?: AgentId;
 };
+// The code the PM reads (pm-source.ts): the branch, its commit, and when that was fetched. `why` is there when it is not the newest of the
+// server: `local`: the project has no remote, so it is the branch of this computer; `offline`, `signin`, `denied`, `failed`: what stopped the fetch, and the
+// code is that of the time before; `folder`: no copy could be made, and the PM reads the project's own folder.
+// VI: Code mà PM đọc (pm-source.ts): nhánh, commit, và lấy về lúc nào. Có `why` khi đó không phải bản mới nhất trên máy chủ: `local`: dự án không có
+// VI: remote, nên đó là nhánh trên máy này; `offline`, `signin`, `denied`, `failed`: điều đã chặn lần lấy, và code là của lần trước; `folder`: không tạo được
+// VI: bản riêng, và PM đọc chính thư mục của dự án.
+export type PmSource = { branch: string; commit?: string; at?: number; why?: 'local' | 'offline' | 'signin' | 'denied' | 'failed' | 'folder' };
+// Whether the service lets anyone push to that branch directly (`protectionOf`, hosting.ts). VI: Dịch vụ có cho ai đẩy thẳng lên nhánh đó không (`protectionOf`, hosting.ts).
+export type Protection = 'yes' | 'no' | 'unknown';
 // The whole of a room, and the only thing the window, the phone and the block of facts for the PM (`statusOf` in flow-pm.ts) are made
 // from, so all three say the same. VI: Toàn bộ một phòng, và là nguồn duy nhất cho cửa sổ, điện thoại và khối tình trạng gửi PM (`statusOf`
 // VI: trong flow-pm.ts), nên cả ba nói giống nhau.
 export type PmRoom = {
    desk: string;
+   // The project of Flowie it is linked to, which may get the task of a plan (`Plan.newTask`). VI: Dự án Flowie mà nó liên kết, nơi có thể nhận task của một kế hoạch (`Plan.newTask`).
+   flowie?: string;
    pm: PmState;
+   // Not there before the room was opened in this run of the app. VI: Không có trước khi phòng được mở trong lần chạy này của app.
+   source?: PmSource & { locked?: Protection };
    most: number;
+   // The service its origin is on, where the work is merged. VI: Dịch vụ giữ origin của nó, nơi phần việc được gộp.
+   on?: 'github' | 'azure';
    // Not there until the person chose. VI: Không có cho tới khi người dùng chọn.
    commands?: Commands;
    team: Role[];
@@ -197,8 +230,19 @@ export type NewLine =
    | { kind: 'job'; job: string; task: RoomTask; what: 'began' | 'waits' | 'paused' | 'on' | 'done' | 'stopped' | 'merged' }
    | { kind: 'ask'; job: string; ask: Ask }
    | { kind: 'answer'; job: string; ask: string; label?: Words; by: string }
+   // A check was not satisfied: why, in the first words of its report, and the round that begins. VI: Một bước kiểm chưa đạt: vì sao, theo những chữ đầu của báo cáo, và vòng vừa bắt đầu.
+   | { kind: 'back'; job: string; task: RoomTask; by: Words; why: string; round: number; of: number }
+   // The task the app made for a job, or why there is none. VI: Task mà app tạo cho một việc, hoặc vì sao không có.
+   | { kind: 'task'; plan: string; job: string; identifier?: string; why?: Words }
    // Something Flowie itself did, such as starting a bot again. VI: Điều chính Flowie đã làm, như cho một bot chạy lại.
    | { kind: 'note'; words: Words; job?: string };
+
+// The two lines that are no more than words for a phone. VI: Hai loại dòng mà với điện thoại chỉ là chữ.
+export function asWords(line: Extract<NewLine, { kind: 'back' | 'task' }>): Words {
+   if (line.kind === 'back') return { vi: `${line.by.vi} chưa cho qua: ${line.why} Đang sửa, vòng ${line.round} trên ${line.of}.`, en: `${line.by.en} sent it back: ${line.why} Being fixed, round ${line.round} of ${line.of}.` };
+   if (line.identifier) return { vi: `Đã tạo task ${line.identifier} trong Flowie.`, en: `The task ${line.identifier} was made in Flowie.` };
+   return { vi: `Chưa tạo được task trong Flowie: ${line.why?.vi ?? ''} Việc vẫn chạy, không cần mã.`, en: `The task was not made in Flowie: ${line.why?.en ?? ''} The job runs on without an id.` };
+}
 
 /* ---- calls ---- */
 // What the window may ask of the daemon about rooms, beside the `flow.` calls that stay as they are. The daemon tells of every change with
@@ -219,6 +263,11 @@ export const PM_CALLS = [
    // VI: chọn được ghi, kế hoạch được tính lại theo đó, rồi bản mới được đồng ý. Chỉ quyền chạy lệnh được khác đi.
    'pm.agree',
    'pm.drop',
+   // Whether the app makes a task in Flowie for an open plan, which makes the plan anew; for an agreed one whose task could not be made, tries again.
+   // VI: App có tạo task trong Flowie cho một kế hoạch đang mở không, và kế hoạch được lập lại theo đó; với kế hoạch đã đồng ý mà chưa tạo được task thì thử lại.
+   'pm.newTask',
+   // Fetches the code the PM reads once more. VI: Lấy lại code mà PM đọc.
+   'pm.source',
    // The panel of the team: the whole RoleSet of one bot, where what is left out goes back to its default. VI: Bảng Đội: cả bộ RoleSet của một bot, phần không gửi thì về mặc định.
    'pm.team',
    // The choice of `Commands` by itself, in the panel of the team. VI: Riêng lựa chọn `Commands`, ở bảng Đội.
@@ -245,7 +294,7 @@ export const PM_COMMANDS = {
    'job pause': 'flowie job pause <job>',
    'job resume': 'flowie job resume <job>',
    'job first': 'flowie job first <job>',
-   'plan propose': 'flowie plan propose --task "<id or words>" --goal "<what will be done>" [--flow "<name>"] --brief "<step>: <what it does>"... [--skip "<step>: <why>"]... [--file "<path>"]... [--after <job>]',
+   'plan propose': 'flowie plan propose --task "<id or words>" --goal "<what the person gets>" --do "<one thing that will be done>"... [--mind "<what they should weigh>"]... [--flow "<name>"] --brief "<step>: <what it does>"... [--skip "<step>: <why>"]... [--file "<path>"]... [--after <job>]',
    'plan drop': 'flowie plan drop <plan>',
 } as const;
 
@@ -269,5 +318,8 @@ export interface JobSide {
    // Thrown while the files cannot be read yet, so no block of facts is made of nothing. VI: Ném lỗi khi chưa đọc được file, để không có khối tình trạng nào dựng từ chỗ trống.
    facts(desk: string): Promise<Pick<PmRoom, 'most' | 'commands' | 'team' | 'jobs'> & Pick<PmState, 'name'>>;
    // Refused, and nothing is kept, when the yes is not for this plan or the choice of `Commands` is missing. Over once the job runs or waits in the queue. VI: Bị từ chối, và không giữ lại gì, khi lời đồng ý không dành cho kế hoạch này hoặc chưa có lựa chọn `Commands`. Xong khi việc đã chạy hoặc đã nằm trong hàng chờ.
-   begin(desk: string, agreed: Agreed): Promise<void>;
+   // `identifier`: of the task the app made on the yes; the plan itself stays as it was agreed to. VI: `identifier`: của task app vừa tạo khi người dùng đồng ý; bản thân kế hoạch giữ đúng như lúc được đồng ý.
+   begin(desk: string, agreed: Agreed, identifier?: string): Promise<void>;
+   // The task was made only after the job began. VI: Task chỉ được tạo sau khi việc đã bắt đầu.
+   named?(desk: string, job: string, identifier: string): Promise<void>;
 }

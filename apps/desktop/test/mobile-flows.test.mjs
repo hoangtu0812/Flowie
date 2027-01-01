@@ -213,7 +213,7 @@ test('“làm đi” from a phone reaches the PM and stands in the room, and is 
    const { chatId } = await daemon('pm.open', main.id);
    const { flows } = await daemon('flow.saved', main.id, 'en');
    const briefs = (flows.find((one) => one.main) ?? flows[0]).steps.filter(({ kind }) => kind !== 'in' && kind !== 'gate').map(({ id }) => `--brief "${id}: Do it"`);
-   await writeFile(wish, `flowie plan propose --task "Write the notes" --goal "Notes for readers" ${briefs.join(' ')}`);
+   await writeFile(wish, `flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" ${briefs.join(' ')}`);
    await daemon('pm.send', main.id, 'Please write the notes', []);
    const [plan] = await until('a plan waits', async () => ((await here()).plans.length && (await said()) ? (await here()).plans : undefined), 60_000);
    const [before, answers] = [await given(), await said()];
@@ -225,4 +225,12 @@ test('“làm đi” from a phone reaches the PM and stands in the room, and is 
    assert.deepEqual(await given(), before, 'nothing began and nothing waits its turn');
    assert.deepEqual((await here()).plans.map(({ id, rev }) => [id, rev]), [[plan.id, plan.rev]], 'the plan still waits for the person');
    await daemon('pm.drop', main.id, plan.id);
+   // The PM goes on in another chat while the phone still holds this one. VI: PM chuyển sang chat khác trong lúc điện thoại còn giữ chat này.
+   await daemon('pm.choose', main.id, 'claude');
+   const heard = await said();
+   await daemon('pm.send', main.id, 'And now?', []);
+   await until('another chat answered', async () => (await here()).pm.chatId !== chatId && (await said()) > heard, 60_000);
+   await phone.call('chat.message', chatId, 'still here');
+   await work.pane.locator('[data-pm-room]:visible [data-line="me"]').filter({ hasText: 'still here' }).getByText('from the phone Test phone').waitFor();
+   await until('the PM answered the old chat too', async () => (await said()) > heard + 1, 60_000);
 });
