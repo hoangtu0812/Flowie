@@ -17,7 +17,7 @@ import { call, getState, navigate, openPlace, openRoom, refresh, show as showTab
 import { AGENT_NAMES } from './ui';
 import { t, w } from './words';
 
-type Place = { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string; approvalId?: string; runId?: string; desk?: string; card?: string };
+type Place = { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string; approvalId?: string; runId?: string; desk?: string; card?: string; job?: string };
 
 async function show(title: string, body: string, data: Place) {
    if (AppState.currentState === 'active') return;
@@ -38,7 +38,7 @@ export const nameActions = () =>
 
 const open = (data: Place) => {
    // A terminal agent's request opens its terminal. VI: Yêu cầu của agent trong terminal mở đúng terminal đó.
-   if (data.desk) openRoom(data.hostId, data.desk, data.card);
+   if (data.desk) openRoom(data.hostId, data.desk, data.card, data.job);
    else if (data.ptyId) showTab({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? '' });
    else if (data.worktreeId && data.runId) navigate({ name: 'flow', hostId: data.hostId, worktreeId: data.worktreeId, runId: data.runId });
    else if (data.worktreeId) openPlace(data.hostId, data.worktreeId, data.chatId);
@@ -123,10 +123,10 @@ export async function startNotifications() {
          for (const need of now.tell) {
             // A job of a PM is answered on its card in the room. VI: Việc của PM thì trả lời trên thẻ của nó trong phòng.
             const card = cardOf(after, need);
-            const room = card && { desk: card.desk, card: card.card };
+            const room = card;
             const where = whereWords(whereOf(after, need), need.kind === 'flow' ? '' : need.worktree);
             if (need.kind === 'flow') {
-               void show(t('A flow needs you · {0}', need.task), say(need.detail), { hostId, worktreeId: need.worktreeId, runId: need.runId, ...room });
+               void show(t(card ? w('The PM needs you · {0}') : w('A flow needs you · {0}'), need.task), say(need.detail), { hostId, worktreeId: need.worktreeId, runId: need.runId, ...room });
             } else if (need.kind === 'approval') {
                void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, where), need.detail && (isCommand(need.tool) || !hasOwnTitle(need.tool)) ? need.detail : askTitle(need.tool, need.detail), {
                   hostId,
@@ -149,11 +149,11 @@ export async function startNotifications() {
          const { notify } = settings;
          // Nothing waits after a finished turn, so it is not told later. VI: Lượt đã xong không chờ gì, nên không báo sau.
          if (notify.quiet && homes[hostId]?.inUse) return;
-         if (result.failed ? !notify.failed : !notify.done) return;
+         if (result.told || (result.failed ? !notify.failed : !notify.done)) return;
          void show(
-            t(result.failed ? w('{0} failed · {1}') : w('{0} finished · {1}'), AGENT_NAMES[result.agent] ?? result.agent, whereWords(whereAt(homes[hostId], result.worktreeId), result.worktree)),
+            t(result.failed ? w('{0} failed · {1}') : result.room ? w('{0} wrote to you · {1}') : w('{0} finished · {1}'), result.room ? 'PM' : AGENT_NAMES[result.agent] ?? result.agent, whereWords(whereAt(homes[hostId], result.worktreeId), result.worktree)),
             result.text || (result.failed ? t('Last turn failed.') : t('Done')),
-            { hostId, worktreeId: result.worktreeId, chatId: result.chatId }
+            { hostId, worktreeId: result.worktreeId, chatId: result.chatId, desk: result.room }
          );
       }
    );

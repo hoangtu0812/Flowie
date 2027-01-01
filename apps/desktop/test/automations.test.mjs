@@ -3,7 +3,7 @@
 // VI: Automation trong app thật (DTD-2122): automation từng thuộc về bot vẫn chạy trong thư mục của bot đó, automation mới đứng
 // VI: riêng trong một dự án, và một automation chạy lúc cửa sổ đóng rồi vẫn tìm lại được.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp } from 'node:fs/promises';
@@ -14,7 +14,7 @@ import { callDaemon, daemonInfo, pressTile, showTab, tabRows, until } from './wa
 
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
 const TOMORROW = Date.now() + 86_400_000;
-let work, saved;
+let work, saved, refuses;
 const pane = () => work.pane;
 const row = (name) => pane().locator(`[data-automation-row="${name}"]`);
 const openForm = async (name) => {
@@ -35,8 +35,9 @@ before(async () => {
       await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${FAKE}" "$@"\n`);
       await chmod(join(bin, 'claude'), 0o755);
    }
+   refuses = join(bin, 'refuses');
    work = await openWorkspaceApp({
-      env: { FLOWIE_CLAUDE_PATH: FAKE, PATH: `${bin}${delimiter}${process.env.PATH}`, FLOWIE_AUTOMATION_TICK_MS: '1000' },
+      env: { FAKE_CLAUDE_REFUSES: refuses, FLOWIE_CLAUDE_PATH: FAKE, PATH: `${bin}${delimiter}${process.env.PATH}`, FLOWIE_AUTOMATION_TICK_MS: '1000' },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
          git('add', '-A');
@@ -318,4 +319,22 @@ test('a run that waited when the sessions ended is news once, and one whose proj
    await work.shot('automation-cut-off-chat');
    await work.theme('dark', 'vi');
    await work.shot('automation-cut-off-chat-dark-vi');
+});
+
+test('a run that Claude Code refuses, as when it is signed out, has failed and was not stopped, with the reason once in its chat (DTD-2457)', async () => {
+   await work.theme('light', 'en');
+   const words = 'Not logged in · Please run /login';
+   await writeFile(refuses, words);
+   await daemon('automations.create', { name: 'Signed out', prompt: 'where are you', schedule: { kind: 'once', at: Date.now() + 2000 }, project: 'home' });
+   const run = await until('the run has ended', async () => {
+      const last = (await kept('automations.json')).find(({ name }) => name === 'Signed out')?.runs.at(-1);
+      return last && !['started', 'working'].includes(last.status) && last;
+   }, 60_000);
+   assert.equal(run.status, 'failed');
+   await openPage();
+   await row('Signed out').getByTitle('Open the last run').click();
+   await shown(words);
+   await shown(/Failed after/);
+   assert.equal(await pane().locator('[data-chat]:visible').getByText(words).count(), 1);
+   await rm(refuses);
 });

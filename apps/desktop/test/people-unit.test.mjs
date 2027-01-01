@@ -62,6 +62,8 @@ test('the formats, links and names of a message are told apart, and all of it st
    assert.deepEqual(parts('javascript:alert(1) <b>x</b>'), ['javascript:alert(1) <b>x</b>']);
    assert.deepEqual(parts('ftp://x http://'), ['ftp://x http://']);
    assert.deepEqual(parts('@a.c @abc', ['a.c']), ['mention:@a.c', ' @abc']);
+   // What turns the writing round or is not seen ends a link, so it opens what it shows. VI: Ký tự đảo chiều chữ hoặc không nhìn thấy làm link kết thúc, để nơi mở ra đúng như chữ hiện ra.
+   assert.deepEqual(parts('https://x.example/\u202Egpj.exe https://y.example\u200B.evil.example'), ['link:https://x.example/', '\u202Egpj.exe ', 'link:https://y.example', '\u200B.evil.example']);
    assert.equal(parts('x '.repeat(5000)).join('').length, 10000);
 });
 
