@@ -17,13 +17,17 @@ const tab = (kind) => tabRows(pane, kind);
 const commit = (words) => pane.locator('[data-pane]:not([data-pane=""]) [data-commit]', { hasText: words });
 const diff = () => pane.locator('[data-diff]:visible');
 // Git takes the file away for a moment as it writes it anew. VI: Git bỏ file đi một lúc khi ghi lại nó.
-const total = () => {
+// Git writes a file anew by taking it away first, so for a moment it is gone or not all there: nothing is said then.
+// VI: Git ghi lại một file bằng cách bỏ nó đi trước, nên có lúc file vắng hoặc chưa đủ: khi đó không trả lời gì.
+const whole = (name) => {
    try {
-      return readFileSync(join(work.repository, 'total.ts'), 'utf8');
+      const text = readFileSync(join(work.repository, name), 'utf8');
+      return /29 = 29;/.test(text) ? text : undefined;
    } catch {
       return undefined;
    }
 };
+const total = () => whole('total.ts');
 const line = (text) => diff().locator('[data-row]', { hasText: text });
 
 before(async () => {
@@ -157,7 +161,6 @@ test('a line picked while another is being staged stays picked, and the button a
    await pane.locator('[data-right-sidebar]').getByTitle('pick.ts').click();
    const pick = (text) => rows(text).locator('span').last().click({ clickCount: 3 });
    const discard = picks().getByRole('button', { name: 'Discard selected lines' });
-   const file = () => readFileSync(join(work.repository, 'pick.ts'), 'utf8');
    // The stage is done and its answer is held back. VI: Stage đã xong và câu trả lời của nó bị giữ lại.
    await work.app.evaluate(({ webContents }) => {
       const handlers = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc._invokeHandlers;
@@ -179,8 +182,8 @@ test('a line picked while another is being staged stays picked, and the button a
    await until('the stage is over', () => discard.isEnabled());
    answer = true;
    await discard.click();
-   await until('discarded', () => !/pick5 = 55/.test(file()));
-   assert.match(file(), /pick3 = 33;[^]*pick9 = 99;/, 'no other line');
+   await until('discarded', () => !/pick5 = 55/.test(whole('pick.ts') ?? 'pick5 = 55'));
+   assert.match(whole('pick.ts'), /pick3 = 33;[^]*pick9 = 99;/, 'no other line');
 });
 
 test('a picked line stays picked when the file changes below it, and is given up when it moves', async () => {

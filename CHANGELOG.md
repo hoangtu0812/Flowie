@@ -25,6 +25,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: file bạn đã đánh dấu Viewed giữ được dấu khi diff được đọc đúng lúc file đang được ghi. Trước đây dấu mất ở lần đọc kế tiếp dù nội dung vẫn vậy.
 - Tests of Flowie Desktop only: the test of a page that changed on disk before a task is ticked no longer fails when the page was just reading the file. No limit is wider. (DTD-2157, #828)
   VI: Chỉ test của Flowie Desktop: bài thử trang đã đổi trên đĩa trước khi tích một việc không còn hỏng khi trang đang đọc dở file. Không giới hạn nào được nới.
+- Tests of Flowie Desktop only: the tests that discard picked lines no longer fail when they read the file at the moment git is writing it anew, when it is gone or not all there. (DTD-2012, #828)
+  VI: Chỉ test của Flowie Desktop: các bài thử bỏ dòng đã chọn không còn hỏng khi đọc file đúng lúc git đang ghi lại nó, lúc file vắng hoặc chưa đủ nội dung.
 
 ## [0.51.1] — 2027-01-01 07:19 +07
 
