@@ -9,10 +9,10 @@ import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
 import { ACCESS_WORDS } from './flow-words';
 import { readLog, useFlows, useLogs, useRoom } from './flows';
-import { AskCard, BotCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useClock, useFlash, useTail, type OpenThread } from './PmRoom';
+import { AskCard, BotCard, ChoicesCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useClock, useFlash, useTail, type OpenThread } from './PmRoom';
 import { PmChanges } from './PmChanges';
 import { PmChart } from './PmChart';
-import { liveIn, meetsOf, nameOfTask, opened, pmName, standingOf, type RoomNow } from './pm-room';
+import { choicesOf, liveIn, meetsOf, nameOfTask, opened, pmName, standingOf, usePm, type RoomNow } from './pm-room';
 import { agentWord, useApp, useSay, useUsableAgents } from './store';
 import { Bot, Dots } from './TeamBot';
 import { TeamComposer } from './TeamComposer';
@@ -94,6 +94,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
    const waits = job?.state === 'queue';
    const now = useClock();
    const words = job && say(standingOf(job, room, now));
+   const said = usePm((state) => state.lines[room.desk]);
    // Nothing to read before a commit was made. VI: Chưa có commit thì chưa có gì để đọc.
    const views = (['log', 'chart', ...(run?.commit ? ['diff' as const] : [])] as const);
    return (
@@ -140,6 +141,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
                   return <BotCard key={ask.approval.id} ask={ask} steps={membersOf(room)} role={role?.id} name={role ? say(role.name) : agentWord(ask.agent)} mark={false} />;
                })}
                {job?.asks.map((ask) => <AskCard key={ask.id} desk={room.desk} job={job} onOpen={(next) => next && setView(next)} mark={false} item={{ kind: 'ask', key: ask.id, job: id, ask, open: true }} />)}
+               {said?.map((line) => line.kind === 'choices' && line.job === id && choicesOf(room, [], line).open && <ChoicesCard key={line.card} desk={room.desk} line={line} open mark={false} />)}
                {/* One the app leads has a question of its own then. VI: Việc do app dẫn thì khi đó có câu hỏi riêng. */}
                {job?.state === 'broken' && !job.asks.length && lead && run && <Broken run={ledRun(run)} />}
             </div>
