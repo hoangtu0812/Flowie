@@ -42,3 +42,18 @@ def revoke_sessions_update_sessions_sql(predicate) -> TextClause:
         + predicate
         + " RETURNING id"
     )
+
+
+CREATE_APP_CODE_DELETE_APP_SIGN_IN_CODES = text("DELETE FROM app_sign_in_codes WHERE expires_at<:now")
+
+
+CREATE_APP_CODE_INSERT_APP_SIGN_IN_CODES = text(
+    """INSERT INTO app_sign_in_codes(id,token_hash,challenge,user_id,session_id,auth_version,expires_at,created_at)
+        VALUES (:id,:hash,:challenge,:user,:session,:version,:expires,:now)"""
+)
+
+
+EXCHANGE_APP_CODE_UPDATE_APP_SIGN_IN_CODES = text(
+    """UPDATE app_sign_in_codes SET consumed_at=:now WHERE token_hash=:hash AND consumed_at IS NULL AND expires_at>:now
+        RETURNING challenge,user_id,session_id,auth_version"""
+)

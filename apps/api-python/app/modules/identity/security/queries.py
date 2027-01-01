@@ -27,7 +27,7 @@ ROTATE_SESSION_SELECT_SESSIONS = text("SELECT user_id FROM sessions WHERE refres
 
 
 ACTIVE_IDENTITY_SELECT_SESSIONS = text(
-    """SELECT u.*,s.id AS session_id,s.auth_method AS session_auth_method,s.authenticated_at AS session_authenticated_at FROM sessions s JOIN users u ON u.id=s.user_id
+    """SELECT u.*,s.id AS session_id,s.auth_method AS session_auth_method,s.authenticated_at AS session_authenticated_at,s.mfa_verified_at AS session_mfa_verified_at FROM sessions s JOIN users u ON u.id=s.user_id
         LEFT JOIN account_mfa m ON m.user_id=u.id
         WHERE s.id=:session AND s.user_id=:user AND s.revoked_at IS NULL AND s.expires_at>:now AND u.status='ACTIVE' AND u.auth_version=:version
         AND (m.enabled_at IS NULL OR s.mfa_verified_at>=m.enabled_at)"""

@@ -56,14 +56,14 @@ class MicrosoftIdentityClient:
             client_credential=self.client_secret,
         )
 
-    async def initiate_flow(self, *, reauthenticate=False) -> dict[str, Any]:
+    async def initiate_flow(self, *, reauthenticate=False, select_account=False) -> dict[str, Any]:
         if not self.enabled:
             raise RuntimeError('Microsoft Entra sign-in is not configured.')
 
         def initiate() -> dict[str, Any]:
             return self._application().initiate_auth_code_flow(
                 scopes=GRAPH_SCOPES, redirect_uri=self.redirect_uri,
-                **({'prompt': 'login', 'max_age': 0} if reauthenticate else {}),
+                **({'prompt': 'login', 'max_age': 0} if reauthenticate else {'prompt': 'select_account'} if select_account else {}),
             )
 
         return await asyncio.to_thread(initiate)
