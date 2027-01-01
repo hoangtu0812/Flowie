@@ -43,6 +43,8 @@ pull request and commit references, which are for us.
 
 - Phone app: on a tablet or an unfolded phone with a real keyboard attached, the app no longer behaves as if the keyboard on the screen were open, which folded the header and hid all but one job in the PM's room; the message box keeps its place too. An off button's words can be read on Android. (DTD-2431, #834)
   VI: App điện thoại: trên máy tính bảng hoặc máy gập đang mở có gắn bàn phím rời, app không còn cư xử như đang mở bàn phím trên màn hình, khiến đầu trang bị gập và phòng PM chỉ còn hiện một việc; ô nhắn cũng giữ nguyên chỗ. Chữ trên nút đang tắt đọc được trên Android.
+- Phone app: the room of the PM opens at its end, with the buttons of a long plan in sight, and stays there when the keyboard comes up. (DTD-2446, #847)
+  VI: App điện thoại: phòng PM mở ra ở cuối, thấy ngay các nút của một kế hoạch dài, và vẫn ở đó khi bàn phím hiện lên.
 - Phone app: the app no longer closes by itself while a bot waits for you to allow a command. The order of the jobs used a function the phone's engine does not have; no released version had this, and the app's checks now refuse such functions. (DTD-2431, #834)
   VI: App điện thoại: app không còn tự đóng khi một bot đang chờ bạn cho chạy lệnh. Việc xếp thứ tự các việc dùng một hàm mà bộ chạy của điện thoại không có; chưa bản phát hành nào có lỗi này, và các bài kiểm của app nay từ chối những hàm như vậy.
 - Flowie Desktop: what a paired phone reads of a job of the PM has its keys and the computer's folders taken out before a long text is cut at 20,000 characters, so no part of one is left where it was cut. (DTD-2431, #834)

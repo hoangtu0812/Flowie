@@ -366,8 +366,11 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
                }}
                onContentSizeChange={toEnd}
                onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+                  // Only moving up leaves the end, as in a chat: a card that grows, or the keyboard, must not. VI: Chỉ khi cuộn lên mới rời cuối, như trong chat: thẻ dài thêm hay bàn phím mở thì không.
+                  const up = contentOffset.y < now.current.top;
                   now.current.top = contentOffset.y;
-                  now.current.atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 40;
+                  if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 40) now.current.atEnd = true;
+                  else if (up) now.current.atEnd = false;
                   if (contentOffset.y < 200 && feed.length > most) setMost(most + LINES);
                }}
                style={{ flex: 1 }}
