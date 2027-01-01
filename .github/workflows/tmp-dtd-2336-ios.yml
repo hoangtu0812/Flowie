@@ -1,0 +1,59 @@
+name: tmp-dtd-2336-ios
+
+# Temporary, on this branch only: Chat on the iOS simulator with made-up data. Nothing is signed or sent to Apple. Deleted with the branch.
+# VI: Tạm thời, chỉ trên nhánh này: Chat trên máy ảo iOS với dữ liệu bịa. Không ký và không gửi gì tới Apple. Xoá cùng với nhánh.
+on:
+  push:
+    branches: [tmp/dtd-2336-ios]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-dtd-2336-ios
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { version: '9.15.9' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      # The driver first: its mistakes show before the long build. VI: Phần điều khiển trước: lỗi của nó lộ ra trước khi dựng app lâu.
+      - name: Build the driver
+        working-directory: trial/ios
+        run: |
+          ruby make.rb || { gem install --user-install xcodeproj > /dev/null && ruby make.rb; }
+          xcodebuild build-for-testing -quiet -project Drive.xcodeproj -scheme Drive -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/drive" ARCHS=arm64
+      - run: mkdir ws && cd ws && npm init -y > /dev/null && npm install --ignore-scripts ws@8
+      - name: Build the app
+        working-directory: apps/mobile
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec expo prebuild --platform ios --no-install
+          (cd ios && pod install) > "$RUNNER_TEMP/pods.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/pods.log"; exit 1; }
+          xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64
+      - uses: actions/upload-artifact@v4
+        with: { name: trial-app, path: '${{ runner.temp }}/built/Build/Products/Release-iphonesimulator/FlowieAI.app', retention-days: 3 }
+      - name: Try it
+        run: |
+          bundle=$(jq -r .expo.ios.bundleIdentifier apps/mobile/app.json); failed=0
+          for kind in iPhone iPad; do
+            read -r id name < <(xcrun simctl list devices available -j | jq -r --arg kind "$kind" '[.devices | to_entries[] | select(.key | contains(".iOS-")) | . as $os | .value[] | select(.name | startswith($kind)) | { id: .udid, name, os: ($os.key | split("iOS-")[1] | split("-") | map(tonumber)) }] | sort_by(.os) | (last.os) as $new | map(select(.os == $new))[0] | "\(.id) \(.name)"')
+            echo "== $name"; xcrun simctl bootstatus "$id" -b > /dev/null
+            xcrun simctl install "$id" "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app"
+            node trial/ios.mjs "$kind" "$id" "$bundle" || { failed=1; grep -a -v "^ *$" "$RUNNER_TEMP/drive-$kind.log" | grep -a -i "error\|failed\|crash" | tail -n 25; ls ~/Library/Logs/DiagnosticReports 2> /dev/null | tail -n 3; }
+            xcrun simctl shutdown "$id"
+          done; exit $failed
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with: { name: shots-ios, path: '${{ runner.temp }}/shots', retention-days: 3 }

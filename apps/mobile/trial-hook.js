@@ -11,7 +11,7 @@ async function turn() {
    const { outgoing, unread, threads, chosen, drafts, state } = usePeople.getState();
    const thread = threads[chosen];
    const now = { did, times, tray: chosen ? (drafts[chosen]?.files ?? []).map(({ file, done }) => `${file.name} ${done ? 'up' : 'on its way'}`) : [], text: drafts[chosen]?.text ?? '', stage: state.stage, online: state.online, ended: state.ended, me: state.me?.name, wrong: state.wrong?.vi, loaded: store.getState().loaded, stack: store.getState().stack.map(({ name }) => name), chosen, unread, drafts: Object.values(drafts).map((one) => one?.text), outgoing: outgoing.map(({ error }) => error ?? 'waits'), messages: thread?.messages.length, last: thread?.messages.at(-1)?.content, newAfter: thread?.newAfter, files: thread?.messages.flatMap((one) => one.attachments).length, toast: store.getState().toast?.text };
-   const text = await (await fetch(`http://10.0.2.2:18316/turn?now=${encodeURIComponent(JSON.stringify(now))}`)).text();
+   const text = await (await fetch(`http://${require('react-native').Platform.OS === 'ios' ? '127.0.0.1' : '10.0.2.2'}:18316/turn?now=${encodeURIComponent(JSON.stringify(now))}`)).text();
    if (!text) return;
    const want = JSON.parse(text);
    if (want.id === did) return;
