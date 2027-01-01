@@ -28,22 +28,27 @@ pull request and commit references, which are for us.
 - Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864)
   VI: App điện thoại: tin gửi đồng nghiệp mang được ảnh từ thư viện hoặc camera và tệp trên máy, tối đa 10 tệp, mỗi tệp 10 MB. Ảnh được thu nhỏ và bỏ thông tin nơi chụp. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
 
-### Changed
-
-- Desktop tests: a question to the played GitHub no longer writes into its state, so one that runs during a merge cannot take the new pull request away. Nothing to rebuild. (DTD-2453, #867)
-  VI: Bài thử Desktop: câu hỏi gửi GitHub giả không còn ghi vào trạng thái của nó, nên câu hỏi chạy cùng lúc gộp không thể làm mất pull request vừa tạo. Không cần build lại gì.
-
 ### Fixed
 
 - Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): chat đang mở vẫn mở sau khi khoá rồi mở khoá app hoặc đổi ngôn ngữ. Nút tới tin mới nhất chỉ đếm tin tới từ lúc mở chat. Địa chỉ `localhost` được giải thích thay vì mở ra. Danh sách chat cũng báo khi chưa tới được máy chủ, tin dừng ở 10.000 ký tự, và hiện mặt những người đang gõ.
-- Flowie Desktop: a scheduled run that Claude Code refuses, as when it is not signed in or out of usage, is listed as failed and not as stopped, and the list of chats shows the reason. (DTD-2457, #865)
+
+## [0.55.1] — 2027-01-01 21:30 +07
+
+### Changed
+
+- Desktop tests: a question to the played GitHub no longer writes into its state, so one that runs during a merge cannot take the new pull request away. Nothing to rebuild. (DTD-2453, #867, fd053d19)
+  VI: Bài thử Desktop: câu hỏi gửi GitHub giả không còn ghi vào trạng thái của nó, nên câu hỏi chạy cùng lúc gộp không thể làm mất pull request vừa tạo. Không cần build lại gì.
+
+### Fixed
+
+- Flowie Desktop: a scheduled run that Claude Code refuses, as when it is not signed in or out of usage, is listed as failed and not as stopped, and the list of chats shows the reason. (DTD-2457, #865, 873bc860)
   VI: Flowie Desktop: lần chạy theo lịch bị Claude Code từ chối, như khi chưa đăng nhập hoặc hết lượt, được ghi là bị lỗi chứ không phải đã dừng, và danh sách chat hiện lý do.
-- Flowie Desktop, Chat with colleagues: messages that came while the connection was poor are no longer skipped and counted as read when you send one of your own. Chat loads them first, or says that they could not be loaded. (DTD-2459, #866)
+- Flowie Desktop, Chat with colleagues: messages that came while the connection was poor are no longer skipped and counted as read when you send one of your own. Chat loads them first, or says that they could not be loaded. (DTD-2459, #866, c4066f7d)
   VI: Flowie Desktop, Chat với đồng nghiệp: tin tới lúc mạng chập chờn không còn bị bỏ qua và tính là đã đọc khi bạn gửi tin của mình. Chat tải các tin đó trước, hoặc báo là chưa tải được.
-- Flowie Desktop, Chat with colleagues: a chat you open again starts at its newest message, not at an old one you had searched for. "New messages" stands over what came while you were in another chat, and over nothing you have read. (DTD-2459, #866)
+- Flowie Desktop, Chat with colleagues: a chat you open again starts at its newest message, not at an old one you had searched for. "New messages" stands over what came while you were in another chat, and over nothing you have read. (DTD-2459, #866, c4066f7d)
   VI: Flowie Desktop, Chat với đồng nghiệp: chat mở lại thì bắt đầu ở tin mới nhất, không còn ở tin cũ bạn từng tìm. Vạch "Tin mới" nằm trên phần tới trong lúc bạn ở chat khác, và không nằm trên phần đã đọc.
-- Flowie Desktop, Chat with colleagues: pressing a quote whose message cannot be loaded now says so. A link in a message ends before a hidden character or one that reverses the text, so it opens the address you see. (DTD-2459, #866)
+- Flowie Desktop, Chat with colleagues: pressing a quote whose message cannot be loaded now says so. A link in a message ends before a hidden character or one that reverses the text, so it opens the address you see. (DTD-2459, #866, c4066f7d)
   VI: Flowie Desktop, Chat với đồng nghiệp: bấm vào trích dẫn mà không tải được tin đó thì nay có báo. Liên kết trong tin kết thúc trước ký tự ẩn hoặc ký tự đảo chiều chữ, nên nơi mở ra đúng là địa chỉ bạn thấy.
 
 ## [0.55.0] — 2027-01-01 20:57 +07
