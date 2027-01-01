@@ -293,6 +293,8 @@ const settled = ({ state }: StepRun) => state === 'done' || state === 'skip';
 const projectOf = ({ worktreeId }: Run) => worktreeId.split('::')[0]!;
 // A step that stopped is taken up again by itself once, then the person is asked. VI: Bước đã dừng thì tự làm tiếp một lần, sau đó hỏi người dùng.
 const MOST_TRIES = 1;
+// What is left of a job that the person ended after its merge. VI: Phần còn lại của một việc mà người dùng kết thúc sau khi gộp.
+const ENDED: Words = { vi: 'Bạn đã dừng sau khi gộp', en: 'You stopped it after the merge' };
 const STOP = { id: 'stop', label: { vi: 'Dừng quy trình', en: 'Stop the flow' } };
 
 // `git diff --numstat -z`; a binary file has no line numbers. VI: `git diff --numstat -z`; file nhị phân không có số dòng.
@@ -405,13 +407,14 @@ export class FlowRuns {
    private tellRoom(run: Run, entries: NewEntry[]) {
       const [desk, job] = [run.desk ?? run.worktreeId, run.id];
       const said = (line: NewLine) => this.host.note?.(desk, line);
+      const left = run.flow.steps.filter(({ id }) => run.steps[id]!.note?.en === ENDED.en);
       for (const one of entries) {
          if (one.kind === 'start') said({ kind: 'job', job, task: run.task, what: 'began' });
          else if (one.kind === 'ask') said({ kind: 'ask', job, ask: one.ask });
          else if (one.kind === 'answer') said({ kind: 'answer', job, ask: one.ask, label: one.label, ...(one.words && { words: one.words }), by: one.by });
          else if (one.kind === 'end') {
             said({ kind: 'job', job, task: run.task, what: one.how });
-            if (one.how === 'done') this.host.wake?.(desk, 'ended', `${this.nameOfTask(run)} is done${run.led!.merge?.pull ? ` and merged into ${run.led!.merge.into} by pull request #${run.led!.merge.pull.number}` : ` on the branch ${run.branch}`}.${run.led!.unhosted ? ' Nothing was merged or deployed: the project is on neither GitHub nor Azure DevOps, so the person merges it into the main branch on this computer with the button on its card, or by hand. Say so.' : ''} Tell the person briefly what was done.`, job);
+            if (one.how === 'done') this.host.wake?.(desk, 'ended', `${this.nameOfTask(run)} is done${run.led!.merge?.pull ? ` and merged into ${run.led!.merge.into} by pull request #${run.led!.merge.pull.number}` : ` on the branch ${run.branch}`}.${run.led!.unhosted ? ' Nothing was merged or deployed: the project is on neither GitHub nor Azure DevOps, so the person merges it into the main branch on this computer with the button on its card, or by hand. Say so.' : ''}${left.length ? ` The person ended it after the merge, so this was not done: ${left.map((step) => nameOf(step).en).join(', ')}. Say so, and do not call it a failure.` : ''} Tell the person briefly what was done.`, job);
          }
       }
    }
@@ -655,6 +658,7 @@ export class FlowRuns {
       // VI: Các bước deploy mà lời đồng ý ở chốt này mở ra, kể cả khi còn bước khác ở giữa: `granted` không hỏi gì thêm cho chúng.
       const opened = why === 'gate' ? run.flow.steps.filter((one) => one.kind === 'dep' && !one.hold && gatesFor(run.flow, one.id)?.includes(step.id)) : [];
       const deploys = step.kind === 'dep' || !!opened.length;
+      if (deploys && (await this.strayed(run, step))) return;
       const first = deploys && this.deployer(run);
       if (first) return this.hold(run, step.id, first);
       const early = into(run.flow, step.id).map(({ a }) => find(run.flow, a)!);
@@ -725,6 +729,9 @@ export class FlowRuns {
                if (at.state === 'ask' && !this.stuckAt(run, step.id)) this.clear(run, step.id);
                continue;
             }
+            if (step.kind === 'gate' && this.stuckAt(run, step.id)) continue;
+            // A card of a deploy goes as soon as the worktree is not what was merged. VI: Thẻ deploy được rút ngay khi worktree không còn là thứ đã gộp.
+            if (open?.deploy && (await this.strayed(run, step))) continue;
             if (step.kind !== 'gate' || (at.state !== 'idle' && open?.commit === head) || !['idle', 'ask'].includes(at.state) || this.waitsFor(run, step).length) continue;
             // With everything before it passed over, there is nothing to approve. VI: Mọi thứ trước nó đều bị bỏ qua thì không có gì để duyệt.
             if (early.length && early.every(({ a }) => run.steps[a]!.state === 'skip')) {
@@ -964,7 +971,7 @@ export class FlowRuns {
       const run = this.runOf(runId);
       return this.alone(run, async () => {
          const head = await this.head(run);
-         if (run.endedAt || run.steps[step.id]!.state === 'run' || head !== commit) throw new Problem('Lần chạy vừa đổi; hãy thử lại.', 'The run changed meanwhile, so the step was not started. Look at `flowie run show` and try again.');
+         if (run.endedAt || run.steps[step.id]!.state === 'run' || head !== commit || (step.kind === 'dep' && (await this.astray(run)))) throw new Problem('Lần chạy vừa đổi; hãy thử lại.', 'The run changed meanwhile, so the step was not started. Look at `flowie run show` and try again.');
          for (const early of before(run.flow, step.id)) {
             // The lead's own step ends as it hands work on. VI: Bước của chính trưởng nhóm kết thúc khi nó giao việc đi.
             if (find(run.flow, early)!.kind === 'in' && run.steps[early]!.state === 'run') Object.assign(run.steps[early]!, { state: 'done', endedAt: Date.now() });
@@ -1286,13 +1293,13 @@ export class FlowRuns {
          const step = find(run.flow, ask.step)!;
          if (ask.commit) {
             const head = await this.head(run);
-            const moved = head !== ask.commit || (onCommit(run.flow, step) && !!(await this.unready(run, step)));
+            const moved = head !== ask.commit || (!!ask.deploy && !!(await this.astray(run))) || (onCommit(run.flow, step) && !!(await this.unready(run, step)));
             if (moved || commit !== ask.commit) {
                // With the code as it was asked about, only the answer was for another commit: the question stands.
                // VI: Code vẫn như lúc hỏi thì chỉ có câu trả lời là cho commit khác: câu hỏi còn nguyên.
                if (moved) {
                   await this.advance(run);
-                  if (ask.why === 'start') await this.askAnew(run, step, ask, head);
+                  if (ask.why === 'start' && !this.stuckAt(run, step.id)) await this.askAnew(run, step, ask, head);
                   this.tellTaken(run, [ask]);
                   this.save(run);
                }
@@ -1396,7 +1403,9 @@ export class FlowRuns {
    private end(run: Run) {
       run.asks = [];
       run.endedAt = Date.now();
-      run.stopped = { vi: 'Bạn đã dừng', en: 'You stopped it' };
+      // Its work is in the main branch, so it ends as a job that is done. VI: Phần đã làm đã nằm trong nhánh chính, nên nó kết thúc như một việc đã xong.
+      if (this.mergedOnly(run)) for (const at of Object.values(run.steps)) Object.assign(at, ['ask', 'idle'].includes(at.state) && { state: 'skip', endedAt: Date.now(), held: undefined, note: ENDED });
+      else run.stopped = { vi: 'Bạn đã dừng', en: 'You stopped it' };
       const working = Object.values(run.steps).filter(({ state }) => state === 'run' || state === 'limit');
       for (const at of Object.values(run.steps)) if (['run', 'ask', 'limit'].includes(at.state)) Object.assign(at, { state: 'fail', endedAt: Date.now(), note: run.stopped });
       this.save(run);
@@ -1860,6 +1869,7 @@ export class FlowRuns {
       for (const step of run.flow.steps) {
          const at = run.steps[step.id]!;
          if (step.kind === 'in' || at.state !== 'idle' || at.held || led.words === step.id || this.waitsFor(run, step).length) continue;
+         if (before(run.flow, step.id).has(MERGE) && (await this.strayed(run, step))) continue;
          if (!(await this.tidy(run, step))) continue;
          if (step.id === MERGE && !(await this.mergeable(run, step))) {
             await this.advance(run);
@@ -1967,6 +1977,59 @@ export class FlowRuns {
       }
       return true;
    }
+   /* ---- after the merge (DTD-2453) ---- */
+   // What the worktree has that was not merged. A deploy the person let go may commit, and what follows it starts from there.
+   // VI: Những gì worktree đang có mà chưa được gộp. Lần deploy mà người dùng đã cho chạy có thể tự commit, và bước sau nó bắt đầu từ đó.
+   private async astray(run: Run): Promise<(Words & { branch?: string }) | undefined> {
+      const merge = run.steps[MERGE];
+      if (merge?.state !== 'done' || !merge.commit) return undefined;
+      const good = run.flow.steps.filter(({ id, kind }) => id === MERGE || (kind === 'dep' && run.steps[id]!.state === 'done')).map(({ id }) => run.steps[id]!)
+         .toSorted((one, other) => (one.endedAt ?? 0) - (other.endedAt ?? 0)).at(-1)!.commit!;
+      const into = run.led?.merge?.into ?? 'main';
+      // Bots that wrote in worktrees of their own may leave something there too. VI: Bot viết trong worktree riêng cũng có thể để lại gì đó ở đấy.
+      const apart = [...before(run.flow, MERGE)].filter((id) => changes(find(run.flow, id)!)).map((id) => run.steps[id]!).flatMap(({ tip, workerId, branch }) => {
+         const place = tip && workerId ? this.host.worker(workerId)?.worktreeId : undefined;
+         return place && place !== run.worktreeId ? [{ place, branch }] : [];
+      });
+      for (const { place, branch } of [{ place: run.worktreeId, branch: run.branch }, ...apart]) {
+         const folder = this.host.folderOf(place);
+         const own = place === run.worktreeId;
+         // A worktree of a bot may be gone by now. VI: Worktree của một bot có thể đã không còn.
+         const left = await this.host.git(folder, '-c', 'core.quotePath=false', 'status', '--porcelain').catch((cause: unknown) => { if (own) throw cause; return ''; });
+         if (left.trim()) {
+            const files = left.trim().split('\n').map((line) => line.trim().replace(/^\S+\s+/, '').replace(/^"|"$/g, ''));
+            const more = files.length - 3;
+            const names = files.slice(0, 3).join(', ');
+            return { branch, vi: `Chưa commit: ${names}${more > 0 ? ` và ${more} file khác` : ''}. Phần này chưa nằm trong ${into}`, en: `Not committed: ${names}${more > 0 ? ` and ${more} more` : ''}. This is not in ${into}` };
+         }
+         const count = Number(await this.host.git(folder, 'rev-list', '--count', `${good}..HEAD`).catch(() => 0));
+         if (count) return { branch, vi: `${count} commit chưa nằm trong ${into}`, en: count === 1 ? `1 commit is not in ${into}` : `${count} commits are not in ${into}` };
+      }
+      return (await this.head(run)) === good ? undefined : { branch: run.branch, vi: 'Worktree đang ở commit khác với commit đã gộp', en: 'The worktree is at another commit than the one that was merged' };
+   }
+   // Then no bot is sent there and no deploy is asked about: the person puts it right, and Flowie takes nothing away and commits nothing for them.
+   // VI: Khi đó không gọi bot nào vào và không hỏi deploy: người dùng tự xử lý, còn Flowie không xoá cũng không commit gì thay họ.
+   private async strayed(run: Run, step: FlowStep): Promise<boolean> {
+      const found = await this.astray(run);
+      if (!found) return false;
+      const { branch, ...why } = found;
+      const name = nameOf(step);
+      // Deploys side by side ask once. VI: Các bước deploy cạnh nhau chỉ hỏi một lần.
+      if (run.asks.some((one) => one.step !== step.id && one.why === 'stuck' && before(run.flow, one.step).has(MERGE))) return true;
+      run.asks = [
+         ...run.asks.filter((one) => one.step !== step.id),
+         {
+            id: randomUUID(), at: Date.now(), step: step.id, why: 'stuck', facts: [],
+            title: { vi: 'Đã gộp, nhưng worktree có thêm thay đổi', en: 'It is merged, but the worktree has more changes' },
+            text: { vi: `${why.vi}. Flowie chưa làm bước ${name.vi}, và không xoá hay commit gì thay bạn. Xử lý trong worktree của nhánh ${branch} rồi bấm Kiểm tra lại. Nếu dừng, việc vẫn được ghi là đã gộp, thay đổi trong worktree để nguyên.`, en: `${why.en}. Flowie has not gone on to ${name.en}, and takes nothing away and commits nothing for you. Put it right in the worktree of the branch ${branch}, then press Check again. If you stop, the job still counts as merged and the changes stay in the worktree.` },
+            options: [{ id: 'again', label: { vi: 'Kiểm tra lại', en: 'Check again' } }, { id: 'stop', label: { vi: 'Dừng', en: 'Stop' } }],
+         },
+      ];
+      run.steps[step.id] = { ...run.steps[step.id]!, state: 'ask', held: undefined, note: why };
+      return true;
+   }
+   // The person ended it after the merge with no step at work: the work is in, so it did not fail. VI: Người dùng kết thúc việc sau khi gộp, lúc không bước nào đang chạy: phần việc đã vào, nên không phải là thất bại.
+   private mergedOnly = (run: Run) => run.steps[MERGE]?.state === 'done' && !Object.values(run.steps).some(({ state, verdict }) => ['run', 'limit'].includes(state) || (state === 'fail' && !verdict));
    /* ---- the merge (DTD-2430) ---- */
    private readonly landing = new Set<string>();
    private readonly looked = new Map<string, number>();
@@ -2142,8 +2205,8 @@ export class FlowRuns {
             const number = merge.pull?.number;
             run.asks.push({
                id: randomUUID(), at: Date.now(), step: MERGE, why: 'stuck', facts: [],
-               title: { vi: `Pull request #${number} vẫn chưa được gộp. Bạn xem giúp?`, en: `Pull request #${number} is still not merged. Can you look?` },
-               text: { vi: 'Lệnh gộp đã được nhận nhưng pull request vẫn mở. Mở nó để xem còn thiếu gì. Khi nó được gộp, Flowie tự đi tiếp; trong lúc đó các việc khác vẫn gộp được.', en: 'The order to merge was taken, but the pull request is still open. Open it to see what is missing. Flowie goes on by itself once it is merged, and other jobs can be merged meanwhile.' },
+               title: got.unread ? { vi: `Chưa biết pull request #${number} đã được gộp chưa. Bạn xem giúp?`, en: `It is not known whether pull request #${number} is merged. Can you look?` } : { vi: `Pull request #${number} vẫn chưa được gộp. Bạn xem giúp?`, en: `Pull request #${number} is still not merged. Can you look?` },
+               text: got.unread ? { vi: 'Đã gửi lệnh gộp nhưng chưa hỏi lại được kết quả. Mở pull request để xem. Flowie vẫn hỏi lại và tự đi tiếp khi biết nó đã được gộp.', en: 'The merge was ordered, but its result could not be read yet. Open the pull request to see. Flowie keeps asking, and goes on by itself once it knows that it is merged.' } : { vi: 'Lệnh gộp đã được nhận nhưng pull request vẫn mở. Mở nó để xem còn thiếu gì. Khi nó được gộp, Flowie tự đi tiếp; trong lúc đó các việc khác vẫn gộp được.', en: 'The order to merge was taken, but the pull request is still open. Open it to see what is missing. Flowie goes on by itself once it is merged, and other jobs can be merged meanwhile.' },
                options: [{ id: 'again', label: { vi: 'Hiện lại thẻ gộp', en: 'Show the merge card again' } }, STOP],
             });
          }
