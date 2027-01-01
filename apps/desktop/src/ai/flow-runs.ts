@@ -744,7 +744,7 @@ export class FlowRuns {
          if (found.length) for (const { id } of targets) this.noteTo(run, id, `This was not good enough. Put it right:\n\n${found.map((one) => `### ${nameOf(one).en}\n${run.steps[one.id]!.summary ?? ''}`).join('\n\n')}`);
          run.led.tries = {};
          // For the room, before the results are taken off their steps. Only a check that sent it back, not the person. VI: Cho phòng, trước khi kết quả bị gỡ khỏi bước. Chỉ khi bước kiểm trả lại, không phải người dùng.
-         for (const link of links.length ? found : []) this.host.note?.(run.desk ?? run.worktreeId, { kind: 'back', job: run.id, task: run.task, by: nameOf(link), why: firstWords(run.steps[link.id]!.summary ?? ''), round: this.round(run), of: this.mostRounds(run) });
+         for (const link of links.length ? found : []) this.host.note?.(run.desk ?? run.worktreeId, { kind: 'back', job: run.id, task: run.task, by: nameOf(link), why: firstWords(run.steps[link.id]!.summary ?? ''), round: this.round(run), of: this.mostRounds(run), step: targets[0]!.id, to: nameOf(targets[0]!) });
       }
       for (const { id } of targets) {
          for (const later of after(run.flow, id)) if (run.steps[later]!.state !== 'skip') this.clear(run, later);

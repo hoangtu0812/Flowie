@@ -2,7 +2,7 @@
 // VI: Phần mở bên phải phòng PM (DTD-2429): luồng của một việc kèm sơ đồ, đội, hoặc các việc đã qua.
 import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, TriangleAlert, Workflow, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { KINDS, type StepAccess } from '../ai/flow';
+import { KINDS, type StepAccess, type StepKind, type Words } from '../ai/flow';
 import type { Job, RoleSet } from '../ai/flow-plan';
 import { isCustom } from '../ai/custom-agent';
 import type { AgentId, Tab } from '../ai/types';
@@ -137,7 +137,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
                {job?.state === 'paused' && <Hint>{words}</Hint>}
                {job?.waits?.map((ask) => {
                   const role = room.team.find((one) => one.id === job.steps.find((step) => step.id === ask.step)?.role);
-                  return <BotCard key={ask.approval.id} ask={ask} steps={membersOf(room)} role={role?.id} name={role ? say(role.name) : agentWord(ask.agent)} />;
+                  return <BotCard key={ask.approval.id} ask={ask} steps={membersOf(room)} role={role?.id} name={role ? say(role.name) : agentWord(ask.agent)} mark={false} />;
                })}
                {job?.asks.map((ask) => <AskCard key={ask.id} desk={room.desk} job={job} onOpen={(next) => next && setView(next)} mark={false} item={{ kind: 'ask', key: ask.id, job: id, ask, open: true }} />)}
                {/* One the app leads has a question of its own then. VI: Việc do app dẫn thì khi đó có câu hỏi riêng. */}
@@ -157,6 +157,12 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
    );
 }
 
+// What a bot is there for, in a few words; one the person described says that. VI: Một bot để làm gì, bằng vài chữ; bot người dùng tự mô tả thì nói theo mô tả đó.
+const TASKS: Partial<Record<StepKind, Words>> = {
+   in: { vi: 'Nói chuyện với bạn, lập kế hoạch. Chỉ đọc code.', en: 'Talks with you, makes plans. Only reads code.' }, ba: { vi: 'Làm rõ yêu cầu', en: 'Makes requests clear' }, code: { vi: 'Viết code và bài thử', en: 'Writes code and tests' },
+   rc: { vi: 'Đọc lại code, trả về nếu chưa đạt', en: 'Reads the code again, sends it back if needed' }, rs: { vi: 'Tìm lỗi bảo mật, trả về nếu chưa đạt', en: 'Looks for security faults, sends it back if needed' },
+   test: { vi: 'Thử màn hình', en: 'Tries the screens' }, doc: { vi: 'Viết tài liệu', en: 'Writes the documents' }, dep: { vi: 'Deploy, sau khi bạn bấm', en: 'Deploys, after you press' },
+};
 const SELECT = 'h-8 w-full rounded-lg border border-border bg-card px-2 text-foreground outline-none focus-visible:border-ring';
 function Team({ room, steps, onClose, onSetup }: Props) {
    const say = useSay();
@@ -179,7 +185,6 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                </span>
             </div>
             <CommandsChoice value={room.commands} busy={busy} onChoose={(choice) => run(api.pm.commands(desk, choice))} />
-            <p className="m-0 text-[13px] text-muted-foreground">{say({ vi: 'Chuyển sang hỏi có tác dụng ngay. Chuyển sang tự chạy dùng từ việc sau.', en: 'Asking takes effect at once. Running by themselves is used from the next job on.' })}</p>
             <div className="my-2 h-px shrink-0 bg-border" />
             {rows.map((role) => {
                const lead = role.kind === 'in';
@@ -195,7 +200,7 @@ function Team({ room, steps, onClose, onSetup }: Props) {
                   <div key={role.id} data-pm-role={role.id} className={cn('-mx-2 rounded-xl', open && 'bg-foreground/5')}>
                      <button type="button" aria-expanded={open} onClick={() => setEdit(open ? '' : role.id)} className="flex w-full items-center gap-4 rounded-xl py-1.5 pr-2.5 pl-3 text-left hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                         <Bot steps={steps} id={role.id} pose={busyWith.length ? 'work' : 'wait'} className="size-11" />
-                        <span className="min-w-0 flex-1"><b className="block truncate text-sm font-medium">{say(role.name)}</b><small className="block truncate text-[12.5px] text-muted-foreground">{busyWith.length ? say({ vi: `đang làm ${busyWith.map(({ task }) => nameOfTask(task)).join(', ')}`, en: `at work on ${busyWith.map(({ task }) => nameOfTask(task)).join(', ')}` }) : [role.agent && agentWord(role.agent), say(ACCESS_WORDS[role.access][0])].filter(Boolean).join(' · ')}</small></span>
+                        <span className="min-w-0 flex-1"><b className="block truncate text-sm font-medium">{say(role.name)}</b><small className="block truncate text-[12.5px] text-muted-foreground">{busyWith.length ? say({ vi: `đang làm ${busyWith.map(({ task }) => nameOfTask(task)).join(', ')}`, en: `at work on ${busyWith.map(({ task }) => nameOfTask(task)).join(', ')}` }) : lead || !('what' in role) || role.what === KINDS[role.kind].what.vi ? say(TASKS[role.kind] ?? KINDS[role.kind].what) : role.what}</small></span>
                         {open ? <ChevronDown aria-hidden className="size-4 text-muted-foreground" /> : <ChevronRight aria-hidden className="size-4 text-muted-foreground" />}
                      </button>
                      {open && (

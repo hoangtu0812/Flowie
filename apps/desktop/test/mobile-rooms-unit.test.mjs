@@ -138,6 +138,8 @@ test('a phone never chooses how commands run, and is told where to', async () =>
    assert.equal(plan.choose, true);
    for (const more of [[], ['alone'], ['ask']]) assert.match(await room.call('mobile.agreePlan', [DESK, shown, ...more]), /on the computer/);
    await assert.rejects(room.it.agree(DESK, shown, 'alone', { id: 'a', name: 'My phone', paired: () => true, mayDeploy: () => true }), /on the computer/);
+   for (const words of ['làm đi', 'chào']) assert.match(await room.call('mobile.tellPm', [DESK, words, shown, 'alone']), /on the computer/);
+   assert.ok((await room.it.log(DESK, 0)).every(({ kind }) => kind !== 'say'), 'refused whole');
    await room.call('mobile.tellPm', [DESK, 'làm đi', shown]);
    await soon();
    assert.deepEqual([room.begun.length, room.commands], [0, undefined]);
@@ -201,7 +203,7 @@ test('a phone gets the room without the folders and chats of the computer, and t
       { n: 3, at: 3, kind: 'ask', job: 'j', ask: { ...job.asks[0], commit: open.hash.slice(0, 40), said: `Found ${secret}` } }, { n: 4, at: 4, kind: 'note', words: { vi: secret, en: secret } }, { n: 5, at: 5, kind: 'plan', plan: { ...open, goal: `Remove ${secret}` } },
    ], 0, DESK);
    assert.doesNotMatch(JSON.stringify(quoted), /ghp_/);
-   assert.equal(quoted[0].words.en, 'Review sent it back: The key [hidden] is in the file. Being fixed, round 2 of 3.');
+   assert.equal(quoted[0].words.en, 'Review sent it back: The key [hidden] is in the file. Sent back, round 2 of 3.');
    assert.deepEqual([quoted[2].ask.commit, quoted[4].plan.hash], [open.hash.slice(0, 40), open.hash]);
    assert.doesNotMatch(JSON.stringify(rooms.phoneRooms([{ desk: DESK, most: 2, team: [], ...room.it.part(DESK), jobs: [{ ...job, asks: [{ ...job.asks[0], said: secret }] }] }])), /ghp_/);
 

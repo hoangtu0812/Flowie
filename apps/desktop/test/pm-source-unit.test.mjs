@@ -234,7 +234,17 @@ test('two projects have a copy each; a damaged one is made again; only those tha
 });
 
 test('what cannot be copied leaves the PM in the project’s folder, and says so', async () => {
-   const { main, repo, root } = project();
+   const { main, repo, root, push } = project();
    writeFileSync(root, 'a file in the way');
-   assert.deepEqual(await new PmSources(root).of(repo), { folder: main, branch: '', why: 'folder' });
+   // The branch is known all the same: the plan names it, and whether it is locked. VI: Vẫn biết nhánh: kế hoạch nêu nó, và nó có bị khoá không.
+   assert.deepEqual(await new PmSources(root).of(repo), { folder: main, branch: 'main', why: 'folder' });
+   assert.equal((await new PmSources(root).of({ ...repo, worktreeBaseRef: 'origin/gone' })).branch, 'gone');
+   // How far that folder is behind, as far as this computer knows. VI: Thư mục đó tụt lại bao xa, theo những gì máy này đang biết.
+   push('two\n');
+   push('three\n');
+   git(main, 'fetch', '-q', 'origin');
+   assert.deepEqual(await new PmSources(root).of(repo), { folder: main, branch: 'main', why: 'folder', behind: 2 });
+   const bare = join(folder, 'no-git');
+   mkdirSync(bare);
+   assert.deepEqual(await new PmSources(root).of({ id: bare, path: bare }), { folder: bare, branch: '', why: 'folder' });
 });

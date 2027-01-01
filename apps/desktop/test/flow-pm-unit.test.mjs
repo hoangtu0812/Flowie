@@ -100,9 +100,9 @@ function begin(more = {}) {
       all.it.ended(all.chat(), { reply, failed: false, stopped: false, ...more });
       await soon();
    };
-   all.says = async (text, shown, files) => {
+   all.says = async (text, shown, files, picked) => {
       if (all.it.part(DESK).pm.state === 'new') await all.it.open(DESK);
-      await all.it.send(DESK, text, files, shown);
+      await all.it.send(DESK, text, files, shown, picked);
       await soon();
    };
    all.propose = (more = {}) => all.it.command('plan.propose', { task: 'KV-152', goal: 'Add a filter by day', do: ['Add a day filter to the orders'], flow: 'Short', brief: BRIEFS, ...more }, all.chat());
@@ -249,8 +249,8 @@ test('until the project chose how commands run, “làm đi” begins no plan th
    const shown = room.shown();
    await room.says('làm đi', shown);
    assert.deepEqual([room.begun.length, room.shown()], [0, shown], 'the card stays as it was');
-   assert.match(room.sent.at(-1).text, /two buttons[^]*recommend neither/);
-   await refused(room.it.agree(DESK, shown), /Choose whether/);
+   assert.match(room.sent.at(-1).text, /has two choices: they pick one, and then press[^]*recommend neither/);
+   await refused(room.it.agree(DESK, shown), /Choose on the card first/);
    assert.deepEqual(room.shown(), shown);
    room.blind = true;
    await room.ends();
@@ -347,6 +347,59 @@ test('a press may bring the choice of how commands run, and agrees to nothing el
    assert.deepEqual([both.map(({ status }) => status).toSorted(), room.begun.length], [['fulfilled', 'rejected'], 1], 'one press counts');
    const [{ plan, consent, flow: ran }] = room.begun;
    assert.deepEqual([plan.rev, plan.steps[0].access, consent.plan.hash], [now.rev + 1, 'auto', hash.hashOf(plan, ran)]);
+});
+
+test('the choice picked on the card is kept with a typed yes to that very plan, and with nothing else', async () => {
+   const room = begin();
+   room.commands = undefined;
+   await room.start();
+   const shown = room.shown();
+   // A question, a change, a yes to another version, a yes with a file, one that may be about a deploy, and a yes while the room cannot be read.
+   // VI: Câu hỏi, lời sửa, lời đồng ý cho phiên bản khác, kèm file, có thể nói về deploy, và lời đồng ý khi chưa đọc được phòng.
+   for (const [words, card, files] of [['Có cần đổi trang giỏ hàng không?', shown], ['làm đi nhưng bỏ phần email', shown], ['làm đi', { ...shown, rev: 9 }], ['làm đi', undefined], ['làm đi', shown, [{ path: 'C:/x.png', name: 'x.png', mime: 'image/png' }]]]) {
+      await room.says(words, card, files, 'alone');
+      await room.ends();
+   }
+   room.jobs = [{ id: 'job-1', task: { title: 'x' }, state: 'ask', flow: 'x', steps: [], asks: [{ id: 'a', at: Date.now(), deploy: true, title: { en: 'Deploy x?', vi: 'Deploy x?' } }] }];
+   await room.says('triển khai đi', shown, undefined, 'alone');
+   await room.ends();
+   Object.assign(room, { jobs: [], blind: true });
+   await room.says('làm đi', shown, undefined, 'alone');
+   room.blind = false;
+   await room.ends();
+   // Nobody may set it in the PM's name either. VI: Cũng không ai đặt được nó thay PM.
+   await room.propose({ commands: 'alone', picked: 'alone' });
+   assert.deepEqual([room.commands, room.begun.length, room.shown()], [undefined, 0, shown]);
+   await refused(room.it.send(DESK, 'làm đi', [], shown, 'full'), /not valid/);
+   await room.says('làm đi', shown);
+   assert.deepEqual([room.commands, room.begun.length], [undefined, 0], 'nothing picked: a typed yes begins nothing');
+   await room.ends();
+   await room.says('làm đi', shown, undefined, 'alone');
+   const [{ plan, consent }] = room.begun;
+   assert.deepEqual([room.begun.length, room.commands, plan.steps[0].access, consent.how, consent.plan.hash], [1, 'alone', 'auto', 'words', plan.hash]);
+   assert.doesNotMatch(room.sent.at(-1).text, /did not take this as a yes/);
+   // Chosen already: what a window still holds changes nothing. VI: Đã chọn rồi: điều cửa sổ còn giữ không đổi được gì.
+   await room.ends();
+   await room.propose({ task: 'KV-7' });
+   await room.says('làm đi', room.shown(), undefined, 'ask');
+   assert.deepEqual([room.begun.length, room.commands], [2, 'alone']);
+});
+
+test('a plan that changes while the picked choice is kept is not agreed to by the words, and two at once begin one job', async () => {
+   const room = begin();
+   room.commands = undefined;
+   await room.start();
+   room.meanwhile = () => room.propose({ goal: 'Something else' });
+   await room.says('làm đi', room.shown(), undefined, 'alone');
+   assert.equal(room.begun.length, 0);
+   assert.match(room.sent.at(-1).text, /did not take this as a yes, as the plan had changed/);
+   const twice = begin();
+   twice.commands = undefined;
+   await twice.start();
+   const shown = twice.shown();
+   await Promise.all([1, 2].map(() => twice.it.send(DESK, 'làm đi', [], shown, 'ask')));
+   await soon();
+   assert.deepEqual([twice.begun.length, (await twice.lines()).filter(({ kind }) => kind === 'say').length], [1, 2], 'both messages are kept');
 });
 
 test('“triển khai đi” is no yes to a plan while a deploy waits for the person', async () => {

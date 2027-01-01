@@ -16,16 +16,21 @@ const filesOf = (text: string) => text.split(/^(?=diff --git )/m).filter(Boolean
    return { name, lines, plus: lines.filter(({ kind }) => kind === 'add').length, minus: lines.filter(({ kind }) => kind === 'del').length };
 });
 
-export function PmChanges({ job, commit }: { job: string; commit?: string }) {
-   const say = useSay();
+// Nothing is read without a job. VI: Không có việc thì không đọc gì.
+export function useChanges(job?: string, commit?: string) {
    const [got, setGot] = useState<{ text: string; cut?: true }>();
    const [problem, setProblem] = useState('');
    useEffect(() => {
+      if (!job) return;
       let here = true;
       api.flows.changes(job).then((next) => here && (setGot(next), setProblem('')), (cause: unknown) => here && setProblem(reasonOf(cause)));
       return () => void (here = false);
    }, [job, commit]);
-   const files = useMemo(() => (got ? filesOf(got.text) : []), [got]);
+   return { got, problem, files: useMemo(() => (got ? filesOf(got.text) : []), [got]) };
+}
+export function PmChanges({ job, commit }: { job: string; commit?: string }) {
+   const say = useSay();
+   const { got, problem, files } = useChanges(job, commit);
    const many = files.reduce((all, { lines }) => all + lines.length, 0) > FOLDS;
    return (
       <div data-pm-changes tabIndex={0} role="region" aria-label={say({ vi: 'Thay đổi', en: 'Changes' })} className="grid min-h-0 flex-1 content-start gap-2.5 overflow-y-auto px-4 pt-3.5 pb-4 outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
@@ -36,7 +41,7 @@ export function PmChanges({ job, commit }: { job: string; commit?: string }) {
       </div>
    );
 }
-function OneFile({ file: { name, lines, plus, minus }, open }: { file: ReturnType<typeof filesOf>[number]; open: boolean }) {
+export function OneFile({ file: { name, lines, plus, minus }, open }: { file: ReturnType<typeof filesOf>[number]; open: boolean }) {
    const say = useSay();
    const body = useRef<HTMLDivElement>(null);
    const [shown, setShown] = useState(open);

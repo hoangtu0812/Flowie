@@ -65,9 +65,9 @@ export class PmSources {
       const last = this.last.get(repo.id);
       if (!again && last && last.until > Date.now()) return Promise.resolve(last.source);
       const work = this.refresh(repo)
-         .catch((cause: unknown): Source => {
+         .catch((cause: unknown) => {
             console.error('[daemon] the code the PM reads:', cause);
-            return { folder: repo.path, branch: '', why: 'folder' };
+            return this.ownFolder(repo);
          })
          .then((source) => {
             const kept = { source, until: Date.now() + (source.why === 'offline' ? AWAY : FRESH) };
@@ -82,17 +82,30 @@ export class PmSources {
       return work;
    }
 
-   private async refresh({ id, path, worktreeBaseRef }: SourceRepo): Promise<Source> {
-      // shortcut: a project inside WSL is read in its own folder, as two gits would share one store; make the copy inside that Linux when asked for.
-      // VI: shortcut: dự án trong WSL được đọc ngay ở thư mục của nó, vì hai git sẽ dùng chung một kho; khi cần thì tạo bản riêng bên trong Linux đó.
-      if (linuxOf(path)) return { folder: path, branch: '', why: 'folder' };
+   private async baseOf({ path, worktreeBaseRef }: SourceRepo) {
       const base = worktreeBaseRef ?? (await defaultBaseRef(path));
       const [remote = '', ...rest] = base.split('/');
       const far = rest.length > 0 && (await git(path, 'remote')).split('\n').includes(remote);
-      const branch = far ? rest.join('/') : base === 'HEAD' ? await git(path, 'rev-parse', '--abbrev-ref', 'HEAD') : base;
+      return { base, remote, far, ref: far ? `refs/remotes/${base}` : base, branch: far ? rest.join('/') : base === 'HEAD' ? await git(path, 'rev-parse', '--abbrev-ref', 'HEAD') : base };
+   }
+
+   // The PM reads the folder of the project itself. The bots still begin from the base branch, and the person merges into it.
+   // VI: PM đọc chính thư mục của dự án. Các bot vẫn bắt đầu từ nhánh gốc, và người dùng gộp vào nó.
+   private async ownFolder(repo: SourceRepo): Promise<Source> {
+      const at = await this.baseOf(repo).catch(() => undefined);
+      const behind = at && Number(await git(repo.path, 'rev-list', '--count', `HEAD..${at.ref}`).catch(() => 0));
+      return { folder: repo.path, branch: at?.branch ?? '', why: 'folder', ...(behind && { behind }) };
+   }
+
+   private async refresh(repo: SourceRepo): Promise<Source> {
+      const { id, path } = repo;
+      // shortcut: a project inside WSL is read in its own folder, as two gits would share one store; make the copy inside that Linux when asked for.
+      // VI: shortcut: dự án trong WSL được đọc ngay ở thư mục của nó, vì hai git sẽ dùng chung một kho; khi cần thì tạo bản riêng bên trong Linux đó.
+      if (linuxOf(path)) return this.ownFolder(repo);
+      const { base, remote, far, ref, branch } = await this.baseOf(repo);
       const fetched = far ? this.fetch(id, path, remote, branch) : undefined;
       const why = fetched ? await Promise.race([fetched, delay(this.patience, 'offline' as const, { ref: false }).then((late) => (this.late.set(id, fetched), late))]) : ('local' as const);
-      const commit = (await git(path, 'rev-parse', '--verify', '--quiet', `${far ? `refs/remotes/${base}` : base}^{commit}`)).trim();
+      const commit = (await git(path, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`)).trim();
       const folder = join(this.root, this.nameOf(id));
       const was = this.noteOf(folder);
       // Known only for what this copy fetched itself. VI: Chỉ biết được với những gì bản này tự lấy về.

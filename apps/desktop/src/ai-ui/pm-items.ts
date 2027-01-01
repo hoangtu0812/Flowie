@@ -28,28 +28,28 @@ export function withBots(room: PmRoom, asks: BotAsk[]): RoomNow {
 
 export const liveIn = ({ jobs }: RoomNow) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
 export const needsYou = ({ state, waits }: JobNow) => state === 'ask' || state === 'broken' || !!waits;
-// How many jobs there are, how many of them really run, and how many wait for the person. VI: Có bao nhiêu việc, bao nhiêu việc đang chạy thật, và bao nhiêu việc chờ người dùng.
+// How many jobs there are, how many of them really run, and how much waits for the person, a plan just as a job. VI: Có bao nhiêu việc, bao nhiêu việc đang chạy thật, và bao nhiêu thứ chờ người dùng, kế hoạch cũng như việc.
 export function tallyOf(rooms: RoomNow[]) {
    const live = rooms.flatMap(liveIn);
-   return { all: live.length, run: live.filter((job) => job.state === 'run' && !job.waits).length, wait: live.filter(needsYou).length };
+   return { all: live.length, run: live.filter((job) => job.state === 'run' && !job.waits).length, wait: live.filter(needsYou).length + rooms.reduce((sum, { plans }) => sum + plans.length, 0) };
 }
 // What the PM is called, everywhere it is shown: as the person named it. `inWords` is the same inside an English sentence, where a role has an article and a
 // name has none. VI: Tên của PM ở mọi chỗ nó hiện ra: theo người dùng đặt. `inWords` cũng là tên đó khi nằm trong câu tiếng Anh, vì vai có mạo từ còn tên thì không.
 export const pmName = ({ pm }: { pm: Pick<PmRoom['pm'], 'name'> }): Words => pm.name ?? { vi: 'PM', en: 'PM' };
 export const inWords = ({ vi, en }: Words): Words => ({ vi, en: en === 'PM' ? 'the PM' : en });
 
-// What the PM itself does comes first, or else the plan that waits for a yes, then its jobs; what is zero is left out. "Free" is a PM with none of these.
-// VI: Chính PM đang làm gì đứng trước, không thì tới kế hoạch đang chờ đồng ý, rồi tới các việc; phần nào bằng không thì bỏ. "Đang rảnh" là PM không có gì trong số đó.
+// What the PM itself does comes first, then how many jobs there are and how much waits for the person; what is zero is left out. "Free" is a PM with none of these.
+// VI: Chính PM đang làm gì đứng trước, rồi tới có bao nhiêu việc và bao nhiêu thứ chờ người dùng; phần nào bằng không thì bỏ. "Đang rảnh" là PM không có gì trong số đó.
 const DOES: [PmRoom['pm']['state'], Words][] = [
    ['limit', { vi: 'hết lượt dùng', en: 'out of usage' }], ['failed', { vi: 'lượt vừa rồi bị lỗi', en: 'the last turn failed' }], ['work', { vi: 'đang trả lời', en: 'answering' }],
 ];
 export function countsOf(...rooms: RoomNow[]): Words {
-   const { all, run, wait } = tallyOf(rooms);
-   const does = DOES.find(([state]) => rooms.some(({ pm }) => pm.state === state))?.[1] ?? (rooms.some(({ plans }) => plans.length) ? { vi: 'có kế hoạch chờ bạn', en: 'a plan waits for you' } : undefined);
-   if (!all) return does ?? { vi: 'đang rảnh', en: 'free' };
+   const { all, wait } = tallyOf(rooms);
+   const does = DOES.find(([state]) => rooms.some(({ pm }) => pm.state === state))?.[1];
+   if (!does && !all && !wait) return { vi: 'đang rảnh', en: 'free' };
    return {
-      vi: [does?.vi, `${all} việc`, run && `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
-      en: [does?.en, `${all} ${all === 1 ? 'job' : 'jobs'}`, run && `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
+      vi: [does?.vi, all && `${all} việc`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
+      en: [does?.en, all && `${all} ${all === 1 ? 'job' : 'jobs'}`, wait && `${wait} for you`].filter(Boolean).join(', '),
    };
 }
 
@@ -90,7 +90,7 @@ export function standingOf(job: JobNow, room: RoomNow, now = Date.now()): Words 
    const pm = pmName(room);
    const [ask] = job.asks;
    if (ask?.deploy) return { vi: 'chờ bạn cho deploy', en: 'waits for your deploy' };
-   if (ask?.merge) return { vi: 'chờ bạn cho gộp', en: 'waits for your merge' };
+   if (ask?.merge) return { vi: 'chờ bạn gộp', en: 'waits for your merge' };
    if (ask) return ask.title;
    if (job.waits && job.state !== 'broken') return { vi: `${by?.vi ?? pm.vi} ${job.waits[0]!.words.vi}`, en: `${by?.en ?? pm.en} ${job.waits[0]!.words.en}` };
    switch (job.state) {
@@ -127,7 +127,8 @@ export type Item = { key: string; at?: number } & (
    | { kind: 'plan'; plan: Plan; open: boolean; how?: Line<'plan-end'>['how']; job?: string; made?: Line<'task'> }
    | { kind: 'ask'; job: string; ask: Line<'ask'>['ask']; open: boolean; answer?: Line<'answer'> }
    | { kind: 'job'; line: Line<'job'> }
-   | { kind: 'note'; words: Words; job?: string }
+   // `back`: a check sent the work back, and the window says how far that is (backOf). VI: `back`: một bước kiểm đã trả việc lại, và cửa sổ nói đã sửa tới đâu (backOf).
+   | { kind: 'note'; words: Words; job?: string; back?: Line<'back'> }
 );
 export const sameCard = (one: PlanShown, other: PlanShown) => one.id === other.id && one.rev === other.rev && one.hash === other.hash;
 
@@ -161,7 +162,7 @@ export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
       if (line.kind === 'say') items.push({ ...base, kind: 'me', line });
       else if (line.kind === 'said') items.push({ ...base, kind: 'pm', text: line.text });
       else if (line.kind === 'task' && items.some((one) => one.kind === 'plan' && one.plan.id === line.plan)) Object.assign(items.findLast((one) => one.kind === 'plan' && one.plan.id === line.plan)!, { made: line });
-      else if (line.kind === 'back' || line.kind === 'task') items.push({ ...base, kind: 'note', words: asWords(line), job: line.job });
+      else if (line.kind === 'back' || line.kind === 'task') items.push({ ...base, kind: 'note', words: asWords(line), job: line.job, ...(line.kind === 'back' && { back: line }) });
       else if (line.kind === 'note') items.push({ ...base, kind: 'note', words: line.words, job: line.job });
       else if (line.kind === 'plan') {
          const later = lines.slice(index + 1);

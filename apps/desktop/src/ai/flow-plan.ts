@@ -194,7 +194,8 @@ export type PmState = {
 // VI: Code mà PM đọc (pm-source.ts): nhánh, commit, và lấy về lúc nào. Có `why` khi đó không phải bản mới nhất trên máy chủ: `local`: dự án không có
 // VI: remote, nên đó là nhánh trên máy này; `offline`, `signin`, `denied`, `failed`: điều đã chặn lần lấy, và code là của lần trước; `folder`: không tạo được
 // VI: bản riêng, và PM đọc chính thư mục của dự án.
-export type PmSource = { branch: string; commit?: string; at?: number; why?: 'local' | 'offline' | 'signin' | 'denied' | 'failed' | 'folder' };
+// `behind`: how many commits that folder lacks of the branch, as far as this computer knows it. VI: `behind`: thư mục đó thiếu bao nhiêu commit của nhánh, theo những gì máy này đang biết.
+export type PmSource = { branch: string; commit?: string; at?: number; why?: 'local' | 'offline' | 'signin' | 'denied' | 'failed' | 'folder'; behind?: number };
 // Whether the service lets anyone push to that branch directly (`protectionOf`, hosting.ts). VI: Dịch vụ có cho ai đẩy thẳng lên nhánh đó không (`protectionOf`, hosting.ts).
 export type Protection = 'yes' | 'no' | 'unknown';
 // The whole of a room, and the only thing the window, the phone and the block of facts for the PM (`statusOf` in flow-pm.ts) are made
@@ -206,8 +207,10 @@ export type PmRoom = {
    flowie?: string;
    pm: PmState;
    // Not there before the room was opened in this run of the app. VI: Không có trước khi phòng được mở trong lần chạy này của app.
-   source?: PmSource & { locked?: Protection; on?: 'github' | 'azure' };
+   source?: PmSource & { locked?: Protection };
    most: number;
+   // The service its origin is on, where the work is merged. VI: Dịch vụ giữ origin của nó, nơi phần việc được gộp.
+   on?: 'github' | 'azure';
    // Not there until the person chose. VI: Không có cho tới khi người dùng chọn.
    commands?: Commands;
    team: Role[];
@@ -232,7 +235,8 @@ export type NewLine =
    | { kind: 'ask'; job: string; ask: Ask }
    | { kind: 'answer'; job: string; ask: string; label?: Words; by: string }
    // A check was not satisfied: why, in the first words of its report, and the round that begins. VI: Một bước kiểm chưa đạt: vì sao, theo những chữ đầu của báo cáo, và vòng vừa bắt đầu.
-   | { kind: 'back'; job: string; task: RoomTask; by: Words; why: string; round: number; of: number }
+   // `step`, `to`: the bot that puts it right; older lines do not say. VI: `step`, `to`: bot sửa lại; dòng cũ không ghi.
+   | { kind: 'back'; job: string; task: RoomTask; by: Words; why: string; round: number; of: number; step?: string; to?: Words }
    // The task the app made for a job, or why there is none. VI: Task mà app tạo cho một việc, hoặc vì sao không có.
    | { kind: 'task'; plan: string; job: string; identifier?: string; why?: Words }
    // Something Flowie itself did, such as starting a bot again. VI: Điều chính Flowie đã làm, như cho một bot chạy lại.
@@ -240,7 +244,7 @@ export type NewLine =
 
 // The two lines that are no more than words for a phone. VI: Hai loại dòng mà với điện thoại chỉ là chữ.
 export function asWords(line: Extract<NewLine, { kind: 'back' | 'task' }>): Words {
-   if (line.kind === 'back') return { vi: `${line.by.vi} chưa cho qua: ${line.why} Đang sửa, vòng ${line.round} trên ${line.of}.`, en: `${line.by.en} sent it back: ${line.why} Being fixed, round ${line.round} of ${line.of}.` };
+   if (line.kind === 'back') return { vi: `${line.by.vi} chưa cho qua: ${line.why} ${line.to ? `Trả lại ${line.to.vi}` : 'Đã trả lại'}, vòng ${line.round} trên ${line.of}.`, en: `${line.by.en} sent it back: ${line.why} ${line.to ? `Back to ${line.to.en}` : 'Sent back'}, round ${line.round} of ${line.of}.` };
    if (line.identifier) return { vi: `Đã tạo task ${line.identifier} trong Flowie.`, en: `The task ${line.identifier} was made in Flowie.` };
    return { vi: `Chưa tạo được task trong Flowie: ${line.why?.vi ?? ''} Việc vẫn chạy, không cần mã.`, en: `The task was not made in Flowie: ${line.why?.en ?? ''} The job runs on without an id.` };
 }

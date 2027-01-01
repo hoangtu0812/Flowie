@@ -206,7 +206,7 @@ test('Flowie opens each step with the PM’s brief, commits the work, sends a fa
    assert.deepEqual(all.leads, [], 'no lead is told what to do next');
    assert.deepEqual(all.notes.map(({ kind, what }) => what ?? kind), ['began', 'back', 'ask', 'answer', 'done']);
    // The room tells why the check sent it back, and which round begins. VI: Phòng nói vì sao bước kiểm trả lại, và vòng nào bắt đầu.
-   assert.deepEqual(all.notes[1], { kind: 'back', job: all.id, task: { identifier: 'KV-7', title: 'cancel an order' }, by: all.notes[1].by, why: 'order.ts:1 lacks a check.', round: 2, of: 3 });
+   assert.deepEqual(all.notes[1], { kind: 'back', job: all.id, task: { identifier: 'KV-7', title: 'cancel an order' }, by: all.notes[1].by, why: 'order.ts:1 lacks a check.', round: 2, of: 3, step: 'c1', to: { vi: 'Code', en: 'Code' } });
    assert.match(review.words, /one short sentence for a person who reads no code[^]*Orders can be cancelled/);
 });
 

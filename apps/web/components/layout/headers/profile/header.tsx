@@ -157,6 +157,7 @@ export default function Header({ member }: { member: User }) {
                </span>
             </div>
             <div className="flex items-center gap-1">
+               <IssueListActions />
                <IssueFilterTrigger />
                <Button
                   size="xs"
@@ -177,7 +178,6 @@ export default function Header({ member }: { member: User }) {
                   <PanelRight className="size-4" />
                </Button>
                <DisplayOptions />
-               <IssueListActions />
             </div>
          </div>
       </>

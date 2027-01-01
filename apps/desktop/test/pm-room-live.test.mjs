@@ -73,6 +73,8 @@ test('a message, a plan, one press, and a job that runs until the merge, which t
    assert.equal(await yes.count(), 0, 'the plan is not asked twice');
    await room().locator('[data-given]').getByText('You agreed · Write the notes').waitFor();
    assert.equal(await room().getByText('replaced by the one below').count(), 0, 'the choice of how commands run came with the yes');
+   // The service the work is merged on is in the room, for the plan to name that step. VI: Phòng có dịch vụ nơi phần việc được gộp, để kế hoạch nêu bước đó.
+   await until('the room knows the service', async () => (await callDaemon(work.profile, work.app, 'pm.rooms'))[0].on === 'github');
    const [run] = await callDaemon(work.profile, work.app, 'flow.runs');
    const [ask] = run.asks;
    assert.deepEqual(run.asks.map(({ merge }) => merge?.into), ['main']);
@@ -113,7 +115,7 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
       await give(alone, 'The project is on neither GitHub nor Azure DevOps, so the job ends with its branch');
       const here = alone.pane.locator('[data-pm-room]:visible');
       const run = await until('it is over', async () => (await callDaemon(alone.profile, alone.app, 'flow.runs')).find(({ endedAt }) => endedAt), 90_000);
-      assert.deepEqual([run.state, run.asks], ['done', []]);
+      assert.deepEqual([run.state, run.asks, (await callDaemon(alone.profile, alone.app, 'pm.rooms'))[0].on], ['done', [], undefined]);
       const result = here.locator(`[data-result="${run.id}"]`);
       await result.getByText(`The work is on the branch ${run.branch}, not merged.`).waitFor();
       await result.locator('[data-see-changes]').click();
@@ -131,22 +133,22 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
 test('an access the person chose for a bot stays when the project lets commands run alone', async () => {
    const side = work.pane.locator('[data-pm-side]:visible');
    const code = side.locator('[data-pm-role="code"]');
-   const commands = (name) => side.locator('[data-pm-commands]').getByRole('button', { name });
+   const commands = (name) => side.locator('[data-pm-commands]').getByRole('radio', { name });
    const chosen = async () => (await callDaemon(work.profile, work.app, 'pm.rooms')).find(({ desk }) => desk === work.worktreeId).team.find(({ id }) => id === 'code');
    const now = (access, own) => until(`${access}${own ? ' of its own' : ''}`, async () => {
       const role = await chosen();
       return role.access === access && !!role.set?.access === own && (await code.getByLabel('Access').inputValue()) === (own ? access : '');
    });
    await room().getByRole('button', { name: 'See the team' }).click();
-   await commands('Ask me before each command').click();
+   await commands('Ask me each time').click();
    await code.getByRole('button').first().click();
    await now('edit', false);
    await code.getByText('As the project: Edit files').waitFor({ state: 'attached' });
    // The same as what the project gives now, and still the person's own. VI: Trùng với mức dự án đang cho, mà vẫn là mức của riêng người dùng.
    await code.getByLabel('Access').selectOption('edit');
    await now('edit', true);
-   await commands(/^Run them alone/).click();
-   await until('the project chose', async () => (await commands(/^Run them alone/).getAttribute('aria-pressed')) === 'true');
+   await commands('Run by itself').click();
+   await until('the project chose', () => commands('Run by itself').isChecked());
    await now('edit', true);
    await code.getByLabel('Access').selectOption('');
    await now('auto', false);

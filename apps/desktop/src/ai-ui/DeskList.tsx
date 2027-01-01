@@ -434,9 +434,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
    }));
    // The room of a PM tells how its jobs stand, in the same numbers as its head. VI: Phòng của PM cho biết các việc đang ra sao, cùng những con số như ở đầu phòng.
    const pms = useBots(usePmRooms(tab));
-   const tally = pms.length ? tallyOf(pms) : undefined;
-   // A plan waits for the person just as a job does. VI: Kế hoạch cũng chờ người dùng như một việc.
-   const jobs = tally && { ...tally, wait: tally.wait + pms.reduce((all, { plans }) => all + plans.length, 0) };
+   const jobs = pms.length ? tallyOf(pms) : undefined;
    const state = jobs ? (jobs.wait ? 'waiting' : jobs.run ? 'working' : undefined) : below ? 'waiting' : own;
    const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const [naming, setNaming] = useState(false);

@@ -48,7 +48,7 @@ export const plan = (id: string, title: string, more: Partial<Plan> = {}): Plan 
    steps: SHORT.map(([step, kind]) => ({ id: step, kind, name: nameOf({ kind, name: '' }), agent: KINDS[kind].agent, access: KINDS[kind].access, ...(kind === 'rc' && { rounds: 3 }), brief: kind === 'gate' ? '' : 'Đọc trang Đơn hàng rồi làm theo phạm vi đã nêu.' })),
    files: ['src/orders/list.tsx', 'src/orders/filter.ts'], state: 'open', ...more,
 });
-const room = (more: Partial<PmRoom>): PmRoom => ({ desk: 'repo::C:/work/shop', source: { branch: 'main', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', at: ago(4), locked: 'yes', on: 'github' }, pm: { chatId: 'pm-chat', agent: 'claude', state: 'rest' }, most: 2, commands: 'ask', team, plans: [], jobs: [], ...more });
+const room = (more: Partial<PmRoom>): PmRoom => ({ desk: 'repo::C:/work/shop', source: { branch: 'main', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', at: ago(4), locked: 'yes' }, on: 'github', pm: { chatId: 'pm-chat', agent: 'claude', state: 'rest' }, most: 2, commands: 'ask', team, plans: [], jobs: [], ...more });
 
 const working = [
    job('140', 'Bảng phí giao hàng theo vùng', { now: doing('c1', 'code', 'Đang sửa file', 'Changing files', 12), branch: 'kv-140-fee' }),
@@ -72,8 +72,8 @@ export const ROOMS = {
    // Its bot has said nothing for a while, in the second round. VI: Bot của nó im lặng đã lâu, ở vòng hai.
    quiet: room({ jobs: [job('140', 'Bảng phí giao hàng theo vùng', { round: 2, now: { ...doing('c1', 'code', 'Đang sửa file', 'Changing files', 22)!, quiet: ago(9) } }), job('131', 'Khách huỷ được đơn trước khi giao', { steps: steps('done', 'run'), now: doing('rc', 'rc', 'Đang đọc lại phần huỷ đơn', 'Reading the cancelling again', 4) })] }),
    done: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'done', goal: 'Khách tự huỷ đơn khi đơn chưa giao.', steps: steps('done', 'done', 'done', 'done'), round: 2, startedAt: ago(48), endedAt: ago(1), branch: 'kv-131-cancel', pull: { number: 12, url: 'https://github.com/acme/shop/pull/12', state: 'merged', into: 'main' } })] }),
-   stale: room({ source: { branch: 'main', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', at: ago(190), why: 'offline', locked: 'unknown', on: 'github' } }),
-   folder: room({ source: { branch: 'main', why: 'folder' }, plans: [plan('152', 'Lọc đơn theo ngày')] }),
+   stale: room({ source: { branch: 'main', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', at: ago(190), why: 'offline', locked: 'unknown' } }),
+   folder: room({ source: { branch: 'main', why: 'folder', behind: 14 }, plans: [plan('152', 'Lọc đơn theo ngày')] }),
    plan: room({ plans: [plan('152', 'Lọc đơn theo ngày')], jobs: working.slice(0, 1) }),
    twoPlans: room({ plans: [plan('152', 'Lọc đơn theo ngày'), plan('147', 'Trang đơn hàng mở chậm', { goal: 'Tải đơn theo trang, 50 đơn mỗi lần.' })] }),
    approve: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'ask', steps: steps('done', 'done', 'ask'), asks: [deploy], branch: 'kv-131-cancel' }), working[0]!] }),

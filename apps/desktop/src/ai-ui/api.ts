@@ -232,7 +232,7 @@ export const api = {
       log: (desk: string, after: number) => call<RoomLine[]>('daemon:call', 'pm.log', desk, after),
       open: (desk: string) => call<{ chatId: string }>('daemon:call', 'pm.open', desk),
       // `shown`: the plan on the screen while the person wrote, when exactly one is open. VI: `shown`: kế hoạch đang hiện lúc người dùng gõ, khi chỉ có đúng một cái đang mở.
-      send: (desk: string, text: string, files: string[], shown?: PlanShown) => call<void>('daemon:call', 'pm.send', desk, text, files, shown),
+      send: (desk: string, text: string, files: string[], shown?: PlanShown, commands?: Commands) => call<void>('daemon:call', 'pm.send', desk, text, files, shown, commands),
       choose: (desk: string, agent: AgentId, model?: string) => call<void>('daemon:call', 'pm.choose', desk, agent, model),
       agree: (desk: string, shown: PlanShown, commands?: Commands) => call<void>('daemon:call', 'pm.agree', desk, shown, commands),
       drop: (desk: string, plan: string) => call<void>('daemon:call', 'pm.drop', desk, plan),

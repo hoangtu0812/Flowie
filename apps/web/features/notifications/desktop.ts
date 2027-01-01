@@ -2,6 +2,7 @@ import { authenticatedFetch, workspaceSlugFromLocation } from '@/lib/workspaces'
 import { responseData } from '@/lib/http';
 import { loadCurrentUser } from '@/features/identity/current-user';
 import { withBasePath } from '@/lib/base-path';
+import { isEmbedded } from '@/lib/embed';
 
 /**
  * What Flowie Desktop says about the workspaces on this computer. It names folders only by their last
@@ -85,11 +86,16 @@ export const desktopNotificationsEnabled = async (workspaceId: string) =>
       )
    ).desktopEnabled;
 
+/**
+ * Browser notification for a new Inbox row. A page inside another app is there for its chat, so it tells about messages only.
+ * VI: Thông báo trình duyệt cho một dòng Inbox mới. Trang nằm trong app khác chỉ để chat, nên chỉ báo tin nhắn.
+ */
 export async function showDesktopNotification(
    workspaceId: string,
    record: { id: string; userId: string; readAt?: string | null }
 ) {
    if (
+      isEmbedded() ||
       !('Notification' in window) ||
       Notification.permission !== 'granted' ||
       document.visibilityState !== 'hidden' ||
