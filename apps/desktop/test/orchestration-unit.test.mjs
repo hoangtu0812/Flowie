@@ -371,6 +371,21 @@ test('worker stop ends its own running worker, by id or by name, and closes its 
    await assert.rejects(run.run('worker.stop', {}, { chatId: 'lead' }), /There is no worker/);
 });
 
+// Who may suggest notes hangs on this (DTD-2467). VI: Việc ai được đề nghị ghi nhớ dựa vào điều này (DTD-2467).
+test('the bot of a job stays known as a worker: when it is done, its worktree is gone, and Flowie started again', async () => {
+   const { run, file, hooks } = setup();
+   hooks.settings = { autoClose: false };
+   // The job itself is not in this test. VI: Bản thân việc đó không nằm trong bài test này.
+   run.flows = new Proxy({}, { get: () => () => undefined });
+   await run.openStep({ step: { id: 'build' }, options: { agent: 'claude', permission: 'default' }, words: 'brief' }, 'do it', 'lead', 'r::/idle');
+   const [{ chatId, led, worktreeId }] = run.workers();
+   assert.equal(led, true);
+   await run.run('worker.done', { summary: 'ok' }, { chatId });
+   run.forgetWorktree(worktreeId);
+   const again = setup({}, {}, JSON.parse(readFileSync(file, 'utf8'))).run;
+   assert.deepEqual(again.workers().map((worker) => [worker.chatId, worker.status]), [[chatId, 'destroyed']]);
+});
+
 test('a worker the person stops from a phone is told to its coordinator, and the others go on', async () => {
    const { run, closed, said, opened, hooks } = setup();
    hooks.settings = { autoClose: false };
