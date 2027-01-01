@@ -99,7 +99,8 @@ export class Notices {
    flows(runs: RunView[], fresh = true) {
       for (const { id: flow, task, worktreeId, desk, asks, steps } of runs) {
          // With the questions of bots that the PM left unanswered. VI: Kèm câu hỏi của bot mà PM đã không trả lời.
-         for (const ask of [...asks.map(({ id, title }) => ({ id, body: title.vi })), ...steps.flatMap(({ question, name }) => (question ? [{ id: question.id, body: `${name.vi} hỏi: ${question.text.slice(0, 200)}` }] : []))]) {
+         // A step that waits for the network goes on by itself. VI: Bước đang chờ mạng sẽ tự đi tiếp.
+         for (const ask of [...asks.filter(({ until, why }) => !until || why !== 'stuck').map(({ id, title }) => ({ id, body: title.vi })), ...steps.flatMap(({ question, name }) => (question ? [{ id: question.id, body: `${name.vi} hỏi: ${question.text.slice(0, 200)}` }] : []))]) {
             if (this.asked.has(ask.id)) continue;
             this.asked.add(ask.id);
             if (steps.some(({ question }) => question?.card && question.id === ask.id)) this.raised.set(desk, Date.now());

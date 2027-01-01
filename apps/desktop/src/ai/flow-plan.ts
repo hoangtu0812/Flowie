@@ -191,6 +191,8 @@ export type PmState = {
    // With no model chosen: the one its chat said it runs, once it did. VI: Khi không chọn model: model mà chat của nó đã báo là đang chạy, nếu đã báo.
    runs?: string;
    state: 'new' | 'rest' | 'work' | 'limit' | 'failed';
+   // It failed because its agent has no account to work with. VI: Lỗi vì agent của nó chưa có tài khoản để làm việc.
+   signedOut?: true;
    // Out of usage: until when, and who could take over. VI: Hết hạn mức: tới khi nào, và ai thay được.
    resetsAt?: number;
    other?: AgentId;
@@ -260,6 +262,7 @@ export type NewLine =
 export function asWords(line: Extract<NewLine, { kind: 'back' | 'task' | 'choices' }>): Words {
    if (line.kind === 'choices') {
       const [task, options] = [line.task.identifier ?? line.task.title, line.options.map((one) => `“${one}”`).join(', ')];
+      if (!options) return { vi: `${line.by.vi} (${task}) hỏi: ${line.text}\nPM đang không chạy được, nên bạn trả lời ở phòng PM trên máy tính.`, en: `${line.by.en} (${task}) asks: ${line.text}\nThe PM cannot run now, so answer in its room on the computer.` };
       return { vi: `${line.by.vi} (${task}) hỏi: ${line.text} Gợi ý: ${options}. Bạn trả lời ở ô nhắn.`, en: `${line.by.en} (${task}) asks: ${line.text} Suggested: ${options}. Answer in the message box.` };
    }
    if (line.kind === 'back') return { vi: `${line.by.vi} chưa cho qua: ${line.why} ${line.to ? `Trả lại ${line.to.vi}` : 'Đã trả lại'}, vòng ${line.round} trên ${line.of}.`, en: `${line.by.en} sent it back: ${line.why} ${line.to ? `Back to ${line.to.en}` : 'Sent back'}, round ${line.round} of ${line.of}.` };
@@ -347,7 +350,8 @@ export interface PmSide {
    refit(desk: string): void;
    // Something the PM has to see to: a bot asks or the person sends work back, its question is still open after the PM rested, two jobs meet, a job ended.
    // VI: Điều PM phải lo: một bot hỏi hoặc người dùng trả việc lại, câu hỏi đó vẫn mở khi PM đã nghỉ, hai việc đụng nhau, một việc đã kết thúc.
-   wake(desk: string, why: 'question' | 'unanswered' | 'rounds' | 'overlap' | 'ended', text: string, job?: string): void;
+   // `step`: whose question it is, so it can be taken back once the person has answered (`told`). VI: `step`: câu hỏi của bước nào, để rút lại khi người dùng đã trả lời (`told`).
+   wake(desk: string, why: 'question' | 'unanswered' | 'rounds' | 'overlap' | 'ended', text: string, job?: string, step?: string): void;
 }
 export interface JobSide {
    // Keeps the choice that came with a yes (`pm.agree`). It calls no `refit`: who asks makes the plan anew. VI: Ghi lựa chọn đi kèm lời đồng ý (`pm.agree`). Không gọi `refit`: bên gọi tự tính lại kế hoạch.

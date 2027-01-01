@@ -75,21 +75,30 @@ export function daemonInfo(profile, timeout) {
 // VI: từ chối với lỗi của daemon, hoặc khi không mở được pipe hay pipe đóng trước khi trả lời, để daemon chết thì
 // VI: test hỏng có lý do thay vì treo tới hết giờ của test.
 export async function callDaemon(profile, app, method, ...args) {
-   const { pipe } = await daemonInfo(profile);
+   const { pipe, pid } = await daemonInfo(profile);
    const token = await appKeyOf(app);
    return new Promise((resolve, reject) => {
       const socket = pipeConnect(pipe);
       let rest = '';
+      let met = false;
+      // Whether it is still there tells a daemon that ended from one that let go of this connection. VI: Nó còn hay không cho biết daemon đã kết thúc, hay chỉ cắt kết nối này.
+      const there = () => {
+         try {
+            return process.kill(pid, 0);
+         } catch {
+            return false;
+         }
+      };
       socket.setEncoding('utf8');
       socket.on('error', reject);
-      socket.on('close', () => reject(new Error(`the daemon closed before answering ${method}`)));
+      socket.on('close', () => reject(new Error(`the daemon closed before answering ${method} (${met ? 'after' : 'before'} its welcome; its process ${there() ? 'still runs' : 'is gone'})`)));
       socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'app' })}\n`));
       socket.on('data', (chunk) => {
          rest += chunk;
          for (let end; (end = rest.indexOf('\n')) >= 0; ) {
             const message = JSON.parse(rest.slice(0, end));
             rest = rest.slice(end + 1);
-            if (message.type === 'welcome') socket.write(`${JSON.stringify({ type: 'call', id: 1, method, args })}\n`);
+            if (message.type === 'welcome') ((met = true), socket.write(`${JSON.stringify({ type: 'call', id: 1, method, args })}\n`));
             else if (message.type === 'result') (socket.destroy(), resolve(message.value));
             else if (message.type === 'error') (socket.destroy(), reject(new Error(message.error.message)));
          }

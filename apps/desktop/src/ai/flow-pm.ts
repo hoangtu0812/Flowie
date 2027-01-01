@@ -16,7 +16,7 @@ import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
 import { wordsOf } from './flow-rooms';
 import { accessFor, asksStill, asWords, needsChoice, oneLine, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSource, type PmSide, type PmState, type RoomLine, type Commands, type Team, UNHOSTED } from './flow-plan';
-import { GONE, LIMIT, WENT, type Answering } from './flow-runs';
+import { GONE, LIMIT, SIGNED_OUT, SIGN_IN, WENT, type Answering } from './flow-runs';
 import type { Source } from './pm-source';
 import type { SavedFlows } from './flow-saved';
 import { Problem } from './git';
@@ -230,11 +230,12 @@ type Kept = { plan: Plan; flow: Flow; base: Flow; consent?: Consent; begins?: tr
 type Why = Parameters<PmSide['wake']>[1];
 const WHY: Record<Why, string> = { question: 'A bot asks something, or the person sent work back', unanswered: 'A bot still waits for your answer', rounds: 'The rounds of a job are used up', overlap: 'Two jobs change the same files', ended: 'A job ended' };
 // `n`: its line in the journal. `about`: what Flowie adds for the PM. VI: `n`: dòng của nó trong nhật ký. `about`: điều Flowie nói thêm với PM.
-type Waiting = { n: number; text: string; files?: ChatAttachment[]; why?: Why; about?: string };
+// `of`: the job and the step whose question it is about. VI: `of`: việc và bước có câu hỏi mà nó nói tới.
+type Waiting = { n: number; text: string; files?: ChatAttachment[]; why?: Why; about?: string; of?: string };
 // `log`: the name of its journal. `told`: the last line the chat was told of. VI: `log`: tên nhật ký của nó. `told`: dòng cuối mà chat đã được kể.
 // `asked`: what bots asked and nobody told them yet, for a chat made anew. VI: `asked`: điều các bot đã hỏi mà chưa ai trả lời, để kể cho chat mở lại.
 // `files`: what the person attached in this room, and nothing a task or an agent named. VI: `files`: những gì người dùng đã đính kèm trong phòng này, không gồm file do task hay agent nêu tên.
-type Book = { log: string; files?: ChatAttachment[]; asked?: { job: string; text: string }[]; agent: AgentId; model?: string; chatId?: string; plans: Kept[]; waiting: Waiting[]; told: number; limit?: { resetsAt?: number }; failed?: true; spoke?: number };
+type Book = { log: string; files?: ChatAttachment[]; asked?: { job: string; text: string }[]; agent: AgentId; model?: string; chatId?: string; plans: Kept[]; waiting: Waiting[]; told: number; limit?: { resetsAt?: number }; failed?: true | 'signed-out'; spoke?: number };
 // A chat this process opened. `began`: it has the words of the PM. `sent`: the waiting messages its turn answers.
 // VI: Chat do tiến trình này mở. `began`: đã nhận lời dặn PM. `sent`: các tin đang chờ mà lượt đang chạy trả lời.
 // `spoken`: what it wrote in this turn that is in the room already. VI: `spoken`: những gì nó viết trong lượt này mà phòng đã có.
@@ -277,12 +278,6 @@ export interface PmHost extends JobSide {
 
 const list = (value: unknown) => [value ?? []].flat().filter((one): one is string => typeof one === 'string' && !!one.trim());
 const ended = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
-// The agent has no account to work with. Only the person can sign in, so they are told where. VI: Agent chưa có tài khoản để làm việc. Chỉ người dùng đăng nhập được, nên nói cho họ biết làm ở đâu.
-const SIGNED_OUT = /not logged in|run \/login|invalid api key|authentication|unauthorized/i;
-const SIGN_IN: Record<string, Words> = {
-   claude: { vi: 'Claude Code chưa đăng nhập. Mở một ô Terminal, chạy `claude` rồi gõ `/login`.', en: 'Claude Code is not signed in. Open a Terminal tile, run `claude` and type `/login`.' },
-   codex: { vi: 'Codex chưa đăng nhập. Mở một ô Terminal rồi chạy `codex login`.', en: 'Codex is not signed in. Open a Terminal tile and run `codex login`.' },
-};
 const CUT_OFF: Words = { vi: 'Flowie đóng lại đúng lúc đang bắt đầu việc này, nên việc chưa chạy. Hãy đồng ý lại nếu bạn vẫn muốn làm.', en: 'Flowie closed just as this job was beginning, so it did not run. Agree again if you still want it.' };
 const UNSHOWN: Words = { vi: 'bạn đồng ý từ điện thoại, mà thẻ ở đó chưa hiện phần tạo task. Bạn có thể tạo từ máy tính.', en: 'you agreed on a phone, whose card does not show this yet. You can make it from the computer.' };
 const NO_KEY = () => new Problem('Hệ thống chưa cho Flowie đọc khoá của nó (Flowie Safe Storage), nên phòng PM tạm dừng. Hãy thoát rồi mở lại Flowie và cho phép.', 'The system did not let Flowie read its key (Flowie Safe Storage), so the room of the PM is on hold. Quit Flowie, open it again and allow it.');
@@ -381,7 +376,7 @@ export class FlowPm implements PmSide {
       const live = this.live.get(desk);
       const state: PmState['state'] = live?.busy || this.waking.has(desk) ? 'work' : this.limited(book) ? 'limit' : book.failed ? 'failed' : 'rest';
       return {
-         pm: { ...(book.chatId && { chatId: book.chatId }), agent: book.agent, ...(book.model && { model: book.model }), state, ...(state === 'limit' && { ...(book.limit?.resetsAt && { resetsAt: book.limit.resetsAt }), other: PM_AGENTS.find((one) => one !== book.agent) }) },
+         pm: { ...(book.chatId && { chatId: book.chatId }), agent: book.agent, ...(book.model && { model: book.model }), state, ...(state === 'failed' && book.failed === 'signed-out' && { signedOut: true as const }), ...(state === 'limit' && { ...(book.limit?.resetsAt && { resetsAt: book.limit.resetsAt }), other: PM_AGENTS.find((one) => one !== book.agent) }) },
          plans: this.opened(book).map(({ plan }) => plan),
          ...this.reads(desk),
       };
@@ -462,7 +457,7 @@ export class FlowPm implements PmSide {
    // VI: đúng kế hoạch đó và dự án chưa có lựa chọn; đi kèm tin khác thì bỏ qua.
    // `card`: the text is an answer the PM wrote and the person pressed (`choices`), so it is never read for a yes; `about` tells the PM so.
    // VI: `card`: chữ này là câu trả lời do PM viết và người dùng bấm (`choices`), nên không bao giờ được xét là lời đồng ý; `about` nói điều đó với PM.
-   async send(desk: string, text: string, files: ChatAttachment[] = [], shown?: unknown, picked?: unknown, phone?: Answering, card?: { id: string; about: string }) {
+   async send(desk: string, text: string, files: ChatAttachment[] = [], shown?: unknown, picked?: unknown, phone?: Answering, card?: { id: string; about: string; of: string }) {
       choiceOf(picked, phone);
       const book = await this.opening(desk);
       const asks = !card && !files.length && saysDoIt(text);
@@ -493,7 +488,7 @@ export class FlowPm implements PmSide {
       // When it is not known until when, the person's message is the time to try. VI: Không biết hết hạn mức tới khi nào thì tin của người dùng là lúc để thử lại.
       if (!book.limit?.resetsAt) delete book.limit;
       const begun = yes && this.agreed(book, yes, { how: 'words', words: text.trim(), by }, shown, phone);
-      book.waiting.push({ n, text, ...(files.length && { files }), ...(told && { about: told }) });
+      book.waiting.push({ n, text, ...(files.length && { files }), ...(told && { about: told }), ...(card && { of: card.of }) });
       this.save();
       if (begun) this.apart(this.begin(desk, book, yes!).then(() => this.wakeUp(desk)));
       else this.apart(this.wakeUp(desk));
@@ -835,10 +830,10 @@ export class FlowPm implements PmSide {
 
    /* ---- the turns of the PM ---- */
    // The only way to the PM beside a message of the person. VI: Đường duy nhất tới PM ngoài tin của người dùng.
-   wake(desk: string, why: Why, text: string, job?: string) {
+   wake(desk: string, why: Why, text: string, job?: string, step?: string) {
       const book = this.key ? this.bookOf(desk) : undefined;
       if (!book || !Object.hasOwn(WHY, why)) return;
-      book.waiting.push({ n: 0, text: `${job ? `Job ${job}: ` : ''}${cut(text, 6000)}`, why });
+      book.waiting.push({ n: 0, text: `${job ? `Job ${job}: ` : ''}${cut(text, 6000)}`, why, ...(job && step && { of: `${job} ${step}` }) });
       if (job && why === 'question') book.asked = [...(book.asked ?? []), { job, text: cut(text, 2000) }].slice(-MOST_ASKED);
       // Only the oldest wake makes room, never a message of the person; the state of the room still tells of its job. VI: Chỉ lần gọi cũ nhất nhường chỗ, không bao giờ là tin của người dùng; tình trạng phòng vẫn nói tới việc đó.
       const wakes = book.waiting.filter((one) => one.why);
@@ -854,6 +849,20 @@ export class FlowPm implements PmSide {
       if (!book?.asked) return;
       book.asked = book.asked.filter((one) => one.job !== job || !one.text.includes(`--step ${step} `));
       this.save();
+   }
+   // The person answered this step itself: what still waits about it goes, or a PM that comes back would answer it a second time.
+   // VI: Người dùng đã tự trả lời bước này: những gì còn chờ về nó được bỏ, không thì PM chạy lại sẽ trả lời lần thứ hai.
+   told(desk: string, job: string, step: string) {
+      const book = this.bookOf(desk);
+      if (!book) return;
+      book.waiting = book.waiting.filter(({ of }) => of !== `${job} ${step}`);
+      this.answered(desk, job, step);
+      this.save();
+   }
+   // Whether the PM cannot run until the person does something or its usage is back. VI: PM có đang không chạy được cho tới khi người dùng làm gì đó, hoặc có lại hạn mức, không.
+   down(desk: string) {
+      const book = this.key ? this.bookOf(desk) : undefined;
+      return !!book && !this.live.get(desk)?.busy && !this.waking.has(desk) && (!!book.failed || this.limited(book));
    }
    // Whether the PM has nothing left to do: no turn runs and nothing waits for one. VI: PM có hết việc không: không lượt nào đang chạy và không gì chờ tới lượt.
    resting(desk: string) {
@@ -965,7 +974,7 @@ export class FlowPm implements PmSide {
       Object.assign(live, { lastAt: Date.now(), context: context ?? live.context });
       if (failed && !stopped) {
          const { agent } = book;
-         if (!LIMIT.test(error ?? '')) return this.broke(desk, book, (SIGNED_OUT.test(error ?? '') && SIGN_IN[agent]) || (GONE.test(error ?? '') && WENT) || wordsOf(new Error(error?.split('\n')[0] || 'The agent stopped.')));
+         if (!LIMIT.test(error ?? '')) return this.broke(desk, book, (SIGNED_OUT.test(error ?? '') && SIGN_IN[agent]) || (GONE.test(error ?? '') && WENT) || wordsOf(new Error(error?.split('\n')[0] || 'The agent stopped.')), SIGNED_OUT.test(error ?? ''));
          live.stale = true;
          const limit: NonNullable<Book['limit']> = (book.limit = {});
          this.save();
@@ -988,14 +997,14 @@ export class FlowPm implements PmSide {
       if (live) delete live.busy;
    }
    // Waits for the person's next message instead of trying again by itself. VI: Chờ tin tiếp theo của người dùng chứ không tự thử lại.
-   private broke(desk: string, book: Book, why: Words) {
+   private broke(desk: string, book: Book, why: Words, signedOut = false) {
       const live = this.live.get(desk);
       if (live) {
          live.stale = true;
          delete live.busy;
       }
-      book.failed = true;
-      this.line(book, { kind: 'note', words: { vi: `PM bị lỗi: ${ended(why.vi)} Tin của bạn vẫn còn; gửi tin mới để thử lại.`, en: `The PM failed: ${ended(why.en)} Your message is kept; write again to retry.` } });
+      book.failed = signedOut ? 'signed-out' : true;
+      this.line(book, { kind: 'note', words: { vi: `PM bị lỗi: ${ended(why.vi)} Tin của bạn vẫn còn; bấm Thử lại hoặc gửi tin mới.`, en: `The PM failed: ${ended(why.en)} Your message is kept; press Try again or write a new one.` } });
       this.save();
    }
 
@@ -1030,6 +1039,7 @@ function lineText(line: RoomLine) {
       case 'task':
          return `[flowie] job ${line.job}: ${quoted(asWords(line).en, 400)}`;
       case 'choices':
+         if (!line.options.length) return `[flowie] you could not run, so the person was asked for job ${line.job} directly: ${quoted(line.text, 400)}`;
          return `[flowie] you asked the person for job ${line.job}: ${quoted(line.text, 400)}; answers to press: ${line.options.map((one) => quoted(one)).join(', ')}`;
       case 'note':
          return `[flowie] ${quoted(line.words.en, 400)}`;

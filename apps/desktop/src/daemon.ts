@@ -774,9 +774,11 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       team: (desk) => rooms.teamOf(deskAt(desk)),
       note: (desk, line) => pm.note(deskAt(desk), line),
-      wake: (desk, why, text, job) => pm.wake(deskAt(desk), why, text, job),
+      wake: (desk, why, text, job, step) => pm.wake(deskAt(desk), why, text, job, step),
       resting: (desk) => pm.resting(deskAt(desk)),
       spoke: (desk) => pm.spoke(deskAt(desk)),
+      down: (desk) => pm.down(deskAt(desk)),
+      told: (desk, job, step) => pm.told(deskAt(desk), job, step),
       hosting: hostingOf,
       main: async (folder) => {
          const found = await fetchedDefault(folder);
@@ -1487,7 +1489,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const room = roomAt(desk);
          await flows.ready;
          if (!jobsAt(room).some(({ id }) => id === job)) throw new Problem('Không có việc này.', 'There is no such job.');
-         await flows.press(String(job), String(card), Number(index), (text, about) => pm.send(room, text, [], undefined, undefined, undefined, { id: String(card), about }));
+         await flows.press(String(job), String(card), Number(index), (text, about, step) => pm.send(room, text, [], undefined, undefined, undefined, { id: String(card), about, of: `${String(job)} ${step}` }));
       },
       'pm.newTask': (desk, plan, on) => pm.newTask(roomAt(desk), String(plan), on === true),
       'pm.source': async (desk) => void (await pm.look(roomAt(desk), true)),

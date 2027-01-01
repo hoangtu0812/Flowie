@@ -186,6 +186,13 @@ test('notices are gathered, skipped while focused or quiet, and the first look t
    notices.flows([left]);
    notices.flows([left]);
    assert.deepEqual(rung.splice(3), [['needs', 'f']]);
+   // A step that waits for the network goes on by itself; one out of usage is told, as another agent may go on sooner (DTD-2473).
+   // VI: Bước chờ mạng sẽ tự đi tiếp; bước hết hạn mức thì vẫn báo, vì agent khác có thể làm tiếp sớm hơn (DTD-2473).
+   const by = (id, why) => ({ ...run, asks: [{ id, why, until: Date.now() + 60_000, title: { vi: 'x', en: 'x' } }] });
+   notices.flows([by('q3', 'stuck')]);
+   assert.equal(rung.length, 3);
+   notices.flows([by('q4', 'limit')]);
+   assert.deepEqual(rung.splice(3), [['needs', 'f']]);
    const now = new Date().getHours();
    Object.assign(settings, { quietFrom: `${now}:00`, quietTo: `${(now + 2) % 24}:00` });
    notices.heard('done', { tabId: 't' });

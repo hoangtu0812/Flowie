@@ -26,6 +26,14 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop, the PM's room: a bot that loses the network goes on by itself. Flowie tries again after 1, 4 and 10 minutes, the card says when and has a Try now button, and only then are you asked. An agent that is not signed in asks you at once. (DTD-2473, #894)
+  VI: Flowie Desktop, phòng PM: bot bị mất mạng sẽ tự đi tiếp. Flowie thử lại sau 1, 4 và 10 phút, thẻ ghi rõ giờ và có nút Thử ngay, sau đó mới hỏi bạn. Agent chưa đăng nhập thì hỏi bạn ngay. (DTD-2473, #894)
+- Flowie Desktop, the PM's room: a bot that runs out of usage goes on by itself when its usage is back, in the same session and with the same access. The card says the time and still lets you choose another agent or stop. A deploy never goes on by itself. (DTD-2473, #894)
+  VI: Flowie Desktop, phòng PM: bot hết lượt dùng sẽ tự làm tiếp khi có lại, trong đúng phiên cũ và cùng quyền chạy lệnh. Thẻ ghi giờ và vẫn cho bạn đổi agent hoặc dừng. Bước deploy không bao giờ tự chạy tiếp. (DTD-2473, #894)
+- Flowie Desktop, the PM's room: while the PM cannot run, a bot's question comes to you in the bot's own words with a box to answer it, instead of waiting for the PM for ever. The PM does not answer it again later. (DTD-2473, #894)
+  VI: Flowie Desktop, phòng PM: khi PM không chạy được, câu hỏi của bot tới thẳng bạn bằng đúng lời của bot và có ô trả lời, thay vì chờ PM mãi. PM chạy lại cũng không trả lời lần nữa. (DTD-2473, #894)
+- Flowie Desktop, the PM's room: when the PM's turn failed there is a Try again button, and Open a terminal when its agent is not signed in. Nothing has to be written again. (DTD-2473, #894)
+  VI: Flowie Desktop, phòng PM: lượt của PM bị lỗi thì có nút Thử lại, và nút Mở Terminal khi agent chưa đăng nhập. Bạn không phải viết lại gì. (DTD-2473, #894)
 - Phone app, Chat with colleagues (still hidden): a screen reader says which messages are yours. (DTD-2336, #898)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): trình đọc màn hình nói tin nào là của bạn.
 - Flowie Desktop: a project whose folder has no Git now shows its PM in the list, marked needs Git. Pressing it says why, opens a terminal there, and checks again once you made the Git project and its first commit. You need not add the folder again. (DTD-2473, #896)

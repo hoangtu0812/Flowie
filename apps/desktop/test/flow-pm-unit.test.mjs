@@ -594,6 +594,32 @@ test('the PM rests only when no turn runs and nothing waits for one (DTD-2443)',
    assert.match(room.sent.at(-1).text, /still waits for your answer[\s\S]*which port/);
 });
 
+test('a PM that cannot run: a question the person answered is not given to it again, and a press has it tried once more (DTD-2473)', async () => {
+   const room = begin();
+   await room.it.open(DESK);
+   assert.equal(room.it.down(DESK), false);
+   room.it.wake(DESK, 'question', 'Code (c1) asks: which port? `flowie job tell j1 --step c1 --text "x"`', 'j1', 'c1');
+   await soon();
+   assert.equal(room.it.down(DESK), false, 'at work');
+   await room.ends('', { failed: true, error: 'Invalid API key · Please run /login' });
+   assert.deepEqual([room.it.down(DESK), room.it.part(DESK).pm.state, room.it.part(DESK).pm.signedOut], [true, 'failed', true]);
+   room.it.wake(DESK, 'question', 'Review (rc) asks: which bank? `flowie job tell j1 --step rc --text "x"`', 'j1', 'rc');
+   await room.it.send(DESK, 'Port 80', [], undefined, undefined, undefined, { id: 'card-1', about: 'pass it on', of: 'j1 c1' });
+   await soon();
+   await room.ends('', { failed: true, error: 'The process died.' });
+   assert.equal(room.it.part(DESK).pm.signedOut, undefined);
+   room.it.told(DESK, 'j1', 'c1');
+   room.again();
+   await room.lines();
+   const before = room.sent.length;
+   // What the button sends: the same agent and model. VI: Điều nút bấm gửi đi: vẫn agent và model đó.
+   await room.it.choose(DESK, 'claude', undefined);
+   await soon();
+   const { text } = room.sent.at(-1);
+   assert.deepEqual([room.sent.length, text.includes('which bank'), text.includes('which port'), text.includes('The person wrote')], [before + 1, true, false, false]);
+   assert.equal(room.it.down(DESK), false);
+});
+
 test('a full book drops only wakes, and a turn that ends takes away just what it answered', async () => {
    const room = begin();
    await room.it.open(DESK);
