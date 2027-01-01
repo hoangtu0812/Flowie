@@ -77,7 +77,7 @@ test('GitHub: the failed step’s log and places, and the open threads', async (
       { id: 'T3', who: 'ghost', text: 'Old line', path: 'src/b.ts', line: 5 },
       { id: 'R2', who: 'lan', text: 'Add a test.' },
    ]);
-   const { asked } = JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8'));
+   const asked = (await readFile(`${process.env.FAKE_GH_STATE}.asked`, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
    assert.ok(asked.some((args) => args[1] === 'repos/{owner}/{repo}/check-runs/99/annotations'));
 });
 

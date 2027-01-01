@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Desktop tests: a question to the played GitHub no longer writes into its state, so one that runs during a merge cannot take the new pull request away. Nothing to rebuild. (DTD-2453, #867)
+  VI: Bài thử Desktop: câu hỏi gửi GitHub giả không còn ghi vào trạng thái của nó, nên câu hỏi chạy cùng lúc gộp không thể làm mất pull request vừa tạo. Không cần build lại gì.
+
 ### Fixed
 
 - Flowie Desktop: a scheduled run that Claude Code refuses, as when it is not signed in or out of usage, is listed as failed and not as stopped, and the list of chats shows the reason. (DTD-2457, #865)
