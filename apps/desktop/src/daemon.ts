@@ -41,7 +41,7 @@ import { clashesOf, fetchedDefault, gitWork, defaultBaseRef, git, listWorktrees,
 import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, type AutomationStart } from './ai/automations';
-import { checkFlow, FLOW_TOOL, leadName, sampleFlows } from './ai/flow';
+import { checkFlow, FLOW_TOOL, leadName, sampleFlows, type Words } from './ai/flow';
 import { FlowAsk, speaksOfFlow } from './ai/flow-ask';
 import { FLOW_HINT } from './ai/orchestration-guide';
 import { BUILDERS, propose, readGuides } from './ai/flow-propose';
@@ -335,7 +335,7 @@ function serve(home: string, appKey: string, pipe: string) {
    };
    let inTerminals = 0;
    let askingInTerminals = 0;
-   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals, askingInTerminals, ownAutomations: true });
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals, askingInTerminals, jobs: flows.underway(), ownAutomations: true });
    const changed = () => {
       everyone({ type: 'state', state: state() });
       stayOrLeave();
@@ -958,14 +958,14 @@ function serve(home: string, appKey: string, pipe: string) {
    // nothing waits for it. VI: Code mà mỗi PM đọc, và nhánh gốc của nó có nhận lệnh đẩy thẳng không (DTD-2444). Điều sau thỉnh thoảng mới hỏi dịch vụ, và
    // VI: không gì phải chờ nó.
    const sources = new PmSources(join(home, 'pm-source'));
-   const locks = new Map<string, { at: number; branch: string; locked?: Protection }>();
+   const locks = new Map<string, { at: number; branch: string; locked?: Protection; unready?: Words }>();
    const lookAtLock = (repo: { id: string; path: string }, branch: string, again?: boolean) => {
       const last = locks.get(repo.id);
       if (!branch || (!again && last && last.branch === branch && Date.now() - last.at < 10 * 60_000)) return;
-      const entry: { at: number; branch: string; locked?: Protection } = { at: Date.now(), branch, locked: last?.locked };
+      const entry = { ...last, at: Date.now(), branch };
       locks.set(repo.id, entry);
-      void protectionOf(repo.path, branch).then((locked) => {
-         entry.locked = locked;
+      void protectionOf(repo.path, branch).then(({ locked, unready }) => {
+         Object.assign(entry, { locked, unready });
          event('flow:changed');
       });
    };
@@ -1087,8 +1087,8 @@ function serve(home: string, appKey: string, pipe: string) {
          const { name, ...facts } = await jobSide.facts(desk);
          const part = pm.part(desk);
          const runs = part.pm.model ? undefined : modelSaid(part.pm.chatId ? chats.stateOf(part.pm.chatId) : undefined, part.pm.agent);
-         const [locked, on, flowie] = [locks.get(projectOf(desk))?.locked, serviceOf(desk), flowieOf(desk)?.name];
-         return { desk, ...(flowie && { flowie }), ...(on && { on }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
+         const [{ locked, unready } = {}, on, flowie] = [locks.get(projectOf(desk)), serviceOf(desk), flowieOf(desk)?.name];
+         return { desk, ...(flowie && { flowie }), ...(on && { on }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }), ...(unready && { unready }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
       }));
    };
    const phoneRoom = roomCalls({ pm, flows, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });

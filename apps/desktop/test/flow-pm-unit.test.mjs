@@ -1264,8 +1264,10 @@ test('a slow remote is waited for only while the project has no copy; the chat o
    const opens = first.it.open(DESK).then((one) => (open = one));
    await soon();
    assert.deepEqual([open, first.chats.size], [undefined, 0], 'a new project waits, and no chat is opened in the folder of the person');
+   assert.ok(first.it.part(DESK).fetching && first.changes > 0, 'and the room says what it waits for');
    came();
    await opens;
+   assert.equal(first.it.part(DESK).fetching, undefined);
    assert.equal(first.chats.get(open.chatId).folder, source.folder);
    await first.says('hello');
    assert.equal(first.chat(), open.chatId);
@@ -1277,6 +1279,7 @@ test('a slow remote is waited for only while the project has no copy; the chat o
    await soon();
    assert.equal(again.sent.length, 0, 'the turn itself waits for the newest files');
    assert.equal(again.it.part(DESK).pm.state, 'work', 'and the room says that the PM is at it');
+   assert.equal(again.it.part(DESK).fetching, undefined, 'it is not the first time');
    const { changes } = again;
    came();
    await soon();

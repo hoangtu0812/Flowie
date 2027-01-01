@@ -125,7 +125,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
                : waits ? <Press small disabled={busy} onClick={() => go(api.pm.first(room.desk, id))}>{say({ vi: 'Cho chạy trước', en: 'Put it first' })}</Press>
                : job.state === 'broken' ? !job.asks.length && <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Chạy lại', en: 'Run again' })}</Press>
                : <Press small disabled={busy} onClick={() => go(api.pm.pause(room.desk, id))}>{say({ vi: 'Tạm dừng', en: 'Pause' })}</Press>)}
-            {!over && (lead || waits || job.state === 'paused' || job.state === 'broken') && <Press small disabled={busy} onClick={() => (waits ? go(api.flows.unqueue(room.desk, id)) : setGiving(true))}>{lead && !waits ? say({ vi: 'Dừng', en: 'Stop' }) : say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>}
+            {!over && <Press small disabled={busy} onClick={() => (waits ? go(api.flows.unqueue(room.desk, id)) : setGiving(true))}>{lead && !waits ? say({ vi: 'Dừng', en: 'Stop' }) : say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>}
          </Top>
          {view === 'chart' && (run ? <PmChart tab={tab} run={run} job={job} steps={members} /> : (
             <p className="m-auto px-6 text-center text-muted-foreground">{over ? say({ vi: 'Việc đã qua chỉ còn phần trao đổi.', en: 'Of a job that is over only the messages are kept.' }) : say({ vi: 'Việc chưa bắt đầu nên chưa có sơ đồ.', en: 'It has not begun, so there is no chart yet.' })}</p>

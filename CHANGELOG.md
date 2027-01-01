@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- The PM room of the Desktop says more of what happens: the quit dialog tells that a PM's job stops after the step its bot is at, a plan says at once when `gh` or `az` is missing or not signed in, "Give up" is there for every job that is not over, the first fetch of the code is shown, and the card of a deploy has what its bot was told. Needs a new Desktop. (DTD-2473, #897)
+  VI: Phòng PM trên Desktop nói rõ hơn điều đang diễn ra: hộp thoát báo việc của PM sẽ dừng sau bước bot đang làm, kế hoạch báo ngay khi thiếu `gh` hoặc `az` hay chưa đăng nhập, việc nào chưa xong cũng có nút "Bỏ việc", lần đầu lấy code có hiện ra, và thẻ deploy có lời đã giao cho bot. Cần bản Desktop mới.
+
 ### Fixed
 
 - Phone app, Chat with colleagues (still hidden): a screen reader says which messages are yours. (DTD-2336, #898)
