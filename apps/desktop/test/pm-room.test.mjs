@@ -845,8 +845,14 @@ test('narrow, the thread lies over the room; nothing moves while the room is out
    // As the app says when its window is put away. VI: Như app báo khi cửa sổ được cất đi.
    const seen = (on) => work.app.evaluate(({ webContents }, shown) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:shown', shown), on);
    await seen(false);
-   await work.pane.waitForTimeout(700);
-   const still = await time();
+   // A slow machine draws one more step before the word arrives, so the mark is taken once nothing moved between two readings.
+   // VI: Máy chậm còn vẽ thêm một nhịp trước khi lời báo tới, nên chỉ lấy mốc khi hai lần đọc liền nhau đã như nhau.
+   let still;
+   await until('the dots stop', async () => {
+      const before = await time();
+      await work.pane.waitForTimeout(700);
+      return (still = await time()) === before;
+   });
    await work.pane.waitForTimeout(1500);
    assert.equal(await time(), still);
    await seen(true);
