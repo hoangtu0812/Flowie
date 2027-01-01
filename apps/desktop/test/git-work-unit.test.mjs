@@ -78,6 +78,32 @@ test('a choice made on an older diff does nothing', async () => {
    assert.equal(git('show', ':a.txt'), 'one\n');
 });
 
+test('a file written while its diff is read gets the mark of the text shown, and one that never rests is still shown', async (t) => {
+   const { root, put, save } = repository();
+   put('a.txt', 'one\n');
+   save('first');
+   put('a.txt', 'two\n');
+   // Written right after the first look at it, as an agent would in the middle. VI: Ghi ngay sau lần nhìn đầu, như agent ghi giữa chừng.
+   const disk = load('node:fs/promises');
+   const { stat } = disk;
+   let [writes, most] = [0, 1];
+   const mocked = t.mock.method(disk, 'stat', async (...all) => {
+      const seen = await stat(...all);
+      if (String(all[0]).endsWith('a.txt') && writes < most) put('a.txt', `two\n${'more\n'.repeat(++writes)}`);
+      return seen;
+   });
+   const diff = await openDiff(root, 'a.txt', false);
+   assert.equal(writes, 1);
+   assert.match(diff.text, /^\+more$/m);
+   [writes, most] = [0, Infinity];
+   assert.match((await openDiff(root, 'a.txt', false)).text, /^\+more$/m);
+   mocked.mock.restore();
+   put('a.txt', 'two\nmore\n');
+   const calm = await openDiff(root, 'a.txt', false);
+   assert.equal(calm.text, diff.text);
+   assert.equal(calm.mark.split(':')[1], diff.mark.split(':')[1]);
+});
+
 test('new, deleted, CRLF, other-encoding and oddly named files', async () => {
    const { root, git, put, read, save } = repository();
    put('gone.txt', 'a\nb\nc\n');

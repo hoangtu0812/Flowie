@@ -23,6 +23,12 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: merged branches no longer miss their merged mark when main has moved. Each branch of a project ran its own fetch at the same moment, git refused some of them, and those branches went unmarked, and were left out of “Tidy merged branches”, for about five minutes. They now share one fetch, a fetch that failed is not kept for the next check, and the kind of failure, without folders or branch names, goes to the errors kept on this computer. Deleting still fetches for itself, after any fetch under way, and a branch that cannot be checked is not deleted. (DTD-1792, #829)
   VI: Flowie Desktop: nhánh đã gộp không còn thiếu dấu đã gộp khi main có commit mới. Trước đây mỗi nhánh của một dự án tự fetch cùng một lúc, git từ chối một số lần, và các nhánh đó thiếu dấu, bị bỏ sót khi dọn nhánh đã gộp trong khoảng năm phút. Nay chúng dùng chung một lần fetch, lần fetch bị lỗi không được giữ cho lần kiểm sau, và loại lỗi, không kèm thư mục hay tên nhánh, được ghi vào file lỗi trên máy. Việc xoá vẫn tự fetch, sau khi lần fetch đang chạy đã xong, và nhánh không kiểm được thì không bị xoá.
+- Flowie Desktop: a file you ticked as “Viewed” keeps its tick when the diff was read at the very moment the file was being written. It was lost at the next look though the text was the same. (DTD-2012, #828)
+  VI: Flowie Desktop: file bạn đã đánh dấu Viewed giữ được dấu khi diff được đọc đúng lúc file đang được ghi. Trước đây dấu mất ở lần đọc kế tiếp dù nội dung vẫn vậy.
+- Tests of Flowie Desktop only: the test of a page that changed on disk before a task is ticked no longer fails when the page was just reading the file. No limit is wider. (DTD-2157, #828)
+  VI: Chỉ test của Flowie Desktop: bài thử trang đã đổi trên đĩa trước khi tích một việc không còn hỏng khi trang đang đọc dở file. Không giới hạn nào được nới.
+- Tests of Flowie Desktop only: the tests that discard picked lines no longer fail when they read the file at the moment git is writing it anew, when it is gone or not all there. (DTD-2012, #828)
+  VI: Chỉ test của Flowie Desktop: các bài thử bỏ dòng đã chọn không còn hỏng khi đọc file đúng lúc git đang ghi lại nó, lúc file vắng hoặc chưa đủ nội dung.
 
 ## [0.51.1] — 2027-01-01 07:19 +07
 

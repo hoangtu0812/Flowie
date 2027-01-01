@@ -264,14 +264,29 @@ test('a task of a page that changed on disk asks before anything is written', as
    const tasks = file('README.md').getByRole('checkbox');
    await tasks.first().waitFor();
    const other = (await readFile(path('README.md'), 'utf8')).replace('Release 2.14', 'Release 2.15');
-   // The page asks the disk every second: the press comes before it does. VI: Trang hỏi đĩa mỗi giây: cú bấm tới trước lần hỏi đó.
-   await pane.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
+   // The page asks the disk every second: the press comes before it does. Once one such look found nothing new, no reading is under
+   // way, and from then on each is told the same.
+   // VI: Trang hỏi đĩa mỗi giây: cú bấm tới trước lần hỏi đó. Khi một lần hỏi như vậy không thấy gì mới thì không còn lần đọc nào đang
+   // VI: chạy, và từ đó lần hỏi nào cũng được trả lời như thế.
+   await work.app.evaluate(({ webContents }) => {
+      const handlers = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc._invokeHandlers;
+      const own = handlers.get('files:look');
+      globalThis.lookAgain = () => handlers.set('files:look', own);
+      handlers.set('files:look', async (...all) => {
+         const again = all[2] === 'README.md' && all[3] != null;
+         if (again && globalThis.calm) return { value: undefined };
+         const answer = await own(...all);
+         if (again && 'value' in answer && answer.value === undefined) globalThis.calm = true;
+         return answer;
+      });
+   });
+   await until('no reading under way', () => work.app.evaluate(() => !!globalThis.calm));
    await writeFile(path('README.md'), other);
    await tasks.nth(3).click();
    await file('README.md').getByRole('alert').getByText('This file changed on disk').waitFor();
    assert.equal(await readFile(path('README.md'), 'utf8'), other);
    await button('README.md', 'Use the file on disk').click();
-   await pane.evaluate(() => delete document.hidden);
+   await work.app.evaluate(() => globalThis.lookAgain());
    await file('README.md').getByText('Release 2.15').waitFor();
    assert.equal(await tasks.nth(3).isChecked(), false);
 });

@@ -26,11 +26,19 @@ async function rawDiff(root: string, file: string, staged: boolean) {
 
 const versionOf = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
+// The mark must be that of the very text shown, since "Viewed" is kept under it. A file written while it is read gives the new
+// text with the mark from before, so it is read again; one that never rests is shown as it is, and the next look puts it right.
+// VI: Dấu phải đúng là của chữ đang hiện, vì "Viewed" được giữ theo nó. File được ghi trong lúc đọc sẽ cho chữ mới với dấu cũ, nên đọc
+// VI: lại; file bị ghi liên tục thì hiện như đang có, và lần nhìn kế tiếp sửa lại.
 export async function openDiff(root: string, file: string, staged: boolean): Promise<FileDiff> {
    inside(root, file);
-   const mark = await markOf(root, file, staged);
-   const bytes = await rawDiff(root, file, staged);
-   return { text: bytes.toString('utf8'), version: versionOf(bytes), mark };
+   let mark = await markOf(root, file, staged);
+   for (let left = 2; ; left--) {
+      const bytes = await rawDiff(root, file, staged);
+      const after = await markOf(root, file, staged);
+      if (after === mark || !left) return { text: bytes.toString('utf8'), version: versionOf(bytes), mark };
+      mark = after;
+   }
 }
 
 // Where git keeps the index of each worktree; '' outside git. VI: Git để index của mỗi worktree ở đâu; '' khi ngoài git.
