@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Someone who turned on two-factor verification can sign in again when Flowie runs under a sub-path such as `/flowie`, with a password or with Microsoft. Every code used to be refused there; Flowie at the host root was not affected. Rebuild `api`; no migration. (DTD-2456, #PR)
+- Someone who turned on two-factor verification can sign in again when Flowie runs under a sub-path such as `/flowie`, with a password or with Microsoft. Every code used to be refused there; Flowie at the host root was not affected. Rebuild `api`; no migration. (DTD-2456, #859)
   VI: Người đã bật xác thực hai lớp đăng nhập lại được khi Flowie chạy dưới đường dẫn con như `/flowie`, bằng mật khẩu hoặc bằng Microsoft. Trước đây mọi mã đều bị từ chối ở đó; Flowie chạy ở gốc tên miền thì không bị. Cần build lại `api`; không có migration.
 
 ### Changed

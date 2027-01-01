@@ -7,7 +7,6 @@ from hmac import compare_digest
 from secrets import choice
 from string import digits
 from typing import Any
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -21,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.clock import utcnow
 from ...core.config import Settings
+from ...core.cookies import endpoint_cookie_path
 from ...core.errors import ApiError
 from ...core.identifiers import cuid, hash_token
 from ...core.passwords import verify_password
@@ -240,16 +240,8 @@ def _microsoft_flow_token(
 
 
 def _microsoft_flow_cookie_path(settings: Settings) -> str:
-    # Scopes the sign-in flow cookie to the directory of AZURE_AD_REDIRECT_URI so it
-    # follows a proxy prefix: '/flowie/api/v1/auth/microsoft/callback' gives
-    # '/flowie/api/v1/auth/microsoft', which covers both /start and /callback.
-    # A fixed '/api/v1/...' path is never sent back under '/flowie/api/...'.
-    # VI: Giới hạn cookie luồng đăng nhập theo thư mục của AZURE_AD_REDIRECT_URI để
-    # theo tiền tố proxy: '/flowie/api/v1/auth/microsoft/callback' cho ra
-    # '/flowie/api/v1/auth/microsoft', bao cả /start và /callback. Path cố định
-    # '/api/v1/...' sẽ không được trình duyệt gửi lại dưới '/flowie/api/...'.
-    path = urlsplit(settings.azure_ad_redirect_uri).path.rsplit('/', 1)[0]
-    return path or '/api/v1/auth/microsoft'
+    # Covers both /start and /callback. VI: Bao cả /start và /callback.
+    return endpoint_cookie_path(settings.azure_ad_redirect_uri) or '/api/v1/auth/microsoft'
 
 
 def _decode_microsoft_flow(token: str, settings: Settings) -> dict[str, Any]:
