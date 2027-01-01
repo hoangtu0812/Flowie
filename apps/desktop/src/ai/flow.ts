@@ -210,6 +210,11 @@ const deploys = (flow: Flow) => {
    const only = (id: string) => find(flow, id)!.kind === 'gate' && from(flow, id).every(({ b }) => first.includes(b));
    return { first, gates: [...new Set(first.flatMap((id) => into(flow, id).map(({ a }) => a)).filter(only))] };
 };
+// The first deploys with their gates: where a job ends when the person wants none. VI: Các bước deploy đầu tiên cùng chốt của chúng: chỗ việc dừng lại khi người dùng không muốn deploy.
+export const deployHeads = (flow: Flow) => {
+   const { first, gates } = deploys(flow);
+   return [...gates, ...first];
+};
 export const deploying = (flow: Flow) => {
    const { first, gates } = deploys(flow);
    return [...new Set([...gates, ...first, ...first.flatMap((id) => [...after(flow, id)])])];

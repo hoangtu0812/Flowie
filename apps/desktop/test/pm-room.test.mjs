@@ -288,6 +288,9 @@ test('the head says which code the PM reads and how old it is, and a press fetch
    await put(ROOMS.stale);
    await reads.getByText(/^main could not be fetched; this is from 3 h 1[01] min ago$/).waitFor();
    await room().locator('[data-stale]').getByText(/New jobs begin from the one that is here/).waitFor();
+   await put({ ...ROOMS.stale, source: { ...ROOMS.stale.source, why: 'denied' } });
+   await reads.getByText(/^the git account may not read main; this is from/).waitFor();
+   await room().locator('[data-stale]').waitFor();
    await put(ROOMS.folder);
    await reads.getByText('reads your own folder', { exact: true }).waitFor();
 });

@@ -2,12 +2,13 @@
 // nothing in it becomes HTML, and a link opens in the browser.
 // VI: Một cuộc trò chuyện giữa người với người (DTD-2419), ở trang Chat hoặc trong một ô, theo bản mẫu đã duyệt (DTD-2418). Tin nhắn chỉ được vẽ như
 // VI: chữ: không gì trong đó thành HTML, và liên kết mở bằng trình duyệt.
-import { ArrowDown, ArrowLeft, BellOff, ChevronDown, ChevronUp, Columns2, PanelRight, Search, ShieldAlert, WifiOff, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, BellOff, ChevronDown, ChevronUp, Columns2, ExternalLink, PanelRight, Pencil, Search, ShieldAlert, UserPlus, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { dayLabel, othersIn, titleOf, type Conversation, type Message } from '../ai/people-text';
+import { dayLabel, othersIn, titleOf, together, type Conversation, type Message } from '../ai/people-text';
 import type { Tab } from '../ai/types';
-import { attachFiles, findChat, jumpTo, loadNewer, loadOlder, looking, markRead, openBeside, openThread, seeThread, toggleFind, usePeople, type Outgoing } from './people';
-import { Composer } from './PeopleComposer';
+import { attachFiles, detailsOpen, findChat, jumpTo, loadNewer, loadOlder, looking, markRead, openBeside, openProfile, openThread, seeThread, showDetails, toggleFind, usePeople, type Outgoing } from './people';
+import { Composer, WIDTH } from './PeopleComposer';
+import { AskAbout, membersLine, type Asked } from './PeopleDetails';
 import { places } from './Find';
 import { ConversationFace, Face } from './PeopleFace';
 import { Bubble, Unsent } from './PeopleMessage';
@@ -26,7 +27,7 @@ export function PeopleThread({ id, tab, seen, onBack }: { id: string; tab?: Tab;
    const me = usePeople(({ state }) => state.me?.id);
    const open = usePeople(({ state }) => state.stage === 'open');
    const finding = usePeople((state) => !tab && state.finding === id);
-   const details = usePeople((state) => !!state.details);
+   const details = usePeople(detailsOpen);
    const conversation = thread?.conversation;
    useEffect(() => {
       if (open && (tab || !usePeople.getState().threads[id])) void openThread(id);
@@ -41,8 +42,8 @@ export function PeopleThread({ id, tab, seen, onBack }: { id: string; tab?: Tab;
       <>
          {conversation && <ConversationFace conversation={conversation} me={me} size={28} />}
          <span className="min-w-0 leading-[17px]">
-            <strong className="block truncate text-[14px] font-medium text-foreground">{title ?? 'Chat'}</strong>
-            {about && <span className="block truncate text-xs text-muted-foreground @max-[470px]/tile:hidden">{about}</span>}
+            <strong className="block truncate text-[14px] font-semibold text-foreground">{title ?? 'Chat'}</strong>
+            {about && <span className="block truncate text-xs text-muted-foreground">{(conversation.kind === 'group' || other?.isOnline) && <i aria-hidden className="mr-1.5 inline-block size-[7px] rounded-full bg-agent-done align-[1px]" />}{about}</span>}
          </span>
          <span className="flex-1" />
          {conversation?.muted && <BellOff aria-label={say({ vi: 'Đã tắt thông báo', en: 'Muted' })} className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -51,14 +52,14 @@ export function PeopleThread({ id, tab, seen, onBack }: { id: string; tab?: Tab;
    return (
       <section data-people-thread={id} aria-label={title ?? 'Chat'} className="@container/tile flex h-full min-h-0 min-w-0 flex-1 flex-col">
          {tab ? <PaneBar named={false}>{head}</PaneBar> : (
-            <div className="flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5">
+            <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5 @max-[470px]/tile:h-[46px]">
                {onBack && <IconButton label={say({ vi: 'Về danh sách', en: 'Back to chats' })} className="-ml-2" onClick={onBack}><ArrowLeft /></IconButton>}
                {head}
                {conversation && (
                   <>
                      <IconButton label={say({ vi: 'Tìm trong cuộc trò chuyện', en: 'Search in this chat' })} active={finding} onClick={toggleFind}><Search /></IconButton>
                      <IconButton label={say({ vi: 'Mở cạnh chat agent', en: 'Open beside an agent chat' })} onClick={() => openBeside(id)}><Columns2 /></IconButton>
-                     <IconButton label={say({ vi: 'Thông tin', en: 'Details' })} active={details} expanded={details} onClick={() => usePeople.setState({ details: !details })}><PanelRight /></IconButton>
+                     <IconButton label={say({ vi: 'Thông tin', en: 'Details' })} active={details} expanded={details} onClick={() => showDetails(!details)}><PanelRight /></IconButton>
                   </>
                )}
             </div>
@@ -72,7 +73,7 @@ export function PeopleThread({ id, tab, seen, onBack }: { id: string; tab?: Tab;
                {thread.status === 'missing' ? <span>{say({ vi: 'Cuộc trò chuyện không tồn tại hoặc bạn không phải thành viên.', en: 'It was not found or you are not a member.' })}</span> : <Button onClick={() => void openThread(id)}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>}
             </Middle>
          ) : conversation && thread.status === 'ready' ? (
-            <Stream key={id} conversation={conversation} seen={seen} />
+            <Stream key={id} conversation={conversation} seen={seen} bare={!tab && details} />
          ) : <Loading />}
       </section>
    );
@@ -147,16 +148,16 @@ export const Middle = ({ children, role }: { children: ReactNode; role?: 'alert'
       <div className="m-auto flex max-w-[420px] flex-col items-center gap-2 px-4 py-10 text-center text-[13px] text-muted-foreground">{children}</div>
    </div>
 );
-export const Bone = ({ className, width }: { className: string; width: string }) => <span aria-hidden className={cn('block animate-pulse rounded-xl bg-foreground/8', className)} style={{ width }} />;
+export const Bone = ({ className, width }: { className: string; width: string }) => <span aria-hidden className={cn('block animate-pulse rounded-2xl bg-foreground/8', className)} style={{ width }} />;
 function Loading() {
    const say = useSay();
    return (
-      <div aria-busy className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-[18px] pb-4">
+      <div aria-busy className={cn('flex min-h-0 flex-1 flex-col overflow-hidden', ROOM)}>
          <span role="status" className="sr-only">{say({ vi: 'Đang tải cuộc trò chuyện…', en: 'Loading chat…' })}</span>
-         <div className="mx-auto flex w-full max-w-[720px] flex-col gap-3.5">
+         <div className={cn('mx-auto flex w-full flex-col gap-4', WIDTH)}>
             {[[58, false], [36, false], [44, true], [66, false], [30, true]].map(([width, mine]) => (
-               <div key={String(width)} className={cn('flex gap-2.5', mine && 'justify-end')}>
-                  {!mine && <span aria-hidden className="size-7 shrink-0 animate-pulse rounded-full bg-foreground/8" />}
+               <div key={String(width)} className={cn('flex gap-3', mine && 'justify-end')}>
+                  {!mine && <span aria-hidden className="size-8 shrink-0 animate-pulse rounded-full bg-foreground/8" />}
                   <Bone width={`${width}%`} className={mine ? 'h-9' : 'h-11'} />
                </div>
             ))}
@@ -184,7 +185,8 @@ function Offline() {
    );
 }
 
-function Stream({ conversation, seen }: { conversation: Conversation; seen: boolean }) {
+// `bare`: the details stand beside it, with the buttons the start of the conversation has otherwise. VI: `bare`: cột thông tin đang đứng cạnh, có sẵn các nút mà phần mở đầu thường có.
+function Stream({ conversation, seen, bare }: { conversation: Conversation; seen: boolean; bare: boolean }) {
    const say = useSay();
    const lang = say({ vi: 'vi', en: 'en' }) as 'vi' | 'en';
    const { id, members } = conversation;
@@ -301,8 +303,11 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
    const title = titleOf(conversation, me);
    const { readOnly = false } = conversation;
    const gone = readOnly || (conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false);
-   let day = '';
-   let author: string | undefined;
+   const shown = [...messages, ...waiting];
+   const dayOf = (at: number) => dayLabel(shown[at]!.createdAt, lang);
+   const byOf = (at: number) => { const one = shown[at]!; return 'seq' in one ? one.author.id : me; };
+   // Whether it begins a group of messages. VI: Tin này có mở đầu một cụm tin không.
+   const leads = (at: number) => !at || byOf(at) !== byOf(at - 1) || dayOf(at) !== dayOf(at - 1) || (shown[at] as Message).id === firstNew || !together(shown[at - 1]!.createdAt, shown[at]!.createdAt);
    return (
       <div
          className="flex min-h-0 flex-1 flex-col"
@@ -321,39 +326,32 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
       >
          <div className="relative flex min-h-0 flex-1 flex-col">
             {/* The box keeps its own place when older messages come in above. VI: Khung tự giữ vị trí khi tin cũ được thêm phía trên. */}
-            <div ref={box} data-people-stream onScroll={onScroll} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-[18px] outline-offset-[-2px] [overflow-anchor:none] [scrollbar-width:thin] @max-[470px]/tile:px-3">
-               <div ref={content} role="log" aria-label={say({ vi: 'Tin nhắn', en: 'Messages' })} className="mx-auto mt-auto flex w-full max-w-[720px] flex-col pb-2 text-[14px] leading-[1.6]">
-                  {!messages.length && !waiting.length && (
-                     <div className="flex flex-col items-center gap-2 py-12 text-center text-[13px] text-muted-foreground">
-                        <ConversationFace conversation={conversation} me={me} size={52} dot={false} />
-                        <b className="text-[14px] font-medium text-foreground">{title}</b>
-                        <span>{conversation.kind === 'group' ? say({ vi: 'Nhóm mới. Người vào sau vẫn đọc được mọi tin từ đầu.', en: 'A new group. People who join later can read everything from the start.' }) : say({ vi: 'Chưa có tin nhắn. Người kia chỉ thấy cuộc trò chuyện này khi bạn gửi tin đầu tiên.', en: 'No messages yet. The other person sees this chat once you send the first message.' })}</span>
-                     </div>
-                  )}
+            <div ref={box} data-people-stream onScroll={onScroll} tabIndex={0} className={cn('flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain outline-offset-[-2px] [overflow-anchor:none] [scrollbar-width:thin] @min-[470px]/tile:px-0! @min-[470px]/tile:[scrollbar-gutter:stable_both-edges]', ROOM)}>
+               <div ref={content} role="log" aria-label={say({ vi: 'Tin nhắn', en: 'Messages' })} className={cn('mx-auto flex w-full flex-col text-[14px] leading-[1.6] @min-[470px]/tile:w-[calc(100cqw-48px)] @min-[1000px]/tile:text-[15px]', WIDTH)}>
+                  {!thread.hasOlder && <Start conversation={conversation} me={me} empty={!messages.length && !waiting.length} bare={bare} />}
                   {thread.hasOlder && <More failed={asked.failed === 'older'} onRetry={() => load('older')} />}
                   {/* One list, so a message keeps its place on the page as the server confirms it. VI: Một danh sách chung, để tin giữ nguyên chỗ trên trang khi máy chủ xác nhận nó. */}
-                  {[...messages, ...waiting].map((one) => {
+                  {shown.map((one, at) => {
                      const sent = 'seq' in one ? one : undefined;
-                     const label = dayLabel(one.createdAt, lang);
-                     const newDay = label !== day;
-                     const by = sent?.author.id ?? me;
+                     const newDay = !at || dayOf(at) !== dayOf(at - 1);
+                     const by = byOf(at);
                      const isNew = !!sent && sent.id === firstNew;
-                     const first = newDay || isNew || by !== author;
-                     day = label;
-                     author = by;
+                     const first = leads(at);
+                     const end = at === shown.length - 1 || leads(at + 1);
+                     const top = newDay || isNew;
                      return (
                         <div key={one.clientKey ?? sent!.id} data-message={sent?.id} className={cn('flex flex-col', (!sent || sent.seq > settled.current) && 'people-fresh')}>
-                           {newDay && <Rule>{label}</Rule>}
+                           {newDay && <Rule close={!at && !thread.hasOlder}>{dayOf(at)}</Rule>}
                            {isNew && <Rule hot>{say({ vi: 'Tin mới', en: 'New messages' })}</Rule>}
-                           {sent ? <Bubble message={sent} mine={by === me} me={me} called={`@${myName}`} first={first} names={namesOf(sent.mentionIds)} readOnly={readOnly} flash={flash === sent.id} /> : <Unsent message={one as Outgoing} me={me} names={namesOf((one as Outgoing).mentionIds)} first={first} online={online} />}
+                           {sent ? <Bubble message={sent} mine={by === me} me={me} called={`@${myName}`} first={first} end={end} top={top} names={namesOf(sent.mentionIds)} readOnly={readOnly} flash={flash === sent.id} /> : <Unsent message={one as Outgoing} me={me} names={namesOf((one as Outgoing).mentionIds)} first={first} end={end} top={top} online={online} />}
                         </div>
                      );
                   })}
                   {hasNewer && <More newer failed={asked.failed === 'newer'} onRetry={() => load('newer')} />}
                   {!!seenBy.length && (
-                     <div data-people-seen className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                     <div data-people-seen className="mt-1.5 flex h-5 items-center justify-end gap-[3px] text-[11.5px] text-muted-foreground">
                         {say({ vi: 'Đã xem', en: 'Seen' })}
-                        {conversation.kind === 'group' && seenBy.slice(0, 8).map((member) => <span key={member.id} title={member.name}><span className="sr-only">{member.name}</span><Face name={member.name} size={16} /></span>)}
+                        {conversation.kind === 'group' && seenBy.slice(0, 8).map((member) => <span key={member.id} title={member.name}><span className="sr-only">{member.name}</span><Face name={member.name} size={18} /></span>)}
                         {seenBy.length > 8 && `+${seenBy.length - 8}`}
                      </div>
                   )}
@@ -368,16 +366,17 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
                      stick.current = true;
                      box.current!.scrollTo({ top: box.current!.scrollHeight });
                   }}
-                  className={cn('people-fresh absolute bottom-2 left-1/2 z-10 flex h-[30px] -translate-x-1/2 items-center gap-1.5 rounded-full px-[13px] text-[12.5px] font-medium shadow-lg [&_svg]:size-3.5', fresh ? 'bg-hot text-background' : 'border border-border bg-background text-foreground')}
+                  className={cn('people-fresh absolute bottom-2.5 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full px-[13px] text-[12.5px] font-medium shadow-lg [&_svg]:size-3.5', fresh ? 'bg-hot text-background' : 'border border-border bg-background text-foreground')}
                >
                   <ArrowDown aria-hidden />
                   {!!fresh && say({ vi: `${fresh} tin mới`, en: `${fresh} new message${fresh > 1 ? 's' : ''}` })}
                </button>
             )}
          </div>
-         <div role="status" className="mx-auto flex h-[22px] w-full max-w-[740px] shrink-0 items-center gap-2 px-[18px] text-xs text-muted-foreground">
+         <div role="status" className={cn('mx-auto flex h-[26px] w-[calc(100%-48px)] shrink-0 items-center gap-2 text-xs text-muted-foreground @max-[470px]/tile:w-[calc(100%-20px)]', WIDTH)}>
             {!!typists.length && (
                <>
+                  {typists.length === 1 && <Face name={typists[0]!} size={20} />}
                   <i aria-hidden className="people-dots inline-flex gap-[3px]"><b /><b /><b /></i>
                   <span className="truncate">{typists.length > 2 ? say({ vi: `${typists.length} người đang nhập…`, en: `${typists.length} people are typing…` }) : say({ vi: `${typists.join(', ')} đang nhập…`, en: `${typists.join(', ')} ${typists.length > 1 ? 'are' : 'is'} typing…` })}</span>
                </>
@@ -403,6 +402,41 @@ function More({ newer, failed, onRetry }: { newer?: boolean; failed: boolean; on
    );
 }
 
-const Rule = ({ children, hot }: { children: ReactNode; hot?: boolean }) => (
-   <div data-new-messages={hot || undefined} className={cn('mt-4 mb-2 flex items-center gap-2.5 text-xs before:h-px before:flex-1 after:h-px after:flex-1', hot ? 'font-medium text-hot before:bg-hot/40 after:bg-hot/40' : 'text-muted-foreground before:bg-border after:bg-border')}>{children}</div>
+// The start of a conversation, once there is nothing older: who it is with and what is usually done first, so a short one does not begin in an empty half.
+// VI: Phần mở đầu cuộc trò chuyện, khi không còn tin cũ hơn: với ai và những việc hay làm trước, để cuộc ngắn không bắt đầu bằng nửa màn hình trống.
+function Start({ conversation, me, empty, bare }: { conversation: Conversation; me?: string; empty: boolean; bare: boolean }) {
+   const say = useSay();
+   const [asking, setAsking] = useState<Asked>();
+   const group = conversation.kind === 'group';
+   const other = group ? undefined : othersIn(conversation, me)[0];
+   return (
+      <div data-people-start className="flex items-start gap-[18px] pt-2.5 pb-3 @min-[1000px]/tile:pt-[18px] @max-[470px]/tile:gap-[13px]">
+         <span className="shrink-0 @max-[470px]/tile:[zoom:.8]"><ConversationFace conversation={conversation} me={me} size={64} /></span>
+         <div className="min-w-0 flex-1">
+            <h2 className="m-0 text-[20px] leading-[26px] font-semibold [overflow-wrap:anywhere] @min-[1000px]/tile:text-[24px] @min-[1000px]/tile:leading-[30px] @max-[470px]/tile:text-[17px] @max-[470px]/tile:leading-[22px]">{titleOf(conversation, me)}</h2>
+            <p className="mt-[3px] mb-0 max-w-[560px] text-[13px] leading-[19px] text-muted-foreground">
+               {group ? `${membersLine(conversation, say)}. ${say({ vi: 'Người vào sau đọc được mọi tin từ đầu.', en: 'People who join later can read everything from the start.' })}`
+               : `${other?.title ? `${other.title} · ` : ''}${empty ? say({ vi: 'Người kia chỉ thấy cuộc trò chuyện này khi bạn gửi tin đầu tiên.', en: 'The other person sees this chat once you send the first message.' }) : say({ vi: 'Đây là đầu cuộc trò chuyện của hai người.', en: 'This is the start of your chat.' })}`}
+            </p>
+            {!bare && (group || other?.active) && (
+               <div className="mt-3 flex flex-wrap gap-2">
+                  {group ? (
+                     <>
+                        <Button onClick={() => setAsking('add')}><UserPlus aria-hidden className="size-4" />{say({ vi: 'Thêm người', en: 'Add people' })}</Button>
+                        <Button onClick={() => setAsking('rename')}><Pencil aria-hidden className="size-4" />{say({ vi: 'Đổi tên', en: 'Rename' })}</Button>
+                     </>
+                  ) : <Button onClick={() => openProfile(other!.id, conversation.id)}><ExternalLink aria-hidden className="size-4" />{say({ vi: 'Hồ sơ', en: 'Profile' })}</Button>}
+               </div>
+            )}
+         </div>
+         <AskAbout asking={asking} conversation={conversation} onClose={() => setAsking(undefined)} />
+      </div>
+   );
+}
+
+// The room around the messages. VI: Khoảng quanh các tin.
+const ROOM = 'px-6 pt-5 pb-3 @max-[470px]/tile:px-3 @max-[470px]/tile:pt-3.5 @max-[470px]/tile:pb-2';
+// `close`: right under the start of the conversation. VI: `close`: ngay dưới phần mở đầu.
+const Rule = ({ children, hot, close }: { children: ReactNode; hot?: boolean; close?: boolean }) => (
+   <div data-new-messages={hot || undefined} className={cn('mb-3 flex items-center gap-3.5 text-xs leading-[1.5] before:h-px before:flex-1 after:h-px after:flex-1', hot ? 'mt-[18px] font-medium text-hot before:bg-hot/60 after:bg-hot/60' : [close ? 'mt-2.5' : 'mt-[26px]', 'text-muted-foreground before:bg-border/60 after:bg-border/60'])}><span className={cn('rounded-full px-[11px] py-0.5', hot ? 'bg-hot/14' : 'bg-foreground/5')}>{children}</span></div>
 );

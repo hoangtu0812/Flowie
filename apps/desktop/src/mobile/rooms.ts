@@ -20,13 +20,14 @@ const phonePlan = ({ id, rev, hash, at, task, goal, todo, mind, newTask, flow, s
 });
 const phoneJob = ({ flow: _flow, ...job }: Job): PhoneJob => job;
 
+// What the PM and the bots wrote may quote a file or a command, here as in the lines. VI: Chữ của PM và của các bot có thể trích file hay lệnh, ở đây cũng như trong các dòng.
 export const phoneRooms = (rooms: PmRoom[]): PhoneRoom[] =>
    rooms.map(({ desk, pm: { chatId: _chat, other: _other, ...pm }, most, commands, team, plans, jobs }) =>
-      unplaced({ desk, pm, most, team, plans: plans.map((plan) => phonePlan(plan, commands)), jobs: jobs.map(phoneJob) }, [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+      unplaced(withoutKeys({ desk, pm, most, team, plans: plans.map((plan) => phonePlan(plan, commands)), jobs: jobs.map(phoneJob) }), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
 
 // A phone that opens the room gets its end; what it reads on from there is whole. VI: Điện thoại mở phòng thì nhận phần cuối; phần đọc tiếp từ đó thì trọn vẹn.
 export const phoneLines = (lines: RoomLine[], after: number, desk: string, jobs: Job[] = []): PhoneRoomLine[] =>
-   newest(unplaced((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line) } : line)), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+   newest(unplaced(withoutKeys((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line) } : line))), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
 
 // What was said in a job. Bots quote output of commands and files there, so what looks like a key is hidden first, and only then is a long text cut, so
 // no half of a key is left at its end. A line never fails for its length: one over the limit ends in "…".

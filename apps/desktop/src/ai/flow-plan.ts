@@ -185,12 +185,12 @@ export type PmState = {
    other?: AgentId;
 };
 // The code the PM reads (pm-source.ts): the branch, its commit, and when that was fetched. `why` is there when it is not the newest of the
-// server: `local`: the project has no remote, so it is the branch of this computer; `offline`, `signin`, `failed`: what stopped the fetch, and the
+// server: `local`: the project has no remote, so it is the branch of this computer; `offline`, `signin`, `denied`, `failed`: what stopped the fetch, and the
 // code is that of the time before; `folder`: no copy could be made, and the PM reads the project's own folder.
 // VI: Code mà PM đọc (pm-source.ts): nhánh, commit, và lấy về lúc nào. Có `why` khi đó không phải bản mới nhất trên máy chủ: `local`: dự án không có
-// VI: remote, nên đó là nhánh trên máy này; `offline`, `signin`, `failed`: điều đã chặn lần lấy, và code là của lần trước; `folder`: không tạo được
+// VI: remote, nên đó là nhánh trên máy này; `offline`, `signin`, `denied`, `failed`: điều đã chặn lần lấy, và code là của lần trước; `folder`: không tạo được
 // VI: bản riêng, và PM đọc chính thư mục của dự án.
-export type PmSource = { branch: string; commit?: string; at?: number; why?: 'local' | 'offline' | 'signin' | 'failed' | 'folder' };
+export type PmSource = { branch: string; commit?: string; at?: number; why?: 'local' | 'offline' | 'signin' | 'denied' | 'failed' | 'folder' };
 // Whether the service lets anyone push to that branch directly (`protectionOf`, hosting.ts). VI: Dịch vụ có cho ai đẩy thẳng lên nhánh đó không (`protectionOf`, hosting.ts).
 export type Protection = 'yes' | 'no' | 'unknown';
 // The whole of a room, and the only thing the window, the phone and the block of facts for the PM (`statusOf` in flow-pm.ts) are made

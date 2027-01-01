@@ -39,6 +39,9 @@ before(async () => {
    });
    work.pane.setDefaultTimeout(20_000);
    await contentSize(work.app, work.pane, 1440, 900);
+   // A project of two flows, as the bots here stand in both alike. VI: Một dự án có hai quy trình, vì các bot ở đây đứng trong cả hai như nhau.
+   const { flows, rev } = await saved();
+   await call('flow.save', work.worktreeId, flows.slice(0, 2), rev);
    await openMenu(work.pane, 'Team');
    await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
 });

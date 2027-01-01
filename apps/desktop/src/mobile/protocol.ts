@@ -429,8 +429,12 @@ export type PhoneFlowRun = {
 // VI: shown)` nhắn cho PM: "làm đi" chỉ được tính khi kèm `shown`, kế hoạch duy nhất đang hiện. Các nút là `mobile.agreePlan(desk, shown)`,
 // VI: `mobile.dropPlan(desk, plan)`, `mobile.pauseJob(desk, job)` và `mobile.resumeJob(desk, job)`; câu hỏi của một việc trả lời bằng
 // VI: `mobile.answerFlow`. Gộp (`merge` trên câu hỏi), cách chạy lệnh (`choose` trên kế hoạch), agent và quyền của bot chỉ làm được trên máy tính.
-export type PhonePlanShown = { id: string; rev: number; hash: string };
-export type PhonePlan = PhonePlanShown & {
+// `taskShown`: the card on this phone showed that the yes makes a task in Flowie, and in which project (`newTask`). Without it the yes counts for the
+// work only: the job runs, no task is made, and the room says that it can be made from the computer.
+// VI: `taskShown`: thẻ trên điện thoại này đã hiện rằng lời đồng ý sẽ tạo một task trong Flowie, và ở dự án nào (`newTask`). Thiếu nó thì lời đồng ý chỉ tính
+// VI: cho phần việc: việc vẫn chạy, không tạo task nào, và phòng ghi rằng có thể tạo từ máy tính.
+export type PhonePlanShown = { id: string; rev: number; hash: string; taskShown?: true };
+export type PhonePlan = Omit<PhonePlanShown, 'taskShown'> & {
    at: number;
    task: PhoneFlowRun['task'];
    goal: string;

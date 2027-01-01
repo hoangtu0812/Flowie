@@ -170,6 +170,29 @@ test('a folder is matched by its repository, linked by the person, and its link 
    store.flush();
 });
 
+test('the task of a plan is made in the project it names; it is said when none was made for certain', async () => {
+   const answers = { ...WORKING, create_issue: () => said({ data: { id: 'i1', identifier: 'APP-9' } }) };
+   const { one, store, asked } = keeper('of-plan', answers);
+   store.update((state) => void state.repos.push({ id: 'r1', path: folder, displayName: 'repo', flowie: { address: 'https://server.example', projectId: 'p1', name: 'App', identifier: 'APP', teamId: 't1' } }));
+   const wanted = (id) => one.createFor('r1', { title: 'x', description: 'y', project: { id, name: 'Shop' } }, 'key-1');
+   assert.match((await wanted('p1')).refused.en, /no longer linked/);
+   await one.connect('https://server.example', 'tok');
+   assert.match((await wanted('p2')).refused.en, /linked to “App” now, not to “Shop”/);
+   assert.equal(asked.filter(({ tool }) => tool === 'create_issue').length, 0);
+   assert.equal(await wanted('p1'), 'APP-9');
+   assert.deepEqual(asked.at(-1).args, { projectId: 'p1', teamId: 't1', title: 'x', description: 'y', priority: 'NONE', assigneeId: null, dueDate: null, idempotencyKey: 'key-1' });
+   answers.create_issue = () => failed(403, 'No');
+   assert.match((await wanted('p1')).refused.en, /does not let this account write/);
+   answers.create_issue = () => failed(400, 'The title is too long');
+   assert.deepEqual((await wanted('p1')).refused.en, 'The title is too long');
+   // Here it may be there already. VI: Ở đây có thể task đã được tạo.
+   answers.create_issue = () => Promise.reject(new Error('socket hang up'));
+   await assert.rejects(wanted('p1'), (cause) => cause.kind === 'offline');
+   answers.create_issue = () => failed(502);
+   await assert.rejects(wanted('p1'), (cause) => cause.kind === 'server');
+   store.flush();
+});
+
 test('a phone gets the linked project’s tasks as the Tasks tile shows them, and no task of another project', async () => {
    const task = (number, title, statusName, category, more = {}) => ({ id: `i${number}`, identifier: `APP-${number}`, title, priority: 'NONE', projectId: 'p1', teamId: 't1', assigneeId: null, statusName, category, dueDate: null, updatedAt: '2026-12-01', ...more });
    const all = [task(1, 'Later', 'Todo', 'UNSTARTED'), task(2, 'First', 'Todo', 'UNSTARTED', { priority: 'URGENT', assigneeId: 'u1', dueDate: '2026-12-30T00:00:00', labels: [{ id: 'l1', name: 'Web' }] }), task(3, 'Going', 'In Progress', 'STARTED', { assigneeId: 'u2' }), task(4, 'Over', 'Done', 'COMPLETED')];

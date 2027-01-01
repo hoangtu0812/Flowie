@@ -1196,7 +1196,7 @@ export class FlowRuns {
       const base = (await this.host.git(folder, 'rev-parse', 'HEAD').catch(() => '')).trim();
       if (!base) throw new Problem('Quy trình cần một dự án Git đã có commit.', 'A flow needs a Git project with a commit.');
       const branch = (await this.host.git(folder, 'rev-parse', '--abbrev-ref', 'HEAD')).trim();
-      const identifier = text(given.task?.identifier, 40);
+      const identifier = (given.queued && this.names.get(given.queued)) ?? text(given.task?.identifier, 40);
       const run: Run = {
          // One that waited keeps its id, so a phone that shows it goes on with the same task. VI: Task đã chờ giữ mã của nó, để điện thoại đang hiện nó đi tiếp với đúng task đó.
          id: given.queued ?? randomUUID(), rev: 0, flow, task: { ...(identifier && { identifier }), title }, lead: given.lead, agent: given.agent, worktreeId: given.worktreeId, desk: given.desk, queued: given.queued, base, branch,
@@ -1206,6 +1206,7 @@ export class FlowRuns {
       for (const { id, skip } of given.agreed?.plan.steps ?? []) if (skip) run.steps[id] = { state: 'skip', note: typeof skip === 'string' ? same(skip) : skip, commit: base };
       if (led?.unhosted) for (const id of deploying(flow)) run.steps[id] = { state: 'skip', note: UNHOSTED, commit: base };
       this.runs.push(run);
+      this.names.delete(run.id);
       await this.alone(run, () => this.advance(run));
       this.save(run);
       // The place of the project changed since the card was drawn. A deploy the card left out stays out: the person agreed to none.
@@ -2213,10 +2214,12 @@ export class FlowRuns {
    }
 
    // The app made the task of a job that had none; its branch keeps its name. VI: App vừa tạo task cho một việc chưa có mã; nhánh của nó giữ nguyên tên.
+   // One that is just being opened takes it as it begins. VI: Việc đang được mở thì nhận mã lúc bắt đầu.
+   private readonly names = new Map<string, string>();
    async named(runId: string, identifier: string) {
       await this.ready;
       const run = this.runs.find(({ id }) => id === runId);
-      if (!run) return;
+      if (!run) return void this.names.set(runId, identifier);
       await this.alone(run, async () => {
          run.task = { identifier, title: run.task.title };
          this.save(run);
