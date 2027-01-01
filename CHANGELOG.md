@@ -79,6 +79,8 @@ pull request and commit references, which are for us.
   VI: Kiểm thử: bài cuộn 600 task đo lại khi kết quả chậm, tối đa ba lần, vì máy thử macOS có lúc chỉ vẽ nửa nhịp. Ngưỡng giữ nguyên, và danh sách chậm thật vẫn bị báo hỏng.
 - Flowie Desktop: the full test run passes again. Since the PM's room came to the phone app, one test needed a file that is not made there, and another read a saved file before its words were in it; nothing changes in use. (DTD-2444, #843)
   VI: Flowie Desktop: lượt chạy cả bộ thử lại đạt. Từ khi phòng PM có trên app điện thoại, một bài thử cần một file không được tạo ra ở đó, và một bài khác đọc file vừa lưu khi chữ chưa kịp ghi vào; cách dùng không đổi. (DTD-2444, #843)
+- Web: `pnpm dev` opens the login page again instead of answering 500. The colour that marks the words a document comment points at is unchanged. Development only; nothing to rebuild. (DTD-2449, #850)
+  VI: Web: `pnpm dev` mở lại được trang đăng nhập thay vì trả lỗi 500. Màu tô cụm chữ mà comment tài liệu trỏ tới không đổi. Chỉ liên quan lúc phát triển; không cần build lại gì.
 
 ## [0.52.0] — 2027-01-01 13:18 +07
 
