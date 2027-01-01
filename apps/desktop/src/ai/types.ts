@@ -600,6 +600,9 @@ export type ChatRecord =
         state: 'pending' | 'allowed' | 'denied' | 'cancelled';
         answer?: string;
         reason?: CancelReason;
+        // What 'allow-session' lets this agent run without asking until its session ends: this very command, those like it, or any. Left out when that is not known.
+        // VI: 'allow-session' cho agent này chạy gì mà không hỏi lại tới hết phiên của nó: đúng lệnh này, các lệnh tương tự, hay lệnh bất kỳ. Không có khi chưa biết chắc.
+        lasts?: 'same' | 'like' | 'any';
      }
    | {
         kind: 'turn';

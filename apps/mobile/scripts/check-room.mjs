@@ -103,7 +103,7 @@ const bare = (pm, more) => view([room({ ...(pm && { pm }), ...more })], { projec
 const shownAt = (home) => [desksOf('h', home).filter(({ id }) => id === 'r::main').length, projectsOf(home).filter(({ id }) => id === 'r::main').length];
 assert.deepEqual([bare(undefined), bare(fresh), bare(fresh, { plans: [plan('p')] })].map((home) => shownAt(home)), [[1, 0], [0, 1], [1, 0]]);
 assert.deepEqual(shownAt({ ...bare(undefined), rooms: undefined }), [0, 1], 'an older computer has no PM');
-assert.equal(countsOf(roomOf(bare(fresh, { plans: [plan('p')] }), 'r::main')).en, 'a plan waits for you');
+assert.equal(countsOf(roomOf(bare(fresh, { plans: [plan('p')] }), 'r::main')).en, '1 for you');
 assert.deepEqual(['claude-opus-5-6', 'claude-haiku-4-5-20251001', 'gpt-5.6-codex', undefined].map(modelWord), ['Opus 5.6', 'Haiku 4.5', 'gpt-5.6-codex', undefined]);
 // The PM goes by the name the person gave it; a computer from before that sends none. VI: PM mang tên người dùng đặt; máy tính bản trước không gửi tên.
 assert.deepEqual([botName(five).en, botName({ ...five, pm: { ...five.pm, name: { vi: 'Nam', en: 'Nam' } } }, 'nobody').en], ['PM', 'Nam']);

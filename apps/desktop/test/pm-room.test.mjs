@@ -79,11 +79,11 @@ before(async () => {
          if (method === 'pm.log') return { value: lines.filter(({ n }) => n > args[1]) };
          if (method === 'flow.runs') return { value: runs };
          if (method === 'flow.log') return { value: (logs[args[0]] ?? []).filter(({ n }) => n > args[1]) };
-         if (method.startsWith('pm.') || ['flow.answer', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
+         if (method.startsWith('pm.') || ['flow.answer', 'flow.changes', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
             globalThis.pm.asked.push([method, ...args]);
             if (method === 'pm.open' && globalThis.pm.hold) await new Promise((go) => void (globalThis.pm.release = go));
             if (globalThis.pm.fail === method) return { error: { vi: 'Không gửi được.', en: 'It could not be sent.' } };
-            return { value: method === 'pm.open' ? { chatId: 'pm-chat' } : null };
+            return { value: method === 'pm.open' ? { chatId: 'pm-chat' } : method === 'flow.changes' ? globalThis.pm.changes : null };
          }
          return own(event, method, ...args);
       });
@@ -119,7 +119,7 @@ test('the room opens with the PM and its box at once, and a suggestion is sent',
    assert.equal(await jobs().count(), 0);
    assert.equal((await told('pm.open'))[0], work.worktreeId);
    await button('Who is on the team?').click();
-   assert.deepEqual((await told('pm.send')).slice(1), ['Who is on the team?', [], null]);
+   assert.deepEqual((await told('pm.send')).slice(1), ['Who is on the team?', [], null, null]);
 });
 
 test('typed words go to the PM, and words that could not be sent stay in the box', async () => {
@@ -136,12 +136,12 @@ test('typed words go to the PM, and words that could not be sent stay in the box
    assert.equal(await input().inputValue(), 'What is KV-131\nstuck on?');
    await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
    await button('Send').click();
-   assert.deepEqual((await told('pm.send', 3)).slice(1), ['What is KV-131\nstuck on?', [], null]);
+   assert.deepEqual((await told('pm.send', 3)).slice(1), ['What is KV-131\nstuck on?', [], null, null]);
    await until('the box is empty', async () => (await input().inputValue()) === '');
 });
 
 test('the head and the strip say what really runs, with the jobs in the order of the app', async () => {
-   assert.equal(await room().locator('[data-pm-counts]').innerText(), '3 jobs, 2 running');
+   assert.equal(await room().locator('[data-pm-counts]').innerText(), '3 jobs');
    assert.deepEqual(await jobs().evaluateAll((all) => all.map(({ dataset }) => [dataset.job, dataset.state])), [['job-140', 'run'], ['job-131', 'run'], ['job-152', 'queue']]);
    await put(ROOMS.mixed);
    await jobs().filter({ hasText: 'own chat leads' }).waitFor();
@@ -152,22 +152,26 @@ test('the head and the strip say what really runs, with the jobs in the order of
 test('a plan is agreed to by its button, or by words written while its card is in sight', async () => {
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
    await card('plan-152').waitFor();
+   // The desk, its room in the list, the head and the words above the card all show that it waits. VI: Bàn, dòng phòng ở danh sách, đầu phòng và lời phía trên thẻ đều cho thấy kế hoạch đang chờ.
+   assert.equal(await room().locator('[data-line="pm"] [data-bot-picture="ask"]').count(), 1);
+   await work.pane.locator('[data-worktree-tab] [data-waiting]').waitFor();
+   await card('plan-152').locator('[data-plan-briefs] summary').click();
    assert.match(await card('plan-152').innerText(), /Edit files/, 'it says what each bot may do');
    await input().fill('');
    await input().click();
    await work.pane.keyboard.type('go ahead');
    await work.pane.keyboard.press('Enter');
    const shown = { id: 'plan-152', rev: 1, hash: 'hash-152-1' };
-   assert.deepEqual((await told('pm.send', 4)).slice(1), ['go ahead', [], shown]);
+   assert.deepEqual((await told('pm.send', 4)).slice(1), ['go ahead', [], shown, null]);
    await until('the box is empty', async () => (await input().inputValue()) === '');
    // The plan changes while the person writes: their words are no yes to the new one. VI: Kế hoạch đổi khi người dùng đang gõ: lời họ không phải lời đồng ý cho bản mới.
    await work.pane.keyboard.type('go');
    const next = plan('152', 'Lọc đơn theo ngày', { rev: 2, hash: 'hash-152-2' });
    await put({ ...ROOMS.plan, plans: [next] }, [...JOURNAL.slice(0, 3), { n: 4, at: JOURNAL[2].at + 1, kind: 'plan', plan: next }]);
-   await room().getByText('This plan for KV-152 no longer holds, as it changed.').waitFor();
+   await room().getByText('The first plan, replaced by the one below').waitFor();
    await work.pane.keyboard.type(' ahead');
    await work.pane.keyboard.press('Enter');
-   assert.deepEqual((await told('pm.send', 5)).slice(1), ['go ahead', [], null]);
+   assert.deepEqual((await told('pm.send', 5)).slice(1), ['go ahead', [], null, null]);
    await button('Go ahead', card('plan-152')).click();
    assert.deepEqual(await told('pm.agree'), [work.worktreeId, { ...shown, rev: 2, hash: 'hash-152-2' }, null]);
    await button('Drop it', card('plan-152')).click();
@@ -181,46 +185,197 @@ test('a plan is agreed to by its button, or by words written while its card is i
    assert.equal((await told('pm.send', 6))[3], null);
 });
 
-test('the first yes of a project also says how commands run, by one of two buttons', async () => {
+test('the first yes of a project waits until the person chose how commands run, which is chosen for nobody', async () => {
+   const agrees = (await asked('pm.agree')).length;
    await put(ROOMS.choose, JOURNAL.slice(0, 3));
-   const alone = button('Go, run commands alone in its own branch', card('plan-152'));
-   const each = button('Go, ask before each command', card('plan-152'));
-   await alone.waitFor();
-   assert.equal(await button('Go ahead', card('plan-152')).count(), 0);
-   assert.equal(await alone.getAttribute('class'), await each.getAttribute('class'), 'neither is chosen for the person');
-   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Claude · changes files in its own branch; runs commands the way you choose below/);
-   assert.match(await card('plan-152').locator('[data-plan-step="rc"]').innerText(), /Codex · Read only/, 'a bot that runs no code has one access');
-   await card('plan-152').getByText(/protect the main branch on GitHub or Azure DevOps/).waitFor();
-   await alone.click();
-   assert.deepEqual(await told('pm.agree', 2), [work.worktreeId, { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, 'alone']);
-   await each.click();
-   assert.equal((await told('pm.agree', 3))[2], 'ask');
+   const at = card('plan-152');
+   const choice = at.locator('[data-plan-choice]');
+   const run = (name) => choice.getByRole('radio', { name });
+   await run('Run by itself').waitFor();
+   assert.deepEqual([await run('Run by itself').isChecked(), await run('Ask me each time').isChecked()], [false, false], 'neither is chosen for the person');
+   assert.equal(await choice.getAttribute('data-plan-choice'), 'none');
+   // Pressed too early, it leads to the question and starts nothing. VI: Bấm quá sớm thì được dẫn tới câu hỏi, không gì bắt đầu.
+   assert.equal(await button('Go ahead', at).getAttribute('aria-disabled'), 'true', 'a screen reader hears that it is not ready');
+   await button('Go ahead', at).click({ force: true });
+   await until('the question has the keyboard', () => choice.evaluate((node) => node.contains(document.activeElement)));
+   assert.equal((await asked('pm.agree')).length, agrees);
+   await at.locator('[data-plan-briefs] summary').click();
+   assert.match(await at.locator('[data-plan-step="c1"]').innerText(), /Claude · changes files in its own branch; runs commands the way you choose below/);
+   assert.match(await at.locator('[data-plan-step="rc"]').innerText(), /Codex · Read only/, 'a bot that runs no code has one access');
+   await run('Run by itself').check();
+   await button('Go ahead', at).click();
+   assert.deepEqual(await told('pm.agree', agrees + 1), [work.worktreeId, { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, 'alone']);
+   await run('Ask me each time').check();
+   await button('Go ahead', at).click();
+   assert.equal((await told('pm.agree', agrees + 2))[2], 'ask');
    assert.equal((await asked('pm.commands')).length, 0, 'one press, one call');
-   assert.equal(await card('plan-152').getByText(/still asks before each command/).count(), 0);
-   assert.equal(await card('plan-152').getByText(/Codex asks before/).count(), 0);
+   assert.equal(await at.getByText(/still asks before each command/).count(), 0);
+   assert.equal(await at.getByText(/Codex asks before/).count(), 0);
    await put(ROOMS.chooseCodex, JOURNAL.slice(0, 3));
-   await card('plan-152').getByText('If each command is asked, Codex asks before it changes files or reaches the network. Commands that only read run by themselves in a locked sandbox.').waitFor();
-   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Codex · runs commands the way you choose below; if it has to ask, it asks before changing files too/);
-   assert.equal(await card('plan-152').getByText(/still asks before each command/).count(), 0);
+   await at.getByText('If each command is asked, Codex asks before it changes files or reaches the network. Commands that only read run by themselves in a locked sandbox.').waitFor();
    await put(ROOMS.chooseAsks, JOURNAL.slice(0, 3));
-   await card('plan-152').getByText(/^Antigravity still asks before each command/).waitFor();
-   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Antigravity · changes files in its own branch; still asks before each command/);
+   await at.getByText(/^Antigravity still asks before each command/).waitFor();
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
-   await button('Go ahead', card('plan-152')).waitFor();
-   assert.equal(await alone.count(), 0, 'it is asked once only');
+   await choice.waitFor({ state: 'detached' });
+   assert.equal(await button('Go ahead', at).count(), 1, 'it is asked once only');
+});
+
+test('beside that choice the card says whether the main branch is protected, and what could not be checked is not called safe', async () => {
+   const sources = (await asked('pm.source')).length;
+   const lock = card('plan-152').locator('[data-lock]');
+   const says = async ({ on = 'github', ...source }, state, words) => {
+      await put({ ...ROOMS.choose, on, source: { ...ROOMS.choose.source, ...source } }, JOURNAL.slice(0, 3));
+      await until(`the line says ${state}`, async () => (await lock.getAttribute('data-lock')) === state);
+      assert.match(await lock.innerText(), words);
+   };
+   await says({ locked: 'yes' }, 'yes', /^The branch main on GitHub is protected: no bot can push to it directly\.$/);
+   await says({ locked: 'no', on: 'azure' }, 'no', /^The branch main on Azure DevOps is not protected: a wrong command could push to it\. How to protect it$/);
+   await says({ locked: 'unknown' }, 'unknown', /^Could not check whether main is protected\. Take it that it is not\. Check again$/);
+   await button('Check again', lock).click();
+   await told('pm.source', sources + 1);
+   // A project on neither service has no such branch. VI: Dự án không nằm trên dịch vụ nào thì không có nhánh như vậy.
+   await put({ ...ROOMS.choose, on: undefined, source: { branch: 'main', commit: ROOMS.choose.source.commit, at: Date.now(), why: 'local' } }, JOURNAL.slice(0, 3));
+   await lock.waitFor({ state: 'detached' });
+});
+
+test('a plan is read in a few lines, names who does it, and marks what changed since the version before', async () => {
+   await put(ROOMS.small);
+   const small = card('plan-160');
+   await small.waitFor();
+   assert.deepEqual(await small.locator('[data-plan-do] li').allInnerTexts(), ['Đổi chữ trên nút ở trang giỏ hàng']);
+   assert.match((await small.locator('[data-plan-who]').innerText()).replace(/\s+/g, ' '), /^Who .+ Quick review You merge$/, 'no deploy in the small flow');
+   await small.getByText('A small job has no deploy. Write to me if you want one.', { exact: true }).waitFor();
+   assert.equal(await tabRows(work.pane, 'flow').first().locator('[data-pm-waits]').innerText(), '1 for you', 'a plan waits for the person too');
+   assert.equal(await room().locator('.team-head [data-bot-picture="ask"]').count(), 1);
+   assert.equal(await small.locator('[data-plan-briefs]').evaluate((node) => node.open), false, 'what each bot is told is folded');
+   const makes = small.getByRole('checkbox', { name: 'Create a Flowie task from this, project Shop' });
+   assert.equal(await makes.isChecked(), true);
+   await makes.click();
+   assert.deepEqual(await told('pm.newTask'), [work.worktreeId, 'plan-160', false]);
+   await put(ROOMS.changed);
+   const next = card('plan-152');
+   await next.locator('[data-changed]').waitFor();
+   assert.deepEqual(await next.locator('[data-changed]').allInnerTexts().then((all) => all.map((one) => one.replace(/\s+/g, ' ').trim())), ['Ghi khoảng ngày vào địa chỉ trang để tải lại vẫn còn changed Nhớ bộ lọc trên máy của người dùng']);
+   assert.match(await next.locator('[data-plan-goal]').innerText(), /changed/);
+   assert.match(await next.locator('[data-plan-mind]').innerText(), /Đơn đặt trước 2026[\s\S]*changed/);
+   await put(ROOMS.folder);
+   await next.locator('[data-plan-mind]').getByText('The plan was made from your folder, at least 14 commits behind main. The bots work on the newest main.', { exact: true }).waitFor();
+});
+
+test('narrow, the button of a long plan is in sight without scrolling', async () => {
+   await contentSize(work.app, work.pane, 620, 900);
+   try {
+      for (const at of [ROOMS.choose, { ...ROOMS.choose, flowie: 'Shop', jobs: ROOMS.working.jobs, plans: ROOMS.choose.plans.map((one) => ({ ...one, mind: ['a', 'b', 'c', 'd'].map((word) => `${word} `.repeat(90)), todo: ['e', 'f', 'g', 'h'].map((word) => `${word} `.repeat(90)) })) }]) {
+         await put(ROOMS.first);
+         await put(at);
+         const act = card('plan-152').locator('[data-plan-act]');
+         await act.waitFor();
+         const seen = () => act.evaluate((node) => {
+            const [box, feed] = [node.getBoundingClientRect(), node.closest('[data-pm-feed]').getBoundingClientRect()];
+            const yes = node.querySelector('button').getBoundingClientRect();
+            return box.top >= feed.top && yes.bottom <= feed.bottom + 1 && document.elementFromPoint(yes.x + yes.width / 2, yes.y + yes.height / 2)?.closest('button') === node.querySelector('button');
+         });
+         await until('the button is in sight', seen);
+         // Also while the person reads from the top of the card. VI: Cả khi người dùng đang đọc từ đầu thẻ.
+         await card('plan-152').evaluate((node) => node.scrollIntoView({ block: 'start' }));
+         await until('it stays in sight', seen);
+         assert.equal(await room().evaluate((node) => node.scrollWidth <= node.clientWidth), true, 'nothing is cut at the side');
+      }
+   } finally {
+      await contentSize(work.app, work.pane, 1440, 900);
+   }
+});
+
+test('the head says which code the PM reads and how old it is, and a press fetches it again', async () => {
+   const sources = (await asked('pm.source')).length;
+   await put(ROOMS.working);
+   const reads = room().locator('[data-pm-reads]');
+   await reads.getByText(/^reads main, fetched [45] min ago$/).waitFor();
+   await reads.click();
+   assert.deepEqual(await told('pm.source', sources + 1), [work.worktreeId]);
+   await put(ROOMS.stale);
+   await reads.getByText(/^main could not be fetched; this is from 3 h 1[01] min ago$/).waitFor();
+   await room().locator('[data-stale]').getByText(/New jobs begin from the one that is here/).waitFor();
+   await put({ ...ROOMS.stale, source: { ...ROOMS.stale.source, why: 'denied' } });
+   await reads.getByText(/^the git account may not read main; this is from/).waitFor();
+   await room().locator('[data-stale]').waitFor();
+   await put(ROOMS.folder);
+   await reads.getByText('reads your folder, at least 14 commits behind main', { exact: true }).waitFor();
+   await put({ ...ROOMS.folder, source: { branch: 'main', why: 'folder' } });
+   await reads.getByText('reads your own folder', { exact: true }).waitFor();
+});
+
+test('a job says its step, round and minutes, and a bot with nothing new is said to be quiet', async () => {
+   await put(ROOMS.quiet);
+   await jobs().first().getByText(/^Code: quiet for (9|10) min$/).waitFor();
+   assert.match(await jobs().first().locator('[data-where]').innerText(), /^step 1 of 4 · round 2 · 2[23] min$/);
+   assert.equal(await jobs().first().locator('.team-dots').count(), 0, 'it does not look busy');
+   assert.match(await jobs().last().locator('[data-where]').innerText(), /^step 2 of 4 · [45] min$/);
+   await room().locator('[data-quiet="job-140"]').getByText(/nothing new for/).waitFor();
+   await button('Look at KV-140').click();
+   await side().locator('[data-pm-thread="job-140"]').waitFor();
+   await side().getByRole('button', { name: 'Close' }).click();
+});
+
+// What git would say of a job. VI: Điều git sẽ nói về một việc.
+const DIFF = 'diff --git a/src/cart/fee.ts b/src/cart/fee.ts\nindex 1..2 100644\n--- a/src/cart/fee.ts\n+++ b/src/cart/fee.ts\n@@ -1,2 +1,2 @@\n export const fee = 1;\n-export const old = 2;\n+export const zone = 3;\n';
+test('what a job changed is read beside its card, before the merge and after it', async () => {
+   const [now, lines, of] = merging('ask');
+   await put(now, lines, { ...of, runs: of.runs.map((run) => ({ ...run, commit: merge.commit })), changes: { text: DIFF } });
+   const see = card(merge.id).locator('[data-see-changes]');
+   assert.match((await see.innerText()).replace(/\s+/g, ' '), /^See the changes \+212 ?−18$/);
+   await see.click();
+   const file = side().locator('[data-changed-file="src/cart/fee.ts"]');
+   await file.getByText('export const zone = 3;').waitFor();
+   assert.match((await file.locator('summary').innerText()).replace(/\s+/g, ' '), /^src\/cart\/fee\.ts ?\+1 ?−1$/);
+   assert.deepEqual(await told('flow.changes'), ['job-140']);
+   assert.equal(await side().getByRole('tab', { name: 'Changes' }).getAttribute('aria-selected'), 'true');
+   await side().getByRole('button', { name: 'Close' }).click();
+   // Only what stands in the way is a line of its own; what passed is one line, the rest is folded. VI: Chỉ thứ cản trở mới có dòng riêng; phần đạt gom một dòng, còn lại gấp lại.
+   assert.deepEqual(await card(merge.id).locator('[data-fact]').allInnerTexts(), ['Code review: passed. No conflict with main.']);
+   assert.equal(await card(merge.id).locator('[data-tech]').evaluate((node) => node.open), false);
+});
+
+test('a job that is over is one card, and the plan that was agreed to stays folded', async () => {
+   const [over] = ROOMS.done.jobs;
+   const agreed = plan('131', over.task.title, { newTask: 'Shop' });
+   const lines = [
+      { n: 301, kind: 'plan', plan: agreed }, { n: 302, kind: 'plan-end', plan: agreed.id, how: 'agreed', consent: { how: 'press', by: 'desktop' } }, { n: 303, kind: 'job', job: over.id, task: over.task, what: 'began' },
+      { n: 304, kind: 'task', plan: agreed.id, job: over.id, why: w('Flowie chưa trả lời.', 'Flowie did not answer.') }, { n: 305, kind: 'job', job: over.id, task: over.task, what: 'merged' }, { n: 306, kind: 'job', job: over.id, task: over.task, what: 'done' },
+   ].map((line) => ({ at: Date.now(), ...line }));
+   await put(ROOMS.first);
+   await work.pane.reload();
+   await room().waitFor();
+   await put(ROOMS.done, lines, { runs: [{ ...runOf(over), state: 'done', commit: merge.commit }], logs: { [over.id]: logOf(over) } });
+   const given = room().locator('[data-given="plan-131"]');
+   await given.getByText('You agreed').waitFor();
+   assert.equal(await given.locator('[data-plan-do]').count(), 0);
+   await button('See the plan again', given).click();
+   await given.locator('[data-plan-do]').waitFor();
+   const again = (await asked('pm.newTask')).length;
+   await given.locator('[data-no-task]').getByText('The task was not made: Flowie did not answer. The job runs on without an id.').waitFor();
+   await button('Try again', given).click();
+   assert.deepEqual(await told('pm.newTask', again + 1), [work.worktreeId, 'plan-131', true]);
+   const result = room().locator('[data-result="job-131"]');
+   assert.match((await result.innerText()).replace(/\s+/g, ' '), /^Done: KV-131 .*Merged Pull request #12, into main Deploy Over at \d\d:\d\d, as the Deploy bot reports Took 47 min, 2 rounds of review See the changes See the thread/);
+   assert.equal(await room().getByText(/was merged · see the thread/).count(), 0, 'the merge is told once');
+   // The window reads only lines newer than those it has, so the next tests begin from none. VI: Cửa sổ chỉ đọc dòng mới hơn dòng đã có, nên các bài sau bắt đầu lại từ không có dòng nào.
+   await put(ROOMS.first);
+   await work.pane.reload();
+   await room().waitFor();
 });
 
 test('a deploy is let go by its button only, with the commit that was shown', async () => {
    const [first] = ROOMS.approve.jobs;
    await put(ROOMS.approve, JOURNAL, { runs: [runOf(first)], logs: { [first.id]: logOf(first) } });
    await until('it is first', async () => (await jobs().first().getAttribute('data-job')) === 'job-131');
-   await until('one waits', async () => (await room().locator('[data-pm-counts]').innerText()) === '2 jobs, 1 running, 1 for you');
+   await until('one waits', async () => (await room().locator('[data-pm-counts]').innerText()) === '2 jobs, 1 for you');
    await room().locator('[data-pm-feed]').evaluate((box) => box.scrollTo(0, 0));
    await button('Look at KV-131').click();
    await until('the card has the keyboard', () => card('ask-1').evaluate((node) => node === document.activeElement));
    await card('ask-1').getByText('Only you can press this', { exact: true }).waitFor();
    await button('Deploy', card('ask-1')).click();
-   assert.deepEqual(await told('flow.answer'), ['job-131', 'ask-1', 'yes', first.asks[0].commit]);
+   assert.deepEqual(await told('flow.answer'), ['job-131', 'ask-1', 'yes', first.asks[0].commit, null]);
 });
 
 // Two jobs wait for a yes to a deploy at once. Every card names its own job, question and commit, whichever is first, and one that is gone takes no other
@@ -228,13 +383,15 @@ test('a deploy is let go by its button only, with the commit that was shown', as
 test('with two deploys waiting, each button lets go only the job of its own card', async () => {
    const [first, plain] = ROOMS.approve.jobs;
    const [one] = first.asks;
-   const second = { ...first, id: plain.id, task: plain.task, asks: [{ ...one, id: 'ask-2', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', title: w('Cho deploy KV-140?', 'Deploy KV-140?') }] };
+   // The second is asked by the deploy step itself. VI: Câu thứ hai do chính bước deploy hỏi.
+   const second = { ...first, id: plain.id, task: plain.task, asks: [{ ...one, id: 'ask-2', why: 'start', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', title: w('Cho deploy KV-140?', 'Deploy KV-140?') }] };
    let count = (await asked('flow.answer')).length;
    const press = async (job, inside) => {
       const [{ id, commit, title }] = job.asks;
       await inside.getByText(title.en, { exact: true }).waitFor();
+      await inside.getByText('Only you can press this', { exact: true }).waitFor();
       await button('Deploy', inside).click();
-      assert.deepEqual(await told('flow.answer', ++count), [job.id, id, 'yes', commit]);
+      assert.deepEqual(await told('flow.answer', ++count), [job.id, id, 'yes', commit, null]);
    };
    for (const order of [[first, second], [second, first]]) {
       await put({ ...ROOMS.approve, jobs: order }, JOURNAL, { runs: order.map(runOf), logs: Object.fromEntries(order.map((job) => [job.id, logOf(job)])) });
@@ -277,6 +434,7 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    assert.match(await jobs().first().innerText(), /waits for your merge/);
    assert.equal(await room().locator('[data-ask-job="job-140"]').innerText(), 'KV-140 waits for your merge.');
    await card(merge.id).getByText('Only you can press this', { exact: true }).waitFor();
+   assert.equal(await card(merge.id).getByRole('button', { name: 'Stop the flow' }).count(), 0, 'its thread has that');
    // Typed words are for the PM. VI: Lời gõ là gửi cho PM.
    await input().click();
    await work.pane.keyboard.type('merge it');
@@ -302,9 +460,75 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    await button('Merge', inThread).click();
    assert.deepEqual(await told('pm.merge', 3), [work.worktreeId, 'job-140', merge.id, merge.commit]);
    assert.equal((await asked('flow.answer')).length, answers, 'a merge is no answer among others');
-   await button('Back to Code', inThread).click();
-   assert.deepEqual(await told('flow.answer', answers + 1), ['job-140', merge.id, 'back', merge.commit]);
+   // Sent back with the person's own words, and with nothing before they wrote any. VI: Trả lại kèm đúng lời của người dùng, chưa viết gì thì chưa gửi gì.
+   await button('Send back', inThread).click();
+   await until('the box has the keyboard', () => inThread.locator('[data-why]').evaluate((node) => node === document.activeElement));
+   assert.equal(await button('Send to Code', inThread).getAttribute('aria-disabled'), 'true');
+   await work.pane.keyboard.press('Escape');
+   assert.equal(await inThread.locator('[data-why]').count(), 0, 'Escape closes the box');
+   assert.equal(await side().count(), 1, 'and not the thread');
+   await button('Send back', inThread).click();
+   await work.pane.keyboard.type('The button is too small');
+   await button('Send to Code', inThread).click();
+   assert.deepEqual(await told('flow.answer', answers + 1), ['job-140', merge.id, 'back', merge.commit, 'The button is too small']);
    await side().getByRole('button', { name: 'Close' }).click();
+});
+
+// In each look the two cards that let something begin or go in: their button can be reached, and only a press on it counts.
+// VI: Ở mỗi kiểu hiện, hai thẻ cho bắt đầu việc hoặc cho gộp: nút của chúng bấm tới được, và chỉ bấm nút mới tính.
+test('light and dark, wide and narrow, in Vietnamese and English: only a press on the button begins a job or merges it', async () => {
+   const count = async () => Promise.all(['pm.agree', 'pm.merge', 'flow.answer'].map(async (method) => (await asked(method)).length));
+   const reached = (at) => until('the button can be pressed', () => at.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const whole = node.closest('[data-pm-room]');
+      return whole.scrollWidth <= whole.clientWidth && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === node;
+   }));
+   const type = async (words) => {
+      const sent = (await asked('pm.send')).length;
+      await input().click();
+      await work.pane.keyboard.type(words);
+      await work.pane.keyboard.press('Enter');
+      await told('pm.send', sent + 1);
+      await until('the box is empty', async () => (await input().inputValue()) === '');
+   };
+   const [at, , of] = merging('ask');
+   try {
+      for (const scheme of ['light', 'dark']) for (const lang of ['vi', 'en']) for (const wide of [1440, 620]) {
+         await work.theme(scheme, lang);
+         await contentSize(work.app, work.pane, wide, 900);
+         const [go, merges] = lang === 'vi' ? ['Làm đi', 'Gộp'] : ['Go ahead', 'Merge'];
+         const before = await count();
+         await put(ROOMS.plan, JOURNAL.slice(0, 3));
+         const yes = button(go, card('plan-152'));
+         await yes.waitFor();
+         await yes.scrollIntoViewIfNeeded();
+         await reached(yes);
+         await shot(`lam-di-${scheme}-${lang}-${wide}`);
+         await type(lang === 'vi' ? 'gộp đi' : 'merge it');
+         assert.deepEqual(await count(), before, 'words and a card in sight begin nothing here');
+         await yes.scrollIntoViewIfNeeded();
+         await yes.click();
+         assert.deepEqual(await told('pm.agree', before[0] + 1), [work.worktreeId, { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, null]);
+         // Agreed to: folded, with nothing left to press a second time. VI: Đã đồng ý: thẻ gấp lại, không còn gì để bấm lần hai.
+         await put(ROOMS.working, JOURNAL.slice(0, 6));
+         await room().getByText(lang === 'vi' ? /^Bạn đã đồng ý/ : /^You agreed/).waitFor();
+         assert.equal(await room().getByRole('button', { name: lang === 'vi' ? /^(Làm đi|Thôi)$/ : /^(Go ahead|Drop it)$/ }).count(), 0);
+         await put(at, [], of);
+         const press = button(merges, card(merge.id));
+         await press.scrollIntoViewIfNeeded();
+         await reached(press);
+         await shot(`gop-${scheme}-${lang}-${wide}`);
+         await type(lang === 'vi' ? 'gộp đi' : 'merge it');
+         assert.deepEqual(await count(), [before[0] + 1, before[1], before[2]], 'words merge nothing');
+         await press.scrollIntoViewIfNeeded();
+         await press.click();
+         assert.deepEqual(await told('pm.merge', before[1] + 1), [work.worktreeId, 'job-140', merge.id, merge.commit]);
+         assert.deepEqual(await count(), [before[0] + 1, before[1] + 1, before[2]], 'one press, one call');
+      }
+   } finally {
+      await work.theme('light', 'en');
+      await contentSize(work.app, work.pane, 1440, 900);
+   }
 });
 
 test('a press that finds the card closed says why in a notice', async () => {
@@ -355,11 +579,11 @@ test('the thread has what the bots said and the chart, and Escape gives the keyb
    await side().locator('[data-step="rc"][data-state="run"]').getByText('reading the cancelling again').waitFor();
    assert.deepEqual(await side().locator('[data-step]').evaluateAll((all) => all.map(({ dataset }) => `${dataset.step} ${dataset.state}`)), ['c1 done', 'rc run', 'g1 idle', 'dep idle']);
    await side().getByRole('tab', { name: 'Messages' }).click();
-   await button('Stop', side()).click();
+   await button('Pause', side()).click();
    assert.deepEqual(await told('pm.pause'), [work.worktreeId, 'job-131']);
    // Drawn twice, so a button that lost the keyboard while it was under way would have lost it by now. VI: Đã vẽ hai lần, nên nút nào mất bàn phím trong lúc đang gửi thì tới đây đã mất.
    await work.pane.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-   assert.equal(await button('Stop', side()).evaluate((node) => node === document.activeElement), true, 'the button keeps the keyboard');
+   assert.equal(await button('Pause', side()).evaluate((node) => node === document.activeElement), true, 'the button keeps the keyboard');
    await work.pane.keyboard.press('Escape');
    await until('the thread is closed', async () => (await side().count()) === 0);
    await until('the keyboard is back on its line', () => line.evaluate((node) => node === document.activeElement));
@@ -423,7 +647,7 @@ test('a job that stopped by an error is run again from its thread', async () => 
 });
 
 // The chat of a bot at work, which asks to run a command. VI: Chat của một bot đang làm, xin chạy một lệnh.
-const REQUEST = { kind: 'approval', id: 'run-1', toolName: 'Bash', input: { command: 'npm test -- orders' }, state: 'pending' };
+const REQUEST = { kind: 'approval', id: 'run-1', toolName: 'Bash', input: { command: 'npm test -- orders', description: 'Runs the tests of the orders' }, lasts: 'like', state: 'pending' };
 const asking = () => {
    const [job, ...rest] = ROOMS.working.jobs;
    const waits = { ...job, steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'ask', chatId: 'code-chat', worktreeId: work.worktreeId })) };
@@ -431,17 +655,43 @@ const asking = () => {
 };
 const say = (channel, ...values) => work.app.evaluate(({ webContents }, [name, rest]) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send(name, ...rest), [channel, values]);
 
-test('a bot that asks to run a command waits in the strip and is answered in its thread', async () => {
+// Claude Code runs commands with PowerShell on Windows. VI: Trên Windows, Claude Code chạy lệnh bằng PowerShell.
+const POWERSHELL = { ...REQUEST, toolName: 'PowerShell', input: { command: 'Remove-Item -Recurse test', description: 'Removes the old results' }, lasts: undefined };
+test('a command of PowerShell has the same card, and a yes that reaches further than its words is not offered', async () => {
+   const { at, more } = asking();
+   const kept = await work.app.evaluate((_, request) => { const was = globalThis.pm.request; globalThis.pm.request = request; return was; }, POWERSHELL);
+   await put(at, JOURNAL.slice(0, 2), more);
+   await jobs().first().getByText(/Code asks to run: Remove-Item -Recurse test/).waitFor();
+   const request = room().locator('[data-pm-feed] [data-card="run-1"]');
+   assert.equal(await request.getByRole('heading').innerText(), 'Let Code run this command?');
+   assert.deepEqual(await request.getByRole('button').allInnerTexts(), ['Run it', 'No']);
+   assert.equal(await room().locator('[data-line="bot"] [data-ask-job="job-140"]').innerText(), 'KV-140: Code needs to run a command.');
+   await work.app.evaluate((_, request) => void (globalThis.pm.request = request), kept);
+   await say('ai:chat:record', 'code-chat', REQUEST);
+   await jobs().first().getByText(/Code asks to run: npm test -- orders/).waitFor();
+});
+
+test('a bot that asks to run a command is answered in the talk, or in its thread', async () => {
    const { at, more } = asking();
    await put(at, JOURNAL.slice(0, 2), more);
    await jobs().first().getByText(/Code asks to run: npm test -- orders/).waitFor();
    assert.equal(await jobs().first().getAttribute('data-job'), 'job-140', 'it is first');
-   assert.equal(await room().locator('[data-pm-counts]').innerText(), '3 jobs, 1 running, 1 for you');
+   assert.equal(await room().locator('[data-pm-counts]').innerText(), '3 jobs, 1 for you');
+   assert.equal(await room().locator('[data-head-bot="code"] [data-bot-picture="ask"]').count(), 1, 'the head does not draw it asleep');
    assert.equal(await work.pane.locator('[data-reply-card]').count(), 0);
+   // The talk says it too, with what the bot wrote about it. VI: Cuộc trò chuyện cũng nói, kèm điều bot đã ghi.
    await button('Answer KV-140').click();
-   const request = side().locator('[data-card="run-1"]');
+   const request = room().locator('[data-pm-feed] [data-card="run-1"]');
+   assert.equal(await room().locator('[data-line="bot"] [data-ask-job="job-140"]').innerText(), 'KV-140: Code needs to run the tests.');
+   assert.equal(await request.locator('[data-bot-why]').innerText(), 'Code wrote: “Runs the tests of the orders”. It runs in the branch of this job.');
+   assert.equal(await side().count(), 0);
    await until('the request has the keyboard', () => request.evaluate((node) => node === document.activeElement));
-   await request.getByText('Only you can answer').waitFor();
+   // One title and three buttons, which say how far a yes reaches; what is not known for certain is not offered. VI: Một tiêu đề và ba nút, nói rõ lời đồng ý rộng tới đâu; điều chưa biết chắc thì không mời chọn.
+   assert.equal(await request.getByRole('heading').innerText(), 'Let Code run this command?');
+   assert.deepEqual(await request.getByRole('button').allInnerTexts(), ['Run it', 'Commands like it for Code’s whole session', 'No']);
+   assert.equal(await request.getByRole('textbox').count(), 0);
+   await room().locator('[data-line="bot"]').getByRole('button', { name: 'KV-140' }).click();
+   await side().locator('[data-bot-card="run-1"]').waitFor();
    assert.equal(await side().locator('[data-pm-now]').count(), 0, 'nothing says that it is at work');
    // Typed words go to the PM and answer nothing. VI: Lời gõ đi tới PM và không trả lời yêu cầu nào.
    const sent = (await asked('pm.send')).length;
@@ -450,26 +700,75 @@ test('a bot that asks to run a command waits in the strip and is answered in its
    await work.pane.keyboard.press('Enter');
    await told('pm.send', sent + 1);
    assert.equal((await asked('chat:answer')).length, 0);
-   await request.getByRole('button', { name: 'Allow', exact: true }).click();
+   await request.getByRole('button', { name: 'Run it', exact: true }).click();
    const [chatId, id, answer] = await told('chat:answer');
    assert.deepEqual([chatId, id, answer.decision], ['code-chat', 'run-1', 'allow']);
    await say('ai:chat:record', 'code-chat', { ...REQUEST, state: 'allowed' });
    await say('ai:chat:state', 'code-chat', { ...(await work.app.evaluate(() => globalThis.pm.chat)), status: 'working' });
-   await until('it runs again', async () => (await room().locator('[data-pm-counts]').innerText()) === '3 jobs, 2 running');
+   await until('it runs again', async () => (await room().locator('[data-pm-counts]').innerText()) === '3 jobs');
    assert.equal(await request.count(), 0);
    await until('the keyboard stays in the room', () => room().evaluate((node) => node.contains(document.activeElement)));
    // The next one comes while the window looks on. VI: Yêu cầu kế tiếp tới khi cửa sổ đang mở.
-   await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-2', input: { command: 'npm run lint' } });
+   await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-2', input: { command: 'npm run lint' }, lasts: undefined });
    await say('ai:chat:state', 'code-chat', await work.app.evaluate(() => globalThis.pm.chat));
-   await side().locator('[data-card="run-2"]').getByRole('button', { name: 'Deny', exact: true }).click();
+   const next = side().locator('[data-bot-card="run-2"]');
+   await next.waitFor();
+   assert.deepEqual(await next.getByRole('button').allInnerTexts(), ['Run it', 'No']);
+   await next.getByRole('button', { name: 'No', exact: true }).click();
    assert.equal((await told('chat:answer', 2))[2].decision, 'deny');
    await side().getByRole('button', { name: 'Close' }).click();
    await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-2', state: 'denied' });
 });
 
+test('the choice picked on the card goes with the typed words, in a field of its own', async () => {
+   await put(ROOMS.first);
+   await put(ROOMS.choose);
+   const at = card('plan-152');
+   await at.getByRole('radio', { name: 'Ask me each time' }).check();
+   const send = async (words) => {
+      const sent = (await asked('pm.send')).length;
+      await input().click();
+      await work.pane.keyboard.type(words);
+      await work.pane.keyboard.press('Enter');
+      return (await told('pm.send', sent + 1)).slice(1);
+   };
+   assert.deepEqual(await send('go ahead'), ['go ahead', [], { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, 'ask']);
+   // Chosen already, or no card in sight: nothing goes with it. VI: Đã chọn rồi, hoặc không có thẻ nào đang hiện: không gửi kèm gì.
+   await put(ROOMS.plan);
+   await at.locator('[data-plan-choice]').waitFor({ state: 'detached' });
+   assert.equal((await send('go ahead'))[3], null);
+   await put(ROOMS.working);
+   await at.waitFor({ state: 'detached' });
+   assert.deepEqual((await send('go ahead')).slice(2), [null, null]);
+});
+
+test('the head has the bots at work, also the last of a large team', async () => {
+   const [job] = ROOMS.working.jobs;
+   const team = [...ROOMS.working.team.slice(0, 5), { ...ROOMS.working.team[3], id: 'rs', kind: 'rs', name: w('Review bảo mật', 'Security review') }, ROOMS.working.team[5]];
+   await put({ ...ROOMS.working, team, jobs: [{ ...job, now: { ...job.now, step: 'dep', role: 'dep' } }] });
+   const heads = () => room().locator('[data-head-bot]').evaluateAll((all) => all.map((one) => `${one.dataset.headBot} ${one.innerText.trim()}`));
+   await until('Deploy is there', async () => (await heads()).join() === 'ba Analyst,code Code,code-2 Code 2,rc Review,dep Deploy');
+});
+
+test('a small change is read on the merge card of a small job, a large one behind its button', async () => {
+   for (const [plus, count] of [[3, 1], [30, 0]]) {
+      const [now, lines, of] = merging('ask', { flow: 'Việc nhỏ' });
+      now.jobs[0].asks = [{ ...now.jobs[0].asks[0], merge: { into: 'main', plus, minus: 1 } }];
+      await put(now, lines, { ...of, changes: { text: DIFF } });
+      await card(merge.id).getByRole('button', { name: 'Merge', exact: true }).waitFor();
+      await until(`${plus} lines`, async () => (await card(merge.id).locator('[data-few]').count()) === count && (await card(merge.id).locator('[data-see-changes]').count()) === 1 - count);
+   }
+});
+
+test('the deploy after a merge names the pull request that is in', async () => {
+   const [job] = ROOMS.approve.jobs;
+   await put({ ...ROOMS.approve, jobs: [{ ...job, pull: { ...PULL, state: 'merged', into: 'main' } }] });
+   await card('ask-1').getByText('Pull request #12 is in main.', { exact: true }).waitFor();
+});
+
 // A step that stopped twice.
 // VI: Một bước dừng hai lần.
-const STUCK = { id: 'ask-9', at: 1, step: 'c1', why: 'stuck', title: w('Code dừng hai lần. Làm gì tiếp?', 'Code stopped twice. What next?'), text: w('Phần đã làm còn nguyên.', 'What was done is still there.'), facts: [], options: [{ id: 'again', main: true, label: w('Chạy lại', 'Run it again') }, { id: 'agent:codex', label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'me', label: w('Tôi tự xử lý', 'I will deal with it') }, { id: 'stop', label: w('Dừng', 'Stop it') }] };
+const STUCK = { id: 'ask-9', at: Date.now(), step: 'c1', why: 'stuck', title: w('Code dừng hai lần. Làm gì tiếp?', 'Code stopped twice. What next?'), text: w('Phần đã làm còn nguyên.', 'What was done is still there.'), facts: [], options: [{ id: 'again', main: true, label: w('Chạy lại', 'Run it again') }, { id: 'agent:codex', label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'me', label: w('Tôi tự xử lý', 'I will deal with it') }, { id: 'stop', label: w('Dừng', 'Stop it') }] };
 const stopped = () => { const [job, ...rest] = ROOMS.working.jobs; return { ...ROOMS.working, jobs: [{ ...job, state: 'broken', now: undefined, asks: [STUCK], steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'fail' })) }, ...rest] }; };
 
 test('a step that stopped twice asks with the choices of the app', async () => {
@@ -491,6 +790,10 @@ test('questions are answered by their buttons, and a PM out of usage changes age
    await about('job-147').getByRole('button', { name: 'KV-147' }).click();
    await side().getByText('Trang đơn hàng mở chậm').first().waitFor();
    await side().getByRole('button', { name: 'Close' }).click();
+   // Each way on says what it costs. VI: Mỗi cách đi tiếp nói rõ cái giá của nó.
+   await card('ask-2').getByRole('button', { name: 'Codex goes on' }).getByText('Another bot reads what was done and goes on; it uses your Codex usage.').waitFor();
+   await card('ask-2').getByRole('button', { name: 'Wait until 14:00' }).getByText('The same bot goes on, with nothing to read again.').waitFor();
+   assert.equal(await button('Answer KV-140').innerText(), 'Choose');
    // A job without a number goes by its title. VI: Việc không có mã thì gọi bằng tên.
    const [, other] = ROOMS.trouble.jobs;
    await put({ ...ROOMS.trouble, jobs: [ROOMS.trouble.jobs[0], { ...other, task: { title: other.task.title } }] });
@@ -500,9 +803,11 @@ test('questions are answered by their buttons, and a PM out of usage changes age
    await until('it is only named', async () => (await about('job-131').innerText()) === 'About KV-131.');
    await put(ROOMS.trouble);
    await button('Answer KV-147').click();
+   const answers = (await asked('flow.answer')).length;
    await button('One more round for Code', card('ask-3')).click();
-   assert.deepEqual((await told('flow.answer', 3)).slice(0, 3), ['job-147', 'ask-3', 'more']);
+   assert.deepEqual((await told('flow.answer', answers + 1)).slice(0, 3), ['job-147', 'ask-3', 'more']);
    await put(ROOMS.pmLimit);
+   await room().locator('[data-pm-bar="limit"]').getByText(/what you write waits\.$/).waitFor();
    await room().locator('[data-pm-bar="limit"]').getByRole('button', { name: /^Run the PM on Codex/ }).click();
    assert.deepEqual((await told('pm.choose')).slice(0, 2), [work.worktreeId, 'codex']);
 });
@@ -518,7 +823,7 @@ test('the team: how many jobs at once, and the access of a bot', async () => {
    assert.equal(role, 'code');
    assert.deepEqual(set, { access: 'ask' }, 'the agent goes on following the flow');
    await side().locator('[data-pm-role="code"]').getByText('Lower access takes effect at once.').waitFor();
-   await side().locator('[data-pm-commands]').getByRole('button', { name: /^Run them alone/ }).click();
+   await side().locator('[data-pm-commands]').getByRole('radio', { name: /^Run by itself/ }).click();
    assert.deepEqual(await told('pm.commands'), [work.worktreeId, 'alone']);
    // Another agent keeps an access the person chose, and brings none along where the project decides. VI: Đổi agent thì giữ mức người dùng đã chọn, và không mang theo mức nào khi dự án quyết định.
    for (const [at, own] of [true, undefined].entries()) {
@@ -565,8 +870,14 @@ test('narrow, the thread lies over the room; nothing moves while the room is out
    // As the app says when its window is put away. VI: Như app báo khi cửa sổ được cất đi.
    const seen = (on) => work.app.evaluate(({ webContents }, shown) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:shown', shown), on);
    await seen(false);
-   await work.pane.waitForTimeout(700);
-   const still = await time();
+   // A slow machine draws one more step before the word arrives, so the mark is taken once nothing moved between two readings.
+   // VI: Máy chậm còn vẽ thêm một nhịp trước khi lời báo tới, nên chỉ lấy mốc khi hai lần đọc liền nhau đã như nhau.
+   let still;
+   await until('the dots stop', async () => {
+      const before = await time();
+      await work.pane.waitForTimeout(700);
+      return (still = await time()) === before;
+   });
    await work.pane.waitForTimeout(1500);
    assert.equal(await time(), still);
    await seen(true);
@@ -580,7 +891,7 @@ test('the line of the room in the list is the PM, with its dots and what waits',
    await until('it is free', async () => (await row.getAttribute('data-state')) === null);
    assert.equal(await row.locator('.team-dots').count(), 0);
    await put(ROOMS.working);
-   await row.getByRole('button', { name: /^PM\s*3 jobs, 2 running$/ }).waitFor();
+   await row.getByRole('button', { name: /^PM\s*3 jobs$/ }).waitFor();
    assert.equal(await row.locator('.team-dots').count(), 1);
    assert.equal(await row.locator('[data-bot-picture="wait"]').count(), 1);
    await put(ROOMS.approve, JOURNAL);
@@ -591,11 +902,11 @@ test('the line of the room in the list is the PM, with its dots and what waits',
    const { at, more } = asking();
    // Its chat is known by now, so a new request comes as the daemon sends it. VI: Lúc này chat của nó đã được biết, nên yêu cầu mới tới như daemon gửi.
    await put(at, JOURNAL.slice(0, 2), more);
-   await row.getByRole('button', { name: /3 jobs, 2 running/ }).waitFor();
+   await row.getByRole('button', { name: /^PM\s*3 jobs$/ }).waitFor();
    await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-3' });
-   await row.getByRole('button', { name: /3 jobs, 1 running, 1 for you/ }).waitFor();
+   await row.getByRole('button', { name: /3 jobs, 1 for you/ }).waitFor();
    await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-3', state: 'denied' });
-   await row.getByRole('button', { name: /3 jobs, 2 running/ }).waitFor();
+   await row.getByRole('button', { name: /^PM\s*3 jobs$/ }).waitFor();
    const filter = pane.locator('[data-list-filter]');
    await filter.fill('pm');
    await pane.locator('[data-found="1"]').waitFor();
@@ -643,7 +954,7 @@ test('after the daemon started again nothing is sent before the PM is open, and 
 // VI: Hai việc đang chạy, một việc đang gộp, với luồng của nó mở: mọi thứ có thể lặp lại trong phòng đều đang hiện.
 const busy = async () => {
    await put(...onItsWay());
-   await until('two at work', async () => (await room().locator('[data-pm-counts]').innerText()) === '2 jobs, 2 running');
+   await until('two at work', async () => (await room().locator('[data-pm-counts]').innerText()) === '2 jobs');
    if (!(await side().count())) await jobs().first().getByRole('button').first().click();
    await side().locator('[data-pm-now] .team-dots').waitFor();
 };
@@ -729,12 +1040,12 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       };
       for (const [name, at, lines, more] of [
          ['1-vao-phong', ROOMS.first, []], ['8-loi', ROOMS.trouble, JOURNAL.slice(0, 2)], ['8-pm-het', ROOMS.pmLimit, JOURNAL.slice(0, 2)],
-         ['8-dung-hai-lan', stopped(), JOURNAL.slice(0, 2)], ['4-chon-lenh', ROOMS.choose, JOURNAL.slice(0, 3)], ['4-chon-lenh-van-hoi', ROOMS.chooseAsks, JOURNAL.slice(0, 3)], ['4-chon-lenh-codex', ROOMS.chooseCodex, JOURNAL.slice(0, 3)], ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['9-viec-nho', ROOMS.paused, JOURNAL.slice(0, 7)], ['10-doi', ROOMS.mixed, JOURNAL.slice(0, 7), run(second)],
+         ['8-dung-hai-lan', stopped(), JOURNAL.slice(0, 2)], ['4-chon-lenh', ROOMS.choose, JOURNAL.slice(0, 3)], ['4-chon-lenh-van-hoi', ROOMS.chooseAsks, JOURNAL.slice(0, 3)], ['4-chon-lenh-codex', ROOMS.chooseCodex, JOURNAL.slice(0, 3)], ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['4-viec-nho', ROOMS.small, []], ['4-ke-hoach-sua', ROOMS.changed, []], ['4-thu-muc', ROOMS.folder, []], ['5-im-lang', ROOMS.quiet, []], ['1-mat-mang', ROOMS.stale, []], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['9-viec-nho', ROOMS.paused, JOURNAL.slice(0, 7)], ['10-doi', ROOMS.mixed, JOURNAL.slice(0, 7), run(second)],
       ]) {
          await put(at, lines, more);
          if (name === '10-doi') await room().locator('[data-pm-team]').click();
          await take(name);
-         if (name === '4-chon-lenh-van-hoi' || name === '8-dung-hai-lan') {
+         if (['4-chon-lenh-van-hoi', '4-chon-lenh', '5-im-lang', '8-dung-hai-lan'].includes(name)) {
             await contentSize(work.app, pane, 620, 900);
             await take(`${name}-hep`);
             await contentSize(work.app, pane, 1440, 900);
@@ -757,6 +1068,12 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await take('5-hep');
       await contentSize(work.app, pane, 1440, 900);
       await take('7-chot-duyet');
+      await put({ ...ROOMS.approve, jobs: [{ ...first, asks: [{ ...first.asks[0], why: 'start' }] }, ...ROOMS.approve.jobs.slice(1)] }, JOURNAL, run(first));
+      await take('7-deploy');
+      await put(ROOMS.quiet, JOURNAL.slice(0, 2), run(ROOMS.quiet.jobs[0]));
+      await jobs().first().getByRole('button').first().click();
+      await take('5-im-lang-luong');
+      await pane.keyboard.press('Escape');
       // The merge: asked, refused, narrow, and on its way. VI: Lúc gộp: đang hỏi, bị từ chối, cửa sổ hẹp, và đang gộp.
       await put(...merging('ask', overlapping()));
       await take('7-gop');
@@ -770,10 +1087,14 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
       await work.app.evaluate((_, request) => void (globalThis.pm.request = request), REQUEST);
       await put(bot.at, JOURNAL, bot.more);
-      await jobs().filter({ hasText: 'npm test' }).getByRole('button').last().click();
-      await side().locator('[data-card="run-1"]').waitFor();
+      await jobs().filter({ hasText: 'npm test' }).getByRole('button').first().click();
+      await side().locator('[data-bot-card="run-1"]').waitFor();
       await pane.waitForTimeout(1800);
       await take('8-bot-xin-lenh');
+      await say('ai:chat:record', 'code-chat', POWERSHELL);
+      await side().locator('[data-bot-card="run-1"]').getByText('Remove-Item -Recurse test').first().waitFor();
+      await take('8-bot-powershell');
+      await say('ai:chat:record', 'code-chat', REQUEST);
       await pane.keyboard.press('Escape');
       // Last, as its lines stay in the talk: the window reads only numbers it has not seen. VI: Đứng cuối vì các dòng của nó ở lại trong cuộc trò chuyện: cửa sổ chỉ đọc số chưa thấy.
       const [at, , more] = onItsWay();
@@ -782,6 +1103,38 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await room().getByText(lang === 'vi' ? 'Bạn đã bấm “Gộp” · xem luồng việc' : 'You pressed “Merge” · see the thread').waitFor();
       await take('7-dang-gop');
       await pane.keyboard.press('Escape');
+      const [over] = ROOMS.done.jobs;
+      await put(ROOMS.done, [{ n: 111, at: Date.now(), kind: 'job', job: over.id, task: over.task, what: 'done' }], { runs: [{ ...runOf(over), state: 'done', commit: merge.commit }], logs: { [over.id]: logOf(over) }, changes: { text: DIFF } });
+      await take('11-xong');
+      await room().locator('[data-result] [data-see-changes]').click();
+      await side().locator('[data-changed-file]').waitFor();
+      await take('11-thay-doi');
+      await pane.keyboard.press('Escape');
+      // Each begins from an empty room, as its lines are its own. VI: Mỗi cảnh bắt đầu từ phòng trống, vì các dòng là của riêng nó.
+      const began = { ...plan('131', 'Khách huỷ được đơn trước khi giao'), task: { title: 'Khách huỷ được đơn trước khi giao' } };
+      const fix = { ...second, round: 2, steps: second.steps.map((step) => (step.id === 'c1' ? { ...step, state: 'run' } : step)) };
+      const at9 = Date.now();
+      const [small, smallLines, smallMore] = merging('ask', { flow: 'Việc nhỏ' });
+      small.jobs[0].asks = [{ ...small.jobs[0].asks[0], merge: { into: 'main', plus: 3, minus: 1 } }];
+      for (const [name, room_, lines, more] of [
+         ['2-hoi', ROOMS.first, [{ n: 1, at: at9, kind: 'say', text: 'Khách đã huỷ được đơn chưa?' }, { n: 2, at: at9, kind: 'said', text: 'Chưa. Trang đơn hàng chỉ có nút “Liên hệ cửa hàng”.\n\n[orders/detail.tsx:48](orders/detail.tsx:48) [orders/status.ts:12](orders/status.ts:12)' }]],
+         ['3-khong-kiem-duoc', { ...ROOMS.choose, on: 'github', source: { ...ROOMS.choose.source, locked: 'unknown' } }, JOURNAL.slice(0, 3)],
+         ['6-tu-choi-task', { ...ROOMS.working, jobs: [fix] }, [
+            { n: 0.5, at: at9, kind: 'say', text: 'Cho khách tự huỷ đơn trước khi giao nhé' }, { n: 1, at: at9, kind: 'plan', plan: began }, { n: 2, at: at9, kind: 'plan-end', plan: began.id, how: 'agreed' },
+            { n: 3, at: at9, kind: 'task', plan: began.id, job: fix.id, why: w('tài khoản Flowie này không có quyền tạo.', 'this Flowie account may not create tasks.') },
+            { n: 4, at: at9, kind: 'back', job: fix.id, task: fix.task, by: w('Review code', 'Code review'), why: 'Đơn đã trả tiền mà huỷ hai lần thì bị đánh dấu hai lần.', round: 2, of: 3, step: 'c1', to: w('Code', 'Code') },
+         ]],
+         ['8-bot-hoi', bot.at, JOURNAL.slice(0, 2), bot.more],
+         ['9-nho-gop', small, smallLines, { ...smallMore, changes: { text: DIFF } }],
+      ]) {
+         await put(ROOMS.first);
+         await pane.reload();
+         await room().waitFor();
+         await work.theme(scheme, lang);
+         await put(room_, lines, more);
+         await pane.waitForTimeout(600);
+         await take(name);
+      }
    }
 });
 
@@ -795,7 +1148,7 @@ test('a name given to the PM is shown in the head, the tab, the list, the box, t
    const log = logOf(job).map((line) => (line.kind === 'start' ? { ...line, steps: [{ id: 'in', kind: 'in', name: w('Trưởng nhóm', 'Lead'), icon: 'crown' }, ...line.steps] } : line));
    await put({ ...named('An', { state: 'work' }), jobs: [own] }, JOURNAL.slice(0, 2), { runs: [runOf(job)], logs: { [job.id]: log } });
    await until('the head', async () => (await room().locator('[data-pm-name]').innerText()) === 'An');
-   assert.equal(await room().locator('[data-pm-counts]').innerText(), 'answering, 1 job, 1 running');
+   assert.equal(await room().locator('[data-pm-counts]').innerText(), 'answering, 1 job');
    assert.equal(await input().getAttribute('placeholder'), 'Message An');
    assert.match(await tabRows(work.pane, 'flow').innerText(), /^An/);
    await room().locator('[data-pm-busy]').getByText('An is answering').waitFor({ state: 'attached' });
@@ -806,7 +1159,7 @@ test('a name given to the PM is shown in the head, the tab, the list, the box, t
    assert.doesNotMatch(await side().innerText(), /\bPM\b/);
    await room().locator('[data-pm-team]').click();
    const lead = side().locator('[data-pm-role]').first();
-   assert.match(await lead.innerText(), /^An\s+Claude · Read only/);
+   assert.match(await lead.innerText(), /^An\s+Talks with you, makes plans\. Only reads code\.$/);
    await shot('ten-pm');
    await side().getByRole('button', { name: 'Close' }).click();
    await put(named('An', { state: 'failed' }), JOURNAL.slice(0, 2));
@@ -853,4 +1206,19 @@ test('a press on a step that has begun opens its session beside the room', async
    await side().locator('[data-step="c1"]').getByRole('button').click();
    await work.pane.locator('[data-tile][data-tab-kind="agent-session"]:visible').waitFor();
    assert.equal(await room().count(), 1, 'the room stays');
+});
+
+// Last, as its line has the highest number and the window reads only those after it.
+// VI: Đứng cuối, vì dòng của nó có số lớn nhất và cửa sổ chỉ đọc các dòng sau nó.
+test('work a check sent back is told once, with its job and whether it was put right', async () => {
+   const [, job] = ROOMS.working.jobs;
+   const line = { n: 901, at: Date.now(), kind: 'back', job: job.id, task: job.task, by: w('Review code', 'Code review'), why: 'A paid order is flagged twice.', round: 2, of: 3, step: 'c1', to: w('Code', 'Code') };
+   const back = (state) => ({ ...ROOMS.working, jobs: [{ ...job, round: 2, steps: job.steps.map((step) => (step.id === 'c1' ? { ...step, state } : step)) }] });
+   const says = (words) => until(words, async () => (await room().locator('[data-back]').allInnerTexts()).join().trim() === `KV-131: Review sent it back: A paid order is flagged twice. ${words}, round 2 of 3.`);
+   await put(back('run'), [line]);
+   await says('Code is on it');
+   await put(back('done'), [line]);
+   await says('Code fixed it');
+   await put({ ...ROOMS.first, pm: ROOMS.working.pm }, [line]);
+   await says('Sent back to Code');
 });

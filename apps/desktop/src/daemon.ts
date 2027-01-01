@@ -746,6 +746,7 @@ function serve(home: string, appKey: string, pipe: string) {
       note: (desk, line) => pm.note(deskAt(desk), line),
       wake: (desk, why, text, job) => pm.wake(deskAt(desk), why, text, job),
       resting: (desk) => pm.resting(deskAt(desk)),
+      spoke: (desk) => pm.spoke(deskAt(desk)),
       hosting: hostingOf,
       main: async (folder) => {
          const found = await fetchedDefault(folder);
@@ -952,6 +953,7 @@ function serve(home: string, appKey: string, pipe: string) {
       taskProject: async (desk) => flowieOf(desk),
       makeTask: async (desk, task, key) => (await ask('task.create', [projectOf(desk), task, key])) as string | { refused: { vi: string; en: string } },
       isOpen: (chatId) => !!chats.stateOf(chatId),
+      wrote: (chatId) => turnOf(chatId).reply,
       send: (chatId, card, text, files) => chats.notify(chatId, card, text, undefined, [], files),
       close: (chatId) => chats.close(chatId),
       changed: () => event('flow:changed'),
@@ -1356,7 +1358,8 @@ function serve(home: string, appKey: string, pipe: string) {
       'flow.stopBuild': (id) => builders.get(String(id))?.abort(),
       'flow.runs': () => flows.views(),
       'flow.start': (given) => startFlow((given ?? {}) as Record<string, unknown>),
-      'flow.answer': (runId, askId, option, commit) => flows.answer(String(runId), String(askId), String(option), typeof commit === 'string' ? commit : undefined),
+      'flow.answer': (runId, askId, option, commit, words) => flows.answer(String(runId), String(askId), String(option), typeof commit === 'string' ? commit : undefined, undefined, typeof words === 'string' ? words.slice(0, 6000) : ''),
+      'flow.changes': (runId) => flows.changes(String(runId)),
       'flow.stop': (runId) => flows.stop(String(runId)),
       'flow.tell': (runId, step, text) => flows.tell(String(runId), String(step), text),
       'flow.untell': (runId, id) => flows.untell(String(runId), String(id)),

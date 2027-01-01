@@ -10,7 +10,8 @@ import { runsAgent, useShells } from './commands';
 import { room } from './tile-actions';
 import { useFinished } from './finished';
 import type { RunView } from '../ai/flow-runs';
-import { runsAt, useFlows } from './flows';
+import { pmRoomsAt, runsAt, useFlows } from './flows';
+import { usePm } from './pm-room';
 import { needsYou, useInbox, type InboxResult } from './inbox';
 import { glide } from './motion';
 import { pictureOf } from './Panes';
@@ -37,7 +38,7 @@ function agentState(status: AgentStatus | undefined, results: InboxResult[], tab
 }
 type Known = { results: InboxResult[]; workers: Shown[]; flows: RunView[] };
 function agentStateOf(tab: Tab, status: AgentStatus | undefined, { results, workers, flows }: Known): State | undefined {
-   if (tab.contentType === 'flow') return runsAt(flows, tab.worktreeId).some(({ asks }) => asks.length) ? 'waiting' : undefined;
+   if (tab.contentType === 'flow') return runsAt(flows, tab.worktreeId).some(({ asks }) => asks.length) || pmRoomsAt(tab.worktreeId).some(({ plans }) => plans.length) ? 'waiting' : undefined;
    const worker = tab.chatId && workers.find(({ chatId }) => chatId === tab.chatId);
    if (!worker) return agentState(status, results, tab.id);
    const state = workerState(worker, status?.state, workers);
@@ -48,6 +49,8 @@ const useAgentStates = () => {
    const results = useInbox((inbox) => inbox.results);
    const workers = useWorkers((state) => state.workers);
    const flows = useFlows((state) => state.runs);
+   // A plan that waits is read from the rooms. VI: Kế hoạch đang chờ được đọc từ các phòng.
+   usePm((state) => state.rooms);
    return (tab: Tab) => agentStateOf(tab, statuses[`${tab.id}:main`], { results, workers, flows });
 };
 // The state of one tab, for a line that is drawn again only when its own changes: a list may have many, and an agent at work says something

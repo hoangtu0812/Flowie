@@ -29,30 +29,32 @@ export function withBots(room: PmRoom, asks: BotAsk[]): RoomNow {
 
 export const liveIn = ({ jobs }: RoomNow) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
 export const needsYou = ({ state, waits }: JobNow) => state === 'ask' || state === 'broken' || !!waits;
-// How many jobs there are, how many of them really run, and how many wait for the person. VI: Có bao nhiêu việc, bao nhiêu việc đang chạy thật, và bao nhiêu việc chờ người dùng.
+// How many jobs there are, how many of them really run, and how much waits for the person, a plan just as a job. VI: Có bao nhiêu việc, bao nhiêu việc đang chạy thật, và bao nhiêu thứ chờ người dùng, kế hoạch cũng như việc.
 export function tallyOf(rooms: RoomNow[]) {
    const live = rooms.flatMap(liveIn);
-   return { all: live.length, run: live.filter((job) => job.state === 'run' && !job.waits).length, wait: live.filter(needsYou).length };
+   return { all: live.length, run: live.filter((job) => job.state === 'run' && !job.waits).length, wait: live.filter(needsYou).length + rooms.reduce((sum, { plans }) => sum + plans.length, 0) };
 }
 // What the PM is called, everywhere it is shown: as the person named it. `inWords` is the same inside an English sentence, where a role has an article and a
 // name has none. VI: Tên của PM ở mọi chỗ nó hiện ra: theo người dùng đặt. `inWords` cũng là tên đó khi nằm trong câu tiếng Anh, vì vai có mạo từ còn tên thì không.
 export const pmName = ({ pm }: { pm: Pick<PmRoom['pm'], 'name'> }): Words => pm.name ?? { vi: 'PM', en: 'PM' };
 export const inWords = ({ vi, en }: Words): Words => ({ vi, en: en === 'PM' ? 'the PM' : en });
 
-// What the PM itself does comes first, or else the plan that waits for a yes, then its jobs; what is zero is left out. "Free" is a PM with none of these.
-// VI: Chính PM đang làm gì đứng trước, không thì tới kế hoạch đang chờ đồng ý, rồi tới các việc; phần nào bằng không thì bỏ. "Đang rảnh" là PM không có gì trong số đó.
+// What the PM itself does comes first, then how many jobs there are and how much waits for the person; what is zero is left out. "Free" is a PM with none of these.
+// VI: Chính PM đang làm gì đứng trước, rồi tới có bao nhiêu việc và bao nhiêu thứ chờ người dùng; phần nào bằng không thì bỏ. "Đang rảnh" là PM không có gì trong số đó.
 const DOES: [PmRoom['pm']['state'], Words][] = [
-   ['limit', { vi: 'hết hạn mức', en: 'out of usage' }], ['failed', { vi: 'lượt vừa rồi bị lỗi', en: 'the last turn failed' }], ['work', { vi: 'đang trả lời', en: 'answering' }],
+   ['limit', { vi: 'hết lượt dùng', en: 'out of usage' }], ['failed', { vi: 'lượt vừa rồi bị lỗi', en: 'the last turn failed' }], ['work', { vi: 'đang trả lời', en: 'answering' }],
 ];
-export function countsOf(...rooms: RoomNow[]): Words {
+// A phone also says how many run, as it has less room for the rows that show it. VI: Điện thoại nói thêm bao nhiêu việc đang chạy, vì nó có ít chỗ hơn cho các dòng thể hiện điều đó.
+export function countsIn(rooms: RoomNow[], running = false): Words {
    const { all, run, wait } = tallyOf(rooms);
-   const does = DOES.find(([state]) => rooms.some(({ pm }) => pm.state === state))?.[1] ?? (rooms.some(({ plans }) => plans.length) ? { vi: 'có kế hoạch chờ bạn', en: 'a plan waits for you' } : undefined);
-   if (!all) return does ?? { vi: 'đang rảnh', en: 'free' };
+   const does = DOES.find(([state]) => rooms.some(({ pm }) => pm.state === state))?.[1];
+   if (!does && !all && !wait) return { vi: 'đang rảnh', en: 'free' };
    return {
-      vi: [does?.vi, `${all} việc`, run && `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
-      en: [does?.en, `${all} ${all === 1 ? 'job' : 'jobs'}`, run && `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
+      vi: [does?.vi, all && `${all} việc`, running && run && `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
+      en: [does?.en, all && `${all} ${all === 1 ? 'job' : 'jobs'}`, running && run && `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
    };
 }
+export const countsOf = (...rooms: RoomNow[]) => countsIn(rooms);
 
 // A name in capitals, such as PM or CI, stays as it is. VI: Tên viết hoa cả chữ, như PM hay CI, giữ nguyên.
 export const low = (words: string) => (/^\p{Lu}{2}/u.test(words) ? words : words.charAt(0).toLowerCase() + words.slice(1));
@@ -65,12 +67,33 @@ export function roleIn(job: JobNow): string | undefined {
    if (job.waits) return job.steps.find(({ id }) => id === job.waits![0]!.step)?.role;
    return job.now?.role;
 }
-export function standingOf(job: JobNow, room: RoomNow): Words {
+const minutes = (since: number, now: number) => Math.max(0, Math.floor((now - since) / 60_000));
+export const tookWords = (ms: number): Words => {
+   const all = Math.max(1, Math.round(ms / 60_000));
+   const [hours, left] = [Math.floor(all / 60), all % 60];
+   return { vi: [hours && `${hours} giờ`, left && `${left} phút`].filter(Boolean).join(' '), en: [hours && `${hours} h`, left && `${left} min`].filter(Boolean).join(' ') };
+};
+// Which step of how many a job is at, the round when it is not the first, and for how long: what is known, and no guess of what is left.
+// VI: Việc đang ở bước mấy trên mấy, vòng mấy nếu không phải vòng đầu, và đã bao lâu: những gì biết được, không đoán phần còn lại.
+export function whereOf(job: JobNow, now = Date.now()): Words | undefined {
+   const steps = job.steps.filter(({ state }) => state !== 'skip');
+   const [ask] = job.asks;
+   const at = steps.findIndex(({ id }) => id === (ask?.step ?? job.now?.step)) + 1;
+   if (!at || job.state === 'queue' || job.state === 'paused') return undefined;
+   const since = ask?.at ?? job.now?.since;
+   const spent = since !== undefined && minutes(since, now) > 0 ? tookWords(now - since) : undefined;
+   const round = (job.round ?? 1) > 1 && job.round;
+   return {
+      vi: [`bước ${at}/${steps.length}`, round && `vòng ${round}`, spent?.vi].filter(Boolean).join(' · '),
+      en: [`step ${at} of ${steps.length}`, round && `round ${round}`, spent?.en].filter(Boolean).join(' · '),
+   };
+}
+export function standingOf(job: JobNow, room: RoomNow, now = Date.now()): Words {
    const by = room.team.find(({ id }) => id === roleIn(job))?.name;
    const pm = pmName(room);
    const [ask] = job.asks;
    if (ask?.deploy) return { vi: 'chờ bạn cho deploy', en: 'waits for your deploy' };
-   if (ask?.merge) return { vi: 'chờ bạn cho gộp', en: 'waits for your merge' };
+   if (ask?.merge) return { vi: 'chờ bạn gộp', en: 'waits for your merge' };
    if (ask) return ask.title;
    if (job.waits && job.state !== 'broken') return { vi: `${by?.vi ?? pm.vi} ${job.waits[0]!.words.vi}`, en: `${by?.en ?? pm.en} ${job.waits[0]!.words.en}` };
    switch (job.state) {
@@ -87,6 +110,7 @@ export function standingOf(job: JobNow, room: RoomNow): Words {
       case 'stopped': return { vi: 'đã bỏ', en: 'given up' };
       // The app merges, no bot does. VI: App gộp, không phải bot nào.
       case 'run': if (job.now?.step === MERGE) return { vi: `đang gộp · ${low(job.now.words.vi)}`, en: `merging · ${low(job.now.words.en)}` };
+         if (job.now?.quiet) return { vi: `${by?.vi ?? pm.vi} im lặng ${tookWords(now - job.now.quiet).vi}`, en: `${by?.en ?? pm.en}: quiet for ${tookWords(now - job.now.quiet).en}` };
       // falls through
       default: return job.now ? { vi: `${by?.vi ?? pm.vi} ${low(job.now.words.vi)}`, en: `${by?.en ?? pm.en}: ${low(job.now.words.en)}` } : { vi: 'đang chạy', en: 'running' };
    }
@@ -102,10 +126,12 @@ type Line<K extends RoomLine['kind']> = Extract<RoomLine, { kind: K }>;
 export type Item = { key: string; at?: number } & (
    | { kind: 'me'; line: Line<'say'> }
    | { kind: 'pm'; text: string }
-   | { kind: 'plan'; plan: Plan; open: boolean; how?: Line<'plan-end'>['how']; job?: string }
+   // `made`: the task in Flowie made on its yes, or why there is none. VI: `made`: task trong Flowie được tạo khi đồng ý, hoặc vì sao không có.
+   | { kind: 'plan'; plan: Plan; open: boolean; how?: Line<'plan-end'>['how']; job?: string; made?: Line<'task'> }
    | { kind: 'ask'; job: string; ask: Line<'ask'>['ask']; open: boolean; answer?: Line<'answer'> }
    | { kind: 'job'; line: Line<'job'> }
-   | { kind: 'note'; words: Words; job?: string }
+   // `back`: a check sent the work back, and the window says how far that is (backOf). VI: `back`: một bước kiểm đã trả việc lại, và cửa sổ nói đã sửa tới đâu (backOf).
+   | { kind: 'note'; words: Words; job?: string; back?: Line<'back'> }
 );
 export const sameCard = (one: PlanShown, other: PlanShown) => one.id === other.id && one.rev === other.rev && one.hash === other.hash;
 
@@ -120,6 +146,8 @@ function onlyChose(old: Plan, next: Plan) {
       && next.steps.every(({ access, alone, asks }, at) => !alone && !asks && [old.steps[at]!.access, old.steps[at]!.alone].includes(access));
 }
 
+// Nothing but the choice of a task in Flowie differs.
+// VI: Chỉ lựa chọn tạo task trong Flowie là khác.
 const onlyTask = (old: Plan, next: Plan) => {
    const rest = ({ id, task, goal, todo, mind, flow, files, after, steps }: Plan) => JSON.stringify([id, task, goal, todo, mind, flow, files, after, steps]);
    return old.newTask !== next.newTask && rest(old) === rest(next);
@@ -136,7 +164,8 @@ export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
       const base = { key: String(line.n), at: line.at };
       if (line.kind === 'say') items.push({ ...base, kind: 'me', line });
       else if (line.kind === 'said') items.push({ ...base, kind: 'pm', text: line.text });
-      else if (line.kind === 'back' || line.kind === 'task') items.push({ ...base, kind: 'note', words: asWords(line), job: line.job });
+      else if (line.kind === 'task' && items.some((one) => one.kind === 'plan' && one.plan.id === line.plan)) Object.assign(items.findLast((one) => one.kind === 'plan' && one.plan.id === line.plan)!, { made: line });
+      else if (line.kind === 'back' || line.kind === 'task') items.push({ ...base, kind: 'note', words: asWords(line), job: line.job, ...(line.kind === 'back' && { back: line }) });
       else if (line.kind === 'note') items.push({ ...base, kind: 'note', words: line.words, job: line.job });
       else if (line.kind === 'plan') {
          const later = lines.slice(index + 1);

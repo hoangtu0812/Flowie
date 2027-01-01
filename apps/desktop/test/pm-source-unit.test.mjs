@@ -164,12 +164,13 @@ test('what came after the PM stopped waiting is read at the next turn, and a tur
    await new Promise((done) => server.listen(0, '127.0.0.1', done));
    try {
       git(main, 'remote', 'set-url', 'origin', `http://127.0.0.1:${server.address().port}/shop.git`);
-      const sources = new PmSources(root, 300);
+      const sources = new PmSources(root, 2000);
       assert.deepEqual((({ why, commit }) => [why, commit === newest])(await sources.of(repo)), ['offline', false]);
       open();
       for (const end = Date.now() + 10_000; git(main, 'rev-parse', 'origin/main') !== newest && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
-      await new Promise((done) => setTimeout(done, 200));
-      const next = await sources.of(repo);
+      // Git may take a moment to end after the newest code is there. VI: Mã mới đã về rồi git vẫn có thể cần một lát để kết thúc.
+      let next = await sources.of(repo);
+      for (const end = Date.now() + 10_000; next.why && Date.now() < end; next = await sources.of(repo)) await new Promise((done) => setTimeout(done, 50));
       assert.deepEqual([next.why, next.commit, read(next)], [undefined, newest, 'two\n']);
 
       // The person asked for it again, and a turn asks while that is under way. VI: Người dùng vừa yêu cầu lấy lại, và một lượt hỏi đúng lúc đó.
@@ -180,6 +181,35 @@ test('what came after the PM stopped waiting is read at the next turn, and a tur
    } finally {
       server.close();
       server.closeAllConnections();
+   }
+});
+
+test('a fetch that was in time is not taken for a late one: what was just read is kept', async () => {
+   const { repo, root } = project();
+   const sources = new PmSources(root, 5000);
+   assert.equal((await sources.of(repo)).why, undefined);
+   await new Promise((done) => setTimeout(done, 5200));
+   const again = await sources.of(repo, true);
+   await new Promise((done) => setTimeout(done, 20));
+   assert.equal(await sources.of(repo), again, 'not fetched once more');
+});
+
+// The git of this test is a script, which Windows does not start by the name alone. VI: Git của bài này là một script, Windows không mở được chỉ bằng tên.
+test('a git before 2.29, which cannot leave FETCH_HEAD alone, still brings the newest code', { skip: process.platform === 'win32' }, async () => {
+   const { repo, root, push } = project();
+   const newest = push('two\n');
+   const old = join(folder, 'old-git');
+   mkdirSync(old);
+   const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+   writeFileSync(join(old, 'git'), `#!/bin/sh\nfor one; do [ "$one" = --no-write-fetch-head ] && { echo "error: unknown option \\\`no-write-fetch-head'" >&2; exit 129; }; done\nexec '${real}' "$@"\n`);
+   chmodSync(join(old, 'git'), 0o755);
+   const path = process.env.PATH;
+   process.env.PATH = `${old}:${path}`;
+   try {
+      const source = await new PmSources(root).of(repo);
+      assert.deepEqual([source.why, source.commit], [undefined, newest]);
+   } finally {
+      process.env.PATH = path;
    }
 });
 
@@ -234,11 +264,16 @@ test('two projects have a copy each; a damaged one is made again; only those tha
 });
 
 test('what cannot be copied leaves the PM in the project’s folder, and says so', async () => {
-   const { main, repo, root } = project();
+   const { main, repo, root, push } = project();
    writeFileSync(root, 'a file in the way');
    // The branch is known all the same: the plan names it, and whether it is locked. VI: Vẫn biết nhánh: kế hoạch nêu nó, và nó có bị khoá không.
    assert.deepEqual(await new PmSources(root).of(repo), { folder: main, branch: 'main', why: 'folder' });
    assert.equal((await new PmSources(root).of({ ...repo, worktreeBaseRef: 'origin/gone' })).branch, 'gone');
+   // How far that folder is behind, as far as this computer knows. VI: Thư mục đó tụt lại bao xa, theo những gì máy này đang biết.
+   push('two\n');
+   push('three\n');
+   git(main, 'fetch', '-q', 'origin');
+   assert.deepEqual(await new PmSources(root).of(repo), { folder: main, branch: 'main', why: 'folder', behind: 2 });
    const bare = join(folder, 'no-git');
    mkdirSync(bare);
    assert.deepEqual(await new PmSources(root).of({ id: bare, path: bare }), { folder: bare, branch: '', why: 'folder' });

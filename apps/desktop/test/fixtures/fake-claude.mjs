@@ -519,17 +519,21 @@ async function turn(prompt) {
       await say('Carried on.');
    } else if (process.env.FAKE_FLOW_PM && prompt.includes("the room, from Flowie's own data")) {
       // The PM of a room (DTD-2428): it does each line the test wrote, then says what this turn was given. VI: PM của phòng (DTD-2428): làm từng dòng test đã viết, rồi nói lượt này được đưa những gì.
-      for (const line of readFileSync(process.env.FAKE_FLOW_PM, 'utf8').split('\n').filter(Boolean)) {
+      // Read once: the test may empty the file as soon as it sees the first words. VI: Chỉ đọc một lần: test có thể xoá trống file ngay khi thấy lời đầu tiên.
+      const wished = readFileSync(process.env.FAKE_FLOW_PM, 'utf8').split('\n').filter(Boolean);
+      for (const line of wished) {
          if (line === 'Write') {
             const answer = await useTool('Write', { file_path: 'pm.md', content: 'x' });
             if (answer?.behavior === 'allow') writeFileSync('pm.md', 'x');
-         } else if (line.startsWith('Read ')) log(`read ${JSON.stringify([line.slice(5), (await useTool('Read', { file_path: line.slice(5) }))?.behavior])}`);
+         } else if (line.startsWith('Say ')) await say(line.slice(4));
+         else if (line.startsWith('Read ')) log(`read ${JSON.stringify([line.slice(5), (await useTool('Read', { file_path: line.slice(5) }))?.behavior])}`);
          else await ranFlowie(line);
       }
       const reply = `PM: ${['You are the PM', 'the conversation so far'].filter((part) => prompt.includes(part)).concat('state given').join('; ')}.`;
       // Which messages this turn answers: none when Flowie woke the PM by itself. VI: Lượt này trả lời những tin nào: không có tin nào khi chính Flowie gọi PM.
       log(`pm ${JSON.stringify({ wrote: [...prompt.matchAll(/^The person wrote:\n(.*)/gm)].map(([, words]) => words), reply })}`);
-      await say(reply);
+      // A PM that spoke before its plan adds nothing after it. VI: PM đã nói trước kế hoạch thì không nói thêm sau đó.
+      if (!wished.some((line) => line.startsWith('Say '))) await say(reply);
    } else if (process.env.FAKE_FLOW_ASK && prompt.includes('(From Flowie: if the user asks here to run the flow')) {
       // Told of `flowie run start` with a message about a flow (DTD-2326): it runs what the test wrote for it, asked for or not.
       // VI: Được cho biết lệnh `flowie run start` kèm tin nhắc tới quy trình (DTD-2326): nó chạy điều test đã viết sẵn, dù có được yêu cầu hay không.
