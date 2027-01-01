@@ -76,6 +76,13 @@ test('readers comment on a phrase or a line and see each other live, in view and
    await card.getByRole('button', { name: 'Send', exact: true }).click();
    await expect(card.getByTestId('document-comment-thread')).toContainText('Is five enough?');
    await expect(page.getByTestId('document-comment-marker')).toHaveText('1');
+   // The quoted phrase is marked, and in yellow. VI: Cụm chữ được trích được tô, và tô màu vàng.
+   expect(
+      await page.evaluate(() => [
+         [...(CSS.highlights.get('document-comment') ?? [])].map(String),
+         getComputedStyle(document.body, '::highlight(document-comment)').backgroundColor,
+      ])
+   ).toEqual([['five seconds'], 'rgba(250, 204, 21, 0.35)']);
 
    // The other reader sees it without reloading, replies and resolves it.
    // VI: Người đọc kia thấy ngay không cần tải lại, trả lời và resolve.

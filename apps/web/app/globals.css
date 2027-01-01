@@ -364,11 +364,6 @@ input[type='search'] {
    --sidebar-accent-foreground: #eef0f3;
 }
 
-/* Phrases that open document comments point at (DTD-1070). VI: Cụm chữ mà comment tài liệu đang mở trỏ tới. */
-::highlight(document-comment) {
-   background-color: rgb(250 204 21 / 0.35);
-}
-
 /* Printing shows only the innermost [data-print-area]. On screen it sits inside frames as tall as the
  * window, which would cut the print after one page.
  * VI: Bản in chỉ có [data-print-area] trong cùng. Trên màn hình nó nằm trong các khung cao bằng cửa sổ,

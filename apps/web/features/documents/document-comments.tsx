@@ -298,6 +298,11 @@ function CommentLayer({ documentId, children }: { documentId: string; children: 
 
    return (
       <div className="flex min-w-0 flex-col gap-3">
+         {/* Not in globals.css: the CSS parser of `next dev --turbopack` rejects ::highlight() and the whole file with it.
+             VI: Không đặt trong globals.css: bộ đọc CSS của `next dev --turbopack` từ chối ::highlight() cùng cả file. */}
+         <style>
+            {'::highlight(document-comment) { background-color: rgb(250 204 21 / 0.35); }'}
+         </style>
          <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
             {failed && <span role="alert">{tx('Could not load comments.')}</span>}
             <Button
