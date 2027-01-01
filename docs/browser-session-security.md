@@ -79,17 +79,20 @@ anywhere else.
    different networks all show one address, that is the address at which the API
    sees the proxy. With Docker it is often the gateway of the API's network, not
    the address of the proxy's machine.
-2. Set `FORWARDED_ALLOW_IPS` to that address. With several proxies in a row, name
-   every one of them.
-3. Apply it with `docker compose --profile app up -d api`. No image is rebuilt.
-4. Sign in again from two networks and check that the new sessions show two
+2. Before setting anything, make sure only the proxy can reach the API's port.
+   Compose publishes it on the host, and a caller who uses it directly can arrive
+   from the same gateway address as the proxy. Once that address is trusted, such a
+   caller chooses the address the API records. Close the port to everyone but the
+   proxy first, and check from another machine that it no longer answers.
+3. Set `FORWARDED_ALLOW_IPS` to the address from step 1. With several proxies in a
+   row, name every one of them.
+4. Apply it with `docker compose --profile app up -d api`. No image is rebuilt.
+5. Sign in again from two networks and check that the new sessions show two
    addresses. Older sessions keep the address they were recorded with.
 
 - Never use `*` or `0.0.0.0/0`: the API would then believe whatever address a
   caller claims.
-- Name only an address that nothing but the proxy calls from. If people can reach
-  the API's published port without the proxy and arrive from the same address,
-  close that port to them first.
+- Name only an address that nothing but the proxy calls from.
 - The proxy must add the caller's address, as `$proxy_add_x_forwarded_for` does in
   `sub-path-deployment.md`.
 - The address can change when Docker creates its network again. The API then

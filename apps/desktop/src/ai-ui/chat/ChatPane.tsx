@@ -752,7 +752,8 @@ function DrawTurn({
          {open && <Work records={folded} root={root} denied={denied} />}
          <Work records={shown} root={root} live={!folds} fresh={newest && seen.current} denied={denied} />
          {over && newest && (cut || failed !== undefined || end?.isError) && workedFor}
-         {end?.isError && end.error && !end.stopped && (
+         {/* Not twice, when the agent said the reason itself. VI: Không hiện hai lần khi chính agent đã nói lý do. */}
+         {end?.isError && end.error && !end.stopped && !all.some((record) => record.kind === 'text' && record.text.trim() === end.error!.trim()) && (
             <div className="text-[13px] text-muted-foreground">{detailIn(say, end.error)}</div>
          )}
          {over && <TurnChanges records={all} root={root} />}

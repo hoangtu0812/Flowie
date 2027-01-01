@@ -1,21 +1,35 @@
 // The first job of a new person on the real app and daemon (DTD-2457, DTD-2441): an agent that is not signed in or is out of usage, a project without a
-// commit, and the task made in Flowie on the yes. Only the agent and the Flowie server are played.
+// commit, the task made in Flowie on the yes, and all that waits for the person told once, on the computer and a paired phone. Only the agent and the Flowie server are played.
 // VI: Việc đầu tiên của một người mới trên app và daemon thật (DTD-2457, DTD-2441): agent chưa đăng nhập hoặc hết lượt, dự án chưa có commit, và task được
-// VI: tạo trong Flowie khi đồng ý. Chỉ có agent và máy chủ Flowie là đóng giả.
+// VI: tạo trong Flowie khi đồng ý, và mọi thứ chờ người dùng được báo đúng một lần, trên máy tính và một điện thoại đã ghép. Chỉ có agent và máy chủ Flowie là đóng giả.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fakeFlowie } from './fake-flowie.mjs';
+import { freePort } from './free-port.mjs';
+import { P, phone as pair } from './phone.mjs';
 import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
-let work, flowie, bin, wish, refuses;
+let work, flowie, bin, wish, refuses, notices, phone;
 const room = () => work.pane.locator('[data-pm-room]:visible');
 const side = () => work.pane.locator('[data-pm-side]:visible');
 const counts = () => room().locator('[data-pm-counts]').innerText();
 const jobs = async () => (await callDaemon(work.profile, work.app, 'pm.rooms'))[0].jobs;
+const daemon = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
+// What the computer told since the last look, and what it and the phone list as waiting. VI: Những gì máy tính đã báo từ lần xem trước, và những gì máy tính và điện thoại ghi là đang chờ.
+let read = 0;
+const told = async () => {
+   const all = (await readFile(notices, 'utf8').catch(() => '')).split('\n').filter(Boolean).map((line) => JSON.parse(line));
+   return all.slice(read, (read = all.length));
+};
+const listed = () => work.pane.locator('[data-needs]:visible').allInnerTexts();
+const onPhone = async () => {
+   const [{ plans, jobs }] = (await phone.call('mobile.home', undefined, { desks: true, flows: true, rooms: true })).rooms;
+   return [...plans.map(({ id }) => id), ...jobs.flatMap(({ problem, steps }) => [...(problem ? [problem.en] : []), ...steps.flatMap(({ question }) => question ?? [])])];
+};
 const tell = async (words) => {
    await room().locator('[data-pm-input]').click();
    await work.pane.keyboard.type(words);
@@ -24,7 +38,8 @@ const tell = async (words) => {
 
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-pm-first-'));
-   [wish, refuses] = [join(bin, 'wish'), join(bin, 'refuses')];
+   [wish, refuses, notices] = ['wish', 'refuses', 'notices.log'].map((name) => join(bin, name));
+   const port = await freePort();
    await writeFile(wish, '');
    flowie = await fakeFlowie({
       get_my_access: () => ({ workspaceId: 'w1', scopes: ['context:read', 'projects:read', 'issues:read', 'issues:write', 'comments:read'], userId: 'u1', userName: 'Minh', writesEnabled: true }),
@@ -36,13 +51,15 @@ before(async () => {
       create_issue: ({ title }) => ({ data: { id: 'i9', identifier: 'SH-9', title } }),
    });
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_CLAUDE_REFUSES: refuses, FLOWIE_FLOW_TICK_MS: '1000' },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_CLAUDE_REFUSES: refuses, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_NOTIFY_LOG: notices, FLOWIE_NOTIFY_GATHER_MS: '300', FLOWIE_NOTIFY_FOCUS: 'test', FLOWIE_MOBILE_PORT: String(port) },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       tabs: [{ contentType: 'tasks', label: 'Tasks' }],
       make: () => {},
    });
    work.pane.setDefaultTimeout(30_000);
    await contentSize(work.app, work.pane, 1440, 900);
+   await daemon('mobile.enable', true);
+   phone = await pair(port, P.decodeOffer((await daemon('mobile.offer')).url));
    // Connected and linked as a person does it. VI: Kết nối và liên kết đúng như người dùng làm.
    const tasks = work.pane.locator('[data-tasks]');
    await tasks.getByRole('button', { name: 'Open Flowie settings' }).click();
@@ -61,6 +78,7 @@ before(async () => {
    await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
 });
 after(async () => {
+   phone?.socket.close();
    await work?.end();
    await flowie?.stop();
    await rm(bin, { recursive: true, force: true });
@@ -81,18 +99,42 @@ test('a PM that is not signed in says so and where to sign in, and one out of us
 });
 
 test('a job that cannot begin says what to do, waits for the person and is tried again by one press, with its task made once', async () => {
-   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" --flow "Đường ngắn" --brief "c1: It is port 8080" --brief "rc: Read them" --brief "dep: Deploy"');
+   const fresh = async (what) => until(what, async () => { const now = await told(); return now.length > 0 && now; });
+   await daemon('app.focus', false);
+   await told();
+   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" --flow "Đường ngắn" --brief "c1: Ask which port first" --brief "rc: Read them" --brief "dep: Deploy"');
    await tell('Please write the notes');
    const yes = room().getByRole('button', { name: 'Go ahead', exact: true });
    await yes.waitFor();
    await writeFile(wish, '');
    assert.equal(flowie.state.asked.filter(({ tool }) => tool === 'create_issue').length, 0, 'no task before the yes');
+
+   // The card is told once, by what it is and not as an agent that finished, and a press on the notice leads to it. VI: Thẻ được báo một lần, đúng nó là gì chứ không phải một agent đã xong, và bấm thông báo thì tới thẻ.
+   await until('the PM rests', async () => (await daemon('pm.rooms'))[0].pm.state === 'rest');
+   const [first, ...more] = await fresh('the plan is told');
+   assert.deepEqual([first.kind, first.title, first.body, more], ['needs', 'Kế hoạch chờ bạn đồng ý', 'Write the notes', []]);
+   assert.deepEqual([(await listed()).map((line) => /^Plan: Write the notes/.test(line)), await onPhone()], [[true], [first.place.flow]]);
+   // Phones from before know no plan among the needs, so the turn still reaches them as a result, marked for the newer ones. VI: Điện thoại bản trước không biết kế hoạch là thứ đang chờ, nên lượt này vẫn tới dưới dạng kết quả, có dấu cho bản mới.
+   const { values: [result] } = await until('the turn reaches the phone', () => phone.events.findLast(({ channel }) => channel === 'mobile:result'));
+   assert.deepEqual([result.told, result.room], [true, first.place.worktreeId]);
+   await work.pane.keyboard.press('Control+t');
+   await daemon('notify.open', first.place);
+   await work.pane.locator(`[data-card="${first.place.flow}"].pm-flash`).waitFor();
+   // A plain answer of the PM while the card is open is told, as the PM's. VI: Khi thẻ còn mở mà PM trả lời bằng lời thì vẫn báo, mang tên PM.
+   await tell('How long is it?');
+   assert.deepEqual((await fresh('the answer is told')).map(({ title, place }) => [title.split(' · ')[0], place.room]), [['PM nhắn bạn', true]]);
+
    await room().getByRole('radio', { name: 'Run by itself' }).check();
    await yes.click();
    const row = room().locator('[data-pm-jobs] [data-job]');
    await row.getByText('The project has no commit yet, so no branch can begin from it. Make the first commit, then try again.').waitFor();
    await until('it counts as waiting for the person', async () => (await counts()) === '1 job, 1 for you');
-   await row.getByRole('button', { name: 'Look at SH-9' }).click();
+   const stuck = (await fresh('the job is told')).filter(({ kind }) => kind === 'needs');
+   assert.deepEqual(stuck.map(({ title }) => title), ['Việc chưa bắt đầu được · SH-9 Write the notes']);
+   assert.equal((await onPhone()).length, 1);
+   assert.match((await listed()).join(), /^SH-9 · Could not begin: The project has no commit yet/);
+   await work.pane.keyboard.press('Control+t');
+   await daemon('notify.open', stuck[0].place);
    const again = side().getByRole('button', { name: 'Try again', exact: true });
    await again.waitFor();
    const [{ id }] = await jobs();
@@ -100,10 +142,28 @@ test('a job that cannot begin says what to do, waits for the person and is tried
    await writeFile(join(work.repository, 'readme.md'), '# Read me\n');
    work.git('add', '-A');
    work.git('commit', '-q', '-m', 'first');
+   await writeFile(wish, 'flowie job ask SH-9 --step c1 --text "Which port should the notes name?" --option "8080" --option "9090"');
    await again.click();
-   const run = await until('it is over', async () => (await callDaemon(work.profile, work.app, 'flow.runs')).find(({ endedAt }) => endedAt), 90_000);
+
+   // The question of a bot: one notice, one line on each, and the press leads to its card. VI: Câu hỏi của bot: một thông báo, mỗi bên một dòng, và bấm thì tới thẻ của nó.
+   await until('the card of the question is there', async () => (await jobs())[0]?.steps.some(({ card }) => card), 90_000);
+   await writeFile(wish, '');
+   await until('the PM rests', async () => (await daemon('pm.rooms'))[0].pm.state === 'rest');
+   const asked = (await fresh('the question is told')).filter(({ title }) => !title.startsWith('PM nhắn bạn'));
+   assert.deepEqual(asked.map(({ title, body }) => [title, body]), [['Quy trình cần bạn · SH-9', 'Code 1 hỏi: Which port should it use?']]);
+   await until('both list it', async () => (await listed()).length === 1);
+   assert.deepEqual([(await listed())[0].includes('asks: Which port should it use?'), await onPhone()], [true, ['Which port should it use?']]);
+   await work.pane.keyboard.press('Control+t');
+   await daemon('notify.open', asked[0].place);
+   await work.pane.locator('[data-card].pm-flash').getByText('Which port should the notes name?').waitFor();
+
+   await writeFile(wish, 'flowie job tell SH-9 --step c1 --text "It is port 8080"');
+   await side().getByRole('button', { name: '8080', exact: true }).click();
+   const run = await until('it is over', async () => (await daemon('flow.runs')).find(({ endedAt }) => endedAt), 90_000);
    assert.deepEqual([run.state, run.task.identifier, (await jobs()).map((job) => job.id).includes(id)], ['done', 'SH-9', true]);
    assert.match(run.branch, /SH-9-Write-the-notes$/);
    const made = flowie.state.asked.filter(({ tool }) => tool === 'create_issue').map(({ args }) => [args.projectId, args.title, args.description]);
    assert.deepEqual(made, [['p1', 'Write the notes', 'Notes for readers\n\n- Do it']]);
+   await until('nothing waits any more', async () => !(await listed()).length && !(await onPhone()).length);
+   assert.deepEqual((await told()).filter(({ title }) => !title.startsWith('PM nhắn bạn')), [], 'its bots are not told one by one');
 });

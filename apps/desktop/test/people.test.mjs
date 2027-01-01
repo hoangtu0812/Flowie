@@ -91,7 +91,7 @@ after(async () => {
 });
 
 // A test that fails halfway must not take the next ones along. VI: Bài hỏng giữa chừng không được kéo các bài sau hỏng theo.
-afterEach(() => (fake.site.lose = undefined));
+afterEach(() => (fake.site.lose = fake.site.newer = undefined));
 
 test('signed out, nothing is connected, and a wrong address is told where it was typed', async () => {
    await chatButton().click();
@@ -271,6 +271,78 @@ test('older messages come until the room is full, one that failed is said and as
    await page().getByRole('button', { name: 'Close search' }).click();
    fake.conversations.delete('old');
    fake.send({ type: 'again' });
+});
+
+test('messages that could not be read before one’s own was sent are not passed over', async () => {
+   fake.add('gap', 'direct', ['me', 'chi']);
+   for (let n = 1; n <= 60; n++) fake.say('gap', 'chi', `gap ${n}`, { createdAt: '2026-11-01T08:00:00' });
+   fake.conversations.get('gap').read.me = 60;
+   fake.send({ type: 'again' });
+   await row('gap').click();
+   await words('gap 60').waitFor();
+   fake.site.newer = 'fail';
+   for (const n of [61, 62]) fake.say('gap', 'chi', `gap ${n}`);
+   await settled();
+   await box().fill('gap 63');
+   await box().press('Enter');
+   await words('gap 63').waitFor();
+   await until('confirmed', async () => (await page().locator('[data-unsent]').count()) === 0);
+   await settled();
+   fake.site.newer = undefined;
+   const shown = await page().locator('[data-people-stream] [data-message]').evaluateAll((all) => all.map((one) => Number(one.dataset.message.split('-m')[1])));
+   assert.deepEqual(shown, shown.map((_, at) => shown[0] + at), 'no message is left out between two');
+   assert.equal(shown.at(-1), 63);
+});
+
+// Another conversation is opened, and this one again. VI: Mở một cuộc khác, rồi mở lại cuộc này.
+const awayFromGap = async () => {
+   await row('group').click();
+   await words('gap 63').waitFor({ state: 'detached' });
+};
+const gapAgain = async () => {
+   await row('gap').click();
+   await words('gap 63').waitFor();
+   await settled();
+};
+
+test('a conversation left at a message that was looked for begins at its end again', async () => {
+   const below = () => page().locator('[data-people-stream]').evaluate((one) => one.scrollHeight - one.scrollTop - one.clientHeight);
+   await pane.bringToFront();
+   await awayFromGap();
+   await gapAgain();
+   // Left at a message that was looked for. VI: Rời đi khi đang ở một tin đã tìm.
+   await page().getByRole('button', { name: 'Search in this chat' }).click();
+   await page().getByRole('textbox', { name: 'Search in this chat' }).fill('gap 30');
+   await until('led there', async () => (await below()) > 300);
+   await page().getByRole('button', { name: 'Close search' }).click();
+   await settled();
+   const place = await below();
+   await row('gap').click();
+   await settled();
+   assert.equal(await below(), place, 'the one that is open does not move when it is chosen once more');
+   await awayFromGap();
+   await gapAgain();
+   assert.ok((await below()) < 80, `it is at its end: ${await below()}`);
+});
+
+test('what comes while another conversation is open stands under the line, and only until it is read', async (t) => {
+   t.after(async () => {
+      await row('group').click();
+      fake.conversations.delete('gap');
+      fake.send({ type: 'again' });
+   });
+   // The message the line stands over. VI: Tin nằm dưới vạch.
+   const line = () => page().locator('[data-message]:has([data-new-messages])').evaluateAll((all) => all.map((one) => one.dataset.message));
+   await pane.bringToFront();
+   await awayFromGap();
+   for (const n of [64, 65]) fake.say('gap', 'chi', `gap ${n}`);
+   await settled();
+   await gapAgain();
+   assert.deepEqual(await line(), ['gap-m64']);
+   await until('read', () => fake.conversations.get('gap').read.me === 65);
+   await awayFromGap();
+   await gapAgain();
+   assert.deepEqual(await line(), [], 'no line over what was read');
 });
 
 test('a message is drawn as text, and a link opens in the browser', async () => {

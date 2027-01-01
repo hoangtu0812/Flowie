@@ -48,6 +48,8 @@ export interface RoomHost {
    // A task is gone from its room for good. VI: Một task không còn trong phòng nữa.
    forget(runId: string): void;
    changed(): void;
+   // A job the person agreed to could not begin. VI: Việc người dùng đã đồng ý không bắt đầu được.
+   failed?(desk: string, job: string, task: RunView['task'], why: Words): void;
 }
 const CUT: Words = { vi: 'Flowie đóng lại đúng lúc đang mở task này.', en: 'Flowie closed just as it was starting this task.' };
 // Why something failed, in the words of git or an agent when Flowie has none of its own: what looks secret is hidden and the home folder is not named.
@@ -219,6 +221,7 @@ export class FlowRooms {
          return run;
       } catch (cause) {
          item.problem = wordsOf(cause);
+         if (item.given.agreed) this.host.failed?.(desk, item.id, taskOf(item.given), item.problem);
          throw cause;
       } finally {
          this.starting.delete(item.id);
