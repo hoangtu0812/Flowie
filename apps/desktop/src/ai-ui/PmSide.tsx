@@ -12,7 +12,7 @@ import { readLog, useFlows, useLogs, useRoom } from './flows';
 import { AskCard, BotCard, ChoicesCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useClock, useFlash, useTail, type OpenThread } from './PmRoom';
 import { PmChanges } from './PmChanges';
 import { PmChart } from './PmChart';
-import { choicesOf, liveIn, meetsOf, nameOfTask, opened, pmName, standingOf, tookWords, usePm, type RoomNow } from './pm-room';
+import { choicesOf, isFull, liveIn, meetsOf, nameOfTask, opened, pmName, standingOf, tookWords, usePm, type RoomNow } from './pm-room';
 import { agentWord, useApp, useSay, useUsableAgents } from './store';
 import { Bot, Dots } from './TeamBot';
 import { TeamComposer } from './TeamComposer';
@@ -134,7 +134,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
          <div ref={box} hidden={view !== 'log'} onScroll={onScroll} tabIndex={0} role="log" aria-label={say({ vi: `Trao đổi về ${name}`, en: `Messages about ${name}` })} data-pm-thread={id} className="min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-4 text-[13.5px] leading-[1.55] outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
             <div ref={inner} className="flex min-h-full flex-col gap-[15px]">
                {talks.map((talk) => <Message key={talk.key} talk={talk} steps={members} live={!over} fresh={talk.at > born.current} worktreeId={run?.worktreeId ?? past?.worktreeId ?? ''} bare name={named} />)}
-               {log && !talks.length && <p className="m-auto text-center text-muted-foreground">{say({ vi: 'Chưa ai làm việc này.', en: 'Nobody has worked on this yet.' })}{waits && <><br />{words}</>}</p>}
+               {log && !talks.length && <p className="m-auto text-center text-muted-foreground">{say({ vi: 'Chưa ai làm việc này.', en: 'Nobody has worked on this yet.' })}{waits && <><br />{words}{isFull(room) && say({ vi: '. Đổi số này ở bảng Đội.', en: '. The team panel changes that number.' })}</>}</p>}
                {job?.state === 'run' && !job.waits && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span>{!job.now?.quiet && <Dots />}</div>}
                {job?.now?.quiet && <Stuck key={`${job.now.step} ${job.now.quiet}`} job={id} since={job.now.quiet} nameOf={(step) => say(room.team.find((one) => one.id === job.steps.find((at) => at.id === step)?.role)?.name ?? { vi: 'Bot', en: 'The bot' })} />}
                {job?.state === 'paused' && <Hint>{words}</Hint>}

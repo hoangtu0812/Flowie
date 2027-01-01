@@ -22,7 +22,7 @@ const deploy: Ask = {
    id: 'ask-1', at: ago(3), step: 'g1', why: 'gate', commit: '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567', deploy: true,
    title: w('Cho deploy KV-131?', 'Deploy KV-131?'),
    text: w('Commit 4f1c2aa. Chỉ bạn bấm được nút này; agent không tự duyệt được.', 'Commit 4f1c2aa. Only you can press this; no agent can approve it.'),
-   facts: [{ ok: true, words: w('Review code: đạt ở 4f1c2aa', 'Code review: passed at 4f1c2aa') }, { ok: false, words: w('Quy trình này không có review bảo mật', 'This flow has no security review') }],
+   facts: [{ ok: true, words: w('Review code: đạt ở 4f1c2aa', 'Code review: passed at 4f1c2aa') }, { ok: false, words: w('Có đổi cơ sở dữ liệu: db/orders.sql', 'The database changes: db/orders.sql') }],
    options: [{ id: 'yes', main: true, label: w('Cho deploy', 'Deploy') }, { id: 'pr', label: w('Chỉ mở pull request', 'Only open the pull request') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }],
 };
 // Only `pm.merge` answers it with a yes. VI: Chỉ `pm.merge` trả lời đồng ý được.

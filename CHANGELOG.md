@@ -28,8 +28,23 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop: the bots of a job the PM leads no longer fill the list on the left and the tray below; what waits for you still stands there, and the thread of the job opens each bot's session. Workers of an ordinary chat stay under that chat. (DTD-2460, #875)
+  VI: Flowie Desktop: bot của việc do PM dẫn không còn chiếm chỗ ở cột trái và khay bên dưới; những gì chờ bạn vẫn nằm ở đó, và luồng của việc mở được phiên của từng bot. Worker của chat thường vẫn nằm dưới chat đó.
+- Flowie Desktop: that a flow has no security review is said once, on the card of the plan, also on the phone, and no longer on every merge card. (DTD-2460, #875)
+  VI: Flowie Desktop: việc quy trình không có review bảo mật được nói một lần ở thẻ kế hoạch, cả trên điện thoại, không lặp lại ở từng thẻ gộp.
+- Flowie Desktop, the PM's room: names of jobs are repeated less, a narrow room keeps its head readable beside an open thread, a dropped plan can be unfolded and read again, and an empty room suggests what to ask. (DTD-2460, #875)
+  VI: Flowie Desktop, phòng PM: tên việc ít lặp lại hơn, phòng hẹp vẫn đọc được phần đầu khi mở luồng bên cạnh, kế hoạch đã bỏ mở ra đọc lại được, và phòng trống gợi ý vài câu để hỏi.
 - Phone app, Chat with colleagues (still hidden): it looks as its approved design. The filters of the list are separate buttons, dots move beside whoever is typing, a message you hold stands raised over its actions, and a task card shows the face of its assignee with the due date at the right. (DTD-2336, #878)
   VI: App điện thoại, Chat với đồng nghiệp (vẫn đang ẩn): giống bản thiết kế đã duyệt. Bộ lọc của danh sách là các nút rời, có dấu chấm chuyển động cạnh người đang gõ, tin được giữ nổi lên trên các thao tác, và thẻ task có mặt người được giao, hạn nằm bên phải.
+
+### Fixed
+
+- Flowie Desktop: the words you write with "Send back" stand in the room and reach the bot and the PM. Enter sends them and Shift+Enter begins a new line. (DTD-2460, #875)
+  VI: Flowie Desktop: lời bạn viết khi bấm "Trả lại" hiện trong phòng và tới được bot lẫn PM. Enter để gửi, Shift+Enter để xuống dòng.
+- Flowie Desktop: while one job merges, the Merge button of another says which one it waits for. A waiting job says when the team already does its number at once, and where to change that. A paused job no longer counts as waiting for you. (DTD-2460, #875)
+  VI: Flowie Desktop: khi một việc đang gộp, nút Gộp của việc khác nói rõ đang chờ việc nào. Việc đang đợi cho biết khi đội đã làm đủ số việc cùng lúc và đổi số đó ở đâu. Việc đang tạm dừng không còn được tính là chờ bạn.
+- Flowie Desktop: closing the tile of a bot the PM leads only puts it away. Before, it ended the session of that bot and its job was stuck. (DTD-2460, #875)
+  VI: Flowie Desktop: đóng ô của bot do PM dẫn chỉ cất ô đi. Trước đây phiên của bot bị đóng theo và việc của nó bị kẹt.
 
 ## [0.57.0] — 2027-01-01 23:48 +07
 
