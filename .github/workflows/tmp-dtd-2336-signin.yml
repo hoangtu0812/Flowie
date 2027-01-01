@@ -53,6 +53,7 @@ jobs:
       matrix:
         include:
           - { name: reader, size: 1080x2340, density: 420 }
+          - { name: talk, size: 1080x2340, density: 420 }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -79,6 +80,8 @@ jobs:
           sleep 10
           adb install -r "$RUNNER_TEMP/apk/app-release.apk"
       - run: mkdir ws && cd ws && npm init -y > /dev/null && npm install --ignore-scripts ws@8
+      - if: ${{ matrix.name == 'talk' }}
+        run: adb root; sleep 5; adb wait-for-device; adb shell id
       - name: Try it
         run: node trial/${{ matrix.name }}.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
       - if: ${{ failure() }}
