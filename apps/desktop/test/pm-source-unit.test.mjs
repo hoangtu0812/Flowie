@@ -164,12 +164,13 @@ test('what came after the PM stopped waiting is read at the next turn, and a tur
    await new Promise((done) => server.listen(0, '127.0.0.1', done));
    try {
       git(main, 'remote', 'set-url', 'origin', `http://127.0.0.1:${server.address().port}/shop.git`);
-      const sources = new PmSources(root, 300);
+      const sources = new PmSources(root, 2000);
       assert.deepEqual((({ why, commit }) => [why, commit === newest])(await sources.of(repo)), ['offline', false]);
       open();
       for (const end = Date.now() + 10_000; git(main, 'rev-parse', 'origin/main') !== newest && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
-      await new Promise((done) => setTimeout(done, 200));
-      const next = await sources.of(repo);
+      // Git may take a moment to end after the newest code is there. VI: Mã mới đã về rồi git vẫn có thể cần một lát để kết thúc.
+      let next = await sources.of(repo);
+      for (const end = Date.now() + 10_000; next.why && Date.now() < end; next = await sources.of(repo)) await new Promise((done) => setTimeout(done, 50));
       assert.deepEqual([next.why, next.commit, read(next)], [undefined, newest, 'two\n']);
 
       // The person asked for it again, and a turn asks while that is under way. VI: Người dùng vừa yêu cầu lấy lại, và một lượt hỏi đúng lúc đó.

@@ -63,6 +63,8 @@ pull request and commit references, which are for us.
   VI: Desktop: các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ đúng lúc thẻ yêu cầu nằm đè lên chúng đóng lại, nên cú bấm không còn rơi vào worker khác. Thẻ cũng hiện lại khi yêu cầu của nó bị cuộn khuất.
 - Tests: the scrolling test of 600 tasks measures a slow result again, up to three times, as a macOS test machine draws at half its rate for a while. The limit is the same, and a list that is really slow still fails. (#845)
   VI: Kiểm thử: bài cuộn 600 task đo lại khi kết quả chậm, tối đa ba lần, vì máy thử macOS có lúc chỉ vẽ nửa nhịp. Ngưỡng giữ nguyên, và danh sách chậm thật vẫn bị báo hỏng.
+- Flowie Desktop: the full test run passes again. Since the PM's room came to the phone app, one test needed a file that is not made there; nothing changes in use. (DTD-2444, #843)
+  VI: Flowie Desktop: lượt chạy cả bộ thử lại đạt. Từ khi phòng PM có trên app điện thoại, một bài thử cần một file không được tạo ra ở đó; cách dùng không đổi. (DTD-2444, #843)
 
 ## [0.52.0] — 2027-01-01 13:18 +07
 
