@@ -298,6 +298,9 @@ async function queueGoesOn() {
    let [, flow] = await call('flow.list', 'en', MAIN);
    // One step and no approval, so that a task ends without the person. VI: Một bước và không có bước duyệt, để task kết thúc mà không cần người dùng.
    if (FINISH) flow = { ...flow, name: 'One step', steps: flow.steps.filter(({ kind }) => kind === 'code').slice(0, 1), links: [] };
+   // Since 0.60.0 two tasks of a project run at once unless the person chose otherwise; one is what keeps the order plain to see here.
+   // VI: Từ 0.60.0 mỗi dự án chạy hai task cùng lúc, trừ khi người dùng chọn khác; ở đây chọn một để nhìn rõ thứ tự.
+   if (BY_PROJECT) await call('flow.most', MAIN, 1);
    const began = [];
    for (const [desk, title] of [[MAIN, 'a1'], [FIX, 'b1'], [FIX, 'b2'], [MAIN, 'a2'], [FIX, 'b3'], [MAIN, 'a3']]) {
       const { run } = await call('flow.give', desk, { flow, task: { title }, agent: 'claude', permissionMode: 'acceptEdits' });
