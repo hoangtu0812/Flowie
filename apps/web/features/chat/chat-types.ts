@@ -10,6 +10,8 @@ export type Conversation = {
    workspaceId: string;
    workspaceSlug: string;
    kind: 'direct' | 'group';
+   /** A direct chat whose two people are no longer together in any workspace of it. VI: Chat riêng mà hai người không còn cùng ở workspace nào của nó. */
+   readOnly: boolean;
    name: string | null;
    createdBy: Person;
    ownerId: string | null;

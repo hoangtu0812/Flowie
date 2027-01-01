@@ -271,6 +271,50 @@ test('a chat of one workspace is read and answered from another', async ({ brows
    }
 });
 
+test('the id of a merged chat opens the kept one, and a chat nobody shares is read only', async ({
+   browser,
+}) => {
+   const stamp = Date.now();
+   const [owner, requester] = await Promise.all([
+      person(browser, fixture.email),
+      person(browser, fixture.deskRequesterEmail),
+   ]);
+   try {
+      const id = await conversation(owner, [(await me(requester)).id]);
+      const sent = await say(requester, id, `Kept ${stamp}`);
+      const { id: messageId } = (await sent.json()).data;
+      // The server answers an old id with the chat it was merged into. VI: Máy chủ trả lời id cũ bằng cuộc mà nó đã nhập vào.
+      await owner.route(`${api}/chat/conversations/old-id*/**`, (route) =>
+         route.continue({ url: route.request().url().replace('old-id', id) })
+      );
+      await owner.route(`${api}/chat/conversations/old-id`, (route) =>
+         route.continue({ url: route.request().url().replace('old-id', id) })
+      );
+      await owner.goto(`/${fixture.slug}/chat/old-id?message=${messageId}`);
+      await expect(owner).toHaveURL(
+         new RegExp(`/${fixture.slug}/chat/${id}\\?message=${messageId}$`)
+      );
+      await expect(bubble(owner, `Kept ${stamp}`)).toBeVisible();
+      await expect(chat(owner).locator('form textarea')).toBeVisible();
+
+      await owner.route(`${api}/chat/conversations/${id}`, async (route) => {
+         const response = await route.fetch();
+         const { data } = await response.json();
+         await route.fulfill({ response, json: { data: { ...data, readOnly: true } } });
+      });
+      await owner.reload();
+      const message = bubble(owner, `Kept ${stamp}`);
+      await expect(message).toBeVisible();
+      await expect(chat(owner).getByText('You can only read this chat.')).toBeVisible();
+      await expect(chat(owner).locator('form textarea')).toHaveCount(0);
+      await expect(message.getByRole('button', { name: 'Copy link to message' })).toBeAttached();
+      for (const name of ['Reply', 'Create task'])
+         await expect(message.getByRole('button', { name })).toHaveCount(0);
+   } finally {
+      await Promise.all([owner, requester].map((page) => page.context().close()));
+   }
+});
+
 test('a phone shows one screen at a time inside another app', async ({ browser }) => {
    const stamp = Date.now();
    const [phone, other] = await Promise.all([

@@ -529,21 +529,146 @@ async def test_a_direct_chat_is_shared_by_every_workspace_of_the_two(factory, se
     await an.call("POST", "/conversations", 400, json={"workspaceId": ws, "userIds": [foreigner.id]})
     await chi.call("POST", "/conversations", 403, json={"workspaceId": "missing", "userIds": [an.id]})
 
-    # Two chats from before: both people get the one written in last, and the other once that one is lost to either.
-    # VI: Hai cuộc có từ trước: cả hai người đều vào cuộc có tin gần nhất, và vào cuộc kia khi một người mất cuộc đó.
-    await an.send(room, "Cũ")
-    old = cuid()
+    # The workspace it was opened from later has a row of its own, whose id leads to the same chat everywhere.
+    # VI: Workspace mở nó sau này có một dòng riêng, và id của dòng đó ở đâu cũng dẫn tới cùng cuộc trò chuyện.
     async with factory() as db:
-        later = {"id": old, "ws": far, "key": ":".join(sorted((an.id, binh.id))), "user": an.id, "other": binh.id, "now": utcnow()}
-        await db.execute(text("""INSERT INTO chat_conversations(id,workspace_id,kind,direct_key,last_message_at,created_by,created_at)
-            VALUES (:id,:ws,'direct',:key,:now,:user,:now)"""), {key: later[key] for key in ("id", "ws", "key", "now", "user")})
-        await db.execute(text("INSERT INTO chat_members(conversation_id,user_id,joined_at) VALUES (:id,:user,:now),(:id,:other,:now)"), {key: later[key] for key in ("id", "user", "other", "now")})
+        rows = (await db.execute(text("SELECT id, workspace_id, merged_into_id FROM chat_conversations WHERE direct_key=:key ORDER BY created_at"),
+            {"key": ":".join(sorted((an.id, binh.id)))})).all()
+    assert [tuple(row)[1:] for row in rows] == [(ws, None), (far, room)]
+    old = f"/conversations/{rows[1].id}"
+    an.take(), binh.take()
+    file = (await binh.call("POST", old + "/files", files={"file": ("a.txt", b"a", "text/plain")}))["data"]
+    message = await binh.send(rows[1].id, "Qua id cũ", attachmentIds=[file["id"]])
+    assert message["conversationId"] == room and {event["conversationId"] for event in an.take()} == {room}
+    assert (await an.call("GET", old))["data"]["id"] == room
+    for path in ("/messages", "/files"):
+        assert await an.call("GET", old + path) == await an.call("GET", f"/conversations/{room}{path}")
+    found = (await an.call("GET", "/search", params={"workspaceId": ws, "q": "id cu", "conversationId": rows[1].id}))["data"]["messages"]
+    assert [item["id"] for item in found] == [message["id"]]
+    await an.call("PUT", old + "/mute", json={"muted": True})
+    assert (await an.call("POST", old + "/read", json={"seq": 1}))["data"]["lastReadSeq"] == 1
+    [listed] = [row for row in (await an.call("GET", "/conversations", params={"workspaceId": far}))["data"] if row["id"] == room]
+    assert listed["muted"] and listed["unread"] == 0
+    assert await open_in(an, ws, binh) == (room, False)
+    # One's own messages are never unread, even after the mark. VI: Tin của chính mình không bao giờ là chưa đọc, kể cả nằm sau mốc.
+    async with factory() as db:
+        await db.execute(text("UPDATE chat_members SET last_read_seq=0 WHERE conversation_id=:id"), {"id": room})
         await db.commit()
-    assert await open_in(an, far, binh) == (room, False)
-    await binh.send(old, "Mới hơn")
-    assert await open_in(an, ws, binh) == await open_in(binh, far, an) == (old, False)
+    unread = [(await person.call("GET", f"/conversations/{room}"))["data"]["unread"] for person in (an, binh)]
+    assert unread == [1, 0] and (await binh.call("GET", "/unread", params={"workspaceId": ws}))["data"]["messages"] == 0
+
+
+@scenario
+async def test_a_direct_chat_outlives_one_of_its_workspaces(factory, seed, admin, an, binh, chi, viewer, foreigner):
+    ws, far = seed["workspace_id"], seed["foreign"]["workspace_id"]
+    await membership(factory, far, an, binh, chi)
+
+    async def open_in(person, workspace, other):
+        return (await person.call("POST", "/conversations", json={"workspaceId": workspace, "userIds": [other.id]}))["data"]
+
+    room = (await open_in(an, ws, binh))["id"]
+    assert (await open_in(an, far, binh))["id"] == room
+    one, here = f"/conversations/{room}", {"workspaceId": ws}
+    team = (await group(an, ws, binh, chi))["id"]
+    file = (await an.call("POST", one + "/files", files={"file": ("a.txt", b"a", "text/plain")}))["data"]
+    message = await an.send(room, "Mật khẩu cũ", attachmentIds=[file["id"]])
+    download = f"/api/v1/attachments/{file['id']}/download"
+
+    async def state(person):
+        data = (await person.call("GET", one))["data"]
+        other = next(member for member in data["members"] if member["id"] != person.id)
+        return data["workspaceId"], data["readOnly"], other["active"]
+
+    async def reads(person):
+        await person.call("GET", one + "/messages")
+        assert (await person.call("GET", download)).content == b"a"
+
+    async def only_reads(person):
+        await reads(person)
+        mine = message if person is an else None
+        for method, path, extra in [
+            ("POST", one + "/messages", {"json": {"content": "x"}}), ("POST", one + "/typing", {}), ("POST", one + "/files", {"files": {"file": ("b.txt", b"b", "text/plain")}}),
+            ("POST", f"/messages/{message['id']}/reactions/toggle", {"json": {"emoji": "👍"}}), ("POST", f"/messages/{message['id']}/issues", {"json": {"issueId": "x"}}),
+            *([("PATCH", f"/messages/{mine['id']}", {"json": {"content": "x"}})] if mine else []),
+        ]:
+            await person.call(method, path, 403, **extra)
+
+    async def shut_out(person):
+        for path in (one, one + "/messages", one + "/files", f"/messages/{message['id']}", download):
+            await person.call("GET", path, 404)
+        await person.call("POST", one + "/messages", 404, json={"content": "x"})
+
+    async def strangers():
+        # The owner of the other workspace, its administrator and a colleague in both never get in.
+        # VI: Chủ của workspace kia, admin và đồng nghiệp ở cả hai nơi không bao giờ vào được.
+        for person in (admin, viewer, foreigner, chi):
+            await shut_out(person)
+
+    await strangers()
+    assert await state(an) == await state(binh) == (ws, False, True)
+
+    # Binh leaves the workspace the chat is kept in: both go on through the other one, files and mentions too. The group is lost.
+    # VI: Bình rời workspace chứa cuộc trò chuyện: cả hai nhắn tiếp qua workspace kia, kể cả tệp và nhắc tên. Nhóm thì mất.
+    await membership(factory, ws, binh, status="SUSPENDED")
+    assert await state(an) == await state(binh) == (far, False, True)
+    await reads(binh)
+    await binh.send(room, "Vẫn nhắn được")
+    await an.send(room, "Nhắc Bình", mentionIds=[binh.id])
+    notes = (await binh.call("GET", "/api/v1/notifications", params={"workspaceId": far, "unreadOnly": True}))["data"]
+    assert [note["entityId"] for note in notes] == [room]
+    await binh.call("GET", f"/conversations/{team}", 404)
+    await binh.call("GET", "/conversations", 403, params=here)
+    await strangers()
+
+    # Each is left in a workspace the other is not in: both read, neither writes nor sees whether the other is online.
+    # VI: Mỗi người còn ở một workspace mà người kia không ở: cả hai đọc được, không ai nhắn được hay biết người kia có online.
+    await membership(factory, far, an, status="SUSPENDED")
+    assert await state(an) == (ws, True, False) and await state(binh) == (far, True, False)
+    await only_reads(an)
+    await only_reads(binh)
+    await strangers()
+
+    # Gone from every workspace of it: nothing is left, in the list, the search and the live events either.
+    # VI: Rời mọi workspace của nó: không còn gì, cả trong danh sách, tìm kiếm và sự kiện trực tiếp.
     await membership(factory, far, binh, status="SUSPENDED")
-    assert await open_in(an, ws, binh) == await open_in(binh, ws, an) == (room, False)
+    await shut_out(binh)
+    await only_reads(an)
+    binh.take()
+    # Taking back one's own words still works. VI: Vẫn thu hồi được lời của chính mình.
+    last = (await an.call("GET", one + "/messages"))["data"][-1]
+    await an.call("DELETE", f"/messages/{last['id']}")
+    assert binh.take() == []
+
+    # Opened again from a workspace both are in, it can be written in again.
+    # VI: Mở lại từ một workspace có cả hai thì lại nhắn được.
+    other = (await open_in(an, ws, chi))["id"]
+    await an.send(other, "Chào Chi")
+    await membership(factory, far, an)
+    await membership(factory, ws, chi, status="SUSPENDED")
+    assert (await an.call("GET", f"/conversations/{other}"))["data"]["readOnly"]
+    await chi.call("GET", f"/conversations/{other}", 404)
+    again = await open_in(chi, far, an)
+    assert (again["id"], again["readOnly"], again["workspaceId"]) == (other, False, far)
+    await chi.send(other, "Chào Ân")
+
+
+@scenario
+async def test_deleting_a_workspace_keeps_direct_chats_of_another(factory, seed, admin, an, binh, chi, _viewer, _foreigner):
+    ws, far = seed["workspace_id"], seed["foreign"]["workspace_id"]
+    await membership(factory, far, an, binh)
+    rooms = [(await an.call("POST", "/conversations", json={"workspaceId": place, "userIds": [other.id]}))["data"]["id"] for place, other in ((ws, binh), (far, binh), (ws, chi))]
+    assert rooms[0] == rooms[1]
+    files = [(await an.call("POST", f"/conversations/{rooms[0]}/files", files={"file": (name, b"a", "text/plain")}))["data"]["id"] for name in ("sent.txt", "waiting.txt")]
+    await an.send(rooms[0], "Giữ lại", attachmentIds=files[:1])
+    await an.send(rooms[2], "Mất theo")
+    async with factory() as db:
+        name = (await db.execute(text("SELECT name FROM workspaces WHERE id=:id"), {"id": ws})).scalar_one()
+    await admin.call("DELETE", f"/api/v1/workspaces/{ws}", json={"confirmationName": name})
+    [left] = (await binh.call("GET", "/conversations", params={"workspaceId": far}))["data"]
+    assert (left["id"], left["workspaceId"], left["readOnly"], left["lastMessage"]["filename"]) == (rooms[0], far, False, "sent.txt")
+    assert (await binh.call("GET", f"/api/v1/attachments/{files[0]}/download")).content == b"a"
+    await an.send(rooms[0], "Tệp còn chờ", attachmentIds=files[1:])
+    await an.call("GET", f"/conversations/{rooms[2]}", 404)
 
 
 @scenario

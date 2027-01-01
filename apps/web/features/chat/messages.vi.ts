@@ -26,6 +26,8 @@ export const messages = {
    'Back to chats': 'Về danh sách chat',
    'Start a conversation': 'Bắt đầu trò chuyện',
    'Message a colleague or create a group.': 'Nhắn cho đồng nghiệp hoặc tạo nhóm.',
+   'You can only read this chat. To write, open it from a workspace you are both in.':
+      'Bạn chỉ đọc được cuộc trò chuyện này. Muốn nhắn, hãy mở nó từ một workspace mà cả hai đang tham gia.',
    'Chat unavailable': 'Không mở được cuộc trò chuyện',
    'It was not found or you are not a member.':
       'Cuộc trò chuyện không tồn tại hoặc bạn không phải thành viên.',

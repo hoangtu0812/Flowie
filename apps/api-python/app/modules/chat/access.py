@@ -1,7 +1,7 @@
-"""Who may read a conversation: its members, and nobody else, administrators included.
+"""Who may read a conversation: its members who are active in a workspace of it, and nobody else, administrators included.
 
 Every route and every event of this package goes through this file, so there is one rule to check.
-VI: Ai được đọc một cuộc trò chuyện: người tham gia, ngoài ra không ai, kể cả admin.
+VI: Ai được đọc một cuộc trò chuyện: người tham gia còn hoạt động ở một workspace của nó, ngoài ra không ai, kể cả admin.
 
 VI: Mọi route và mọi sự kiện của package này đều đi qua file này, nên chỉ có một quy tắc để kiểm tra.
 """
@@ -28,11 +28,13 @@ def not_found() -> ApiError:
 
 
 async def conversation_for(db: AsyncSession, conversation_id: str, user_id: str, *, lock: bool = False) -> Any:
-    """The conversation with the caller's own mute and read state, or 404.
+    """The conversation with the caller's own mute and read state, or 404. Use the `id` of the answer from
+    there on: the one given may be that of a chat merged into it.
 
     `lock` is for writes: it queues them per conversation, and the membership is read in a second
     statement so someone removed while waiting is refused.
-    VI: Cuộc trò chuyện kèm trạng thái tắt thông báo và đã đọc của chính người gọi, hoặc 404. `lock` dùng
+    VI: Cuộc trò chuyện kèm trạng thái tắt thông báo và đã đọc của chính người gọi, hoặc 404. Từ đó trở đi dùng
+    VI: `id` của câu trả lời: id đưa vào có thể là của một cuộc đã nhập vào nó. `lock` dùng
     VI: cho thao tác ghi: xếp chúng lần lượt theo từng cuộc trò chuyện, và tư cách tham gia được đọc ở câu
     VI: lệnh thứ hai để người bị bớt trong lúc chờ sẽ bị từ chối.
     """
@@ -42,6 +44,14 @@ async def conversation_for(db: AsyncSession, conversation_id: str, user_id: str,
     if not row:
         raise not_found()
     return row
+
+
+def writable(conversation: Any) -> None:
+    """Refuses (403) to write in a direct chat whose two people are no longer together in any workspace of it.
+    VI: Từ chối (403) việc viết vào chat riêng khi hai người không còn cùng ở một workspace nào của nó.
+    """
+    if not conversation["shared"]:
+        raise ApiError(403, "You can only read this chat: the other person is no longer in a workspace of it with you.", "Forbidden")
 
 
 async def message_for(db: AsyncSession, message_id: str, user_id: str, *, lock: bool = False) -> tuple[Any, Any]:

@@ -135,6 +135,9 @@ export function Message({
    const slug = useChatStore(
       (state) => state.threads[message.conversationId]?.conversation?.workspaceSlug
    );
+   const readOnly = useChatStore(
+      (state) => state.threads[message.conversationId]?.conversation?.readOnly
+   );
    const me = useChatStore((state) => state.me);
    const setMessage = useChatStore((state) => state.setMessage);
    const [sheet, setSheet] = useState(false);
@@ -202,6 +205,7 @@ export function Message({
                key={emoji}
                type="button"
                aria-pressed={reacted}
+               disabled={readOnly}
                title={members
                   .filter(({ id }) => userIds.includes(id))
                   .map(({ name }) => name)
@@ -286,7 +290,7 @@ export function Message({
                      own ? 'right-2' : 'left-2'
                   )}
                >
-                  {(own ? SHEET_EMOJI.slice(0, 1) : SHEET_EMOJI.slice(0, 3)).map((emoji) => (
+                  {SHEET_EMOJI.slice(0, readOnly ? 0 : own ? 1 : 3).map((emoji) => (
                      <button
                         key={emoji}
                         type="button"
@@ -297,26 +301,30 @@ export function Message({
                         {emoji}
                      </button>
                   ))}
-                  <button
-                     type="button"
-                     className={tool}
-                     title={tx('Reply')}
-                     aria-label={tx('Reply')}
-                     onClick={() => actions.reply(message)}
-                  >
-                     <Reply className={icon} />
-                  </button>
+                  {!readOnly && (
+                     <button
+                        type="button"
+                        className={tool}
+                        title={tx('Reply')}
+                        aria-label={tx('Reply')}
+                        onClick={() => actions.reply(message)}
+                     >
+                        <Reply className={icon} />
+                     </button>
+                  )}
                   {own ? (
                      <>
-                        <button
-                           type="button"
-                           className={tool}
-                           title={tx('Edit')}
-                           aria-label={tx('Edit')}
-                           onClick={() => setEditing(true)}
-                        >
-                           <Pencil className={icon} />
-                        </button>
+                        {!readOnly && (
+                           <button
+                              type="button"
+                              className={tool}
+                              title={tx('Edit')}
+                              aria-label={tx('Edit')}
+                              onClick={() => setEditing(true)}
+                           >
+                              <Pencil className={icon} />
+                           </button>
+                        )}
                         <button
                            type="button"
                            className={tool}
@@ -329,13 +337,15 @@ export function Message({
                      </>
                   ) : (
                      <>
-                        <button
-                           type="button"
-                           className={tool}
-                           onClick={() => actions.task(message)}
-                        >
-                           <SquareCheckBig className={icon} /> {tx('Create task')}
-                        </button>
+                        {!readOnly && (
+                           <button
+                              type="button"
+                              className={tool}
+                              onClick={() => actions.task(message)}
+                           >
+                              <SquareCheckBig className={icon} /> {tx('Create task')}
+                           </button>
+                        )}
                         <button
                            type="button"
                            className={tool}
@@ -358,7 +368,10 @@ export function Message({
             >
                <SheetTitle className="sr-only">{tx('Message actions')}</SheetTitle>
                <span className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
-               <div className="mb-2 flex justify-between rounded-full bg-muted px-3.5 py-1.5 text-[22px]">
+               <div
+                  hidden={readOnly}
+                  className="mb-2 flex justify-between rounded-full bg-muted px-3.5 py-1.5 text-[22px] [&[hidden]]:hidden"
+               >
                   {SHEET_EMOJI.map((emoji) => (
                      <button
                         key={emoji}
@@ -374,12 +387,16 @@ export function Message({
                   ))}
                </div>
                {[
-                  { label: tx('Reply'), Icon: Reply, run: () => actions.reply(message) },
-                  {
-                     label: tx('Create task'),
-                     Icon: SquareCheckBig,
-                     run: () => actions.task(message),
-                  },
+                  ...(readOnly
+                     ? []
+                     : [
+                          { label: tx('Reply'), Icon: Reply, run: () => actions.reply(message) },
+                          {
+                             label: tx('Create task'),
+                             Icon: SquareCheckBig,
+                             run: () => actions.task(message),
+                          },
+                       ]),
                   {
                      label: tx('Copy text'),
                      Icon: Copy,
@@ -389,7 +406,9 @@ export function Message({
                   { label: tx('Copy link to message'), Icon: Link2, run: copyLink },
                   ...(own
                      ? [
-                          { label: tx('Edit'), Icon: Pencil, run: () => setEditing(true) },
+                          ...(readOnly
+                             ? []
+                             : [{ label: tx('Edit'), Icon: Pencil, run: () => setEditing(true) }]),
                           {
                              label: tx('Delete'),
                              Icon: Trash2,

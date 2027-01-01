@@ -17,27 +17,44 @@ READABLE_ISSUE = """(i.archived_at IS NULL AND t.archived_at IS NULL
     OR EXISTS(SELECT 1 FROM team_members tm WHERE tm.team_id=i.team_id AND tm.user_id=:user)))"""
 
 
-LOCK_SELECT_CHAT_CONVERSATIONS = text("SELECT id FROM chat_conversations WHERE id=:id FOR UPDATE")
+# A direct chat belongs to every workspace the two opened it in: its own, and one row per other workspace
+# that names it in `merged_into_id` and holds nothing else. An id of such a row still leads to the chat,
+# because links, Inbox rows and open tabs keep the id they were made with.
+# VI: Chat riêng thuộc mọi workspace mà hai người từng mở nó: workspace của chính nó, và mỗi workspace khác một
+# VI: dòng trỏ tới nó bằng `merged_into_id`, không chứa gì khác. Id của dòng đó vẫn dẫn tới cuộc trò chuyện,
+# VI: vì link, dòng Inbox và tab đang mở giữ id lúc chúng được tạo.
+REAL_ID = "(SELECT COALESCE(named.merged_into_id, named.id) FROM chat_conversations named WHERE named.id=:id)"
 
 
-# The only statement that decides whether someone may read a conversation: a member of it who is still
-# an active member of the workspace. Workspace roles are not consulted, so administrators get nothing.
-# VI: Câu lệnh duy nhất quyết định ai được đọc một cuộc trò chuyện: người tham gia và vẫn là thành viên
-# VI: đang hoạt động của workspace. Không xét vai trò workspace, nên admin không có quyền riêng nào.
-ACCESS_SELECT_CHAT_CONVERSATIONS = text("""SELECT c.*, m.muted, m.last_read_seq FROM chat_conversations c
+LOCK_SELECT_CHAT_CONVERSATIONS = text(f"SELECT c.id FROM chat_conversations c WHERE c.id={REAL_ID} FOR UPDATE")
+
+
+# The one rule of who may read a conversation: a member of it (`m`) who is still active in a workspace it
+# belongs to, which for a group is a single one. No row, no access. Workspace roles are not consulted, so
+# administrators get nothing. `seat` is the workspace through which the person reads, and `shared` tells
+# whether the other person of a direct chat is active there too: without that it can only be read.
+# VI: Quy tắc duy nhất về ai được đọc một cuộc trò chuyện: người tham gia (`m`) còn hoạt động ở một workspace
+# VI: mà nó thuộc về, với nhóm thì chỉ có một. Không có dòng nào là không có quyền. Không xét vai trò workspace,
+# VI: nên admin không có quyền riêng nào. `seat` là workspace mà người đó đọc qua, còn `shared` cho biết người
+# VI: kia của chat riêng có còn hoạt động ở đó không: không còn thì chỉ đọc được.
+SEAT = """JOIN LATERAL (SELECT place.workspace_id, (c.kind='group' OR EXISTS(SELECT 1 FROM chat_members other
+            JOIN users person ON person.id=other.user_id AND person.status='ACTIVE'
+            JOIN workspace_members theirs ON theirs.workspace_id=place.workspace_id AND theirs.user_id=other.user_id AND theirs.status='ACTIVE'
+            WHERE other.conversation_id=c.id AND other.user_id<>m.user_id)) AS shared
+        FROM chat_conversations place
+        JOIN workspace_members mine ON mine.workspace_id=place.workspace_id AND mine.user_id=m.user_id AND mine.status='ACTIVE'
+        WHERE place.id=c.id OR place.merged_into_id=c.id
+        ORDER BY 2 DESC, (place.id=c.id) DESC, place.id LIMIT 1) seat ON true"""
+
+
+ACCESS_SELECT_CHAT_CONVERSATIONS = text(f"""SELECT c.*, m.muted, m.last_read_seq, seat.workspace_id AS seat_workspace_id, seat.shared
+    FROM chat_conversations c
     JOIN chat_members m ON m.conversation_id=c.id AND m.user_id=:user
-    JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
-    WHERE c.id=:id""")
+    {SEAT}
+    WHERE c.id={REAL_ID}""")
 
 
-# The direct chat two people share, whichever workspace it was opened in, as long as both can still read
-# it. Older data may hold several: the one written in last wins, the same for both people.
-# VI: Chat riêng của hai người, dù được mở ở workspace nào, miễn cả hai còn đọc được. Dữ liệu cũ có thể có
-# VI: nhiều cuộc: lấy cuộc có tin gần nhất, giống nhau với cả hai người.
-DIRECT_SELECT_CHAT_CONVERSATIONS = text("""SELECT c.id FROM chat_conversations c WHERE c.direct_key=:direct_key
-    AND (SELECT count(*) FROM workspace_members wm JOIN users u ON u.id=wm.user_id AND u.status='ACTIVE'
-        WHERE wm.workspace_id=c.workspace_id AND wm.status='ACTIVE' AND wm.user_id=ANY(CAST(:users AS text[])))=2
-    ORDER BY (c.last_seq>0) DESC, c.last_message_at DESC, c.id LIMIT 1""")
+DIRECT_SELECT_CHAT_CONVERSATIONS = text("SELECT id FROM chat_conversations WHERE direct_key=:direct_key AND merged_into_id IS NULL")
 
 
 MESSAGE_SELECT_CHAT_MESSAGES = text("SELECT * FROM chat_messages WHERE id=:id")
@@ -45,9 +62,9 @@ MESSAGE_SELECT_CHAT_MESSAGES = text("SELECT * FROM chat_messages WHERE id=:id")
 
 # Until its first message a direct chat exists only for whoever opened it.
 # VI: Trước tin đầu tiên, chat riêng chỉ tồn tại với người đã mở nó.
-AUDIENCE_SELECT_CHAT_MEMBERS = text("""SELECT m.user_id, m.muted FROM chat_members m
+AUDIENCE_SELECT_CHAT_MEMBERS = text(f"""SELECT m.user_id, m.muted FROM chat_members m
     JOIN chat_conversations c ON c.id=m.conversation_id
-    JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
+    {SEAT}
     JOIN users u ON u.id=m.user_id AND u.status='ACTIVE'
     WHERE m.conversation_id=:id AND (c.kind='group' OR c.last_seq>0 OR c.created_by=m.user_id)""")
 
@@ -58,10 +75,10 @@ ACTIVE_SELECT_WORKSPACE_MEMBERS = text("""SELECT wm.user_id FROM workspace_membe
 
 # Ordered by time of joining: the first active one owns the group.
 # VI: Xếp theo lúc vào nhóm: người đang hoạt động đầu tiên là chủ nhóm.
-MEMBERS_SELECT_CHAT_MEMBERS = text("""SELECT m.*, u.name, u.avatar_url, u.last_seen_at,
-        (u.status='ACTIVE' AND wm.user_id IS NOT NULL) AS active
+MEMBERS_SELECT_CHAT_MEMBERS = text(f"""SELECT m.*, u.name, u.avatar_url, u.last_seen_at,
+        (u.status='ACTIVE' AND seat.workspace_id IS NOT NULL) AS active
     FROM chat_members m JOIN chat_conversations c ON c.id=m.conversation_id JOIN users u ON u.id=m.user_id
-    LEFT JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
+    LEFT {SEAT}
     WHERE m.conversation_id=ANY(CAST(:ids AS text[])) ORDER BY m.joined_at, m.user_id""")
 
 
@@ -75,22 +92,22 @@ MATCHING = LISTED + """ AND (translate(lower(COALESCE(c.name,'')),:accents,:norm
 
 
 def conversations_select_chat_conversations_sql(clause: str) -> TextClause:
-    # Sending a message marks everything up to it as read, so one's own messages never count.
+    # One's own messages never count: where two chats became one, some lie after what was not read yet.
     # Counting stops at 100 so a long absence does not make the list slow; apps show "99+".
-    # VI: Gửi tin là đánh dấu đã đọc tới tin đó, nên tin của chính mình không bao giờ bị đếm.
-    # VI: Đếm dừng ở 100 để vắng lâu không làm danh sách chậm; app hiện "99+".
-    return text(f"""SELECT c.*, w.slug AS workspace_slug, creator.name AS creator_name, m.muted, m.last_read_seq,
+    # VI: Tin của chính mình không bao giờ bị đếm: khi hai cuộc được nhập làm một, có tin của mình nằm sau tin
+    # VI: chưa đọc. Đếm dừng ở 100 để vắng lâu không làm danh sách chậm; app hiện "99+".
+    return text(f"""SELECT c.*, w.id AS seat_workspace_id, w.slug AS workspace_slug, seat.shared, creator.name AS creator_name, m.muted, m.last_read_seq,
             last.id AS last_id, last.content AS last_content, last.author_id AS last_author_id, author.name AS last_author_name,
             last.deleted_at AS last_deleted_at, last.created_at AS last_created_at,
             (SELECT a.filename FROM attachments a WHERE a.workspace_id=c.workspace_id AND a.entity_type='chat-message'
                 AND a.entity_id=last.id ORDER BY a.created_at, a.id LIMIT 1) AS last_filename,
             (SELECT count(*) FROM (SELECT 1 FROM chat_messages x WHERE x.conversation_id=c.id AND x.seq>m.last_read_seq
-                AND x.deleted_at IS NULL LIMIT 100) capped) AS unread,
+                AND x.author_id<>:user AND x.deleted_at IS NULL LIMIT 100) capped) AS unread,
             EXISTS(SELECT 1 FROM chat_messages x WHERE x.conversation_id=c.id AND x.seq>m.last_read_seq
                 AND x.deleted_at IS NULL AND x.mention_ids @> to_jsonb(CAST(:user AS text))) AS mentioned
         FROM chat_members m JOIN chat_conversations c ON c.id=m.conversation_id
-        JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
-        JOIN workspaces w ON w.id=c.workspace_id
+        {SEAT}
+        JOIN workspaces w ON w.id=seat.workspace_id
         JOIN users creator ON creator.id=c.created_by
         LEFT JOIN chat_messages last ON last.conversation_id=c.id AND last.seq=c.last_seq
         LEFT JOIN users author ON author.id=last.author_id
@@ -100,10 +117,10 @@ def conversations_select_chat_conversations_sql(clause: str) -> TextClause:
 
 # A muted conversation counts only the messages that name the person.
 # VI: Cuộc trò chuyện đã tắt thông báo chỉ tính các tin nhắc đích danh người đó.
-UNREAD_SELECT_CHAT_MESSAGES = text("""SELECT count(*) AS messages, count(DISTINCT x.conversation_id) AS conversations
+UNREAD_SELECT_CHAT_MESSAGES = text(f"""SELECT count(*) AS messages, count(DISTINCT x.conversation_id) AS conversations
     FROM chat_members m JOIN chat_conversations c ON c.id=m.conversation_id
-    JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
-    JOIN chat_messages x ON x.conversation_id=c.id AND x.seq>m.last_read_seq AND x.deleted_at IS NULL
+    {SEAT}
+    JOIN chat_messages x ON x.conversation_id=c.id AND x.seq>m.last_read_seq AND x.author_id<>m.user_id AND x.deleted_at IS NULL
     WHERE m.user_id=:user
     AND (NOT m.muted OR x.mention_ids @> to_jsonb(CAST(:user AS text)))""")
 
@@ -129,9 +146,9 @@ ONE_SELECT_CHAT_MESSAGES = text(f"SELECT {MESSAGE_COLUMNS} FROM chat_messages x 
 # VI: shortcut: quét mọi tin trong các cuộc trò chuyện của chính người đó, thêm index trigram khi thấy chậm.
 SEARCH_SELECT_CHAT_MESSAGES = text(f"""SELECT {MESSAGE_COLUMNS}, c.kind AS conversation_kind, c.name AS conversation_name
     FROM chat_members m JOIN chat_messages x ON x.conversation_id=m.conversation_id {MESSAGE_JOINS}
-    JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
+    {SEAT}
     WHERE m.user_id=:user AND x.deleted_at IS NULL
-    AND (CAST(:conversation AS text) IS NULL OR c.id=CAST(:conversation AS text))
+    AND (CAST(:id AS text) IS NULL OR c.id={REAL_ID})
     AND translate(lower(x.content),:accents,:normalized) ILIKE :pattern ESCAPE '\\'
     ORDER BY x.created_at DESC, x.id DESC LIMIT :limit""")
 
