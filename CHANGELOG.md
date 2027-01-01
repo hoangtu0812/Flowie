@@ -40,6 +40,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Desktop tests: whether the PM's room stands still while it is out of sight is judged by beats counted in the page, so a busy machine no longer fails it. Nothing to rebuild. (DTD-2457, #861)
+  VI: Bài thử Desktop: phòng PM có đứng yên khi bị khuất hay không được xét theo nhịp đếm ngay trong trang, nên máy bận không còn làm bài thử hỏng. Không cần build lại gì.
 - Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)
   VI: Bài thử Desktop: GitHub giả ghi trọn file trạng thái và báo rõ lý do khi không đọc được, thay vì chạy tiếp như thể file rỗng; trường hợp dịch vụ chậm lúc gộp có bài thử riêng. Không cần build lại gì.
 ## [0.54.1] — 2027-01-01 18:33 +07

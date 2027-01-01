@@ -912,15 +912,17 @@ test('narrow, the thread lies over the room; nothing moves while the room is out
    // As the app says when its window is put away. VI: Như app báo khi cửa sổ được cất đi.
    const seen = (on) => work.app.evaluate(({ webContents }, shown) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:shown', shown), on);
    await seen(false);
-   // A slow machine draws one more step before the word arrives, so the mark is taken once nothing moved between two readings.
-   // VI: Máy chậm còn vẽ thêm một nhịp trước khi lời báo tới, nên chỉ lấy mốc khi hai lần đọc liền nhau đã như nhau.
+   // A slow machine draws one more step before the word arrives, so the mark is taken once nothing moved for eight beats (beat.ts), counted in the page: a page that is
+   // busy is late with these too, while a clock outside it would take that for standing still. VI: Máy chậm còn vẽ thêm một nhịp trước khi lời báo tới, nên chỉ lấy mốc khi đã
+   // VI: qua tám nhịp (beat.ts) mà không gì chuyển động, đếm ngay trong trang: trang bận thì các nhịp này cũng trễ theo, còn đồng hồ bên ngoài sẽ tưởng là đã đứng yên.
+   const beats = () => work.pane.evaluate(() => new Promise((done) => { let left = 8; const timer = setInterval(() => { if (--left) return; clearInterval(timer); done(); }, 125); }));
    let still;
    await until('the dots stop', async () => {
       const before = await time();
-      await work.pane.waitForTimeout(700);
+      await beats();
       return (still = await time()) === before;
    });
-   await work.pane.waitForTimeout(1500);
+   await beats();
    assert.equal(await time(), still);
    await seen(true);
    await until('they move again', async () => (await time()) !== still);
