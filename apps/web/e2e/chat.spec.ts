@@ -182,6 +182,9 @@ test('a group carries mentions, files and tasks, and sends waiting messages once
       ).toBeVisible();
       await expect(requester.getByText(fixture.issues[0].title)).toHaveCount(0);
 
+      // The "Seen by" line pushes the messages up when it appears, from under a pointer that rests.
+      // VI: Dòng "Đã xem" khi hiện ra đẩy các tin lên, khiến con trỏ đang để yên rơi ra ngoài tin.
+      await expect(owner.getByTestId('seen-by')).toBeVisible();
       const asked = bubble(owner, `Please look ${stamp}`);
       await point(asked);
       await asked.getByRole('button', { name: 'Create task' }).click();
