@@ -1221,7 +1221,7 @@ test('in a low window typed words still go with a long plan whose buttons are in
       const where = () => card('plan-152').evaluate((node) => {
          const [box, feed] = [node.getBoundingClientRect(), node.closest('[data-pm-feed]').getBoundingClientRect()];
          const yes = node.querySelector('[data-plan-act] button').getBoundingClientRect();
-         return { middleAbove: box.top + box.height / 2 < feed.top, buttonSeen: yes.top >= feed.top && yes.bottom <= feed.bottom + 1, below: box.top >= feed.bottom };
+         return { middleAbove: box.top + box.height / 2 < feed.top, buttonSeen: yes.top >= feed.top && yes.bottom <= feed.bottom + 1, below: box.top >= feed.bottom, at: { card: [box.top, box.bottom], feed: [feed.top, feed.bottom], scroll: [node.closest('[data-pm-feed]').scrollTop, node.closest('[data-pm-feed]').scrollHeight] } };
       });
       const sends = async () => {
          const sent = (await asked('pm.send')).length;
@@ -1236,12 +1236,18 @@ test('in a low window typed words still go with a long plan whose buttons are in
       };
       await until('the end of the plan is in sight, its middle is not', async () => { const at = await where(); return at.buttonSeen && at.middleAbove; });
       assert.deepEqual(await sends(), { id: 'plan-152', rev: 1, hash: 'hash-152-1' });
-      await until('the plan is out of sight', async () => {
-         await room().locator('[data-pm-feed]').evaluate((node) => void (node.scrollTop = 0));
-         return (await where()).below;
-      });
+      // Scrolled once, just after a message was sent: the room must not pull the person back to its end.
+      // VI: Chỉ cuộn một lần, ngay sau khi gửi tin: phòng không được kéo người dùng về cuối.
+      await until('the message is above', async () => (await where()).at.scroll[1] > 2000);
+      await room().locator('[data-pm-feed]').evaluate((node) => void (node.scrollTop = 0));
+      const stays = async (when) => {
+         await new Promise((resolve) => setTimeout(resolve, 500));
+         const now = await where();
+         assert.ok(now.below && now.at.scroll[0] === 0, `${when}: ${JSON.stringify(now)}`);
+      };
+      await stays('scrolled up');
       assert.equal(await sends(), null);
-      assert.equal((await where()).below, true, 'it stayed out of sight');
+      await stays('sent from up there');
    } finally {
       await contentSize(work.app, work.pane, 1440, 900);
    }
