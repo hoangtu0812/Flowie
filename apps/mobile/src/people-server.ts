@@ -45,7 +45,8 @@ export class Failed extends Error {
    }
 }
 
-type Session = { access: string; refresh: string };
+// `attempt` names the one renewal that the refresh token is used for. VI: `attempt` là tên của lần làm mới duy nhất mà refresh token được dùng.
+type Session = { access: string; refresh: string; attempt?: string };
 type Saved = { address: string; session?: Session; workspace?: string };
 // One sign-in, from the session given to its end. An answer that comes for an earlier one is dropped. VI: Một lần đăng nhập, từ lúc có phiên tới lúc kết thúc. Câu trả lời tới cho lần trước đó thì bỏ.
 export type Life = {
@@ -77,9 +78,11 @@ let heard: { state: (state: PeopleState) => void; event: (event: PeopleEvent) =>
 // What the person wrote, kept over the end of the app by people-kept.ts. VI: Những gì người dùng đã viết, được people-kept.ts giữ lại khi app tắt.
 export const kept = { open: async (_owner: string) => {}, clear: async () => {} };
 
+// One at a time, so an older record never lands on a newer one. VI: Ghi lần lượt, để bản ghi cũ không đè lên bản mới.
+let saving: Promise<void> = Promise.resolve();
 const save = (change: Partial<Saved>) => {
    saved = { ...saved, ...change };
-   return SecureStore.setItemAsync(KEY, JSON.stringify(saved), SAFE);
+   return (saving = saving.catch(() => {}).then(() => SecureStore.setItemAsync(KEY, JSON.stringify(saved), SAFE)));
 };
 function set(change: Partial<PeopleState>) {
    state = { ...state, ...change };
@@ -130,13 +133,23 @@ const sessionIn = (got?: Got): Session | undefined => {
    return typeof data?.accessToken === 'string' && typeof data.refreshToken === 'string' ? { access: data.accessToken, refresh: data.refreshToken } : undefined;
 };
 
-// The refresh token works once, so one refresh runs at a time and the new one is in the safe store before anything goes on. A 401 of this one request is the
-// only sign that the session has ended: a server that is away or broken says nothing about it.
-// VI: Token làm mới chỉ dùng được một lần, nên mỗi lúc chỉ làm mới một lần và token mới nằm trong kho an toàn rồi mọi việc mới đi tiếp. 401 của đúng yêu cầu
-// VI: này là dấu hiệu duy nhất cho thấy phiên đã hết: máy chủ mất hoặc lỗi thì không nói lên điều đó.
+// The refresh token works for one renewal, so one runs at a time and the new token is in the safe store before anything goes on. When the answer is lost, the same
+// token with the same `attempt` gets the same new token, however late; with another `attempt` the server takes it for a stolen one and ends the session. So the
+// attempt is stored before it is sent, each time, as the write before may have failed. A 401 of this one request is the only sign that the session has ended: a
+// server that is away or broken says nothing about it.
+// VI: Refresh token chỉ dùng cho một lần làm mới, nên mỗi lúc chỉ làm mới một lần và token mới nằm trong kho an toàn rồi mọi việc mới đi tiếp. Mất câu trả lời
+// VI: thì gửi lại đúng token đó với đúng `attempt` đó sẽ nhận lại đúng token mới, dù muộn bao lâu; `attempt` khác thì máy chủ coi là token bị trộm và kết thúc
+// VI: phiên. Vì vậy `attempt` được lưu trước mỗi lần gửi, do lần ghi trước có thể đã hỏng. 401 của đúng yêu cầu này là dấu hiệu duy nhất cho thấy phiên đã hết:
+// VI: máy chủ mất hoặc lỗi thì không nói lên điều đó.
 const renew = (one: Life) =>
    (one.renewing ??= (async () => {
-      const got = await post(one.address, '/auth/refresh', { refreshToken: one.session.refresh });
+      if (life !== one) throw new Failed(CLOSED);
+      one.session = { ...one.session, attempt: one.session.attempt ?? urlSafe(randomBytes(32)) };
+      const { refresh: refreshToken, attempt } = one.session;
+      await save({ session: one.session }).catch(() => {
+         throw new Failed(0);
+      });
+      const got = await post(one.address, '/auth/refresh', { refreshToken, attempt });
       const session = sessionIn(got);
       if (session) {
          one.session = session;

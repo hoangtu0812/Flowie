@@ -16,7 +16,7 @@ const ADDRESS = 'https://flowie.example/flowie';
 // The server: two tokens that run out when told to, and a code for one sign-in. VI: Máy chủ: hai token hết hạn khi được bảo, và một mã cho một lần đăng nhập.
 function madeUp() {
    let count = 0;
-   const it = { app: true, down: false, access: '', refresh: '', asked: [], codes: new Map(), sockets: [], slow: undefined, who: 'u1', refreshing: 0, most: 0, told: {} };
+   const it = { app: true, down: false, access: '', refresh: '', asked: [], codes: new Map(), sockets: [], slow: undefined, who: 'u1', refreshing: 0, most: 0, told: {}, attempts: [] };
    const give = () => ((it.access = `access-${++count}`), (it.refresh = `refresh-${count}`), { accessToken: it.access, refreshToken: it.refresh, user: { id: it.who } });
    it.ends = () => ((it.access = it.refresh = 'gone'));
    it.sockets.last = () => it.sockets.at(-1);
@@ -39,7 +39,19 @@ function madeUp() {
          it.most = Math.max(it.most, ++it.refreshing);
          await it.slow?.();
          it.refreshing--;
-         return JSON.parse(body).refreshToken === it.refresh ? answer(200, give()) : answer(401, 'Over');
+         const { refreshToken, attempt } = JSON.parse(body);
+         assert.match(attempt, /^[\w-]{43}$/);
+         if (it.stored) assert.deepEqual([it.stored().refresh, it.stored().attempt], [refreshToken, attempt], 'in the safe store before it is sent');
+         it.attempts.push(attempt);
+         // The same pair again gets the same token; an old token in any other way ends the session. VI: Gửi lại đúng cặp thì nhận đúng token đó; token cũ dùng cách khác thì phiên kết thúc.
+         const again = refreshToken === it.before?.refreshToken && attempt === it.before.attempt;
+         if (!again && refreshToken !== it.refresh) return it.ends(), answer(401, 'Over');
+         if (!again) it.before = { refreshToken, attempt };
+         const { refresh } = it;
+         const data = give();
+         if (again) data.refreshToken = it.refresh = refresh;
+         if (it.mute) throw new Error('the answer was lost');
+         return it.busy ? answer(it.busy, 'Later') : answer(200, data);
       }
       if (path === '/auth/logout') return answer(204);
       if (headers.cookie !== `flowie_access=${it.access}`) return answer(401, 'Over');
@@ -61,7 +73,7 @@ function run(it, store, browser = async () => new Promise(() => {})) {
    const given = {
       'expo-crypto': { CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digest: (how, bytes) => webcrypto.subtle.digest(how, bytes) },
       'expo-file-system': { Paths: { cache: '/' }, File: class {}, Directory: class { exists = false; } },
-      'expo-secure-store': { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async (key, { keychainAccessible }) => (assert.equal(keychainAccessible, 1), store.get(key) ?? null), setItemAsync: async (key, given, { keychainAccessible }) => { const value = Buffer.from(given).toString(); /* as Android's store keeps it */ assert.equal(keychainAccessible, 1); assert.ok(Buffer.byteLength(value) <= 2048, `${key} is too long for the store`); store.set(key, value); }, deleteItemAsync: async (key) => void store.delete(key) },
+      'expo-secure-store': { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async (key, { keychainAccessible }) => (assert.equal(keychainAccessible, 1), store.get(key) ?? null), setItemAsync: async (key, given, { keychainAccessible }) => { if (it.full) throw new Error('the store takes nothing'); const value = Buffer.from(given).toString(); /* as Android's store keeps it */ assert.equal(keychainAccessible, 1); assert.ok(Buffer.byteLength(value) <= 2048, `${key} is too long for the store`); store.set(key, value); }, deleteItemAsync: async (key) => void store.delete(key) },
       'expo-web-browser': { openAuthSessionAsync: (url, back) => (assert.equal(back, 'flowie://signed-in'), told.opened.push(url), browser(url)) },
       'expo/fetch': { fetch: it.fetch },
       'react-native': { Platform: { OS: 'android' }, AppState: { currentState: 'active', addEventListener: (_name, on) => ((heard.app ??= []).push(on), { remove() {} }) } },
@@ -185,6 +197,40 @@ assert.deepEqual([it.most, it.asked.slice(before).filter(({ path }) => path === 
 assert.notEqual(inStore, it.refresh);
 assert.equal(JSON.parse(store.get('flowie.people')).session.refresh, it.refresh);
 it.slow = undefined;
+
+// The answer of a refresh is lost, or the server is busy after it: the same pair goes again, also after the app was ended, and the session goes on.
+// VI: Mất câu trả lời của lần làm mới, hoặc máy chủ bận ngay sau đó: gửi lại đúng cặp đó, kể cả sau khi app bị tắt, và phiên vẫn tiếp tục.
+it.stored = () => JSON.parse(store.get('flowie.people')).session;
+for (const lose of [{ mute: true }, { busy: 503 }, { busy: 429 }]) {
+   it.access = 'over';
+   it.attempts = [];
+   Object.assign(it, lose);
+   assert.deepEqual(await phone.server.do('unread'), { status: 0 });
+   const { attempt } = it.stored();
+   if (lose.mute) {
+      phone.ends();
+      phone = run(it, store);
+      await phone.server.state();
+   }
+   await settled();
+   Object.assign(it, { mute: false, busy: undefined });
+   await phone.wait();
+   await phone.wait();
+   assert.equal(phone.stage(), 'open');
+   assert.ok('data' in (await phone.server.do('unread')));
+   assert.ok(it.attempts.length > 1 && it.attempts.every((one) => one === attempt), 'one attempt for one token');
+   assert.deepEqual([it.stored().refresh, it.stored().attempt], [it.refresh, undefined]);
+}
+// A store that takes nothing: nothing is asked, as the attempt would be forgotten. VI: Kho không ghi được: không hỏi gì, vì attempt sẽ bị quên.
+it.access = 'over';
+it.attempts = [];
+it.full = true;
+assert.deepEqual(await phone.server.do('unread'), { status: 0 });
+assert.equal(it.attempts.length, 0);
+it.full = false;
+assert.ok('data' in (await phone.server.do('unread')));
+assert.equal(it.attempts.length, 1);
+it.stored = undefined;
 
 // The server closes the socket when its token runs out, and when another device signs out: the phone goes on by itself. VI: Máy chủ đóng socket khi token của nó hết hạn, và khi thiết bị khác đăng xuất: điện thoại tự đi tiếp.
 let sockets = it.sockets.length;
