@@ -671,6 +671,10 @@ export type ChatState = {
    // the one the list names. VI: Model agent báo phiên đang chạy khi chọn "Default": config riêng của dự án có thể đặt
    // VI: model khác với model danh sách nêu.
    runs?: string;
+   // The model Claude Code named as its newest turn began, by its full id. Apart from `runs`, which also decides the tier of a worker and the label
+   // of "Default". VI: Model mà Claude Code nêu khi lượt mới nhất bắt đầu, theo mã đầy đủ. Tách khỏi `runs`, vì `runs` còn quyết định bậc model của
+   // VI: worker và nhãn của "Default".
+   named?: string;
    turnStartedAt?: number;
    models: ChatModel[];
    // Another agent picked in the model menu, which takes over with the next message.

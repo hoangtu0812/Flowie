@@ -785,6 +785,47 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
    }
 });
 
+// By name everywhere the PM is shown. What only its role says, such as what a PM may do, keeps the word. VI: Mọi chỗ hiện PM đều ghi tên. Câu chỉ nói về vai trò, như PM được làm gì, thì giữ chữ PM.
+test('a name given to the PM is shown in the head, the tab, the list, the box, the team and its threads, and a long one is cut', async () => {
+   await put(ROOMS.working, JOURNAL.slice(0, 2));
+   assert.equal(await room().locator('[data-pm-name]').innerText(), 'PM');
+   const named = (name, more) => ({ ...ROOMS.working, pm: { ...ROOMS.working.pm, name: w(name, name), ...more } });
+   const [job] = ROOMS.working.jobs;
+   const own = { ...job, now: { ...job.now, step: 'in', role: 'in' } };
+   const log = logOf(job).map((line) => (line.kind === 'start' ? { ...line, steps: [{ id: 'in', kind: 'in', name: w('Trưởng nhóm', 'Lead'), icon: 'crown' }, ...line.steps] } : line));
+   await put({ ...named('An', { state: 'work' }), jobs: [own] }, JOURNAL.slice(0, 2), { runs: [runOf(job)], logs: { [job.id]: log } });
+   await until('the head', async () => (await room().locator('[data-pm-name]').innerText()) === 'An');
+   assert.equal(await room().locator('[data-pm-counts]').innerText(), 'answering, 1 job, 1 running');
+   assert.equal(await input().getAttribute('placeholder'), 'Message An');
+   assert.match(await tabRows(work.pane, 'flow').innerText(), /^An/);
+   await room().locator('[data-pm-busy]').getByText('An is answering').waitFor({ state: 'attached' });
+   await jobs().getByText('An: changing files').waitFor();
+   await jobs().first().getByRole('button').first().click();
+   await side().getByText('Cho khách huỷ đơn khi đơn chưa giao. Thêm test.').waitFor();
+   await until('its thread', async () => /\bAn\b/.test(await side().innerText()));
+   assert.doesNotMatch(await side().innerText(), /\bPM\b/);
+   await room().locator('[data-pm-team]').click();
+   const lead = side().locator('[data-pm-role]').first();
+   assert.match(await lead.innerText(), /^An\s+Claude · Read only/);
+   await shot('ten-pm');
+   await side().getByRole('button', { name: 'Close' }).click();
+   await put(named('An', { state: 'failed' }), JOURNAL.slice(0, 2));
+   await room().locator('[data-pm-bar="failed"]').getByText(/^An’s last turn failed/).waitFor();
+   const long = 'Nguyen Thi Minh Khai phu trach ban hang va giao nhan';
+   await put(named(long), JOURNAL.slice(0, 2));
+   await contentSize(work.app, work.pane, 620, 900);
+   const fits = (one) => one.evaluate((node) => ({ cut: node.scrollWidth > node.clientWidth, ellipsis: getComputedStyle(node).textOverflow }));
+   await until('it is cut', async () => (await fits(room().locator('[data-pm-name]'))).cut);
+   assert.equal((await fits(room().locator('[data-pm-name]'))).ellipsis, 'ellipsis');
+   const head = await room().locator('header').boundingBox();
+   const team = await room().locator('[data-pm-team]').boundingBox();
+   const title = await room().locator('header h2').boundingBox();
+   assert.ok(title.x + title.width <= team.x && team.x + team.width <= head.x + head.width, 'nothing is pushed out');
+   assert.ok((await input().boundingBox()).height < 40, 'the empty box stays one line high');
+   await shot('ten-pm-dai');
+   await contentSize(work.app, work.pane, 1440, 900);
+});
+
 // Every job has a branch, also one that only analysed. VI: Việc nào cũng có nhánh, kể cả việc chỉ phân tích.
 test('a job that is over names its branch only when a commit was made there', async () => {
    const [job] = ROOMS.working.jobs;

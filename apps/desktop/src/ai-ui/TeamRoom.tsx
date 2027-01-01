@@ -27,6 +27,7 @@ import { statusColor } from './task-view';
 import { Bot, Dots } from './TeamBot';
 import { FirstWords, TeamComposer } from './TeamComposer';
 import { Held, QueueList } from './TeamQueue';
+import { inWords } from './pm-room';
 import { ASLEEP, busyIn, filesOf, membersIn, namesOf, ledRun, nowOf, pullLink, roundsOf, shortOf, standing, talksOf, teamName, teamOf, type Member, type Naming, type Now, type Step, type Talk, type Tone, withLead } from './team-room';
 import { Views, WorksIn, TileButtons } from './Tile';
 import { focusTile, inTiles } from './tile-actions';
@@ -641,6 +642,9 @@ export const Message = memo(function Message({ talk, steps, live, fresh, worktre
    );
 });
 
+// The lead of a team, by its own name or as the PM. VI: Trưởng nhóm của đội, theo tên riêng hoặc là PM.
+const pmOf = (steps: Member[]) => teamName(withLead(steps).find(({ kind }) => kind === 'in')!);
+
 // Words the person wrote that are still to go: to a bot in the middle of its turn when that is over, to one that has not begun with its brief.
 // VI: Lời người dùng viết mà chưa tới nơi: tới bot đang giữa lượt khi lượt đó xong, tới bot chưa bắt đầu cùng đề bài của nó.
 function Coming({ run }: { run: RunView }) {
@@ -650,10 +654,11 @@ function Coming({ run }: { run: RunView }) {
       const queued = chats[(step.kind === 'in' ? run.lead : step.chatId) ?? '']?.state.queued ?? [];
       return queued.filter(({ quiet }) => !quiet).map(({ id, text }) => ({ id, text, when: say({ vi: `gửi khi ${say(teamName(step))} xong lượt này`, en: `goes when ${say(teamName(step))} ends this turn` }), back: undefined as (() => void) | undefined }));
    });
+   const pm = inWords(pmOf(run.steps));
    for (const { id, step: at, text } of run.told ?? []) {
       const step = run.steps.find((one) => one.id === at)!;
       const name = say(teamName(step));
-      const when = step.state === 'skip' ? say({ vi: `${name} không cần cho task này nên chưa nhận tin`, en: `${name} is not needed here, so it has not got this` }) : say({ vi: `chờ PM giao việc cho ${name}`, en: `waits till the PM gives ${name} work` });
+      const when = step.state === 'skip' ? say({ vi: `${name} không cần cho task này nên chưa nhận tin`, en: `${name} is not needed here, so it has not got this` }) : say({ vi: `chờ ${pm.vi} giao việc cho ${name}`, en: `waits till ${pm.en} gives ${name} work` });
       waits.push({ id, text, when, back: () => void act(api.flows.untell(run.id, id)) });
    }
    return waits.map(({ id, text, when, back }) => (
@@ -751,7 +756,7 @@ export function Broken({ run }: { run: RunView }) {
    return (
       <Pin steps={run.steps} id={lead.id} why="broken" title={say({ vi: `${name.vi} dừng vì lỗi. Chạy lại không?`, en: `${name.en} stopped by an error. Run it again?` })}>
          <p className="m-0 text-muted-foreground">{step.note && `${say(step.note).replace(/[.\s]*$/, '.')} `}{say({ vi: 'Phần đã làm vẫn còn trong worktree.', en: 'What was done is still in the worktree.' })}</p>
-         <div className="mt-1 flex flex-wrap gap-1.5"><Button primary disabled={asked} onClick={again}><RotateCw className="size-3.5" />{asked ? say({ vi: 'Đã nhờ PM chạy lại', en: 'The PM was asked to' }) : say({ vi: 'Chạy lại', en: 'Run again' })}</Button></div>
+         <div className="mt-1 flex flex-wrap gap-1.5"><Button primary disabled={asked} onClick={again}><RotateCw className="size-3.5" />{asked ? say({ vi: `Đã nhờ ${pmOf(run.steps).vi} chạy lại`, en: `Asked ${inWords(pmOf(run.steps)).en} to` }) : say({ vi: 'Chạy lại', en: 'Run again' })}</Button></div>
       </Pin>
    );
 }
@@ -893,7 +898,7 @@ function BotSide({ tab, run, steps, done, at, visible, wide, onView, onBack }: {
          ) : chatId ? null : (
             <div className="grid flex-1 place-content-center justify-items-center gap-3 px-6 text-center text-muted-foreground">
                <Bot steps={steps} id={id} pose="sleep" whole className="size-[84px]" />
-               {step?.kind === 'in' || member.kind === 'in' ? say({ vi: 'PM thức dậy khi bạn giao task.', en: 'The PM wakes up when you give a task.' }) : say({ vi: 'Chưa có phiên nào. Bot thức dậy khi PM giao việc.', en: 'No session yet. The bot wakes up when the PM gives it work.' })}
+               {step?.kind === 'in' || member.kind === 'in' ? say({ vi: `${name} thức dậy khi bạn giao task.`, en: `${name === 'PM' ? 'The PM' : name} wakes up when you give a task.` }) : say({ vi: `Chưa có phiên nào. Bot thức dậy khi ${pmOf(steps).vi} giao việc.`, en: `No session yet. The bot wakes up when ${inWords(pmOf(steps)).en} gives it work.` })}
             </div>
          )}
       </aside>

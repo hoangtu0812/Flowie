@@ -32,13 +32,23 @@ export function tallyOf(rooms: RoomNow[]) {
    const live = rooms.flatMap(liveIn);
    return { all: live.length, run: live.filter((job) => job.state === 'run' && !job.waits).length, wait: live.filter(needsYou).length };
 }
-// What is zero is left out. VI: Phần nào bằng không thì bỏ.
+// What the PM is called, everywhere it is shown: as the person named it. `inWords` is the same inside an English sentence, where a role has an article and a
+// name has none. VI: Tên của PM ở mọi chỗ nó hiện ra: theo người dùng đặt. `inWords` cũng là tên đó khi nằm trong câu tiếng Anh, vì vai có mạo từ còn tên thì không.
+export const pmName = ({ pm }: { pm: Pick<PmRoom['pm'], 'name'> }): Words => pm.name ?? { vi: 'PM', en: 'PM' };
+export const inWords = ({ vi, en }: Words): Words => ({ vi, en: en === 'PM' ? 'the PM' : en });
+
+// What the PM itself does comes first, or else the plan that waits for a yes, then its jobs; what is zero is left out. "Free" is a PM with none of these.
+// VI: Chính PM đang làm gì đứng trước, không thì tới kế hoạch đang chờ đồng ý, rồi tới các việc; phần nào bằng không thì bỏ. "Đang rảnh" là PM không có gì trong số đó.
+const DOES: [PmRoom['pm']['state'], Words][] = [
+   ['limit', { vi: 'hết hạn mức', en: 'out of usage' }], ['failed', { vi: 'lượt vừa rồi bị lỗi', en: 'the last turn failed' }], ['work', { vi: 'đang trả lời', en: 'answering' }],
+];
 export function countsOf(...rooms: RoomNow[]): Words {
    const { all, run, wait } = tallyOf(rooms);
-   if (!all) return { vi: 'đang rảnh', en: 'free' };
+   const does = DOES.find(([state]) => rooms.some(({ pm }) => pm.state === state))?.[1] ?? (rooms.some(({ plans }) => plans.length) ? { vi: 'có kế hoạch chờ bạn', en: 'a plan waits for you' } : undefined);
+   if (!all) return does ?? { vi: 'đang rảnh', en: 'free' };
    return {
-      vi: [`${all} việc`, run && `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
-      en: [`${all} ${all === 1 ? 'job' : 'jobs'}`, run && `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
+      vi: [does?.vi, `${all} việc`, run && `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
+      en: [does?.en, `${all} ${all === 1 ? 'job' : 'jobs'}`, run && `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
    };
 }
 
@@ -54,11 +64,12 @@ export function roleIn(job: JobNow): string | undefined {
 }
 export function standingOf(job: JobNow, room: RoomNow): Words {
    const by = room.team.find(({ id }) => id === roleIn(job))?.name;
+   const pm = pmName(room);
    const [ask] = job.asks;
    if (ask?.deploy) return { vi: 'chờ bạn cho deploy', en: 'waits for your deploy' };
    if (ask?.merge) return { vi: 'chờ bạn cho gộp', en: 'waits for your merge' };
    if (ask) return ask.title;
-   if (job.waits && job.state !== 'broken') return { vi: `${by?.vi ?? 'PM'} ${job.waits[0]!.words.vi}`, en: `${by?.en ?? 'PM'} ${job.waits[0]!.words.en}` };
+   if (job.waits && job.state !== 'broken') return { vi: `${by?.vi ?? pm.vi} ${job.waits[0]!.words.vi}`, en: `${by?.en ?? pm.en} ${job.waits[0]!.words.en}` };
    switch (job.state) {
       case 'broken': return by ? { vi: `${by.vi} dừng vì lỗi`, en: `${by.en} stopped by an error` } : { vi: 'dừng vì lỗi', en: 'stopped by an error' };
       case 'paused': return job.paused === 'room' ? { vi: 'tạm nhường chỗ, sẽ tự chạy tiếp', en: 'gave up its place, goes on by itself' } : { vi: 'đang dừng', en: 'paused' };
@@ -73,7 +84,7 @@ export function standingOf(job: JobNow, room: RoomNow): Words {
       // The app merges, no bot does. VI: App gộp, không phải bot nào.
       case 'run': if (job.now?.step === MERGE) return { vi: `đang gộp · ${low(job.now.words.vi)}`, en: `merging · ${low(job.now.words.en)}` };
       // falls through
-      default: return job.now ? { vi: `${by?.vi ?? 'PM'} ${low(job.now.words.vi)}`, en: `${by?.en ?? 'PM'}: ${low(job.now.words.en)}` } : { vi: 'đang chạy', en: 'running' };
+      default: return job.now ? { vi: `${by?.vi ?? pm.vi} ${low(job.now.words.vi)}`, en: `${by?.en ?? pm.en}: ${low(job.now.words.en)}` } : { vi: 'đang chạy', en: 'running' };
    }
 }
 
