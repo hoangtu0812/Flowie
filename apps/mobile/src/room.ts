@@ -8,7 +8,7 @@ import { say } from './flows.ts';
 import { ACCESS_WORDS } from './flow-words.generated.ts';
 import { isCommand, needLine, repoOf } from './places.ts';
 export { isUsed } from './places.ts';
-import { countsOf, itemsOf, liveIn, low, needsYou, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
+import { itemsOf, liveIn, low, needsYou, pmName, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
 import type { Both, HomeView, NeedItem, PhonePlan, PhoneRoom, PhoneRoomLine } from './protocol';
 import { cellOf, withLead, type Member, type Pose } from './team-room.generated.ts';
 import { language, t } from './words.ts';
@@ -63,8 +63,6 @@ export function cardOf(view: HomeView | undefined, need: NeedItem): { desk: stri
 }
 // Whether the PM waits for an answer or a yes, in a job or with a plan. VI: PM có đang chờ trả lời hoặc đồng ý không, trong một việc hay với một kế hoạch.
 export const waitsForYou = (room: RoomNow) => !!room.plans.length || liveIn(room).some(needsYou);
-// The first screen's line for a PM. VI: Dòng của PM trên màn đầu.
-export const lineOf = (room: RoomNow) => [(liveIn(room).length || !room.plans.length) && say(countsOf(room)), room.plans.length && t('a plan waits for you')].filter(Boolean).join(', ');
 
 // Which picture of bots.png shows a role of the team; no role is the PM. VI: Ô nào của bots.png là hình một vai trong đội; không có vai là PM.
 export type Cell = readonly [column: number, row: number];
@@ -72,7 +70,7 @@ export function botIn({ team }: Pick<PhoneRoom, 'team'>, role: string | undefine
    const crew = withLead(team as Member[]);
    return cellOf(crew, role ?? crew.find(({ kind }) => kind === 'in')!.id, pose);
 }
-export const botName = ({ team }: Pick<PhoneRoom, 'team'>, role?: string): Both => team.find(({ id }) => id === role)?.name ?? { vi: 'PM', en: 'PM' };
+export const botName = (room: Pick<PhoneRoom, 'team' | 'pm'>, role?: string): Both => room.team.find(({ id }) => id === role)?.name ?? pmName(room);
 // How the PM itself stands in the header and on the first screen. VI: Dáng của chính PM ở đầu trang và trên màn đầu.
 export const poseOf = (room: RoomNow, away?: boolean): Pose => (away || room.pm.state === 'limit' ? 'sleep' : waitsForYou(room) ? 'ask' : 'wait');
 // The button over a job that the app shows, as the computer would take it; none for one it has not begun, that is over, or that another chat leads.

@@ -54,11 +54,10 @@ export const VI: Record<string, string> = {
    'The PM is out of usage. The other bots go on. To give the PM another agent, use the computer.': 'PM đã hết hạn mức. Các bot khác vẫn chạy. Muốn dùng agent khác cho PM thì đổi trên máy tính.',
    'The PM’s last turn failed. Running jobs go on. Write again to have it try once more.': 'Lượt vừa rồi của PM bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để PM thử lại.',
    'The talk could not be read: {0}': 'Không đọc được cuộc trò chuyện: {0}',
-   'Write to the PM': 'Nhắn PM',
    'Nothing can be sent now': 'Chưa gửi được khi mất kết nối',
    '{0} waiting': '{0} việc đang chờ',
    'The talk with the PM': 'Cuộc trò chuyện với PM',
-   'The PM is answering': 'PM đang trả lời',
+   '{0} is answering': '{0} đang trả lời',
    'This project has no room for its PM': 'Dự án này chưa có phòng PM',
    'The room needs Flowie Desktop 0.60.0 or newer on this computer.': 'Phòng PM cần Flowie Desktop 0.60.0 trở lên trên máy tính này.',
    'This job is gone': 'Việc này không còn',
@@ -116,7 +115,6 @@ export const VI: Record<string, string> = {
    'Denied.': 'Đã từ chối.',
    '{0} asks to run a command': '{0} xin chạy một lệnh',
    'Allow this once': 'Cho chạy lần này',
-   'a plan waits for you': 'một kế hoạch đang chờ bạn',
 
    // States. VI: Trạng thái.
    Idle: 'Đang nghỉ',

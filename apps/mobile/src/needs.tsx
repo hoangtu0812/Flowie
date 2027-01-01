@@ -32,7 +32,7 @@ function useCardOf(hostId: string, need: NeedItem) {
    const role = wait ? job.steps.find(({ id }) => id === wait.step)?.role : roleIn(job);
    return {
       title: need.kind === 'flow' ? say(need.detail) : `${say(botName(room, role))} ${say(wait!.words)}`,
-      about: `PM · ${roomName(view, at.desk)} · ${nameOfTask(job.task)}`,
+      about: `${say(botName(room))} · ${roomName(view, at.desk)} · ${nameOfTask(job.task)}`,
       icon: role || wait || need.kind !== 'flow' || job.asks.find(({ id }) => id === at.card)?.why !== 'gate' ? <Bot cell={botIn(room, role, 'ask')} /> : <You size={30} />,
       open: () => (endAsking(), openRoom(hostId, at.desk, at.card)),
    };

@@ -125,7 +125,7 @@ export const FLOW_TOOL = 'FlowieRun';
 // What the person calls the lead: the first name it was given, in the flow used most first. Nothing while it has none.
 // VI: Người dùng gọi trưởng nhóm là gì: tên đầu tiên được đặt, xét quy trình mặc định trước. Không có gì khi chưa đặt tên.
 export function leadName(flows: Pick<Flow, 'main' | 'steps'>[]): Words | undefined {
-   const named = flows.toSorted((one, other) => Number(!!other.main) - Number(!!one.main)).flatMap(({ steps }) => steps).find(({ kind, name }) => kind === 'in' && name);
+   const named = [...flows].sort((one, other) => Number(!!other.main) - Number(!!one.main)).flatMap(({ steps }) => steps).find(({ kind, name }) => kind === 'in' && name);
    return named && { vi: named.name, en: named.name };
 }
 

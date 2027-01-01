@@ -12,7 +12,7 @@ import { isBroken, nowOf, say } from './flows';
 import { groupOf, problemText, type Row } from './places';
 import { useProcessesLine } from './processes';
 import type { PhoneChanges, PhoneFlowRun } from './protocol';
-import { botIn, botName, lineOf, liveIn, poseOf, waitsForYou, type RoomNow } from './room';
+import { botIn, botName, countsOf, liveIn, poseOf, waitsForYou, type RoomNow } from './room';
 import { Rows } from './rows';
 import { call, listen, navigate, openRoom, show, useStore, watch } from './store';
 import { BranchLine, ListRow, TabRow } from './tab-row';
@@ -120,7 +120,7 @@ export function PmRow({ hostId, room }: { hostId: string; room: RoomNow }) {
          here
          icon={<Bot cell={botIn(room, undefined, liveIn(room).length || waits ? poseOf(room) : 'sleep')} />}
          title={say(botName(room))}
-         about={lineOf(room)}
+         about={say(countsOf(room))}
          attention={waits}
          right={<Icon name="ChevronRight" size={16} color={colors.muted} />}
          onPress={() => openRoom(hostId, room.desk)}

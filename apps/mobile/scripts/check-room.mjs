@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { botIn, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, isBotOfPm, isUsed, lineOf, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf } from '../src/room.ts';
+import { botIn, botName, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -103,8 +103,10 @@ const bare = (pm, more) => view([room({ ...(pm && { pm }), ...more })], { projec
 const shownAt = (home) => [desksOf('h', home).filter(({ id }) => id === 'r::main').length, projectsOf(home).filter(({ id }) => id === 'r::main').length];
 assert.deepEqual([bare(undefined), bare(fresh), bare(fresh, { plans: [plan('p')] })].map((home) => shownAt(home)), [[1, 0], [0, 1], [1, 0]]);
 assert.deepEqual(shownAt({ ...bare(undefined), rooms: undefined }), [0, 1], 'an older computer has no PM');
-assert.equal(lineOf(roomOf(bare(fresh, { plans: [plan('p')] }), 'r::main')), 'a plan waits for you');
-assert.equal(lineOf(five), '5 jobs, 2 running, 1 for you');
+assert.equal(countsOf(roomOf(bare(fresh, { plans: [plan('p')] }), 'r::main')).en, 'a plan waits for you');
+// The PM goes by the name the person gave it; a computer from before that sends none. VI: PM mang tên người dùng đặt; máy tính bản trước không gửi tên.
+assert.deepEqual([botName(five).en, botName({ ...five, pm: { ...five.pm, name: { vi: 'Nam', en: 'Nam' } } }, 'nobody').en], ['PM', 'Nam']);
+assert.equal(countsOf(five).en, '5 jobs, 2 running, 1 for you');
 assert.deepEqual([routeName({ name: 'room', hostId: 'h', desk: 'r::main' }, busy).title, routeName({ name: 'room', hostId: 'h', desk: 'r::main', job: 'KV-2' }, busy).title], ['PM · Shop', 'KV-2']);
 
 // The button of a job is the one the computer takes. VI: Nút của một việc đúng là nút mà máy tính nhận.

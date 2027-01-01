@@ -5,6 +5,7 @@
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
 // VI: một máy có quá cũ không.
 import { say } from './flows.ts';
+import { pmName } from './pm-items.generated.ts';
 import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneProject, PhoneRoom, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
@@ -891,7 +892,8 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return route.name === 'project' ? { title: name, place: '' } : { title: t('New chat'), place: name };
       }
       case 'room': {
-         const title = `PM · ${roomName(view, route.desk)}`;
+         const room = view?.rooms?.find(({ desk }) => desk === route.desk);
+         const title = `${room ? say(pmName(room)) : 'PM'} · ${roomName(view, route.desk)}`;
          if (!route.job) return { title, place: '' };
          const job = view?.rooms?.flatMap(({ jobs }) => jobs).find(({ id }) => id === route.job);
          return { title: job?.task.identifier ?? t('A job without a number'), place: title };

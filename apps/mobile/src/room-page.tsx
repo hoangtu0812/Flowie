@@ -15,7 +15,7 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, liveIn, linkJobs, nameOfTask, needsYou, poseOf, roleIn, roomOf, shownFor, standingOf, stripOf, timeOf, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inWords, liveIn, linkJobs, nameOfTask, needsYou, poseOf, roleIn, roomOf, shownFor, standingOf, stripOf, timeOf, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
 import { AskCard, BotCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread } from './room-job';
 import type { PhonePlanShown } from './protocol';
@@ -332,7 +332,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
                {online && pm.state === 'failed' && <Bar icon="CircleAlert">{t('The PM’s last turn failed. Running jobs go on. Write again to have it try once more.')}</Bar>}
                {online && !!said?.problem && <Bar icon="CircleAlert">{t('The talk could not be read: {0}', said.problem)}</Bar>}
                <View style={{ width: '100%', maxWidth: FEED, alignSelf: 'center' }}>
-                  <Composer row off={!online} label={t('Write to the PM')} placeholder={online ? t('Write to the PM') : t('Nothing can be sent now')} value={draft.text} onChange={write} send={send} ready={online && !!draft.text.trim()} />
+                  <Composer row off={!online} label={t('Write to {0}', say(inWords(botName(room))))} placeholder={online ? t('Write to {0}', say(inWords(botName(room)))) : t('Nothing can be sent now')} value={draft.text} onChange={write} send={send} ready={online && !!draft.text.trim()} />
                </View>
             </View>
          }
@@ -381,7 +381,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
                   })
                )}
                <SendingMessages messages={sending} />
-               {pm.state === 'work' && <FromPm room={room} asks="work"><Dots label={t('The PM is answering')} /></FromPm>}
+               {pm.state === 'work' && <FromPm room={room} asks="work"><Dots label={t('{0} is answering', say(botName(room)))} /></FromPm>}
             </ScrollView>
          </Jump.Provider>
          <TeamSheet room={room} project={project} open={team} close={() => setTeam(false)} />
