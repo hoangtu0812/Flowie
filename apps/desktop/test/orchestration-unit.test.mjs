@@ -1866,3 +1866,45 @@ test('the CLI passes the job a PM names', () => {
    const { words, options } = cli.parse(['job', 'tell', 'KV-140', '--step', 'c1', '--text', 'in blue']);
    assert.deepEqual(cli.commandOf(words, options), { command: 'job.tell', options: { step: 'c1', text: 'in blue', id: 'KV-140' } });
 });
+
+test('a message taken back before the agent read it starts no turn, and the others stay (DTD-2473)', async () => {
+   const { run, said, hooks } = setup({ lead: 'default' });
+   const { worker } = await run.run('worker.start', { task: 'x' }, { chatId: 'lead' });
+   const { chatId } = run.workers().find(({ id }) => id === worker.id);
+   hooks.queue = new Set([chatId]);
+   run.goOn(worker.id, 'Carry on.', true);
+   await run.tell(chatId, 'The person wrote: euro');
+   await until('both are on their way', () => hooks.outcomes.length === 2);
+   for (const done of hooks.outcomes) done(false);
+   assert.deepEqual(run.withdraw(worker.id, ['Carry on.']), ['Carry on.']);
+   const before = said.length;
+   run.chatOpened(chatId);
+   await until('the other one is given', () => said.length > before);
+   assert.match(said.at(-1).text, /euro/);
+   assert.doesNotMatch(said.at(-1).text, /Carry on\./);
+   hooks.outcomes.at(-1)(false);
+   assert.deepEqual(run.withdraw(worker.id), ['The person wrote: euro']);
+   const after = said.length;
+   run.chatOpened(chatId);
+   await new Promise((next) => setTimeout(next, 50));
+   assert.equal(said.length, after);
+});
+
+test('a worker stopped, or its message taken back, while its chat is being opened gets no turn (DTD-2473)', async () => {
+   for (const what of ['halt', 'withdraw']) {
+      const { run, said, hooks, opened, open } = setup({ lead: 'default' });
+      const { worker } = await run.run('worker.start', { task: 'x' }, { chatId: 'lead' });
+      const { chatId } = run.workers().find(({ id }) => id === worker.id);
+      open.delete(chatId);
+      let go;
+      hooks.beforeShow = () => new Promise((done) => (go = done));
+      const before = [said.length, opened.length];
+      run.goOn(worker.id, 'Carry on.', true);
+      await until('the app is asked', () => go);
+      run[what](worker.id);
+      go();
+      await new Promise((next) => setTimeout(next, 50));
+      assert.equal(said.length, before[0], what);
+      if (what === 'halt') assert.deepEqual([run.workers().find(({ id }) => id === worker.id).status, opened.length, open.has(chatId)], ['ended', before[1], false]);
+   }
+});

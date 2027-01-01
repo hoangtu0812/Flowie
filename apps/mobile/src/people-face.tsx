@@ -18,7 +18,7 @@ export function Face({ name, size = 32, online, gone }: { name: string; size?: n
    const colour = gone ? colors.muted : faceOf(name);
    const dot = size < 32 ? 10 : 12;
    return (
-      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: mix(colour, colors.card, 0.26) }}>
+      <View accessible={false} aria-hidden style={{ width: size, height: size, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: mix(colour, colors.card, 0.26) }}>
          <Text prose maxFontSizeMultiplier={1} style={{ fontSize: size * 0.36 /* off the scale: two letters in a round face */, fontWeight: '600', color: mix(colour, colors.text, 0.45) }}>{initials(name.replace(/\s*[([].*$/, ''))}</Text>
          {online && <View style={{ position: 'absolute', right: -1, bottom: -1, width: dot, height: dot, borderRadius: 999, borderWidth: 2, borderColor: colors.bg, backgroundColor: colors.added }} />}
       </View>
@@ -42,7 +42,7 @@ export function Unread({ count, quiet }: { count: number | '@'; quiet?: boolean 
    const { colors } = useColors();
    if (!count) return null;
    return (
-      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: quiet ? colors.subtle : colors.link }}>
+      <View accessible={false} aria-hidden style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: quiet ? colors.subtle : colors.link }}>
          <Text maxFontSizeMultiplier={1} style={{ fontSize: 11 /* off the scale: a count in a 20 dp badge */, fontWeight: '600', color: quiet ? colors.muted : colors.card }}>{count === '@' ? '@' : count > 99 ? '99+' : count}</Text>
       </View>
    );
@@ -53,7 +53,7 @@ export function Dots() {
    const { colors } = useColors();
    const beat = useBeat(1200);
    return (
-      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ flexDirection: 'row', gap: 3, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.subtle }}>
+      <View accessible={false} aria-hidden style={{ flexDirection: 'row', gap: 3, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.subtle }}>
          {[0, 1, 2].map((at) => <Animated.View key={at} style={{ width: 5, height: 5, borderRadius: 999, backgroundColor: colors.muted, opacity: beat.interpolate({ inputRange: [0, 0.15 * at + 0.05, 0.15 * at + 0.25, 0.15 * at + 0.5, 1], outputRange: [0.35, 0.35, 1, 0.35, 0.35] }) }} />)}
       </View>
    );

@@ -116,8 +116,16 @@ export const turnOf = ({ state, lead, asks, problem }: JobNow): 'pause' | 'on' |
 export const isBotOfPm = (view: HomeView | undefined, chatId: string) =>
    roomsOf(view).some((room) => liveIn(room).some(({ id, lead }) => !lead && view!.flows?.runs.find((run) => run.id === id)?.steps.some((step) => step.chatId === chatId)));
 
-// The card a job waits with. VI: Thẻ mà một việc đang chờ cùng.
-export const cardOn = (job: JobNow) => job.asks[0]?.id ?? job.waits?.[0]?.approval.approvalId ?? choosing(job)?.card;
+// What a bot is answered with when its card has no answers, as the PM cannot run (`options` is empty): words in its own chat, which a phone may write in as it is.
+// VI: Cách trả lời bot khi thẻ không có câu trả lời nào, vì PM không chạy được (`options` rỗng): viết vào chat của chính nó, nơi điện thoại vốn được viết.
+export const chatOf = (view: HomeView | undefined, job: string, card: string) => {
+   const step = roomsOf(view).flatMap(({ jobs }) => jobs).find(({ id }) => id === job)?.steps.find((one) => one.card === card)?.id;
+   return view?.flows?.runs.find(({ id }) => id === job)?.steps.find(({ id }) => id === step)?.chatId;
+};
+
+// The question of a job the person has to answer, and the card it waits with. VI: Câu hỏi của việc mà người dùng phải trả lời, và thẻ mà việc đang chờ cùng.
+export const askOn = ({ asks }: JobNow) => asks.find(({ until }) => !until);
+export const cardOn = (job: JobNow) => askOn(job)?.id ?? job.waits?.[0]?.approval.approvalId ?? choosing(job)?.card;
 
 // More lines after those known. An answer on its way twice brings none twice. VI: Các dòng mới nối sau những dòng đã biết. Câu trả lời đến hai lần cũng không làm dòng nào có hai lần.
 export function readOn<T extends { n: number }>(had: T[] | undefined, more: T[]): T[] {

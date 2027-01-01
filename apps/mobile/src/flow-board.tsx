@@ -131,7 +131,7 @@ export function FlowBoard({ hostId, setup, children, step, wire, plus, drop }: {
             <View onLayout={({ nativeEvent }) => setWidth(Math.floor(nativeEvent.layout.width))} style={{ minHeight: chart?.height }}>
                {chart && (
                   <View ref={plane} collapsable={false} style={{ width: Math.min(width, 640), height: chart.height, alignSelf: 'center' }}>
-                     <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', inset: 0 }}>
+                     <View pointerEvents="none" aria-hidden style={{ position: 'absolute', inset: 0 }}>
                         {chart.ropes.map(({ id, kind, d, tip }) => {
                            const goes = trial?.back === id;
                            const next = trial?.state[flow.links.find((one) => one.id === id)!.b];

@@ -10,7 +10,7 @@ import { Problem, useWords, Words } from './crew';
 import type { Flow } from './flow.generated';
 import { FlowChart, StepChip, StepGlyph, useStepInk } from './flow-chart';
 import { FlowSetup } from './flow-setup';
-import { asksAgain, barred, busyOf, doing, isBroken, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
+import { asksAgain, barred, callsYou, busyOf, doing, isBroken, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
 import { buzz } from './haptics';
 import { LostAnswer } from './link';
 import { Markdown } from './markdown';
@@ -143,10 +143,10 @@ function RunRow({ run, here, press }: { run: PhoneFlowRun; here: boolean; press:
    return (
       <ListRow
          here={here}
-         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.waiting ? 'idle' : isBroken(run) ? 'fail' : run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
+         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.waiting ? 'idle' : isBroken(run) ? 'fail' : run.state === 'ask' ? (callsYou(run) ? 'ask' : 'limit') : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
          title={taskName(run)}
          about={nowOf(run)}
-         attention={!!run.asks.length}
+         attention={callsYou(run)}
          right={here && <Icon name="Check" size={18} color={colors.text} />}
          onPress={press}
       />
@@ -200,15 +200,16 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
    const off = !!busy || !online;
    // A little lighter than the question's own ground. VI: Sáng hơn nền của câu hỏi một chút.
    const plain = { flexGrow: 1, flexBasis: side ? '45%' : 'auto' } as const;
-   const quiet = mix(colors.text, mix(colors.attention, colors.card, 0.11), 0.08);
+   const tone = ask.until ? colors.muted : colors.attention;
+   const quiet = mix(colors.text, mix(tone, colors.card, 0.11), 0.08);
    const notHere = barred(ask, 'yes', deploy) && <Text prose accessibilityLiveRegion="polite" style={{ width: '100%', fontSize: 13, lineHeight: 18, color: colors.text }}>{t('Approve this deploy on the computer. It does not let phones approve one.')}</Text>;
    const tell = !!problem && <Text accessibilityLiveRegion="polite" style={{ fontSize: 13, lineHeight: 18, color: colors.error }}>{problem}</Text>;
    return (
       // At the lower edge over its whole width, and never taller than leaves some of the chart in view: its words scroll, its answers stay. On a
       // phone on its side the two stand beside each other. VI: Nằm sát mép dưới, rộng hết màn, và không cao tới mức che hết sơ đồ: chữ thì cuộn, các
       // VI: câu trả lời luôn thấy. Khi điện thoại nằm ngang, hai phần đứng cạnh nhau.
-      <View {...calm} style={{ flexDirection: side ? 'row' : 'column', gap: side ? 14 : 10, maxHeight: height * (side ? 0.5 : 0.62), marginBottom: -bottom, padding: 14, paddingBottom: 14 + bottom, borderTopWidth: 1.5, borderColor: colors.attention, backgroundColor: colors.card }}>
-         <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: colors.attention, opacity: 0.11 }} />
+      <View {...calm} style={{ flexDirection: side ? 'row' : 'column', gap: side ? 14 : 10, maxHeight: height * (side ? 0.5 : 0.62), marginBottom: -bottom, padding: 14, paddingBottom: 14 + bottom, borderTopWidth: 1.5, borderColor: tone, backgroundColor: colors.card }}>
+         <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: tone, opacity: 0.11 }} />
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: 1, flexBasis: side ? 0 : 'auto' }} contentContainerStyle={{ gap: 8 }}>
             <View accessible accessibilityLiveRegion="polite">
                <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{say(ask.title)}</Text>
@@ -225,8 +226,8 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
          {/* Very large letters make even the answers scroll before they leave the screen. VI: Chữ rất to thì chính các câu trả lời cũng cuộn được, thay vì ra khỏi màn hình. */}
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ flexDirection: side ? 'row' : 'column', flexWrap: side ? 'wrap' : 'nowrap', gap: 8 }}>
             {!reading && !stopping && tell}
-            {ask.options.map(({ id, label, main }) => (
-               <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off || barred(ask, id, deploy)} busy={busy === id && !reading} onPress={() => press(id)} />
+            {ask.options.filter(({ id }) => !barred(ask, id, deploy)).map(({ id, label, main }) => (
+               <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off} busy={busy === id && !reading} onPress={() => press(id)} />
             ))}
          </ScrollView>
          <Sheet

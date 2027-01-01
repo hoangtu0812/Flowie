@@ -16,7 +16,7 @@ export function Bot({ cell: [column, row], size = 30, off }: { cell: Cell; size?
    const wide = PixelRatio.roundToNearestPixel((size * 4) / 3);
    const cut = wide - 2 * edge;
    return (
-      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, opacity: off ? 0.45 : 1 }}>
+      <View accessible={false} aria-hidden style={{ width: size, height: size, opacity: off ? 0.45 : 1 }}>
          <View style={{ position: 'absolute', left: edge - size / 6, top: edge - size / 6, width: cut, height: cut, overflow: 'hidden' }}>
             <Image source={SHEET} fadeDuration={0} style={{ position: 'absolute', left: -column * wide - edge, top: -row * wide - edge, width: 8 * wide, height: 8 * wide }} />
          </View>
