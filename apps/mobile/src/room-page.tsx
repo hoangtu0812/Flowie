@@ -15,11 +15,11 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { begunWith, botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
 import { AskCard, BotCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread } from './room-job';
 import type { PhonePlanShown } from './protocol';
-import { back, changeDraft, EMPTY_DRAFT, hostName, navigate, newOnce, readRoom, refresh, saidKey, sendMessage, useSide, useStore, type Route } from './store';
+import { back, changeDraft, EMPTY_DRAFT, getState, hostName, navigate, newOnce, readRoom, refresh, saidKey, sendMessage, useSide, useStore, type Route } from './store';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
 import { AGENT_NAMES, Button, Composer, Connection, Empty, Here, Icon, IconButton, Screen, Sheet, Skeleton, useTop, useTyping } from './ui';
@@ -273,8 +273,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
 
    const begun = useRef<PhonePlanShown>(undefined);
    const write = (text: string) => {
-      if (!text) begun.current = undefined;
-      else if (!draft.text) begun.current = cardInSight(room, inSight);
+      begun.current = begunWith(draft.text, getState().drafts[`${hostId}:${box}`]?.text ?? '', begun.current, () => cardInSight(room, inSight));
       changeDraft(hostId, box, () => ({ text }));
    };
    const tell = (text: string, once = newOnce(), shown?: PhonePlanShown) => {

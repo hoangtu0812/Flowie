@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Phone app: “go ahead” typed in the room of the PM counts also when the keyboard corrects a word while you write, such as making the first letter a capital. Before, such a message could reach the PM without the plan it was meant for. (DTD-2451, #854)
+  VI: App điện thoại: nhắn “làm đi” trong phòng PM vẫn được tính khi bàn phím tự sửa chữ trong lúc gõ, như tự viết hoa chữ đầu. Trước đây tin như vậy có thể tới PM mà không kèm kế hoạch bạn muốn đồng ý.
+
 ## [0.53.0] — 2027-01-01 17:17 +07
 
 ### Added
