@@ -1529,6 +1529,7 @@ export const VI: Record<string, string> = {
    'Answer in the room': 'Trả lời trong phòng',
    'Done: {0}': 'Xong: {0}',
    'Deployed, as the Deploy bot reports': 'Đã deploy, theo báo cáo của bot Deploy',
+   'Merged into {0} on the computer, pushed nowhere': 'Đã gộp vào {0} trên máy tính, chưa đẩy đi đâu',
    'Not deployed yet. What people use has not changed.': 'Chưa deploy. Bản đang dùng chưa đổi.',
    'Took {0}': 'Mất {0}',
    'Took {0}, {1} rounds of review': 'Mất {0}, {1} vòng review',

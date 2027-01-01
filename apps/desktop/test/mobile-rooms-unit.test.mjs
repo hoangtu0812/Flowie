@@ -305,3 +305,10 @@ test('reading a room makes no chat, and the log holds no word the person wrote',
    assert.match(log, /"mobile.tellPm"[^\n]*13 chars/);
    assert.doesNotMatch(log, /PRIVATE/);
 });
+
+test('the phone is told that a job was merged on the computer, and into which branch', async () => {
+   const room = await begin();
+   const here = { commit: '4f2d0a9e', done: { into: 'main', at: 5 } };
+   const [{ jobs: [job] }] = rooms.phoneRooms([{ desk: DESK, most: 2, team: [], ...room.it.part(DESK), jobs: [{ id: 'j', task: { title: 'x' }, flow: 'Short', state: 'done', steps: [], asks: [], here }] }]);
+   assert.deepEqual(job.here, here);
+});
