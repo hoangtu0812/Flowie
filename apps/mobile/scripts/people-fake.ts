@@ -2,11 +2,11 @@
 // src/people.ts, tells of changes as the real one does, and can be made to lose or refuse what is sent. Everyone in it is invented.
 // VI: Một máy chủ Flowie giả cho Chat giữa người với người: dành cho check-people.mjs và để xem các màn hình. Nó trả lời các hành động trong src/people.ts
 // VI: của Desktop, báo thay đổi như máy chủ thật, và có thể được bảo làm mất hoặc từ chối tin gửi đi. Mọi người trong đó đều là bịa.
-import type { ChatFile, Conversation, Known, Member, Message, PeopleAnswer, PeopleEvent } from '../src/people-text.generated';
+import type { ChatFile, Conversation, Known, Member, Message, PeopleAnswer, PeopleEvent, TaskPlace } from '../src/people-text.generated';
 import type { PeopleState } from '../src/people-calls';
 
 const PAGE = 50;
-const CHANGES = ['send', 'react', 'edit', 'remove', 'create', 'add', 'rename', 'mute', 'takeOut'];
+const CHANGES = ['send', 'react', 'edit', 'remove', 'create', 'add', 'rename', 'mute', 'takeOut', 'createTask', 'link'];
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==';
@@ -99,6 +99,7 @@ export function fakeServer(now = Date.now()) {
    const down: string[] = [];
    const calls: [string, ...unknown[]][] = [];
    const files = new Map<string, ChatFile>();
+   const tasks: { id: string; identifier: string; title: string }[] = [];
    // `wait` holds the answer back that long, in ms. VI: `wait` giữ câu trả lời lại chừng đó ms.
    const next: ('lost' | 'off' | { status: number; message: string; wait?: number } | { wait: number })[] = [];
    const answers: Record<string, (...given: any[]) => unknown> = {
@@ -147,6 +148,14 @@ export function fakeServer(now = Date.now()) {
       files: (id) => ({ data: messages.get(id)!.filter(({ deletedAt }) => !deletedAt).flatMap((message) => message.attachments.map((file) => ({ ...file, createdAt: message.createdAt, messageId: message.id, uploadedBy: message.author }))).reverse(), meta: { hasMore: false } }),
       linked: (id) => ({ data: messages.get(id)!.flatMap((message) => message.issues.map((issue) => ({ ...issue, messageId: message.id }))) }),
       common: (who) => ({ data: all().filter(({ kind, members }) => kind === 'group' && members.some(({ id }) => id === who)) }),
+      taskPlaces: (): { data: TaskPlace[] } => ({ data: [{ id: 'j1', name: 'Ứng dụng nội bộ', teamId: 'team1', people: [me, an] }, { id: 'j2', name: 'Trang giới thiệu', teamId: 'team1', people: [an] }] }),
+      tasks: (words) => ({ data: tasks.filter(({ title }) => title.includes(words)) }),
+      createTask: ({ title }) => {
+         const task = { id: `t${++made}`, identifier: `TASK-${made}`, title };
+         tasks.push(task);
+         return { data: { id: task.id, identifier: task.identifier } };
+      },
+      link: (id, task) => changed(id, ({ issues }) => ({ issues: [...issues, { ...tasks.find((one) => one.id === task)!, workspaceSlug: 'team', accessible: true, dueDate: null, status: { name: 'To do', color: '#94a3b8' }, assignee: null }] })),
       takeBack: (id) => (files.delete(id), { data: null }),
       react: (id, emoji) => changed(id, ({ reactions }) => {
          const there = reactions.find((one) => one.emoji === emoji);

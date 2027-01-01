@@ -114,6 +114,16 @@ await assert.rejects(people.removeMessage(last()), /Too late/);
 await people.removeMessage(last());
 assert.ok(last().deletedAt);
 
+// A task made from a message stands under it; one whose answer was lost is found by its title instead of made twice. VI: Task tạo từ một tin nằm dưới tin đó; mất câu trả lời thì tìm thấy theo tiêu đề thay vì tạo hai lần.
+const [spot] = await people.taskPlaces('release');
+const from = thread().messages.find(({ content, issues }) => content && !issues.length);
+const given = { projectId: spot.id, teamId: spot.teamId, title: 'Sửa nút Tải thêm', description: 'x' };
+await people.linkTask(from, (await people.createTask('release', given)).id);
+assert.deepEqual(thread().messages.find(({ id }) => id === from.id).issues.map(({ title }) => title), ['Sửa nút Tải thêm']);
+server.next.push('lost');
+await assert.rejects(people.createTask('release', { ...given, title: 'Viết hướng dẫn' }), ({ status }) => status === 0);
+assert.equal((await people.findTasks('Viết hướng dẫn', 'release')).length, 1);
+
 // A chat of two is found again, a group is new; its name, notices and people change, and leaving takes it from the list. A refused change is read again.
 // VI: Chat riêng thì mở lại cuộc đã có, nhóm thì là cuộc mới; đổi được tên, thông báo và người, và rời nhóm thì nó mất khỏi danh sách. Thay đổi bị từ chối thì đọc lại.
 await people.writeTo('an', 'w1');
@@ -142,7 +152,7 @@ await settled();
 assert.ok(!now().conversations.some(({ id }) => id === made.id));
 assert.equal(now().chosen, undefined);
 assert.deepEqual((await people.sentFiles('an')).files.map(({ messageId, filename }) => [!!messageId, filename]), [[true, 'mo-ta-man-hinh.pdf']]);
-assert.deepEqual((await people.linkedTasks('release')).map(({ identifier }) => identifier), ['TASK-12']);
+assert.deepEqual((await people.linkedTasks('release')).map(({ title, messageId }) => [title, !!messageId]), [['Sửa nút Tải thêm', true], ['Hộp thư tải chậm khi có nhiều thông báo', true]]);
 assert.deepEqual((await people.inCommon('an', 'an')).map(({ id }) => id), ['release']);
 
 // Messages that could not be read before one's own was sent are not passed over: the chat says there is more, and nothing after the hole counts as read.

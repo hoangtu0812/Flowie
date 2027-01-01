@@ -8,6 +8,7 @@
 // VI: Mỗi agent chạy sau một engine (chat-claude.ts điều khiển Claude Code qua Agent SDK, chat-codex.ts điều
 // VI: khiển `codex app-server`); file này giữ phần dùng chung: journal trên đĩa, hàng đợi, Stop, và việc
 // VI: chuyển một chat từ agent này sang agent khác.
+import { DROPPED, markOf } from './memory';
 import { hasRecords, setAside, writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -115,7 +116,9 @@ export type TurnEnd = { ms: number; isError: boolean; error?: string; use?: Toke
 // VI: `forgets`: agent đã dừng thì không mở lại được phiên, nên chat mang cuộc trò chuyện sang phiên mới.
 // `copies`: until it has started, the session this one begins as a copy of, which stays as it is.
 // VI: `copies`: khi chưa bắt đầu, đây là phiên mà phiên này sẽ sao chép lúc khởi đầu; phiên đó giữ nguyên.
-export type Session = { id?: string; started: boolean; copies?: string; forgets?: boolean; counted?: TokenUse & { costUsd: number } };
+// `told`: which version of the person's notes it was given last (memory.ts).
+// VI: `told`: bản nào của sổ nhớ mà nó được đưa gần nhất (memory.ts).
+export type Session = { id?: string; started: boolean; copies?: string; forgets?: boolean; told?: string; counted?: TokenUse & { costUsd: number } };
 
 // What an engine may do to its chat. VI: Những gì một engine được làm với chat của nó.
 export interface Room {
@@ -128,6 +131,8 @@ export interface Room {
    // Variables the agent's process gets, such as the Flowie CLI. VI: Biến môi trường tiến trình agent nhận, như CLI Flowie.
    env(): Record<string, string>;
    rules(): ChatRules;
+   // The person's notes as they were when this agent was opened, for its own instructions. VI: Sổ nhớ của người dùng như lúc agent này được mở, để đặt vào chỉ dẫn của nó.
+   memory(): string;
    add(record: ChatRecord): void;
    changed(record: ChatRecord): void;
    find(id: string): ChatRecord | undefined;
@@ -184,6 +189,7 @@ type Chat = {
    records: ChatRecord[];
    session: Session;
    engine?: Engine;
+   memory?: string;
    room: Room;
    stopTimer?: NodeJS.Timeout;
    // Until a move that waits goes, with nothing left running. VI: Tới lúc lần chuyển đang chờ được thực hiện, khi không còn gì chạy.
@@ -220,6 +226,7 @@ type Saved = Pick<
    started: boolean;
    copies?: string;
    forgets?: boolean;
+   told?: string;
    counted?: Session['counted'];
    spent?: Spent;
    carry?: boolean;
@@ -285,7 +292,9 @@ export class Chats {
       // The agents the person added, as they are now. VI: Các agent người dùng tự thêm, như hiện tại.
       private readonly customs: () => CustomAgent[] = () => [],
       // What goes to the agent with a message of the person's, and is not shown. VI: Phần gửi cho agent kèm một tin của người dùng, và không hiện ra.
-      private readonly hintOf: (state: ChatState, text: string) => string | undefined = () => undefined
+      private readonly hintOf: (state: ChatState, text: string) => string | undefined = () => undefined,
+      // The person's notes for a chat's project, read when its agent is opened. VI: Sổ nhớ của người dùng cho dự án của chat, đọc khi agent của nó được mở.
+      private readonly memoryOf: (state: ChatState) => string = () => ''
    ) {
       mkdirSync(folder, { recursive: true });
    }
@@ -374,6 +383,7 @@ export class Chats {
                started: saved.started === true,
                copies: typeof saved.copies === 'string' ? saved.copies : undefined,
                forgets: saved.forgets === true || undefined,
+               told: typeof saved.told === 'string' ? saved.told : undefined,
                counted: saved.counted,
             },
             carry: saved.carry === true,
@@ -474,6 +484,7 @@ export class Chats {
          cwd: async () => chat.state.folder ?? this.cwdOf(chat.state.worktreeId),
          env: () => this.envOf(chat.state),
          rules: () => this.rulesOf(chat.state),
+         memory: () => chat.memory ?? '',
          // The agent's own record shows it took the message its turn opened with; a notice (an error the provider
          // reported, a setting it refused) does not. VI: Bản ghi của chính agent cho thấy nó đã nhận tin nhắn mà lượt mở ra;
          // VI: một thông báo (lỗi provider báo, cài đặt bị từ chối) thì không.
@@ -595,6 +606,21 @@ export class Chats {
          this.publish(chat);
          this.save(chat);
       }
+   }
+
+   // Reads the person's notes for the agent about to open, which keeps them until it ends. Claude and Codex take them among their own
+   // instructions (chat-claude.ts, chat-codex.ts), but a session that goes on may keep the instructions it began with, and ACP has no
+   // place for any: there the message brings them, when the session was not given this version yet.
+   // VI: Đọc sổ nhớ cho agent sắp mở, và agent giữ bản đó tới khi kết thúc. Claude và Codex nhận sổ trong chỉ dẫn của chúng (chat-claude.ts,
+   // VI: chat-codex.ts), nhưng phiên tiếp nối có thể giữ chỉ dẫn từ lúc bắt đầu, còn ACP không có chỗ cho chỉ dẫn: khi đó tin nhắn mang sổ theo,
+   // VI: nếu phiên chưa được đưa bản này.
+   private remembered(chat: Chat, prompt: string) {
+      const { session, state } = chat;
+      const words = (chat.memory = this.memoryOf(state));
+      const goesOn = !!session.copies || (session.started && !!session.id);
+      if (!goesOn && (state.agent === 'claude' || state.agent === 'codex')) return prompt;
+      const before = goesOn ? (session.told ?? '') : '';
+      return markOf(words) === before ? prompt : `${prompt}\n\n${words || DROPPED}`;
    }
 
    private hinted(chat: Chat, text: string, prompt = text) {
@@ -838,6 +864,7 @@ export class Chats {
          }
       }
       if (!card) prompt = this.hinted(chat, text, prompt);
+      if (!chat.engine || !chat.session.id) prompt = this.remembered(chat, prompt);
       // A command of the agent's own has to stand first. VI: Lệnh riêng của agent phải đứng đầu.
       if (chat.owes) prompt = text.trimStart().startsWith('/') ? `${prompt}\n\n${chat.owes}` : `${chat.owes}\n\n${prompt}`;
       chat.telling = !!chat.owes;
@@ -859,8 +886,11 @@ export class Chats {
             this.flush(chat);
          }
          await chat.engine.send(prompt, id, attachments);
-         if (chat.carry) {
+         const told = markOf(chat.memory ?? '');
+         // A chat closed meanwhile may have had its journal deleted, and is not written again. VI: Chat bị đóng trong lúc đó có thể đã bị xoá journal, nên không được ghi lại.
+         if (this.all.get(chat.state.chatId) === chat && (chat.carry || chat.session.told !== told)) {
             chat.carry = false;
+            chat.session.told = told;
             this.save(chat);
          }
       } catch (cause) {
@@ -1573,6 +1603,7 @@ export class Chats {
          started: chat.session.started,
          copies: chat.session.started ? undefined : chat.session.copies,
          forgets: chat.session.forgets,
+         told: chat.session.told,
          counted: chat.session.counted,
          spent: chat.state.spent,
          carry: chat.carry,
