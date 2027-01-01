@@ -9,7 +9,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ACCESS, checkFlow, deploying, into, KINDS, nameOf, type Flow, type FlowStep, type StepAccess, type Words } from './flow';
+import { ACCESS, checkFlow, deployHeads, deploying, into, KINDS, nameOf, type Flow, type FlowStep, type StepAccess, type Words } from './flow';
 import { isImage, isOneOf, textOf } from './attachments';
 import { bare, ID, IDS, plain, QUOTED } from './flow-ask';
 import { hashOf } from './flow-hash';
@@ -138,7 +138,7 @@ function readsLine({ branch, commit, at, why }: PmSource) {
    const from = `${quoted(branch, 100)} at commit ${commit?.slice(0, 10)}`;
    if (!why) return `Code you read: the newest ${from}, fetched at ${new Date(at!).toTimeString().slice(0, 5)}. The person's own unfinished changes and other branches are not in it.`;
    if (why === 'local') return `Code you read: ${from} of this computer, as the project has no remote. The person's own unfinished changes are not in it.`;
-   const cause = { offline: 'the server could not be reached', signin: 'the server asks for a sign-in, which only the person can do with git', failed: 'git refused the fetch' }[why];
+   const cause = { offline: 'the server could not be reached', signin: 'the server asks for a sign-in, which only the person can do with git', denied: 'the server answered that this account may not read it', failed: 'git refused the fetch' }[why];
    return `Code you read: ${from}, ${at ? `fetched ${minutes(at, Date.now())} ago` : 'fetched at an earlier time'}. It could not be brought up to date: ${cause}. Say so when it matters.`;
 }
 export function statusOf(room: Pick<PmRoom, 'plans' | 'source'> & Partial<Facts>, now = Date.now()) {
@@ -194,8 +194,10 @@ const pmWords = (flows: Flow[] | undefined) =>
 // VI: `begins`: đã được đồng ý mà chưa biết đã bắt đầu; việc mang mã ghi trong kế hoạch, nên lần mở bị cắt ngang không mất và không chạy hai lần.
 // VI: `why`: lần bắt đầu đã hỏng vì sao, giữ cho tới khi phòng cho biết việc có ở đó không.
 // `noTask`: the person wants no task in Flowie. `ask`: what its task was asked for with, word for word, so that asking again makes no second one; `made`: its id.
+// `into`: the id of the project whose name is on the card. `unshown`: agreed to on a phone that did not say its card showed the task.
+// VI: `into`: mã của dự án có tên trên thẻ. `unshown`: được đồng ý trên điện thoại mà điện thoại không nói là thẻ đã hiện phần tạo task.
 // VI: `noTask`: người dùng không muốn tạo task trong Flowie. `ask`: nội dung đã gửi đi để tạo task, đúng từng chữ, để hỏi lại không ra task thứ hai; `made`: mã của nó.
-type Kept = { plan: Plan; flow: Flow; base: Flow; consent?: Consent; begins?: true; why?: Words; noTask?: true; ask?: { title: string; description: string }; made?: string };
+type Kept = { plan: Plan; flow: Flow; base: Flow; consent?: Consent; begins?: true; why?: Words; noTask?: true; into?: string; unshown?: true; ask?: { title: string; description: string; key: string }; made?: string };
 // What wakes the PM beside a message of the person; nothing else does. VI: Những gì gọi PM ngoài tin của người dùng; không gì khác gọi được.
 type Why = Parameters<PmSide['wake']>[1];
 const WHY: Record<Why, string> = { question: 'A bot asks something, or the person sent work back', rounds: 'The rounds of a job are used up', overlap: 'Two jobs change the same files', ended: 'A job ended' };
@@ -210,6 +212,7 @@ type Book = { log: string; files?: ChatAttachment[]; asked?: { job: string; text
 // `tasks`: the hash of each task it was given, so one that did not change is not given twice. VI: `tasks`: hash của từng task đã đưa, để task chưa đổi không bị đưa hai lần.
 type Live = { chatId: string; lastAt: number; began?: true; stale?: true; busy?: true; sent: Waiting[]; upTo: number; context: number; tasks: Map<string, string>; folder?: string };
 export type TurnResult = { reply: string; failed: boolean; stopped: boolean; error?: string; context?: number };
+export type NewTask = { title: string; description: string; project: { id: string; name: string } };
 export interface PmHost extends JobSide {
    // What the person set for the bots of a desk, as it is now; throws when it cannot be read. VI: Những gì người dùng đặt cho các bot của một bàn, đúng như lúc này; ném lỗi khi không đọc được.
    team(desk: string): Promise<Set>;
@@ -223,9 +226,11 @@ export interface PmHost extends JobSide {
    // Brings the code the PM reads up to date, and says where it is (pm-source.ts). VI: Cập nhật code mà PM đọc, và cho biết nó ở đâu (pm-source.ts).
    source?(desk: string, again?: boolean): Promise<Source>;
    // The project of Flowie that gets the tasks of this desk; nothing when it is linked to none. VI: Dự án Flowie nhận task của bàn này; không có gì khi chưa liên kết.
-   taskProject?(desk: string): Promise<string | undefined>;
-   // Makes a task there and gives its id; once for each key. VI: Tạo một task ở đó và trả mã của nó; mỗi key một lần.
-   makeTask?(desk: string, task: { title: string; description: string }, key: string): Promise<string>;
+   taskProject?(desk: string): Promise<{ id: string; name: string } | undefined>;
+   // Makes a task in that project and no other, and gives its id; once for each key. `refused`: it is certain that none was made. An error says nothing
+   // about that, as an answer may have been lost. VI: Tạo một task trong đúng dự án đó và trả mã của nó; mỗi key một lần. `refused`: chắc chắn chưa
+   // VI: tạo task nào. Lỗi ném ra thì không nói được điều đó, vì có thể chỉ mất câu trả lời.
+   makeTask?(desk: string, task: NewTask, key: string): Promise<string | { refused: Words }>;
    open(chatId: string, desk: string, agent: AgentId, model?: string, folder?: string): void;
    isOpen(chatId: string): boolean;
    send(chatId: string, card: ChatRecord, text: string, files: ChatAttachment[]): Promise<void>;
@@ -240,6 +245,7 @@ const wordsOf = (cause: unknown): Words => {
    return cause instanceof Problem ? { vi: cause.vi, en: cause.en } : { vi: text, en: text };
 };
 const CUT_OFF: Words = { vi: 'Flowie đóng lại đúng lúc đang bắt đầu việc này, nên việc chưa chạy. Hãy đồng ý lại nếu bạn vẫn muốn làm.', en: 'Flowie closed just as this job was beginning, so it did not run. Agree again if you still want it.' };
+const UNSHOWN: Words = { vi: 'bạn đồng ý từ điện thoại, mà thẻ ở đó chưa hiện phần tạo task. Bạn có thể tạo từ máy tính.', en: 'you agreed on a phone, whose card does not show this yet. You can make it from the computer.' };
 const NO_KEY = () => new Problem('Hệ thống chưa cho Flowie đọc khoá của nó (Flowie Safe Storage), nên phòng PM tạm dừng. Hãy thoát rồi mở lại Flowie và cho phép.', 'The system did not let Flowie read its key (Flowie Safe Storage), so the room of the PM is on hold. Quit Flowie, open it again and allow it.');
 
 // Who said it, as the answers to a job's questions name them (flow-runs.ts). VI: Ai đã nói, gọi tên như ở các câu trả lời cho câu hỏi của một việc (flow-runs.ts).
@@ -382,8 +388,10 @@ export class FlowPm implements PmSide {
    }
 
    // Files change under it, so never while the PM is in a turn. VI: File sẽ đổi ngay dưới nó, nên không bao giờ làm khi PM đang trong lượt.
-   async look(desk: string, again = false): Promise<Source | undefined> {
-      if (!this.host.source || this.live.get(desk)?.busy) return this.sources.get(desk);
+   // `waking`: a turn is about to begin, and has looked itself. VI: `waking`: một lượt sắp bắt đầu, và nó đã tự xem rồi.
+   look = (desk: string, again = false): Promise<Source | undefined> => (this.waking.has(desk) || this.live.get(desk)?.busy ? Promise.resolve(this.sources.get(desk)) : this.fetched(desk, again));
+   private async fetched(desk: string, again = false): Promise<Source | undefined> {
+      if (!this.host.source) return undefined;
       const source = await this.host.source(desk, again).catch((cause: unknown) => void console.error('[daemon] flow pm:', cause));
       if (!source) return this.sources.get(desk);
       const was = this.sources.get(desk);
@@ -416,7 +424,7 @@ export class FlowPm implements PmSide {
       delete book.failed;
       // When it is not known until when, the person's message is the time to try. VI: Không biết hết hạn mức tới khi nào thì tin của người dùng là lúc để thử lại.
       if (!book.limit?.resetsAt) delete book.limit;
-      const begun = yes && this.agreed(book, yes, { how: 'words', words: text.trim(), by }, phone);
+      const begun = yes && this.agreed(book, yes, { how: 'words', words: text.trim(), by }, shown, phone);
       book.waiting.push({ n, text, ...(files.length && { files }), ...(about && { about }) });
       this.save();
       if (begun) this.apart(this.begin(desk, book, yes!).then(() => this.wakeUp(desk)));
@@ -445,7 +453,7 @@ export class FlowPm implements PmSide {
          if (kept.plan.state !== 'open' || !matches(kept.plan, shown)) throw changed();
       }
       stillPaired(phone);
-      this.agreed(book, kept, { how: 'button', by: nameOfGiver(phone) }, phone);
+      this.agreed(book, kept, { how: 'button', by: nameOfGiver(phone) }, shown, phone);
       this.apart(this.begin(desk, book, kept));
    }
    // The person's choice on the card: a task in Flowie or none. What they agree to says it, so the plan gets a new version and a card of before
@@ -457,7 +465,8 @@ export class FlowPm implements PmSide {
       const kept = book.plans.find(({ plan }) => plan.id === id);
       const project = on && kept?.plan.state === 'open' ? await this.host.taskProject?.(desk) : undefined;
       if (kept?.plan.state === 'agreed' && kept.plan.newTask && kept.plan.job && on) {
-         if (kept.made || kept.begins || this.making.has(id)) return;
+         if (kept.made || this.making.has(id)) return;
+         if (kept.begins) throw new Problem('Việc này đang được mở. Hãy thử lại sau giây lát.', 'This job is just being opened. Try again in a moment.');
          const made = await this.make(desk, book, kept);
          if (made) await this.host.named?.(desk, kept.plan.job, made);
          return;
@@ -466,27 +475,35 @@ export class FlowPm implements PmSide {
       if (on && (!project || kept.plan.task.identifier)) throw new Problem('Dự án này chưa liên kết với Flowie, hoặc việc đã có task.', 'This project is not linked to Flowie, or the job has a task already.');
       if (on) delete kept.noTask;
       else kept.noTask = true;
-      if (kept.plan.newTask === project) return this.save();
-      this.put(kept, { ...kept.plan, newTask: project }, kept.flow);
+      if (project) kept.into = project.id;
+      if (kept.plan.newTask === project?.name) return this.save();
+      this.put(kept, { ...kept.plan, newTask: project?.name }, kept.flow);
       this.line(book, { kind: 'plan-end', plan: id, how: 'changed' });
       this.line(book, { kind: 'plan', plan: kept.plan });
       this.save();
    }
    // Never throws: a job goes on without its task, and the room says why. VI: Không bao giờ ném lỗi: việc vẫn chạy khi không có task, và phòng nói vì sao.
    private async make(desk: string, book: Book, kept: Kept): Promise<string | undefined> {
-      const { id, job, task, goal, todo = [], mind = [] } = kept.plan;
+      const { id, rev, job, task, goal, todo = [], mind = [], newTask } = kept.plan;
       if (kept.made) return kept.made;
       const list = (lines: string[]) => lines.map((one) => `- ${one}`).join('\n');
       this.making.add(id);
       try {
-         kept.ask ??= { title: task.title, description: [goal, list(todo), list(mind)].filter(Boolean).join('\n\n') };
+         // What was asked for once and not answered is asked for again as it was, whatever the plan says by now: it may be there already.
+         // VI: Điều đã hỏi một lần mà chưa có câu trả lời thì hỏi lại y nguyên, dù kế hoạch nay ghi gì: có thể task đã có ở đó.
+         const first = !kept.ask;
+         const { key, ...words } = (kept.ask ??= { title: task.title, description: [goal, list(todo), list(mind)].filter(Boolean).join('\n\n'), key: `${book.log}-${id}-${rev}` });
          this.save();
          const made = await Promise.race([
-            this.host.makeTask!(desk, kept.ask, `${book.log}-${id}`),
+            this.host.makeTask!(desk, { ...words, project: { id: kept.into!, name: newTask! } }, key),
             delay(TASK_WAIT, undefined, { ref: false }).then(() => {
                throw new Problem('Flowie chưa trả lời.', 'Flowie did not answer.');
             }),
          ]);
+         if (typeof made !== 'string') {
+            if (first) delete kept.ask;
+            throw new Problem(made.refused.vi, made.refused.en);
+         }
          kept.made = made;
          this.line(book, { kind: 'task', plan: id, job: job!, identifier: made });
       } catch (cause) {
@@ -524,8 +541,12 @@ export class FlowPm implements PmSide {
 
    /* ---- a yes, used once ---- */
    // On disk before anything begins; when that fails, nobody agreed. VI: Đã nằm trên đĩa trước khi bất cứ gì bắt đầu; ghi không được thì coi như chưa ai đồng ý.
-   private agreed(book: Book, kept: Kept, given: Pick<Consent, 'how' | 'words' | 'by'>, phone?: Answering): true {
+   // A phone whose card did not show that a task will be made has agreed to the work only (`taskShown`, protocol.ts).
+   // VI: Điện thoại mà thẻ chưa hiện việc sẽ tạo task thì chỉ mới đồng ý phần việc (`taskShown`, protocol.ts).
+   private agreed(book: Book, kept: Kept, given: Pick<Consent, 'how' | 'words' | 'by'>, shown: unknown, phone?: Answering): true {
       const before = { ...kept };
+      delete kept.unshown;
+      if (phone && kept.plan.newTask && (shown as { taskShown?: unknown }).taskShown !== true) kept.unshown = true;
       const { id, rev, hash } = kept.plan;
       const consent: Consent = { plan: { id, rev, hash }, ...given, ...(phone && { device: phone.id }), at: Date.now() };
       Object.assign(kept, { plan: { ...kept.plan, state: 'agreed', job: randomUUID() }, consent, begins: true });
@@ -546,7 +567,8 @@ export class FlowPm implements PmSide {
       const job = kept.plan.job!;
       try {
          // First, so the branch of the job has the id. VI: Trước tiên, để nhánh của việc có mã.
-         const made = kept.plan.newTask && this.host.makeTask ? await this.make(desk, book, kept) : undefined;
+         if (kept.unshown) this.line(book, { kind: 'task', plan: kept.plan.id, job, why: UNSHOWN });
+         const made = kept.plan.newTask && !kept.unshown && this.host.makeTask ? await this.make(desk, book, kept) : undefined;
          await this.host.begin(desk, structuredClone({ plan: kept.plan, flow: kept.flow, consent: kept.consent! }), made);
          delete kept.begins;
          this.save();
@@ -646,7 +668,7 @@ export class FlowPm implements PmSide {
       if (!chosen) throw new Problem(`Dự án không có quy trình “${name}”.`, `This project has no flow "${name}". It has: ${flows.map((one) => one.name).join(', ')}.`);
       const identifier = ID.test(wanted) ? wanted.toUpperCase() : undefined;
       const read = identifier ? await this.host.task(desk, identifier).catch(() => undefined) : undefined;
-      const task = { ...(identifier && { identifier }), title: oneLine(read?.title, 300) || wanted };
+      const task: Plan['task'] = { ...(identifier && { identifier }), title: oneLine(read?.title, 300) || wanted };
       // A place that could not be looked up leaves nothing out; the start of the job looks again. VI: Không tra được nơi chứa thì không bỏ bước nào; lúc bắt đầu việc sẽ xem lại.
       const [{ jobs }, set, hosted, project] = await Promise.all([this.host.facts(desk), this.host.team(desk), this.host.hosting(desk).catch(() => undefined), identifier ? undefined : this.host.taskProject?.(desk).catch(() => undefined)]);
       // Nothing waits from here on. VI: Từ đây không chờ gì nữa.
@@ -654,8 +676,10 @@ export class FlowPm implements PmSide {
       if ('problem' in checked) throw new Problem(checked.problem.vi, checked.problem.en);
       const { flow } = checked;
       const live = jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
-      const same = (one: Plan['task']) => (identifier ? one.identifier === identifier : !one.identifier && bare(one.title) === bare(task.title));
-      const going = live.find((job) => same(job.task));
+      // Named by words only, it may have got an id since: on the yes, or by another way. VI: Chỉ nêu bằng chữ thì từ đó đến nay việc có thể đã có mã: khi được đồng ý, hoặc theo đường khác.
+      const same = (one: Plan['task']) => (identifier ? one.identifier === identifier : bare(one.title) === bare(task.title));
+      const begins = book.plans.find(({ plan, begins, made }) => begins && (same(plan.task) || (identifier && made === identifier)))?.plan;
+      const going = live.find((job) => same(job.task)) ?? (begins && { id: begins.job! });
       if (going) throw new Problem('Task này đang có một việc trong phòng.', `This task already has a job in the room (${going.id}). Use flowie job tell for a change to it.`);
       const steps = this.stepsOf(flow, rightsIn(chosen, flow, set), list(options.brief), list(options.skip), hosted === 'none' ? deploying(flow) : []);
       const files = [...new Set(list(options.file).map((one) => one.trim().replace(/\\/g, '/').replace(/^\.\//, '').slice(0, 300)))].slice(0, 50);
@@ -665,16 +689,19 @@ export class FlowPm implements PmSide {
       if (first && !earlier) throw new Problem('Không có việc nào như vậy để làm sau.', `No job "${first}" goes on or waits here, so nothing can begin after it.`);
       const open = this.opened(book);
       let kept = open.find(({ plan }) => same(plan.task));
-      const body = { task, goal, todo, ...(mind!.length && { mind }), ...(project && !kept?.noTask && { newTask: project }), flow: flow.name, steps, files, ...(earlier && { after: earlier.id }) };
+      if (kept?.plan.task.identifier) task.identifier = kept.plan.task.identifier;
+      const into = project && !kept?.noTask && !task.identifier ? project : undefined;
+      const body = { task, goal, todo, ...(mind!.length && { mind }), ...(into && { newTask: into.name }), flow: flow.name, steps, files, ...(earlier && { after: earlier.id }) };
       if (kept) {
          const { id, rev, at, state, hash, goal: was, todo: did, mind: minded } = kept.plan;
+         if (into) kept.into = into.id;
          if (hashOf({ id, rev, at, state, ...body }, flow) === hash) return this.shown(kept.plan, open.length);
          this.put(kept, { id, rev, at, state, ...body, before: { goal: was, ...(did && { todo: did }), ...(minded && { mind: minded }) } }, flow);
          kept.base = chosen;
          this.line(book, { kind: 'plan-end', plan: id, how: 'changed' });
       } else {
          if (open.length >= MOST_OPEN) throw new Problem(`Đã có ${MOST_OPEN} kế hoạch chờ đồng ý.`, `${MOST_OPEN} plans already wait for the person. Drop one first.`);
-         kept = { plan: undefined as unknown as Plan, flow, base: chosen };
+         kept = { plan: undefined as unknown as Plan, flow, base: chosen, ...(into && { into: into.id }) };
          this.put(kept, { id: `plan-${randomBytes(4).toString('hex')}`, rev: 0, at: 0, state: 'open', ...body }, flow);
          const over = book.plans.filter(({ plan, begins }) => plan.state !== 'open' && !begins).slice(0, -MOST_KEPT);
          book.plans = [...book.plans.filter((one) => !over.includes(one)), kept];
@@ -701,15 +728,16 @@ export class FlowPm implements PmSide {
          return found;
       };
       const [brief, skip] = [read(briefs, '--brief'), read(skips, '--skip')];
-      // A deploy goes as a whole, with the gate before it and what follows it. VI: Deploy được bỏ trọn phần, cùng chốt trước nó và những gì theo sau.
+      // A deploy goes as a whole, with the gate before it and what follows it. A step after it goes alone, when the flow lets it.
+      // VI: Deploy được bỏ trọn phần, cùng chốt trước nó và những gì theo sau. Bước đứng sau nó thì chỉ bỏ riêng bước đó, khi quy trình cho phép.
       const last = deploying(flow);
-      const none = last.map((id) => skip.get(id)).find(Boolean);
+      const none = deployHeads(flow).map((id) => skip.get(id)).find(Boolean);
       if (none) for (const id of last) skip.set(id, none);
       return steps.map((step) => {
          if (gone.includes(step.id)) return { id: step.id, kind: step.kind, name: nameOf(step), ...rights(step.id, UNHOSTED), brief: '', skip: UNHOSTED };
          const why = skip.get(step.id);
          const gate = step.kind === 'gate';
-         if (why && !mayGo(flow, step) && !last.includes(step.id)) throw new Problem(`Không được bỏ bước ${step.id}.`, `The step ${step.id} cannot be left out: this flow always takes it. Choose another flow if it fits better.`);
+         if (why && !mayGo(flow, step) && !(none && last.includes(step.id))) throw new Problem(`Không được bỏ bước ${step.id}.`, `The step ${step.id} cannot be left out: this flow always takes it. Choose another flow if it fits better.`);
          if (gate && brief.has(step.id)) throw new Problem('Chốt duyệt không có đề bài.', `${step.id} is approved by the person and takes no brief.`);
          if (!gate && !why && !brief.has(step.id)) throw new Problem(`Thiếu đề bài cho bước ${step.id}.`, `No --brief for ${step.id} (${nameOf(step).en}). Every step needs one, except: ${steps.filter((one) => one.kind === 'gate').map(({ id }) => id).join(', ') || 'none'}. Steps: ${names}.`);
          return { id: step.id, kind: step.kind, name: nameOf(step), ...rights(step.id, why), brief: why ? '' : (brief.get(step.id) ?? ''), ...(why && { skip: why.slice(0, 300) }) };
@@ -770,7 +798,7 @@ export class FlowPm implements PmSide {
       try {
          const ids = [...new Set(book.waiting.filter(({ why }) => !why).flatMap(({ text }) => text.match(IDS) ?? []).map((one) => one.toUpperCase()))].slice(-3);
          const [, flows, facts, tasks] = await Promise.all([
-            this.look(desk),
+            this.fetched(desk),
             this.host.flows(desk).then((saved) => saved.flows, () => undefined),
             this.factsOf(desk),
             Promise.all(ids.map(async (id) => ({ id, facts: await this.host.task(desk, id).catch(() => undefined) }))),

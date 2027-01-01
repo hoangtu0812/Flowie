@@ -365,7 +365,13 @@ export async function fetchBase(repoPath: string, base: string) {
    const branch = rest.join('/');
    try {
       if (!branch || !(await git(repoPath, 'remote')).split('\n').includes(remote!)) return true;
-      await git(repoPath, 'fetch', '--quiet', '--no-tags', remote!, `+refs/heads/${branch}:refs/remotes/${base}`);
+      const fetch = (...more: string[]) => git(repoPath, 'fetch', '--quiet', ...more, '--no-tags', remote!, `+refs/heads/${branch}:refs/remotes/${base}`);
+      // FETCH_HEAD is the person's. Git before 2.29, as in an older Linux under WSL, cannot leave it alone.
+      // VI: FETCH_HEAD là của người dùng. Git trước 2.29, như trong một Linux cũ của WSL, không chừa nó ra được.
+      await fetch('--no-write-fetch-head').catch((cause: unknown) => {
+         if (!/unknown option/.test(String(cause))) throw cause;
+         return fetch();
+      });
       return true;
    } catch {
       return false;

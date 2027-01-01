@@ -21,6 +21,9 @@ const AWAY = 2 * 60_000;
 // A turn of the PM waits this long for the remote; the fetch itself goes on, and the next turn has it.
 // VI: Một lượt của PM chờ remote tối đa chừng này; lần fetch vẫn chạy tiếp, và lượt sau sẽ có nó.
 const PATIENCE = 20_000;
+// The server answered and does not let this account read. Looked at first, as git words that as "unable to access" too.
+// VI: Máy chủ có trả lời và không cho tài khoản này đọc. Xét trước, vì git cũng báo trường hợp đó là "unable to access".
+const DENIED = /returned error: 40[13]\b|permission to \S+ denied|TF401019/i;
 const OFFLINE = /could not resolve|unable to access|failed to connect|connection (?:refused|reset|timed out|closed)|timed out|network is unreachable|does not appear to be a git repository|could not read from remote/i;
 // Nothing of the project runs while its files are written: no hook, no watcher, no download of large files.
 // VI: Không gì của dự án chạy trong lúc ghi file của nó: không hook, không trình theo dõi, không tải file lớn.
@@ -35,6 +38,8 @@ export class PmSources {
    private readonly running = new Map<string, Promise<Source>>();
    private readonly fetching = new Map<string, Promise<PmSource['why']>>();
    private readonly last = new Map<string, { source: Source; until: number }>();
+   // A fetch that a turn did not wait for. VI: Lần lấy mà một lượt đã không chờ nữa.
+   private readonly late = new Map<string, Promise<PmSource['why']>>();
 
    constructor(
       private readonly root: string,
@@ -48,17 +53,22 @@ export class PmSources {
    // VI: bảo đảm không có lượt nào của PM đang chạy, vì file ở đây thay đổi.
    // `again`: the person asked for it. VI: `again`: người dùng yêu cầu.
    of(repo: SourceRepo, again = false): Promise<Source> {
-      const last = this.last.get(repo.id);
-      if (!again && last && last.until > Date.now()) return Promise.resolve(last.source);
+      // First, as its files are being written. VI: Xét trước, vì file của nó đang được ghi.
       const now = this.running.get(repo.id);
       if (now) return now;
+      const last = this.last.get(repo.id);
+      if (!again && last && last.until > Date.now()) return Promise.resolve(last.source);
       const work = this.refresh(repo)
          .catch((cause: unknown): Source => {
             console.error('[daemon] the code the PM reads:', cause);
             return { folder: repo.path, branch: '', why: 'folder' };
          })
          .then((source) => {
-            this.last.set(repo.id, { source, until: Date.now() + (source.why === 'offline' ? AWAY : FRESH) });
+            const kept = { source, until: Date.now() + (source.why === 'offline' ? AWAY : FRESH) };
+            this.last.set(repo.id, kept);
+            // What came after all is read by the next turn. VI: Thứ cuối cùng cũng về thì lượt sau đọc.
+            void this.late.get(repo.id)?.then((why) => !why && this.last.get(repo.id) === kept && this.last.delete(repo.id));
+            this.late.delete(repo.id);
             return source;
          })
          .finally(() => this.running.delete(repo.id));
@@ -74,7 +84,8 @@ export class PmSources {
       const [remote = '', ...rest] = base.split('/');
       const far = rest.length > 0 && (await git(path, 'remote')).split('\n').includes(remote);
       const branch = far ? rest.join('/') : base === 'HEAD' ? await git(path, 'rev-parse', '--abbrev-ref', 'HEAD') : base;
-      const why = far ? await Promise.race([this.fetch(id, path, remote, branch), delay(this.patience, 'offline' as const, { ref: false })]) : ('local' as const);
+      const fetched = far ? this.fetch(id, path, remote, branch) : undefined;
+      const why = fetched ? await Promise.race([fetched, delay(this.patience, 'offline' as const, { ref: false }).then((late) => (this.late.set(id, fetched), late))]) : ('local' as const);
       const commit = (await git(path, 'rev-parse', '--verify', '--quiet', `${far ? `refs/remotes/${base}` : base}^{commit}`)).trim();
       const folder = join(this.root, this.nameOf(id));
       const was = this.noteOf(folder);
@@ -85,13 +96,14 @@ export class PmSources {
       return { folder, branch, commit, ...(at && { at }), ...(why && { why }) };
    }
 
+   // Its FETCH_HEAD is the person's: they may be about to merge it. VI: FETCH_HEAD là của người dùng: có thể họ sắp gộp nó.
    // One at a time for a project. Nobody is there to sign in, so no window for that is opened either (`credential.interactive`).
    // VI: Mỗi dự án một lần một lúc. Không có ai ở đó để đăng nhập, nên cũng không mở cửa sổ đăng nhập nào (`credential.interactive`).
    private fetch(id: string, path: string, remote: string, branch: string) {
       const now = this.fetching.get(id);
       if (now) return now;
-      const work = gitWork(path, ['-c', 'credential.interactive=false', 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`])
-         .then(({ ok, said }): PmSource['why'] => (ok ? undefined : SIGN_IN.test(said) ? 'signin' : OFFLINE.test(said) ? 'offline' : 'failed'))
+      const work = gitWork(path, ['-c', 'credential.interactive=false', 'fetch', '--quiet', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`])
+         .then(({ ok, said }): PmSource['why'] => (ok ? undefined : SIGN_IN.test(said) ? 'signin' : DENIED.test(said) ? 'denied' : OFFLINE.test(said) ? 'offline' : 'failed'))
          .finally(() => this.fetching.delete(id));
       this.fetching.set(id, work);
       return work;

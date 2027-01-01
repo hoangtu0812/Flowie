@@ -27,17 +27,18 @@ const soon = () => new Promise((done) => setTimeout(done, 25));
 
 async function begin(commands = 'ask') {
    const home = await mkdtemp(join(folder, 'home-'));
-   const all = { commands, begun: [], jobs: [], did: [], home };
+   const all = { commands, begun: [], jobs: [], did: [], made: [], home };
    const chats = new Set();
    const key = Promise.resolve('k'.repeat(40));
    const it = (all.it = new pm.FlowPm(join(home, 'pm.json'), key, new logs.FlowLogs(join(home, 'logs'), key), {
       facts: async () => (await all.wait, { most: 2, commands: all.commands, team: [], jobs: all.jobs }),
       team: async () => ({ team: {}, commands: all.commands }),
       commands: async (_desk, choice) => void (all.commands = choice),
-      begin: async (_desk, agreed) => void all.begun.push(agreed),
+      begin: async (_desk, agreed, identifier) => void all.begun.push({ ...agreed, identifier }),
       flows: async () => ({ flows: flow.sampleFlows('en', ['claude', 'codex']), rev: 0 }),
       task: async (_desk, identifier) => ({ identifier, title: 'Filter orders by day', comments: [] }),
       agents: async () => ['claude', 'codex'], resets: async () => undefined, hosting: async () => undefined, deskOf: (desk) => desk,
+      taskProject: async () => all.project, makeTask: async (_desk, task) => (all.made.push(task), 'KV-900'),
       open: (chatId) => chats.add(chatId), isOpen: (chatId) => chats.has(chatId), send: async () => {}, close: (chatId) => chats.delete(chatId), changed: () => {},
    }));
    const calls = rooms.roomCalls({
@@ -91,6 +92,27 @@ test('“làm đi” from a phone counts once, only with the plan it shows, and 
    const last = await room.propose('KV-8');
    assert.equal(await room.call('mobile.dropPlan', [DESK, last.id]), 'ok');
    assert.equal(room.it.part(DESK).plans.length, 0);
+});
+
+test('a yes from a phone makes a task only when the phone says that its card showed it', async () => {
+   const room = await begin();
+   room.project = { id: 'p1', name: 'Shop' };
+   for (const [method, args] of [['mobile.agreePlan', (shown) => [DESK, shown]], ['mobile.tellPm', (shown) => [DESK, 'làm đi', shown]]]) {
+      const shown = await room.propose('Fix the cancel button');
+      assert.equal(await room.call(method, args(shown)), 'ok');
+      await soon();
+      assert.deepEqual([room.begun.length, room.begun.at(-1).identifier, room.made.length], [1, undefined, 0], 'the job runs, without a task');
+      const { words } = (await room.call('mobile.room', [DESK, 0])).findLast(({ kind }) => kind === 'note');
+      assert.match(words.en, /you agreed on a phone.*You can make it from the computer/);
+      // The press at the computer makes it. VI: Bấm ở máy tính thì tạo.
+      await room.it.newTask(DESK, shown.id, true);
+      assert.equal(room.made.length, 1);
+      const seen = await room.propose('Another one');
+      assert.equal(await room.call(method, args({ ...seen, taskShown: true })), 'ok');
+      await soon();
+      assert.deepEqual([room.begun.at(-1).identifier, room.made.length], ['KV-900', 2]);
+      Object.assign(room, { begun: [], made: [] });
+   }
 });
 
 test('a phone taken off the list while its yes is looked at has said nothing', async () => {
@@ -169,6 +191,19 @@ test('a phone gets the room without the folders and chats of the computer, and t
    // A kind of line an older phone does not know comes as words. VI: Loại dòng mà điện thoại cũ chưa biết thì gửi thành chữ.
    const [told] = rooms.phoneLines([{ n: 1, at: 1, kind: 'task', plan: 'p', job: 'j', identifier: 'KV-9' }], 0, DESK);
    assert.deepEqual(told, { kind: 'note', n: 1, at: 1, job: 'j', words: { vi: 'Đã tạo task KV-9 trong Flowie.', en: 'The task KV-9 was made in Flowie.' } });
+
+   // What a bot quotes may hold a key; the numbers a yes names stay as they are. VI: Điều bot trích có thể chứa khoá; các số mà lời đồng ý nêu thì giữ nguyên.
+   const secret = `ghp_${'a'.repeat(36)}`;
+   const [{ plans: [open] }] = [{ plans: room.it.part(DESK).plans }];
+   const by = { vi: 'Review', en: 'Review' };
+   const quoted = rooms.phoneLines([
+      { n: 1, at: 1, kind: 'back', job: 'j', task: { title: 'x' }, by, why: `The key ${secret} is in the file.`, round: 2, of: 3 }, { n: 2, at: 2, kind: 'said', text: `It is ${secret}` },
+      { n: 3, at: 3, kind: 'ask', job: 'j', ask: { ...job.asks[0], commit: open.hash.slice(0, 40), said: `Found ${secret}` } }, { n: 4, at: 4, kind: 'note', words: { vi: secret, en: secret } }, { n: 5, at: 5, kind: 'plan', plan: { ...open, goal: `Remove ${secret}` } },
+   ], 0, DESK);
+   assert.doesNotMatch(JSON.stringify(quoted), /ghp_/);
+   assert.equal(quoted[0].words.en, 'Review sent it back: The key [hidden] is in the file. Being fixed, round 2 of 3.');
+   assert.deepEqual([quoted[2].ask.commit, quoted[4].plan.hash], [open.hash.slice(0, 40), open.hash]);
+   assert.doesNotMatch(JSON.stringify(rooms.phoneRooms([{ desk: DESK, most: 2, team: [], ...room.it.part(DESK), jobs: [{ ...job, asks: [{ ...job.asks[0], said: secret }] }] }])), /ghp_/);
 
    const lines = Array.from({ length: 450 }, (_, at) => ({ n: at + 1, at, kind: 'said', text: 'Read C:/work/shop/a.ts' }));
    assert.deepEqual([rooms.phoneLines(lines, 0, DESK).map(({ n }) => n)].map((all) => [all.length, all[0], all.at(-1)]), [[200, 251, 450]]);

@@ -916,7 +916,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return source;
       },
       taskProject: async (desk) => flowieOf(desk),
-      makeTask: async (desk, task, key) => (await ask('task.create', [projectOf(desk), task, key])) as string,
+      makeTask: async (desk, task, key) => (await ask('task.create', [projectOf(desk), task, key])) as string | { refused: { vi: string; en: string } },
       isOpen: (chatId) => !!chats.stateOf(chatId),
       send: (chatId, card, text, files) => chats.notify(chatId, card, text, undefined, [], files),
       close: (chatId) => chats.close(chatId),
@@ -978,7 +978,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const { name, ...facts } = await jobSide.facts(desk);
          const part = pm.part(desk);
          const runs = part.pm.model ? undefined : modelSaid(part.pm.chatId ? chats.stateOf(part.pm.chatId) : undefined, part.pm.agent);
-         const [locked, flowie] = [locks.get(projectOf(desk))?.locked, flowieOf(desk)];
+         const [locked, flowie] = [locks.get(projectOf(desk))?.locked, flowieOf(desk)?.name];
          return { desk, ...(flowie && { flowie }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
       }));
    };
@@ -987,7 +987,7 @@ function serve(home: string, appKey: string, pipe: string) {
    const flowieOf = (desk: string) => {
       const { repos = [], settings } = savedWorkspace();
       const link = repos.find(({ id }) => id === projectOf(desk))?.flowie;
-      return link && link.address === settings?.flowie?.address ? link.name : undefined;
+      return link && link.address === settings?.flowie?.address && link.name ? { id: link.projectId, name: link.name } : undefined;
    };
    const gitRepos = () => (savedWorkspace().repos ?? []).filter(({ kind }) => kind !== 'folder');
    const flowAsk = new FlowAsk({

@@ -856,3 +856,11 @@ test('only a deploy is left out for want of a service', async () => {
    const { plan } = agree(flow);
    await refused(begin(flow, { agreed: agree(flow, { steps: plan.steps.map((one) => (one.id === 'rc' ? { ...one, skip: plans.UNHOSTED } : one)) }) }), /cannot be passed over/);
 });
+
+test('a job whose task is made just while it is being opened begins with the id', async () => {
+   const all = await begin(flowOf.sampleFlows('en', ['claude', 'codex'])[1], { start: false });
+   const starts = all.start();
+   await all.it.named(all.id, 'KV-9');
+   await starts;
+   assert.equal(all.it.views().find(({ id }) => id === all.id).task.identifier, 'KV-9');
+});

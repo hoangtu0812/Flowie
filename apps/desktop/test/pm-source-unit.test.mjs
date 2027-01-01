@@ -14,7 +14,7 @@ import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
 let folder;
-let PmSources;
+let PmSources, fetchBase;
 let count = 0;
 before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-pm-source-')));
@@ -23,6 +23,9 @@ before(async () => {
    const file = join(folder, 'pm-source.mjs');
    await build({ entryPoints: ['src/ai/pm-source.ts'], bundle: true, format: 'esm', platform: 'node', alias: { electron }, outfile: file, logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
    ({ PmSources } = await import(pathToFileURL(file).href));
+   const own = join(folder, 'git.mjs');
+   await build({ entryPoints: ['src/ai/git.ts'], bundle: true, format: 'esm', platform: 'node', alias: { electron }, outfile: own, logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
+   ({ fetchBase } = await import(pathToFileURL(own).href));
 });
 after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -70,7 +73,9 @@ test('the PM reads the newest main while the person’s folder, branch, index an
    git(main, 'add', 'a.txt');
    writeFileSync(join(main, 'a.txt'), 'unfinished\n');
    writeFileSync(join(main, 'new.txt'), 'mine\n');
-   const state = () => [git(main, 'symbolic-ref', 'HEAD'), git(main, 'rev-parse', 'HEAD', 'main', 'old-cart'), git(main, '--no-optional-locks', 'status', '--porcelain'), readFileSync(join(main, '.git', 'index')).toString('hex'), readFileSync(join(main, 'a.txt'), 'utf8'), git(main, 'worktree', 'list'), git(main, 'for-each-ref', 'refs/heads', 'refs/tags', 'refs/stash')];
+   // What the person fetched to merge next. VI: Thứ người dùng vừa lấy về để gộp tiếp.
+   writeFileSync(join(main, '.git', 'FETCH_HEAD'), `${git(main, 'rev-parse', 'HEAD')}\t\tbranch 'theirs' of elsewhere\n`);
+   const state = () => [readFileSync(join(main, '.git', 'FETCH_HEAD'), 'utf8'), git(main, 'symbolic-ref', 'HEAD'), git(main, 'rev-parse', 'HEAD', 'main', 'old-cart'), git(main, '--no-optional-locks', 'status', '--porcelain'), readFileSync(join(main, '.git', 'index')).toString('hex'), readFileSync(join(main, 'a.txt'), 'utf8'), git(main, 'worktree', 'list'), git(main, 'for-each-ref', 'refs/heads', 'refs/tags', 'refs/stash')];
    const was = state();
    const newest = push('two\n');
 
@@ -83,6 +88,8 @@ test('the PM reads the newest main while the person’s folder, branch, index an
    // Asked again at once it is the same copy; asked by the person it fetches. What was written into the copy is gone.
    // VI: Hỏi lại ngay thì vẫn bản đó; người dùng yêu cầu thì lấy về. Gì đã ghi vào bản này thì mất.
    const later = push('three\n');
+   assert.equal(await fetchBase(main, 'origin/main'), true);
+   assert.equal(git(main, 'rev-parse', 'origin/main'), later);
    writeFileSync(join(source.folder, 'junk.txt'), 'x');
    writeFileSync(join(source.folder, 'a.txt'), 'x');
    assert.equal((await sources.of(repo)).commit, newest);
@@ -123,6 +130,53 @@ test('a remote that asks for a sign-in is not waited for, and nothing asks the p
       const source = await new PmSources(root).of(repo);
       assert.deepEqual([source.why, source.at, read(source)], ['signin', undefined, 'one\n']);
       assert.ok(asked.length);
+   } finally {
+      server.close();
+      server.closeAllConnections();
+   }
+});
+
+test('a server that does not let this account read is not called unreachable', async () => {
+   const { main, repo, root } = project();
+   const server = createServer((_, answer) => answer.writeHead(403).end());
+   await new Promise((done) => server.listen(0, '127.0.0.1', done));
+   try {
+      git(main, 'remote', 'set-url', 'origin', `http://127.0.0.1:${server.address().port}/shop.git`);
+      const source = await new PmSources(root).of(repo);
+      assert.deepEqual([source.why, read(source)], ['denied', 'one\n']);
+   } finally {
+      server.close();
+      server.closeAllConnections();
+   }
+});
+
+test('what came after the PM stopped waiting is read at the next turn, and a turn that begins meanwhile waits for the files', async () => {
+   const { main, origin, repo, root, push } = project();
+   const newest = push('two\n');
+   git(origin, 'update-server-info');
+   let open;
+   const opened = new Promise((done) => (open = done));
+   const server = createServer(async (request, answer) => {
+      await opened;
+      const file = join(origin, new URL(request.url, 'http://x').pathname.replace('/shop.git/', ''));
+      return existsSync(file) ? answer.writeHead(200).end(readFileSync(file)) : answer.writeHead(404).end();
+   });
+   await new Promise((done) => server.listen(0, '127.0.0.1', done));
+   try {
+      git(main, 'remote', 'set-url', 'origin', `http://127.0.0.1:${server.address().port}/shop.git`);
+      const sources = new PmSources(root, 300);
+      assert.deepEqual((({ why, commit }) => [why, commit === newest])(await sources.of(repo)), ['offline', false]);
+      open();
+      for (const end = Date.now() + 10_000; git(main, 'rev-parse', 'origin/main') !== newest && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
+      await new Promise((done) => setTimeout(done, 200));
+      const next = await sources.of(repo);
+      assert.deepEqual([next.why, next.commit, read(next)], [undefined, newest, 'two\n']);
+
+      // The person asked for it again, and a turn asks while that is under way. VI: Người dùng vừa yêu cầu lấy lại, và một lượt hỏi đúng lúc đó.
+      const last = push('three\n');
+      git(origin, 'update-server-info');
+      const [asked, turn] = await Promise.all([sources.of(repo, true), sources.of(repo)]);
+      assert.deepEqual([asked.commit, turn.commit], [last, last]);
    } finally {
       server.close();
       server.closeAllConnections();

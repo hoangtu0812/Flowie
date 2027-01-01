@@ -10,12 +10,17 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { byStatus, shownTasks, statusColor } from '../ai-ui/task-view';
 import type { PhoneTaskPage, PhoneTasks } from '../mobile/protocol';
-import { FlowieProblem, FlowieServer, flowieAddress, repositoryKey } from './flowie';
+import type { Words } from './flow';
+import type { NewTask } from './flow-pm';
+import { FlowieProblem, FlowieServer, flowieAddress, repositoryKey, type FlowieTrouble } from './flowie';
 import { git, Problem } from './git';
 import type { Store } from './store';
 import type { TaskFacts } from './task-brief';
 import type { FlowieCategory, FlowieComment, FlowieConnection, FlowieProject, FlowieRepository, FlowieRights, FlowieTask, FlowieTeam, Named, NewFlowieTask } from './types';
 import { writeWhole } from './whole-file';
+
+// Answers that end a request before anything was written. VI: Những câu trả lời chấm dứt yêu cầu trước khi có gì được ghi.
+const SAID_NO: FlowieTrouble[] = ['token', 'scope', 'write', 'role', 'old', 'busy'];
 
 const NEEDED = ['context:read', 'projects:read', 'issues:read'];
 // How many projects are asked for their repositories: a connection may ask 60 times a minute.
@@ -227,13 +232,24 @@ export class FlowieLink {
 
    // The task of a plan the person agreed to (flow-pm.ts). Sent again with the same key, it is the same task.
    // VI: Task của một kế hoạch mà người dùng đã đồng ý (flow-pm.ts). Gửi lại với cùng key thì vẫn là task đó.
-   async createFor(repoId: string, { title, description }: { title: string; description: string }, key: string) {
+   // `project`: the one on the card, and no other gets it. `refused`: it is certain that no task was made; any other failure is thrown, as the
+   // answer may have been lost on the way. VI: `project`: dự án ghi trên thẻ, và không dự án nào khác nhận task này. `refused`: chắc chắn chưa tạo task nào;
+   // VI: lỗi khác thì ném ra, vì có thể chỉ mất câu trả lời trên đường về.
+   async createFor(repoId: string, { title, description, project }: NewTask, key: string): Promise<string | { refused: Words }> {
+      const no = (vi: string, en: string) => ({ refused: { vi, en } });
       const link = this.repo(repoId).flowie;
-      if (!link || link.address !== this.connection?.address) throw new Problem('Dự án này không còn liên kết với Flowie.', 'This project is no longer linked to Flowie.');
+      if (!link || link.address !== this.connection?.address) return no('Dự án này không còn liên kết với Flowie.', 'This project is no longer linked to Flowie.');
+      if (link.projectId !== project.id) return no(`Dự án này nay liên kết với “${link.name}”, không phải “${project.name}” như trên thẻ bạn đã đồng ý.`, `This project is linked to “${link.name}” now, not to “${project.name}” as on the card you agreed to.`);
       const teams = link.teamId ? [] : await this.teams();
       const teamId = link.teamId ?? (teams.length === 1 ? teams[0]!.id : undefined);
-      if (!teamId) throw new Problem('Dự án này mở cho nhiều team nên Flowie không biết tạo task ở team nào. Hãy tạo task ở trang Việc.', 'This project is open to several teams, so Flowie does not know in which one to make the task. Make it in the Tasks page.');
-      return (await this.create({ projectId: link.projectId, teamId, title, description, priority: 'NONE', assigneeId: null, dueDate: null }, key)).identifier;
+      if (!teamId) return no('Dự án này mở cho nhiều team nên Flowie không biết tạo task ở team nào. Hãy tạo task ở trang Việc.', 'This project is open to several teams, so Flowie does not know in which one to make the task. Make it in the Tasks page.');
+      try {
+         return (await this.create({ projectId: link.projectId, teamId, title, description, priority: 'NONE', assigneeId: null, dueDate: null }, key)).identifier;
+      } catch (cause) {
+         if (cause instanceof FlowieProblem && !SAID_NO.includes(cause.kind)) throw cause;
+         const text = String((cause as Error).message ?? cause).slice(0, 300);
+         return cause instanceof Problem ? no(cause.vi, cause.en) : no(text, text);
+      }
    }
 
    // One task in full, for its card and for the brief an agent gets. VI: Một task đầy đủ, cho thẻ của nó và cho bản tóm tắt gửi agent.
