@@ -134,6 +134,7 @@ try {
       'UserPlus',
       'LogOut',
       'SquarePen',
+      'Smile',
       'BellOff',
       'ArrowDown',
    ]) {

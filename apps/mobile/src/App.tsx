@@ -23,6 +23,7 @@ import { NewChat } from './new-chat';
 import { listenToPeople } from './people.generated';
 import { PickPage, TalkFindPage, TalkInfoPage } from './people-group';
 import { PeoplePage } from './people-list';
+import { TaskFromPage } from './people-task';
 import { TalkPage } from './people-thread';
 import { Pressable } from './press';
 import { ProjectPage } from './project';
@@ -83,6 +84,8 @@ function pageOf(route: Route) {
          return <TalkInfoPage />;
       case 'people-find':
          return <TalkFindPage />;
+      case 'people-task':
+         return <TaskFromPage messageId={route.messageId} />;
       case 'people-new':
          return <PickPage to={route.to} />;
       case 'files':
