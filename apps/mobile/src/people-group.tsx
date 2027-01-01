@@ -29,7 +29,7 @@ const LINE = { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 5
 // Whether the person is still on this page once the server has answered: `top` while nothing lies over it, `drawn` until it is left. Nothing may take them
 // from where they have gone since. VI: Người dùng còn ở trang này không khi máy chủ đã trả lời: `top` khi không có gì nằm trên nó, `drawn` tới khi rời trang.
 // VI: Không gì được kéo họ khỏi nơi họ đã đi tới trong lúc đó.
-function useHere() {
+export function useHere() {
    const top = useTop();
    const here = useRef({ top, drawn: true }).current;
    here.top = top;
