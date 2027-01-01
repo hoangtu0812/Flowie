@@ -25,6 +25,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: Stage, Huỷ và Bỏ stage các dòng đã chọn trong diff chỉ làm trên đúng dòng bạn chọn. Khi file đổi giữa chừng và dòng khác nằm vào chỗ đó, như lúc agent đang sửa file, Huỷ có thể bỏ nhầm dòng ấy; nay lựa chọn bị bỏ và bạn chọn lại. Dòng bạn chọn trong lúc lần stage trước còn chạy thì vẫn được giữ.
 - Tests of Flowie Desktop only: the test that stages and discards picked lines no longer fails on a busy machine. It picks the next line only once the stage before it is over. No limit is wider. (DTD-2012, #827)
   VI: Chỉ test của Flowie Desktop: bài thử stage và bỏ các dòng đã chọn không còn hỏng trên máy bận. Bài chỉ chọn dòng tiếp theo khi lần stage trước đã xong. Không giới hạn nào được nới.
+- Tests of Flowie Desktop only: the test that discards an unsent message of Chat and quits no longer fails when the app is gone before the click is reported. It took three more tests with it, on macOS. (DTD-2419, #826)
+  VI: Chỉ test của Flowie Desktop: bài thử bỏ tin Chat chưa gửi rồi thoát app không còn hỏng khi app đã đóng trước lúc cú bấm được báo xong. Trên macOS, lỗi này từng làm ba bài sau hỏng theo.
 
 ## [0.51.0] — 2027-01-01 05:30 +07
 
