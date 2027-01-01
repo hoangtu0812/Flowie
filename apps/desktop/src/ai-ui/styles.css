@@ -1672,6 +1672,24 @@ mark {
    padding: 0;
    background: none;
 }
+/* The choice a plan still needs, shown with each press that cannot go on. VI: Lựa chọn mà kế hoạch còn thiếu, được chỉ ra ở mỗi lần bấm chưa đi tiếp được. */
+@keyframes plan-need {
+   0%,
+   60% {
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent-question) 45%, transparent);
+   }
+}
+.plan-need[data-plan-choice='none'] {
+   border-radius: 11px;
+   animation: plan-need 1.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+   .plan-need[data-plan-choice='none'] {
+      outline: 3px solid var(--agent-question);
+      outline-offset: 3px;
+      animation: none;
+   }
+}
 .file-page a[data-file-link]:hover {
    text-decoration: underline;
 }

@@ -823,6 +823,7 @@ test('only the button merges, for the commit on the card; the deploy is asked ab
    const ask = await card(all);
    assert.deepEqual([ask.step, ask.merge.into, ask.options.map(({ id }) => id)], [M, 'main', ['back', 'stop']]);
    assert.ok(ask.facts.some(({ ok, words }) => ok && words.en === 'No conflict with main'), JSON.stringify(ask.facts));
+   assert.ok(!ask.facts.some(({ words }) => /security/.test(words.en)), 'its plan said that already');
    assert.ok(ask.facts.some(({ words }) => words.en === '+1 −0 lines'));
    assert.equal(all.view().rests, true);
    for (const option of ['yes', 'merge']) await refused(all.it.answer(all.id, ask.id, option, ask.commit), /no such answer/);
@@ -860,6 +861,7 @@ test('what a job changed can be read before the merge and after it; sent back wi
    const woken = all.woken.length;
    await all.it.answer(all.id, ask.id, 'back', ask.commit, undefined, ' Call it “two” ');
    assert.match((await all.bot('c1', 2)).brief, /They wrote:\nCall it “two”/);
+   assert.equal(all.notes.findLast(({ kind }) => kind === 'answer').words, 'Call it “two”', 'the room can show what was sent');
    assert.equal(all.woken.length, woken, 'the PM has nothing to ask');
    await work(all, 'order.ts', 'two\n', 2);
    const next = await card(all, ask.commit);

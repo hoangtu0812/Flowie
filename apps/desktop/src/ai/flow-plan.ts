@@ -236,7 +236,8 @@ export type NewLine =
    | { kind: 'plan-end'; plan: string; how: 'agreed' | 'dropped' | 'changed'; consent?: Pick<Consent, 'how' | 'words' | 'by'> }
    | { kind: 'job'; job: string; task: RoomTask; what: 'began' | 'waits' | 'paused' | 'on' | 'done' | 'stopped' | 'merged' }
    | { kind: 'ask'; job: string; ask: Ask }
-   | { kind: 'answer'; job: string; ask: string; label?: Words; by: string }
+   // `words`: what the person wrote with it, when they sent work back. VI: `words`: điều người dùng viết kèm, khi trả việc lại.
+   | { kind: 'answer'; job: string; ask: string; label?: Words; words?: string; by: string }
    // A bot's question with answers to press. It is open while a step of its job names `card`. VI: Câu hỏi của một bot kèm các câu trả lời để bấm. Thẻ còn mở khi một bước của việc còn nêu `card`.
    | { kind: 'choices'; job: string; task: RoomTask; by: Words; card: string; text: string; options: string[] }
    // A check was not satisfied: why, in the first words of its report, and the round that begins. VI: Một bước kiểm chưa đạt: vì sao, theo những chữ đầu của báo cáo, và vòng vừa bắt đầu.

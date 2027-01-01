@@ -68,9 +68,13 @@ test('where each job stands', () => {
    assert.deepEqual(words('approve'), ['chờ bạn cho deploy', 'Code đang sửa file']);
    assert.deepEqual(words('paused'), ['Code đang thêm bộ lọc', 'tạm nhường chỗ, sẽ tự chạy tiếp', 'đang dừng']);
    assert.equal(words('mixed').at(-1), 'bắt đầu sau KV-131');
+   // Why it waits, when it is the team's own limit. VI: Vì sao phải chờ, khi đó là giới hạn của chính đội.
+   assert.equal(words('working').at(-1), 'chờ tới lượt, đội làm tối đa 2 việc cùng lúc');
+   assert.equal(room.standingOf(ROOMS.working.jobs.at(-1), { ...ROOMS.working, most: 3 }).en, 'waits its turn', 'there is room: it only has not begun yet');
    const [job] = ROOMS.working.jobs;
    const at = (more) => room.standingOf({ ...job, ...more }, ROOMS.working).vi;
    assert.equal(at({ state: 'ask', asks: [merge] }), 'chờ bạn gộp');
+   assert.equal(at({ state: 'paused', paused: 'person', asks: [merge] }), 'đang dừng', 'paused comes before what it will ask');
    assert.equal(at({ now: { step: 'flowie:merge', role: 'gate', words: { vi: 'Đang đẩy nhánh và mở pull request', en: '' }, since: 1 } }), 'đang gộp · đang đẩy nhánh và mở pull request', 'the app merges, not the PM');
    assert.equal(words('trouble')[0], 'Code hết lượt dùng. Ai làm tiếp?');
    assert.equal(at({ state: 'queue', now: undefined, starting: true }), 'đang chuẩn bị nhánh');

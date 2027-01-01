@@ -982,7 +982,7 @@ function lineText(line: RoomLine) {
       case 'ask':
          return `[flowie] job ${line.job} asks the person: ${quoted(line.ask.title.en)}`;
       case 'answer':
-         return `[flowie] the person answered job ${line.job}: ${quoted(line.label?.en ?? '')}`;
+         return `[flowie] the person answered job ${line.job}: ${quoted(line.label?.en ?? '')}${line.words ? `, and wrote to the bot: ${quoted(line.words, 400)}` : ''}`;
       case 'back':
       case 'task':
          return `[flowie] job ${line.job}: ${quoted(asWords(line).en, 400)}`;

@@ -91,10 +91,14 @@ export function whereOf(job: JobNow, now = Date.now()): Words | undefined {
       en: [`step ${at} of ${steps.length}`, round && `round ${round}`, spent?.en].filter(Boolean).join(' · '),
    };
 }
+// As many jobs run as the team may do at once. VI: Số việc đang chạy đã bằng mức đội được làm cùng lúc.
+export const isFull = ({ jobs, most }: RoomNow) => jobs.filter(({ state }) => state === 'run').length >= most;
 export function standingOf(job: JobNow, room: RoomNow, now = Date.now()): Words {
    const by = room.team.find(({ id }) => id === roleIn(job))?.name;
    const pm = pmName(room);
    const [ask] = job.asks;
+   // Paused by choice, so what it asks can wait until it goes on. VI: Được chủ ý tạm dừng, nên điều nó hỏi có thể chờ tới khi làm tiếp.
+   if (job.state === 'paused') return job.paused === 'room' ? { vi: 'tạm nhường chỗ, sẽ tự chạy tiếp', en: 'gave up its place, goes on by itself' } : { vi: 'đang dừng', en: 'paused' };
    if (ask?.deploy) return { vi: 'chờ bạn cho deploy', en: 'waits for your deploy' };
    if (ask?.merge) return { vi: 'chờ bạn gộp', en: 'waits for your merge' };
    if (ask) return ask.title;
@@ -102,13 +106,13 @@ export function standingOf(job: JobNow, room: RoomNow, now = Date.now()): Words 
    if (job.state === 'ask' && choosing(job)) return { vi: `${by?.vi ?? pm.vi} hỏi bạn một câu`, en: `${by?.en ?? pm.en} has a question for you` };
    switch (job.state) {
       case 'broken': return by ? { vi: `${by.vi} dừng vì lỗi`, en: `${by.en} stopped by an error` } : { vi: 'dừng vì lỗi', en: 'stopped by an error' };
-      case 'paused': return job.paused === 'room' ? { vi: 'tạm nhường chỗ, sẽ tự chạy tiếp', en: 'gave up its place, goes on by itself' } : { vi: 'đang dừng', en: 'paused' };
       case 'queue': {
          const first = room.jobs.find(({ id }) => id === job.after);
          if (job.starting) return { vi: 'đang chuẩn bị nhánh', en: 'getting its branch ready' };
          if (job.problem) return job.problem;
          if (job.after) return { vi: `bắt đầu sau ${first ? nameOfTask(first.task) : 'việc khác'}`, en: `begins after ${first ? nameOfTask(first.task) : 'another job'}` };
-         return job.place && job.place > 1 ? { vi: `chờ tới lượt, thứ ${job.place}`, en: `waits its turn, number ${job.place}` } : { vi: 'chờ tới lượt', en: 'waits its turn' };
+         const full = isFull(room) ? { vi: `, đội làm tối đa ${room.most} việc cùng lúc`, en: `, the team does ${room.most} at once` } : { vi: '', en: '' };
+         return job.place && job.place > 1 ? { vi: `chờ tới lượt, thứ ${job.place}${full.vi}`, en: `waits its turn, number ${job.place}${full.en}` } : { vi: `chờ tới lượt${full.vi}`, en: `waits its turn${full.en}` };
       }
       case 'done': return { vi: 'xong', en: 'done' };
       case 'stopped': return { vi: 'đã bỏ', en: 'given up' };
@@ -127,6 +131,10 @@ type Line<K extends RoomLine['kind']> = Extract<RoomLine, { kind: K }>;
 // `plan`: open with its buttons only when it is the very plan the room still has open; a card of an older `rev` says that it changed.
 // `ask`: open only while the job still asks it. VI: `plan`: chỉ mở cùng nút bấm khi đúng là kế hoạch phòng còn đang mở; thẻ của `rev` cũ thì ghi là đã đổi.
 // VI: `ask`: chỉ mở khi việc đó còn hỏi câu ấy.
+// Said once, on the card of the plan, and not again at each merge. A step left out is told with its reason there.
+// VI: Nói một lần, ở thẻ kế hoạch, không nhắc lại ở mỗi lần gộp. Bước bị bỏ thì thẻ đó đã nói kèm lý do.
+export const unreviewed = ({ steps }: { steps: { kind: string }[] }) => steps.some(({ kind }) => kind === 'code') && !steps.some(({ kind }) => kind === 'rs');
+export const UNREVIEWED: Words = { vi: 'Quy trình này không có review bảo mật.', en: 'This flow has no security review.' };
 export type Item = { key: string; at?: number } & (
    | { kind: 'me'; line: Line<'say'> }
    | { kind: 'pm'; text: string }
