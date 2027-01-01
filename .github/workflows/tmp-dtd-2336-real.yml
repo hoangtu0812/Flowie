@@ -1,16 +1,16 @@
-name: tmp-dtd-2336-signin
+name: tmp-dtd-2336-real
 
 # Temporary, on this branch only: tries the chat between people on an emulator, with made-up data. Deleted with the branch.
 # VI: Tạm thời, chỉ trên nhánh này: chạy thử chat giữa người với người trên máy ảo, với dữ liệu bịa. Xoá cùng với nhánh.
 on:
   push:
-    branches: [tmp/dtd-2336-signin]
+    branches: [tmp/dtd-2336-real]
 
 permissions:
   contents: read
 
 concurrency:
-  group: tmp-dtd-2336-signin-${{ github.run_id }}
+  group: tmp-dtd-2336-real-${{ github.run_id }}
   cancel-in-progress: true
 
 defaults:
@@ -52,7 +52,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: reader, size: 1080x2340, density: 420 }
+          - { name: real, size: 1080x2340, density: 420 }
+          - { name: many, size: 1080x2340, density: 420 }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -60,6 +61,28 @@ jobs:
         with: { node-version: '22' }
       - uses: actions/download-artifact@v4
         with: { name: trial-apk, path: '${{ runner.temp }}/apk' }
+      - name: Flowie itself, from the images it is deployed with
+        env:
+          NEXT_PUBLIC_BASE_PATH: /flowie
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:18320/flowie/api/v1
+          NEXT_PUBLIC_APP_URL: http://127.0.0.1:18320/flowie
+          AUTH_ACCESS_TOKEN_TTL_SECONDS: '60'
+          AUTH_JWT_SECRET: for-this-run-only-0123456789abcdef0123456789
+          FORWARDED_ALLOW_IPS: '*'
+        run: |
+          docker pull -q postgres:16-alpine; docker pull -q minio/minio:latest; docker pull -q nginx:alpine
+          docker compose --profile app build migrate api web > "$RUNNER_TEMP/build.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/build.log"; exit 1; }
+          docker compose --profile app up -d postgres minio migrate api web || { docker compose --profile app ps -a; docker compose --profile app logs --tail 40; exit 1; }
+          docker run -d --name gate --network host -v "$PWD/trial/real/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:alpine
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:18330/flowie/api/v1/auth/providers && break; sleep 2; done; echo
+          docker compose --profile app logs migrate | tail -n 4
+          curl -s -o /dev/null -w 'the page: %{http_code}\n' 'http://127.0.0.1:18330/flowie/auth/app?lang=vi'
+          docker compose --profile app exec -T api python - < trial/real/seed.py > "$RUNNER_TEMP/people.json"
+          docker compose --profile app exec -T postgres psql -U circle -d circle -q < trial/real/many.sql
+          # A WebSocket through nginx with and without the lines for it: 101 or 403 is an answer of Flowie's socket, 404 means it never got there.
+          # VI: WebSocket qua nginx khi có và không có các dòng dành cho nó: 101 hoặc 403 là trả lời từ socket của Flowie, 404 nghĩa là không tới được đó.
+          for port in 18330 18331; do curl -s -o /dev/null --max-time 6 -w "a socket through $port: %{http_code}\n" --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1:$port/flowie/api/v1/notifications/stream?workspaceId=x" || true; done
+          free -m | head -2
       - name: Start the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
@@ -82,7 +105,9 @@ jobs:
       - name: Try it
         run: node trial/${{ matrix.name }}.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
       - if: ${{ failure() }}
-        run: adb logcat -d -s ReactNativeJS:V AndroidRuntime:E | tail -n 80
+        run: |
+          adb logcat -d -s ReactNativeJS:V AndroidRuntime:E | tail -n 60
+          docker logs --tail 60 circle-api
       - if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with: { name: 'shots-${{ matrix.name }}', path: '${{ runner.temp }}/shots', retention-days: 3 }
