@@ -180,7 +180,7 @@ test('a handle follows the finger to where it lifts, past the other one and off 
    await screen.evaluate(() => window.goTo(200));
    const kept = await screen.evaluate(() => term.getSelection());
    await fingers([...between([200, 450], [200, 350]), ...Array(6).fill([[200, 350]]), []]);
-   assert.ok((await at())[0] > 200, 'a finger scrolls');
+   await until('a finger scrolls', async () => (await at())[0] > 200);
    assert.equal(await screen.evaluate(() => term.getSelection()), kept);
    await fingers([[[200, 200]], []]);
    assert.equal(await chosen(), undefined, 'and a tap lets the selection go');
