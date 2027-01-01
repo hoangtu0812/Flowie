@@ -1,0 +1,327 @@
+// The cards of a PM's room on a phone (DTD-2431): a plan, a question, a command of a bot, a merge and a deploy. What may be pressed here is also
+// what the computer takes from a phone: merging and the way bots run commands stay with the computer, and it lets a deploy go only where it says so.
+// VI: Các thẻ trong phòng PM trên điện thoại (DTD-2431): kế hoạch, câu hỏi, lệnh của bot, gộp và deploy. Những gì bấm được ở đây cũng đúng là những gì máy
+// VI: tính nhận từ điện thoại: gộp và cách bot chạy lệnh vẫn ở máy tính, và deploy chỉ đi khi máy tính cho phép.
+import { useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, View } from 'react-native';
+import { Bot } from './bot';
+import { asksAgain, barred, say } from './flows';
+import { MERGE } from './flow.generated';
+import { buzz } from './haptics';
+import { LostAnswer } from './link';
+import { Markdown } from './markdown';
+import { mix } from './palette';
+import { askTitle, isCommand, isCut, isWhole, problemText } from './places';
+import { Pressable } from './press';
+import { CLOSED, type PhonePlan } from './protocol';
+import { botName, nameOfTask, rightsOf, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
+import { call, callOnce, newOnce, openPlace, refresh, toast, useStore } from './store';
+import { cellOf, type Member } from './team-room.generated';
+import { Text } from './text';
+import { MONO, useColors } from './theme';
+import { AGENT_NAMES, Button, Disclosure, Icon, Sheet, useCalm, type IconName } from './ui';
+import { t } from './words';
+
+// Sends what a button asks for. An answer lost on the way is sent again as the same one, so two presses never count twice.
+// VI: Gửi điều mà một nút yêu cầu. Câu trả lời bị mất giữa đường thì gửi lại vẫn là chính nó, nên bấm hai lần không bao giờ tính hai lần.
+export function useAct(hostId: string) {
+   const online = useStore((state) => state.status[hostId] === 'online');
+   const [busy, setBusy] = useState('');
+   const [problem, setProblem] = useState('');
+   const sent = useRef<{ what: string; once: string }>(undefined);
+   const act = async (what: string, method: string, ...args: unknown[]) => {
+      buzz();
+      setBusy(what);
+      setProblem('');
+      if (sent.current?.what !== what) sent.current = { what, once: newOnce() };
+      try {
+         // A request in a chat is known by its own id. VI: Yêu cầu trong chat đã có id riêng.
+         await (method === 'chat.answer' ? call(hostId, method, ...args) : callOnce(hostId, sent.current.once, method, ...args));
+         refresh(hostId, 0);
+         return true;
+      } catch (cause) {
+         setBusy('');
+         refresh(hostId, 0);
+         if ((cause as Error).message === CLOSED) toast(t('This request was already answered or has ended.'));
+         else if (cause instanceof LostAnswer) setProblem(t('The connection dropped, so it is not known whether this arrived. Press again: it counts once.'));
+         else {
+            sent.current = undefined;
+            setProblem(problemText(cause));
+         }
+         return false;
+      }
+   };
+   return { busy, off: !!busy || !online, problem, act };
+}
+export function Problem({ text }: { text: string }) {
+   const { colors } = useColors();
+   return !!text && <Text prose accessibilityLiveRegion="polite" style={{ fontSize: 13, lineHeight: 18, color: colors.error }}>{text}</Text>;
+}
+export function Hint({ icon, children }: { icon: IconName; children: ReactNode }) {
+   const { colors } = useColors();
+   return (
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+         <View style={{ paddingTop: 1 }}><Icon name={icon} size={16} color={colors.muted} /></View>
+         <Text prose style={{ flex: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}>{children}</Text>
+      </View>
+   );
+}
+export function Code({ children }: { children: ReactNode }) {
+   return <Text style={{ fontFamily: MONO }}>{children}</Text>;
+}
+// A task by its number and its name. VI: Một task, gồm mã và tên.
+export function TaskName({ task: { identifier, title } }: Pick<JobNow, 'task'>) {
+   const { colors } = useColors();
+   return (
+      <>
+         {!!identifier && <Text style={{ fontFamily: MONO, fontWeight: '400', color: colors.muted }}>{`${identifier}  `}</Text>}
+         {title}
+      </>
+   );
+}
+// The job a card is about; a press opens its thread. VI: Việc mà thẻ nói tới; bấm vào thì mở luồng của nó.
+function OfJob({ job, open }: { job?: JobNow; open: (job: string) => void }) {
+   const { colors } = useColors();
+   return (
+      !!job && (
+         <Pressable accessibilityRole="button" accessibilityHint={t('Opens the thread of this job')} hitSlop={{ top: 12, bottom: 8 }} onPress={() => open(job.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <Text prose numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}><TaskName task={job.task} /></Text>
+            <Icon name="ChevronRight" size={16} color={colors.muted} />
+         </Pressable>
+      )
+   );
+}
+// `asks` for a card that waits for the person about a job. VI: `asks` dành cho thẻ đang chờ người dùng về một việc.
+function Card({ asks, label, calm, children }: { asks?: boolean; label: string; calm?: object; children: ReactNode }) {
+   const { colors } = useColors();
+   return (
+      <View {...calm} accessibilityLabel={label} style={{ gap: 11, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: asks ? mix(colors.attention, colors.page, 0.5) : colors.border, backgroundColor: asks ? mix(colors.attention, colors.card, 0.06) : colors.card }}>
+         {children}
+      </View>
+   );
+}
+function Title({ children }: { children: ReactNode }) {
+   const { colors } = useColors();
+   return <Text prose accessibilityRole="header" style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{children}</Text>;
+}
+function Words({ children }: { children: ReactNode }) {
+   const { colors } = useColors();
+   return <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>{children}</Text>;
+}
+// Two answers in a row; very large letters put them one under the other. VI: Hai câu trả lời trên một hàng; chữ rất to thì chúng xếp chồng lên nhau.
+const Pair = ({ children }: { children: ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
+const FILLS = { flexGrow: 1, flexShrink: 1, flexBasis: 150 } as const;
+
+// The words of the prototype; the same English is said another way elsewhere in the app. VI: Chữ theo bản mẫu; cùng câu tiếng Anh này ở chỗ khác trong app được dịch khác.
+const NO_PLAN = { vi: 'Thôi', en: 'Drop it' };
+const NO_DEPLOY = { vi: 'Thôi', en: 'Cancel' };
+
+export function PlanCard({ hostId, room, item, open }: { hostId: string; room: RoomNow; item: Extract<Item, { kind: 'plan' }>; open: (job: string) => void }) {
+   const { colors } = useColors();
+   const { busy, off, problem, act } = useAct(hostId);
+   const plan = item.plan as PhonePlan;
+   const calm = useCalm(`${plan.id} ${plan.rev}`);
+   const name = nameOfTask(plan.task);
+   const first = room.jobs.find(({ id }) => id === plan.after);
+   const shown = { id: plan.id, rev: plan.rev, hash: plan.hash };
+   const drop = (style?: object) => <Button wide variant="secondary" label={say(NO_PLAN)} disabled={off} busy={busy === 'drop'} onPress={() => void act('drop', 'mobile.dropPlan', room.desk, plan.id)} style={style} />;
+   // A plan that no longer holds is a line; its words are above. VI: Kế hoạch không còn hiệu lực chỉ còn một dòng; lời của nó nằm ở trên.
+   if (!item.open && item.how !== 'agreed' && item.how !== 'dropped') return <Hint icon="Undo2">{t('This plan for {0} no longer holds, as it changed.', name)}</Hint>;
+   return (
+      <Card label={t('The plan for {0}', name)} calm={calm}>
+         <Text prose numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}><TaskName task={plan.task} /></Text>
+         <Title>{plan.goal}</Title>
+         {plan.steps.map((step) => {
+            const rights = [step.agent && (AGENT_NAMES[step.agent] ?? step.agent), step.agent && rightsOf(step, plan.choose)].filter(Boolean).join(' · ');
+            const words = step.skip ? t('left out') : step.kind === 'gate' ? t('before it goes on') : step.brief;
+            return (
+               <View key={step.id} style={{ flexDirection: 'row', gap: 11, opacity: step.skip ? 0.6 : 1 }}>
+                  <Bot size={26} cell={cellOf(plan.steps as Member[], step.id, step.skip ? 'sleep' : 'wait')} />
+                  <View style={{ flex: 1 }}>
+                     <Words>
+                        <Text style={{ fontWeight: '600' }}>{say(step.name)}</Text>
+                        {words ? ` · ${words}` : ''}
+                     </Words>
+                     {!!rights && !step.skip && <Text prose style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{rights}</Text>}
+                  </View>
+               </View>
+            );
+         })}
+         {!!plan.after && <Hint icon="Clock">{t('begins after {0}', first ? nameOfTask(first.task) : t('another job'))}</Hint>}
+         {!item.open ? (
+            item.how === 'dropped' ? <Hint icon="Check">{t('This plan was dropped.')}</Hint>
+            : item.job ? (
+               <Pressable accessibilityRole="button" accessibilityHint={t('Opens the thread of this job')} hitSlop={12} onPress={() => open(item.job!)}><Hint icon="Check">{t('You agreed. {0} begins.', name)}</Hint></Pressable>
+            ) : <Hint icon="Check">{t('You agreed. {0} begins.', name)}</Hint>
+         ) : (
+            <>
+               <Problem text={problem} />
+               {plan.choose ? (
+                  <>
+                     <Hint icon="Monitor">{t('This project has not chosen whether bots run commands by themselves or ask each time. Choose on this card on the computer, once for the project.')}</Hint>
+                     {drop()}
+                  </>
+               ) : (
+                  <>
+                     <Pair>
+                        <Button wide variant="primary" label={t('Go ahead')} disabled={off} busy={busy === 'go'} onPress={() => void act('go', 'mobile.agreePlan', room.desk, shown)} style={FILLS} />
+                        {drop({ flexGrow: 0 })}
+                     </Pair>
+                     <Hint icon="MessageCircle">{t('Or write what to change.')}</Hint>
+                  </>
+               )}
+            </>
+         )}
+      </Card>
+   );
+}
+
+// `later` folds a deploy on this phone only: the question stays open everywhere, and the card says so. VI: `later` chỉ gập thẻ deploy trên điện thoại này: câu hỏi vẫn
+// VI: mở ở mọi nơi, và thẻ nói rõ điều đó.
+export function AskCard({ hostId, room, project, item, open, later, setLater }: { hostId: string; room: RoomNow; project: string; item: Extract<Item, { kind: 'ask' }>; open: (job: string) => void; later: boolean; setLater: (later: boolean) => void }) {
+   const { colors } = useColors();
+   const { busy, off, problem, act } = useAct(hostId);
+   const deploy = useStore((state) => state.homes[hostId]?.flows?.deploy);
+   const [sure, setSure] = useState(false);
+   const { ask, answer } = item;
+   const calm = useCalm(ask.id);
+   const job = room.jobs.find(({ id }) => id === item.job);
+   if (!item.open && !answer) return <Hint icon="Undo2">{t('“{0}” no longer holds.', say(ask.title))}</Hint>;
+   const send = (option: string) => act(option, 'mobile.answerFlow', item.job, ask.id, option, ask.commit);
+   const yes = ask.options.find(({ id }) => id === 'yes');
+   const notHere = barred(ask, 'yes', deploy);
+   const commit = ask.commit?.slice(0, 7);
+   const name = job ? nameOfTask(job.task) : '';
+   const ended = !!answer && (
+      <Hint icon="Check">
+         {ask.deploy && yes && answer.label?.en === yes.label.en && answer.by !== 'desktop' ? t('You let it deploy from the phone.') : `${t('You chose')}: ${answer.label ? say(answer.label) : t('answered')}`}
+      </Hint>
+   );
+   const body = () => {
+      if (!item.open) return ended;
+      if (ask.merge || ask.step === MERGE) return <Hint icon="Monitor">{t('Merge with the button on the computer. The phone only shows this card.')}</Hint>;
+      if (!ask.deploy) {
+         return (
+            <>
+               <Problem text={problem} />
+               <View style={{ gap: 8 }}>
+                  {ask.options.map(({ id, label }) => <Option key={id} label={say(label)} disabled={off} busy={busy === id} press={() => void send(id)} />)}
+               </View>
+               <Hint icon="MessageCircle">{t('Press one, or answer in the box below.')}</Hint>
+            </>
+         );
+      }
+      if (later) {
+         return (
+            <>
+               <Hint icon="Clock">{t('Left for later. It still waits for you.')}</Hint>
+               <Button wide variant="secondary" label={t('Show the buttons')} onPress={() => setLater(false)} />
+            </>
+         );
+      }
+      return (
+         <>
+            {!sure && <Problem text={problem} />}
+            <Pair>
+               <Button wide variant="primary" icon={notHere ? 'Lock' : 'Rocket'} label={t('Deploy')} disabled={off || notHere || !yes} onPress={() => setSure(true)} style={FILLS} />
+               <Button wide variant="secondary" label={t('Not now')} disabled={off} onPress={() => setLater(true)} style={{ flexGrow: 0 }} />
+            </Pair>
+            {notHere && <Hint icon="Monitor">{t('The computer does not allow deploys from a phone. Turn on “Let phones approve a deploy” on the computer.')}</Hint>}
+         </>
+      );
+   };
+   return (
+      <Card asks={item.open} label={`${name || t('A job')}: ${t('Waiting for you')}`} calm={calm}>
+         <OfJob job={job} open={open} />
+         <Title>{say(ask.title)}</Title>
+         {ask.merge || ask.deploy ? (
+            <>
+               {(!!job?.branch || !!commit) && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                     <Icon name="GitBranch" size={16} color={colors.muted} />
+                     <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 18, color: colors.muted }}>{[job?.branch, commit].filter(Boolean).join(' · ')}</Text>
+                  </View>
+               )}
+            </>
+         ) : !!say(ask.text) && <Words>{say(ask.text)}</Words>}
+         {item.open && ask.facts.map(({ ok, words }) => <Fact key={words.en} ok={ok}>{say(words)}</Fact>)}
+         {item.open && !!ask.said && <Disclosure label={t('Read what the agent wrote')}><Markdown selectable text={ask.said} /></Disclosure>}
+         {body()}
+         <Sheet title={t('Deploy {0} to the live site?', name)} open={sure && item.open} close={() => setSure(false)}>
+            <View style={{ gap: 14, paddingHorizontal: 16, paddingBottom: 6 }}>
+               <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>
+                  {[t('People who use {0} see the change at once.', project), !!commit && (job?.branch ? t('Commit {0} on {1}.', commit, job.branch) : t('Commit {0}.', commit))].filter(Boolean).join(' ')}
+               </Text>
+               <Problem text={problem} />
+               <View style={{ gap: 8 }}>
+                  <Button wide variant="primary" icon="Rocket" label={t('Deploy now')} disabled={off || notHere || !asksAgain(ask, 'yes')} busy={busy === 'yes'} onPress={() => void send('yes')} />
+                  <Button wide variant="secondary" label={say(NO_DEPLOY)} onPress={() => setSure(false)} />
+               </View>
+            </View>
+         </Sheet>
+      </Card>
+   );
+}
+// An answer over the whole width, as long as its words need. VI: Một câu trả lời rộng hết thẻ, cao theo chữ của nó.
+function Option({ label, disabled, busy, press }: { label: string; disabled: boolean; busy: boolean; press: () => void }) {
+   const { colors } = useColors();
+   return (
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled, busy }} disabled={disabled} onPress={press} style={{ minHeight: 46, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 15, paddingVertical: 10, backgroundColor: colors.subtle, opacity: disabled ? 0.5 : 1 }}>
+         <Text prose style={{ fontSize: 16, lineHeight: 21, fontWeight: '500', color: colors.text }}>{label}</Text>
+      </Pressable>
+   );
+}
+function Fact({ ok, children }: { ok: boolean; children: ReactNode }) {
+   const { colors } = useColors();
+   return (
+      <View accessible style={{ flexDirection: 'row', gap: 8 }}>
+         <View style={{ paddingTop: 2 }}><Icon name={ok ? 'CircleCheck' : 'Info'} size={16} color={ok ? colors.added : colors.attention} /></View>
+         <Text prose style={{ flex: 1, fontSize: 14, lineHeight: 20, color: colors.text }}>{children}</Text>
+      </View>
+   );
+}
+
+// A bot that stands still in its own chat. Only a command that is seen whole is allowed here; a question, a plan or a longer one opens the chat.
+// VI: Bot đang đứng yên trong chat của nó. Chỉ lệnh nhìn thấy trọn vẹn mới cho chạy ở đây; câu hỏi, kế hoạch hay lệnh dài hơn thì mở chat.
+export type Ended = 'allow' | 'deny';
+export function BotCard({ hostId, room, wait, open, ended, end }: { hostId: string; room: RoomNow; wait: BotAsk; open: (job: string) => void; ended?: Ended; end: (how: Ended) => void }) {
+   const { colors } = useColors();
+   const { busy, off, problem, act } = useAct(hostId);
+   const { approval } = wait;
+   const calm = useCalm(approval.approvalId);
+   const job = room.jobs.find(({ id }) => id === wait.job);
+   const name = say(botName(room, job?.steps.find(({ id }) => id === wait.step)?.role));
+   const inChat = !!approval.choose || approval.tool === 'AskUserQuestion' || approval.tool === 'ExitPlanMode';
+   const whole = isWhole(approval.tool, approval.detail);
+   const answer = async (decision: Ended) => {
+      if (await act(decision, 'chat.answer', wait.chatId, approval.approvalId, { decision })) {
+         end(decision);
+         AccessibilityInfo.announceForAccessibility(decision === 'allow' ? t('Allowed once.') : t('Denied.'));
+      }
+   };
+   const title = isCommand(approval.tool) ? t('{0} asks to run a command', name) : inChat ? `${name} ${say(wait.words)}` : `${name}: ${askTitle(approval.tool, approval.detail)}`;
+   return (
+      <Card asks={!ended} label={`${name}: ${t('Waiting for you')}`} calm={calm}>
+         <OfJob job={job} open={open} />
+         <Title>{title}</Title>
+         {!!approval.detail && <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.subtle, color: colors.text }}>{approval.detail}</Text>}
+         {!!job?.branch && <Hint icon="GitBranch">{job.branch}</Hint>}
+         {ended ? (
+            <Hint icon="Check">{ended === 'allow' ? t('Allowed once.') : t('Denied.')}</Hint>
+         ) : (
+            <>
+               {!inChat && !whole && <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.attention }}>{isCut(approval.detail) ? t('This is only the start. Open the chat to read all of it.') : t('Open the chat to see all of what it would do.')}</Text>}
+               <Problem text={problem} />
+               <Pair>
+                  {whole && !inChat ? (
+                     <Button wide variant="primary" label={t('Allow this once')} disabled={off} busy={busy === 'allow'} onPress={() => void answer('allow')} style={FILLS} />
+                  ) : (
+                     <Button wide variant="primary" label={t('Open chat')} onPress={() => openPlace(hostId, approval.worktreeId, wait.chatId)} style={FILLS} />
+                  )}
+                  {!inChat && <Button wide variant="secondary" label={t('Deny')} disabled={off} busy={busy === 'deny'} onPress={() => void answer('deny')} style={{ flexGrow: 0 }} />}
+               </Pair>
+            </>
+         )}
+      </Card>
+   );
+}

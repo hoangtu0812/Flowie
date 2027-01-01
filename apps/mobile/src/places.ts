@@ -5,7 +5,7 @@
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
 // VI: một máy có quá cũ không.
 import { say } from './flows.ts';
-import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneProject, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
+import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneProject, PhoneRoom, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -505,11 +505,18 @@ export function branchWords(tree: OverviewWorktree, { id, repos }: Pick<Desk, 'i
    return [(repos.length > 1 || !isOwn) && tree.repo, tree.gone ? t('folder gone') : tree.branch || tree.name].filter(Boolean).join(' · ');
 }
 
+// A PM that was written to, or has something under way or waiting for the person. VI: PM đã từng được nhắn, hoặc có việc đang làm hay đang chờ người dùng.
+export const isUsed = ({ pm, plans, jobs }: Pick<PhoneRoom, 'pm' | 'plans' | 'jobs'>) => pm.state !== 'new' || !!plans.length || !!jobs.length;
+const usesPm = ({ rooms }: HomeView, { id, repos }: Pick<Desk, 'id' | 'repos'>) => !!rooms?.some((room) => isUsed(room) && (room.desk === id || repos?.some((repo) => repo.id === repoOf(room.desk))));
+// The project a PM's room belongs to, by name. VI: Tên dự án mà phòng PM thuộc về.
+export const roomName = (view: HomeView | undefined, desk: string) =>
+   view?.projects?.find(({ id, repos }) => id === desk || repos.some((repo) => repo.id === repoOf(desk)))?.name ?? view?.worktrees.find(({ id }) => id === desk)?.repo ?? '';
+
 // The desks of one computer: the one on its screen first, then the shared desk, then the others in the computer's order, each only
-// when something is open on it. With nothing open anywhere there is still one, empty, so the first screen always has a place to
+// when something is open on it or its PM is in use. With nothing open anywhere there is still one, empty, so the first screen always has a place to
 // start from. An older computer, which does not tell its tiles, shows every open tab as one.
 // VI: Các bàn của một máy: bàn đang hiện trên màn hình của nó trước, rồi Bàn chung, rồi các bàn khác theo thứ tự của máy, mỗi bàn chỉ có mặt
-// VI: khi có thứ đang mở. Khi không có gì mở ở đâu cả thì vẫn có một bàn trống, để màn đầu tiên luôn có chỗ bắt đầu. Máy đời cũ, vốn
+// VI: khi có thứ đang mở hoặc PM của nó đang được dùng. Khi không có gì mở ở đâu cả thì vẫn có một bàn trống, để màn đầu tiên luôn có chỗ bắt đầu. Máy đời cũ, vốn
 // VI: không báo các ô của mình, thì mỗi tab đang mở là một ô.
 export function desksOf(hostId: string, view: HomeView, said: Map<string, ResultItem> = new Map()): Desk[] {
    const rows = new Map<string, Row[]>();
@@ -583,7 +590,7 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
       };
    };
    const every = held.map(desk);
-   const all = every.filter(({ cards }) => cards.length);
+   const all = every.filter((one) => one.cards.length || usesPm(view, one));
    // With nothing open anywhere, one empty desk stands for the place to begin. VI: Khi chưa mở gì ở đâu, một bàn trống là chỗ để bắt đầu.
    if (!all.length) all.push(every.find(({ shown: isShown }) => isShown) ?? desk({ id: DESK, name: t('Shared desk'), note: '', tabs: [], ...(view.projects && { repos: [] }) }));
    const first = ({ id, shown: isShown }: Desk) => (isShown ? 0 : id === DESK ? 1 : 2);
@@ -695,7 +702,7 @@ export const unopened = (view: HomeView) =>
 // VI: Các dự án không có gì đang mở, mỗi dự án đại diện bằng worktree ở thư mục chính. Máy tính có bàn cho từng worktree thì liệt kê worktree.
 export function projectsOf(view: HomeView): OverviewWorktree[] {
    if (!view.projects) return unopened(view);
-   const open = new Set(desksOf('', view).filter(({ cards }) => cards.length).map(({ id }) => id));
+   const open = new Set(desksOf('', view).filter((one) => one.cards.length || usesPm(view, one)).map(({ id }) => id));
    const usedAt = (id: string) => Math.max(0, ...view.worktrees.filter((tree) => repoOf(tree.id) === repoOf(id)).map(({ at = 0 }) => at));
    return view.projects.flatMap(({ id }) => (open.has(id) ? [] : (view.worktrees.find((tree) => tree.id === id) ?? []))).sort((one, other) => usedAt(other.id) - usedAt(one.id));
 }
@@ -882,6 +889,12 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
       case 'new': {
          const name = (route.desk === DESK ? undefined : view?.projects?.find(({ id }) => id === route.desk)?.name) ?? t('Shared desk');
          return route.name === 'project' ? { title: name, place: '' } : { title: t('New chat'), place: name };
+      }
+      case 'room': {
+         const title = `PM · ${roomName(view, route.desk)}`;
+         if (!route.job) return { title, place: '' };
+         const job = view?.rooms?.flatMap(({ jobs }) => jobs).find(({ id }) => id === route.job);
+         return { title: job?.task.identifier ?? t('A job without a number'), place: title };
       }
       case 'session': {
          const loose = runningOf(route.hostId, view).find(({ chatId }) => chatId === route.tabId);

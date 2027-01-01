@@ -38,6 +38,13 @@ import { sizeTile } from './tiles-view';
 import { t, w } from './words';
 
 export const icons = {
+   Users: require('./art/Users.png'),
+   Pause: require('./art/Pause.png'),
+   Info: require('./art/Info.png'),
+   Clock: require('./art/Clock.png'),
+   WifiOff: require('./art/WifiOff.png'),
+   MessageCircle: require('./art/MessageCircle.png'),
+   GitMerge: require('./art/GitMerge.png'),
    ArrowLeftRight: require('./art/ArrowLeftRight.png'),
    Activity: require('./art/Activity.png'),
    ArrowUp: require('./art/ArrowUp.png'),
@@ -256,6 +263,9 @@ export function Composer({
    above,
    tools,
    hold,
+   row,
+   label = t('Message'),
+   off,
 }: {
    value: string;
    onChange: (value: string) => void;
@@ -275,6 +285,11 @@ export function Composer({
    above?: ReactNode;
    tools?: ReactNode;
    hold?: boolean;
+   // The words always stand beside the button, as in a room, which needs its height; `label` names the box and `off` takes no words.
+   // VI: Chữ luôn nằm cạnh nút, như trong phòng vốn cần chiều cao; `label` là tên của ô và `off` là không nhận chữ.
+   row?: boolean;
+   label?: string;
+   off?: boolean;
 }) {
    const { colors, frost, seasonal } = useColors();
    const box = useRef<ComponentRef<typeof NativeInput>>(null);
@@ -292,10 +307,11 @@ export function Composer({
    const { emptied, heard } = useEmptied();
    // On its side everything is on one row: the words beside the buttons, as wide as those are.
    // VI: Khi nằm ngang mọi thứ trên một hàng: chữ nằm cạnh các nút, chừa đúng bề rộng của chúng.
-   const isRow = useSide();
+   const side = useSide();
+   const isRow = side || !!row;
    const [buttons, setButtons] = useState(0);
    const open = focused || hold || !!value || !!images;
-   const side = (count: number) => (open ? 8 : count * 44 + 4);
+   const beside = (count: number) => (open ? 8 : count * 44 + 4);
    const guess = !value && !images ? suggestion : undefined;
    return (
       <View
@@ -303,7 +319,7 @@ export function Composer({
             backgroundColor: frost ? veil(colors.card, frost.glassOpacity) : colors.card,
             borderRadius: 16,
             borderWidth: 1,
-            borderColor: colors.border,
+            borderColor: row && focused ? colors.link : colors.border,
             padding: 4,
             marginTop: frost ? 8 : seasonal?.gifts && !above ? 22 : 0,
          }}
@@ -312,11 +328,12 @@ export function Composer({
          {!!seasonal?.gifts && !above && <Gifts />}
          {above}
          {images}
-         <View style={isRow ? { marginLeft: 8, marginRight: buttons + 8 } : { marginLeft: side(attach ? 1 : 0), marginRight: side(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
+         <View style={isRow ? { marginLeft: 8, marginRight: buttons + 8 } : { marginLeft: beside(attach ? 1 : 0), marginRight: beside(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
             <TextInput
                prose
                ref={box}
-               accessibilityLabel={t('Message')}
+               accessibilityLabel={label}
+               editable={!off}
                accessibilityHint={guess ?? placeholder}
                multiline
                value={value}
@@ -324,7 +341,7 @@ export function Composer({
                {...keys}
                onSelectionChange={caret && ((event) => caret(event.nativeEvent.selection.end))}
                selection={moveCaret === undefined ? undefined : { start: moveCaret, end: moveCaret }}
-               style={{ minHeight: 44, maxHeight: isRow ? 88 : 140, paddingVertical: 10, paddingHorizontal: 4, fontSize: 16, lineHeight: 22, color: colors.text }}
+               style={{ minHeight: 44, maxHeight: side ? 88 : row ? 120 : 140, paddingVertical: 10, paddingHorizontal: 4, fontSize: 16, lineHeight: 22, color: colors.text }}
             />
             {/* The box's own placeholder breaks into a second line that is cut in half when the text is large. VI: Placeholder của chính ô nhập xuống dòng thứ hai và bị cắt đôi khi chữ to. */}
             {!value && (

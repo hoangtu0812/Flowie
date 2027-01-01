@@ -7,7 +7,7 @@ import { AppState, BackHandler, Keyboard, PanResponder, ScrollView, View, type T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { carried, carry } from './carry';
 import { buzz } from './haptics';
-import { DeskRow, FlowRow } from './desk-rows';
+import { DeskRow, FlowRow, PmRow } from './desk-rows';
 import { useDesks } from './desks';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
@@ -20,6 +20,7 @@ import { commandsFor, filePlace, firstRows, groupOf, matches, placeName, project
 import { isBroken, runsByDesk } from './flows';
 import { type OverviewWorktree, type PhoneFlowRun, type PhoneSession } from './protocol';
 import { call, drop, found as endFinding, getState, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, openProject, setSettings, refresh, reload, setDrag, show, touch, useNeeds, useSide, useStore, useTablet } from './store';
+import { roomOf, tallyOf } from './room';
 import { Rows } from './rows';
 import { openSession, SessionRow } from './sessions';
 import { Lift, ListRow, TabRow } from './tab-row';
@@ -78,6 +79,9 @@ function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { host
    const page = desk.repos && (() => openProject(hostId, desk.id));
    const first = desk.repos ? firstRows(desk) : { rows: desk.cards, rest: 0 };
    const rows = only ? atWork(desk) : first.rows;
+   // The PM stands where the flow did; a computer or a project without one keeps the flow. VI: PM đứng ở chỗ của Quy trình; máy hoặc dự án chưa có PM thì giữ dòng Quy trình.
+   const view = useStore((state) => state.homes[hostId]);
+   const room = desk.repos && roomOf(view, desk.id);
    return (
       <Rows>
          <Title
@@ -101,9 +105,10 @@ function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { host
                </>
             }
          />
-         {rows.length || runs.length ? (
+         {rows.length || runs.length || room ? (
             <List key="tiles">
-               {!!runs.length && (!only || runs.some((run) => run.state === 'run' && !isBroken(run))) && <FlowRow key="flow" hostId={hostId} runs={runs} byBranch={!!desk.repos} />}
+               {room && (!only || tallyOf([room]).run > 0) && <PmRow key="pm" hostId={hostId} room={room} />}
+               {!room && !!runs.length && (!only || runs.some((run) => run.state === 'run' && !isBroken(run))) && <FlowRow key="flow" hostId={hostId} runs={runs} byBranch={!!desk.repos} />}
                {rows.map((row) => (
                   <DeskRow key={row.key} hostId={hostId} row={row} live={live} front={desk.shown && desk.front === row.tab?.id} here={here} working={only} />
                ))}

@@ -5,13 +5,14 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DeskRow, FlowRow, useGit } from './desk-rows';
+import { DeskRow, FlowRow, PmRow, useGit } from './desk-rows';
 import { useDesks } from './desks';
 import { runsByDesk } from './flows';
 import { List, useLift, useSteps } from './home';
 import { branchesOf, branchWords, DESK, groupOf, isOver, pageRows, problemText, routeName, rowsOf, spotOf, type Row } from './places';
 import { Pressable } from './press';
 import type { OverviewWorktree } from './protocol';
+import { roomOf } from './room';
 import { back, navigate, openNew, openTab, refresh, reload, toast, useStore, useTablet } from './store';
 import { Lift } from './tab-row';
 import { Text } from './text';
@@ -98,6 +99,8 @@ export function ProjectPage({ hostId, desk: id, close }: { hostId: string; desk:
    const over = rows.filter((row) => isOver(row, desk, now));
    const open = rows.filter((row) => !over.includes(row));
    const runs = (runsByDesk(view?.flows?.runs, desks, now).get(id) ?? []).filter((run) => !chosen || run.worktreeId === chosen.tree.id);
+   // The whole project's, so it is left out while one branch is chosen. VI: Là của cả dự án, nên không hiện khi đang chọn một nhánh.
+   const room = roomOf(view, id);
    const here = tablet ? panes.flatMap(({ stack }) => spotOf(desks, stack[stack.length - 1], view)?.row.key ?? []) : undefined;
    const list = (some: Row[]) => some.map((row) => <DeskRow key={row.key} hostId={hostId} row={row} live={live} front={desk.shown && desk.front === row.tab?.id} here={here} />);
    const count = branches.filter((one) => one.count).length;
@@ -139,9 +142,10 @@ export function ProjectPage({ hostId, desk: id, close }: { hostId: string; desk:
          <Connection hostId={hostId} />
          <ScrollView scrollEnabled={!carrying} refreshControl={pull} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 16 }}>
             {chosen && <BranchCard key={chosen.tree.id} hostId={hostId} tree={chosen.tree} live={live} />}
-            {open.length || runs.length ? (
+            {open.length || runs.length || (room && !chosen) ? (
                <List>
-                  {!!runs.length && <FlowRow key="flow" hostId={hostId} runs={runs} byBranch />}
+                  {room && !chosen && <PmRow key="pm" hostId={hostId} room={room} />}
+                  {!room && !!runs.length && <FlowRow key="flow" hostId={hostId} runs={runs} byBranch />}
                   {list(open)}
                </List>
             ) : (

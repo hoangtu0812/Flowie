@@ -393,7 +393,7 @@ export type PhoneTaskPage = { id: string; title: string; status?: string; parent
 // VI: language)` trả các quy trình đã lưu của một dự án, `mobile.startFlow(worktreeId, { flow, rev, task, fresh })` giao một task cho một quy trình
 // VI: theo vị trí của nó trong danh sách đó. Khi bàn đã đủ số task đang làm thì task phải chờ: câu trả lời có `waiting`, và nó nằm trong các lần chạy
 // VI: dưới dạng một lần có `waiting`, chưa có trưởng nhóm, và một bước mà ghi chú nói nó đứng thứ mấy và vì sao. Điện thoại không đổi được hàng chờ.
-type Both = { vi: string; en: string };
+export type Both = { vi: string; en: string };
 export type PhoneFlowState = 'idle' | 'run' | 'ask' | 'done' | 'fail' | 'skip' | 'limit';
 export type PhoneFlowStep = { id: string; kind: string; name: Both; icon: string; agent?: string; model?: string; access: string; what: string; state: PhoneFlowState; note?: Both; startedAt?: number; endedAt?: number; chatId?: string; worktreeId?: string; optional?: boolean };
 export type PhoneFlowLink = { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string };

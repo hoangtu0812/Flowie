@@ -2,13 +2,16 @@
 // VI: Những gì cần người dùng: một dòng trong danh sách, và một bảng để trả lời ngay từ mọi màn mà không rời danh sách.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { Bot, You } from './bot';
 import { Ring } from './effects';
 import { buzz } from './haptics';
-import { askTitle, canAnswerInList, desksOf, groupOf, isCut, isWhole, needLine, rowsOf, runningOf, whereOf, whereWords } from './places';
+import { askTitle, canAnswerInList, desksOf, groupOf, isCut, isWhole, needLine, roomName, rowsOf, runningOf, whereOf, whereWords } from './places';
+import { say } from './flows';
 import { Pressable } from './press';
 import { CLOSED, needKey, type NeedItem } from './protocol';
+import { botIn, botName, cardOf, isBotOfPm, nameOfTask, roleIn, roomsOf } from './room';
 import { Rows, useHold } from './rows';
-import { ask, call, endAsking, hostName, hostOf, navigate, openPlace, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
+import { ask, call, endAsking, hostName, hostOf, navigate, openPlace, openRoom, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
 import { BranchLine, ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
@@ -18,12 +21,31 @@ import { t } from './words';
 // A plan and an agent's questions are read and answered in the chat. VI: Kế hoạch và câu hỏi của agent được đọc và trả lời trong chat.
 const isInChat = ({ tool, choose }: NeedItem & { kind: 'approval' }) => !!choose || tool === 'AskUserQuestion' || tool === 'ExitPlanMode';
 
+// What a job of a PM waits for is answered on its card in the room. VI: Điều mà một việc của PM đang chờ thì trả lời trên thẻ của nó trong phòng.
+function useCardOf(hostId: string, need: NeedItem) {
+   const view = useStore((state) => state.homes[hostId]);
+   const at = cardOf(view, need);
+   if (!at) return undefined;
+   const room = roomsOf(view).find(({ desk }) => desk === at.desk)!;
+   const job = room.jobs.find(({ id }) => id === at.job)!;
+   const wait = job.waits?.find(({ approval }) => approval.approvalId === at.card);
+   const role = wait ? job.steps.find(({ id }) => id === wait.step)?.role : roleIn(job);
+   return {
+      title: need.kind === 'flow' ? say(need.detail) : `${say(botName(room, role))} ${say(wait!.words)}`,
+      about: `PM · ${roomName(view, at.desk)} · ${nameOfTask(job.task)}`,
+      icon: role || wait || need.kind !== 'flow' || job.asks.find(({ id }) => id === at.card)?.why !== 'gate' ? <Bot cell={botIn(room, role, 'ask')} /> : <You size={30} />,
+      open: () => (endAsking(), openRoom(hostId, at.desk, at.card)),
+   };
+}
+
 // `place` names the computer when a list holds several. VI: `place` ghi tên máy khi danh sách có nhiều máy.
 export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedItem; place?: string }) {
    const view = useStore((state) => state.homes[hostId]);
    const { title, text } = needLine(need, view);
    const where = whereOf(view, need);
    const { colors } = useColors();
+   const card = useCardOf(hostId, need);
+   if (card) return <ListRow icon={card.icon} title={card.title} about={place ? `${place} · ${card.about}` : card.about} right={<Text style={{ fontSize: 13, color: colors.muted }}>{ago(need.at)}</Text>} onPress={card.open} />;
    const open = () => {
       if (need.kind === 'flow') {
          endAsking();
@@ -115,6 +137,7 @@ function NeedCard({ hostId, need, place }: { hostId: string; need: NeedItem & { 
    const view = useStore((state) => state.homes[hostId]);
    const { title } = needLine(need, view);
    const where = whereOf(view, need);
+   const card = useCardOf(hostId, need);
    const hold = useHold();
    const [verdict, setVerdict] = useState<Verdict>();
    // The request may be off the list before the answer's own reply is here. VI: Yêu cầu có thể rời danh sách trước khi có phản hồi của chính câu trả lời.
@@ -126,7 +149,7 @@ function NeedCard({ hostId, need, place }: { hostId: string; need: NeedItem & { 
    };
    return (
       <AskCard verdict={verdict} style={{ paddingHorizontal: 10, paddingBottom: 10 }}>
-         <Pressable accessibilityRole="button" accessibilityHint={t('More answers')} onPress={() => ask(hostId, need)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 }}>
+         <Pressable accessibilityRole="button" accessibilityHint={t('More answers')} onPress={card?.open ?? (() => ask(hostId, need))} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 }}>
             <AgentIcon agent={need.agent} size={18} />
             <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.text }}>
                {place ? `${place} · ${title}` : title}
@@ -256,7 +279,8 @@ function Everything() {
 function Answer({ hostId, computer, need }: { hostId: string; computer: string; need: Exclude<NeedItem, { kind: 'flow' }> }) {
    const { colors } = useColors();
    const calm = useCalm();
-   const where = whereWords(whereOf(useStore((state) => state.homes[hostId]), need), need.worktree);
+   const view = useStore((state) => state.homes[hostId]);
+   const where = whereWords(whereOf(view, need), need.worktree);
    const { busy, problem, send } = useSend(hostId, stopAsking);
    const leave = (go: () => void) => {
       endAsking();
@@ -287,6 +311,8 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
       );
    }
    const inChat = isInChat(need);
+   // A bot of the PM is allowed one command at a time from here. VI: Từ đây, bot của PM chỉ được cho chạy từng lệnh một.
+   const isOfPm = isBotOfPm(view, need.chatId);
    const answer = (decision: 'allow' | 'allow-session' | 'deny') =>
       send(decision === 'deny' ? t('Denied') : t('Allowed'), ['chat.answer', need.chatId, need.approvalId, { decision }]);
    const open = () => leave(() => openPlace(hostId, need.worktreeId, need.chatId));
@@ -309,7 +335,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
             <>
                <Button wide variant="primary" label={t('Allow')} disabled={busy} onPress={() => answer('allow')} />
                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Button wide variant="secondary" label={t('Allow for session')} disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
+                  {!isOfPm && <Button wide variant="secondary" label={t('Allow for session')} disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />}
                   <Button wide variant="secondary" label={t('Deny')} disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
                </View>
                <Button variant="ghost" label={t('Open chat')} onPress={open} />

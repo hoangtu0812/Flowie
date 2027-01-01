@@ -12,11 +12,12 @@ import { buzz } from './haptics';
 import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell, whereAt, whereOf, whereWords } from './places';
 import { say } from './flows';
 import { CLOSED, needKey } from './protocol';
-import { call, getState, navigate, openPlace, refresh, show as showTab, toast, watchNews } from './store';
+import { cardOf } from './room';
+import { call, getState, navigate, openPlace, openRoom, refresh, show as showTab, toast, watchNews } from './store';
 import { AGENT_NAMES } from './ui';
 import { t, w } from './words';
 
-type Place = { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string; approvalId?: string; runId?: string };
+type Place = { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string; approvalId?: string; runId?: string; desk?: string; card?: string };
 
 async function show(title: string, body: string, data: Place) {
    if (AppState.currentState === 'active') return;
@@ -37,7 +38,8 @@ export const nameActions = () =>
 
 const open = (data: Place) => {
    // A terminal agent's request opens its terminal. VI: Yêu cầu của agent trong terminal mở đúng terminal đó.
-   if (data.ptyId) showTab({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? '' });
+   if (data.desk) openRoom(data.hostId, data.desk, data.card);
+   else if (data.ptyId) showTab({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? '' });
    else if (data.worktreeId && data.runId) navigate({ name: 'flow', hostId: data.hostId, worktreeId: data.worktreeId, runId: data.runId });
    else if (data.worktreeId) openPlace(data.hostId, data.worktreeId, data.chatId);
 };
@@ -119,14 +121,18 @@ export async function startNotifications() {
          const now = toTell(before.needs, after.needs, held.get(hostId) ?? new Set<string>(), quiet && !!after.inUse, needKey);
          held.set(hostId, now.held);
          for (const need of now.tell) {
+            // A job of a PM is answered on its card in the room. VI: Việc của PM thì trả lời trên thẻ của nó trong phòng.
+            const card = cardOf(after, need);
+            const room = card && { desk: card.desk, card: card.card };
             const where = whereWords(whereOf(after, need), need.kind === 'flow' ? '' : need.worktree);
             if (need.kind === 'flow') {
-               void show(t('A flow needs you · {0}', need.task), say(need.detail), { hostId, worktreeId: need.worktreeId, runId: need.runId });
+               void show(t('A flow needs you · {0}', need.task), say(need.detail), { hostId, worktreeId: need.worktreeId, runId: need.runId, ...room });
             } else if (need.kind === 'approval') {
                void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, where), need.detail && (isCommand(need.tool) || !hasOwnTitle(need.tool)) ? need.detail : askTitle(need.tool, need.detail), {
                   hostId,
                   worktreeId: need.worktreeId,
                   chatId: need.chatId,
+                  ...room,
                   approvalId: canAnswerFromNotification(need, getState().settings.lock.on) ? need.approvalId : undefined,
                });
             } else {

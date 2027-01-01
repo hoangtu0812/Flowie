@@ -33,12 +33,14 @@ const isBook = ({ width, height }: { width: number; height: number }) => width >
 export const LEAST_TILE = 270;
 // Around the tiles, on each side. VI: Khoảng trống hai bên các ô.
 export const PAD = 8;
-// Whether the first screen stands beside the tiles. On that inner screen it makes way for a page with a list of its own, and for three tiles or
+// Whether the first screen stands beside the tiles. The room of a PM has its jobs at the left and a job's thread at the right, so it takes the whole
+// width (DTD-2431). VI: Màn đầu tiên có đứng cạnh các ô không. Phòng PM có danh sách việc bên trái và luồng việc bên phải, nên dùng hết bề rộng (DTD-2431).
+// On that inner screen it makes way for a page with a list of its own, and for three tiles or
 // more, of which two lie side by side, when it would leave those too narrow.
-// VI: Màn đầu tiên có đứng cạnh các ô không. Ở màn trong đó, nó nhường chỗ cho trang có danh sách riêng, và khi chia từ ba ô, có hai ô nằm cạnh
+// VI: Ở màn trong đó, nó nhường chỗ cho trang có danh sách riêng, và khi chia từ ba ô, có hai ô nằm cạnh
 // VI: nhau, mà nó sẽ làm hai ô đó quá hẹp.
 export const hasBeside = (size: { width: number; height: number }, stack: Route[], tiles: number) =>
-   isTablet(size) && (isBook(size) ? listIn(stack) < 0 && (tiles < 3 || (size.width - listWidth(size) - 2 * PAD - GAP) / 2 >= LEAST_TILE) : size.width >= 840);
+   isTablet(size) && stack.at(-1)?.name !== 'room' && (isBook(size) ? listIn(stack) < 0 && (tiles < 3 || (size.width - listWidth(size) - 2 * PAD - GAP) / 2 >= LEAST_TILE) : size.width >= 840);
 // How wide it is there: a little less where the tiles have little room. VI: Chiều rộng của nó ở đó: hẹp hơn một chút khi các ô có ít chỗ.
 export const listWidth = (size: { width: number; height: number }) => (isBook(size) ? 340 : 360);
 
@@ -111,7 +113,7 @@ export function overKeyboard(boxes: Box[], at: number, room: Room, covered: numb
 
 // Pages that are no tile of a desk take all the room of the tiles; so does Git when it was opened over something else.
 // VI: Các trang không phải ô của bàn thì dùng hết chỗ của các ô; Git cũng vậy khi được mở từ trên một thứ khác.
-const PAGES = new Set<Route['name']>(['project', 'new', 'sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'files', 'commit', 'run', 'log', 'settings', 'look', 'notices', 'pair']);
+const PAGES = new Set<Route['name']>(['project', 'new', 'sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'room', 'files', 'commit', 'run', 'log', 'settings', 'look', 'notices', 'pair']);
 const isPage = (route: Route, index: number) => PAGES.has(route.name) || (route.name === 'changes' && index > 1);
 export const fills = (stack: Route[]) => stack.some(isPage);
 // The stack without them, for a tile that is left. VI: Chồng trang bỏ các trang đó, cho ô mà người dùng rời đi.

@@ -191,6 +191,13 @@ test('a phone reads what was said in a job of that room only, without keys and f
    assert.deepEqual([long.length, long[0].kind, long[1].n, long.at(-1).n], [201, 'start', 102, 301]);
    assert.equal(long.at(-1).text.length, 20_001);
    assert.doesNotMatch(long.at(-1).text, /ghp_/);
+
+   // So does a folder of the computer, of which half would no longer be taken for one. VI: Thư mục của máy cũng vậy: còn một nửa thì không nhận ra là thư mục nữa.
+   room.jobs = [{ ...room.jobs[0], worktreeId: 'repo::C:/my work/shop-j' }];
+   room.talk.j = [start, { n: 2, at: 2, kind: 'said', text: `${'x '.repeat(9_996)}C:/my work/shop-j/src/a.ts ${'y'.repeat(50_000)}` }];
+   const [, across] = await room.call('mobile.job', [DESK, 'j', 0]);
+   assert.match(across.text, /x shop-j\/s…$/);
+   assert.doesNotMatch(across.text, /my/);
 });
 
 test('reading a room makes no chat, and the log holds no word the person wrote', async () => {
