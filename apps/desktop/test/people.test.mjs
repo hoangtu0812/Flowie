@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { fakePeople, keptByPages } from './fixtures/fake-people.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 import { until } from './wait.mjs';
@@ -89,6 +89,9 @@ after(async () => {
    wall.close();
    rmSync(log, { force: true });
 });
+
+// A test that fails halfway must not take the next ones along. VI: Bài hỏng giữa chừng không được kéo các bài sau hỏng theo.
+afterEach(() => (fake.site.lose = undefined));
 
 test('signed out, nothing is connected, and a wrong address is told where it was typed', async () => {
    await chatButton().click();
