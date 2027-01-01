@@ -8,6 +8,12 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+env:
+  # The run whose app is used again; empty builds it. VI: Lượt có bản app được dùng lại; để trống thì dựng mới.
+  FROM: '53203662261'
+  KINDS: iPhone
 
 concurrency:
   group: tmp-dtd-2336-ios
@@ -20,7 +26,7 @@ defaults:
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -36,18 +42,24 @@ jobs:
           xcodebuild build-for-testing -quiet -project Drive.xcodeproj -scheme Drive -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/drive" ARCHS=arm64
       - run: mkdir ws && cd ws && npm init -y > /dev/null && npm install --ignore-scripts ws@8
       - name: Build the app
+        if: env.FROM == ''
         working-directory: apps/mobile
         run: |
           pnpm install --frozen-lockfile
           pnpm exec expo prebuild --platform ios --no-install
           (cd ios && pod install) > "$RUNNER_TEMP/pods.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/pods.log"; exit 1; }
           xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64
-      - uses: actions/upload-artifact@v4
+      - if: env.FROM == ''
+        uses: actions/upload-artifact@v4
         with: { name: trial-app, path: '${{ runner.temp }}/built/Build/Products/Release-iphonesimulator/FlowieAI.app', retention-days: 3 }
+      - if: env.FROM != ''
+        uses: actions/download-artifact@v4
+        with: { name: trial-app, path: '${{ runner.temp }}/built/Build/Products/Release-iphonesimulator/FlowieAI.app', run-id: '${{ env.FROM }}', github-token: '${{ github.token }}' }
       - name: Try it
         run: |
           bundle=$(jq -r .expo.ios.bundleIdentifier apps/mobile/app.json); failed=0
-          for kind in iPhone iPad; do
+          chmod +x "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app/FlowieAI"
+          for kind in $KINDS; do
             read -r id name < <(xcrun simctl list devices available -j | jq -r --arg kind "$kind" '[.devices | to_entries[] | select(.key | contains(".iOS-")) | . as $os | .value[] | select(.name | startswith($kind)) | { id: .udid, name, os: ($os.key | split("iOS-")[1] | split("-") | map(tonumber)) }] | sort_by(.os) | (last.os) as $new | map(select(.os == $new))[0] | "\(.id) \(.name)"')
             echo "== $name"; xcrun simctl bootstatus "$id" -b > /dev/null
             xcrun simctl install "$id" "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app"
