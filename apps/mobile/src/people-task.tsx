@@ -4,12 +4,13 @@
 // VI: có ai tạo lần nữa, và task đã có mà chưa gắn thì gắn được.
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { briefOf, createTask, findTasks, linkTask, taskPlaces, usePeople, type Refused } from './people.generated';
+import { briefOf, createTask, findTasks, linkTask, taskPlaces, usePeople, whyNot, type Refused } from './people.generated';
+import { useHere } from './people-group';
 import { clock, oneLine, plain, quoteOf, type Message, type TaskPlace } from './people-text.generated';
 import { back } from './store';
 import { Text, TextInput } from './text';
 import { useColors } from './theme';
-import { Button, Empty, Group, Icon, Screen, SearchField, Sheet, SheetRow } from './ui';
+import { Button, Empty, Group, Icon, Screen, SearchField, Sheet, SheetRow, useTop } from './ui';
 import { locale, t } from './words';
 
 const SMALL = { fontSize: 13, lineHeight: 18 } as const;
@@ -48,10 +49,15 @@ function TaskFrom({ message }: { message: Message }) {
    // The task that is there already and only wants its link: made here, or found by its title after an answer was lost (`sure` is false then).
    // VI: Task đã có và chỉ còn thiếu liên kết: vừa tạo ở đây, hoặc tìm thấy theo tiêu đề sau khi mất câu trả lời (khi đó `sure` là false).
    const [made, setMade] = useState<{ id: string; identifier: string; sure: boolean }>();
-   const say = (cause: unknown) => setWrong((cause as Refused).message || t('The server did not answer. Try again later.'));
+   const here = useHere();
+   const top = useTop();
+   // Linked. The page goes once nothing lies over it, so it never takes another one away. VI: Đã liên kết. Trang chỉ đóng khi không có gì nằm trên nó, nên không bao giờ đóng nhầm trang khác.
+   const [done, setDone] = useState(false);
+   useEffect(() => void (done && top && back()), [done, top]);
+   const say = (cause: unknown) => (here.drawn ? setWrong((cause as Refused).message || t('The server did not answer. Try again later.')) : whyNot(cause));
    const load = () => {
       setWrong('');
-      void taskPlaces(message.conversationId).then(setPlaces, say);
+      void taskPlaces(message.conversationId).then(setPlaces, (cause) => void (here.drawn && say(cause)));
    };
    useEffect(load, []);
    const run = async (work: () => Promise<void>) => {
@@ -63,7 +69,7 @@ function TaskFrom({ message }: { message: Message }) {
    };
    const link = async (task: { id: string }) => {
       await linkTask(message, task.id);
-      back();
+      setDone(true);
    };
    const create = async () => {
       let task;
@@ -73,13 +79,15 @@ function TaskFrom({ message }: { message: Message }) {
          if ((cause as Refused).status !== 0) throw cause;
          // The task may be there all the same: look before anyone makes it twice. VI: Task vẫn có thể đã được tạo: tìm trước khi có ai tạo lần nữa.
          const same = (await findTasks(title.trim(), message.conversationId).catch(() => [])).find((one) => one.title === title.trim());
-         if (same) return setMade({ ...same, sure: false });
+         if (same && here.drawn) return setMade({ ...same, sure: false });
          throw new Error(t('The server did not answer, so the task may or may not be there. Look for it before you create it again.'));
       }
       setMade({ ...task, sure: true });
-      await link(task);
+      await link(task).catch((cause) => {
+         throw here.drawn ? cause : new Error(t('{0} is created, but not linked to the message yet.', task.identifier));
+      });
    };
-   const ready = !busy && !!project && title.trim().length > 1;
+   const ready = !busy && !done && !!project && title.trim().length > 1;
    const label = (text: string) => <Text style={[SMALL, { paddingHorizontal: 4, fontWeight: '500', color: colors.text }]}>{text}</Text>;
    const box = { minHeight: 46, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, fontSize: 16, color: colors.text } as const;
    const pick = (what: NonNullable<typeof choosing>, name: string, value?: string) => <SheetRow icon={<View />} label={name} disabled={what === 'project' ? !places : what === 'assignee' && !project} right={<><Text prose numberOfLines={1} style={{ flexShrink: 1, maxWidth: '60%', fontSize: 16, lineHeight: 22, color: colors.muted }}>{value ?? t('None')}</Text><Icon name="ChevronRight" size={18} color={colors.muted} /></>} onPress={() => setChoosing(what)} />;
@@ -90,7 +98,7 @@ function TaskFrom({ message }: { message: Message }) {
                {made && <Text prose accessibilityLiveRegion="polite" style={[SMALL, { color: colors.text }]}>{made.sure ? t('{0} is created, but not linked to the message yet.', made.identifier) : t('The server did not answer, but {0} has this title. It may be the one just created.', made.identifier)}</Text>}
                {!!wrong && <Text prose accessibilityLiveRegion="polite" style={[SMALL, { color: colors.error }]}>{wrong}</Text>}
                {!places && !!wrong && <Button label={t('Try again')} onPress={load} />}
-               {made && <Button variant="primary" label={t('Link {0}', made.identifier)} disabled={busy} onPress={() => void run(() => link(made))} />}
+               {made && <Button variant="primary" label={t('Link {0}', made.identifier)} disabled={busy || done} onPress={() => void run(() => link(made))} />}
                {!made?.sure && <Button variant={made ? 'outline' : 'primary'} label={made ? t('Create another') : t('Create task')} disabled={!ready} busy={busy && !made} onPress={() => void run(create)} />}
             </View>
          }
