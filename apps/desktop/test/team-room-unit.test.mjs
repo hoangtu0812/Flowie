@@ -52,6 +52,12 @@ test('briefs, reports, answers and what the person wrote are messages; the rest 
    assert.equal(new Set(talks.map(({ key }) => key)).size, talks.length);
 });
 
+test('what a bot asks the PM and what the PM answers are theirs, not the person\'s (DTD-2443)', () => {
+   const talks = room.talksOf(log({ kind: 'said', step: 'c1', text: 'Which port?', to: 'pm' }, { kind: 'say', step: 'c1', text: '8080', by: 'pm' }, { kind: 'say', step: 'c1', text: 'Thanks' }, { kind: 'unsent', step: 'rs', text: 'Look', by: 'pm' })).slice(1);
+   assert.deepEqual(talks.map(({ kind, from, to, text }) => [kind, from, to, text]), [['bot', 'c1', ['in'], 'Which port?'], ['bot', 'in', ['c1'], '8080'], ['me', undefined, 'c1', 'Thanks'], ['bot', 'in', ['rs'], 'Look']]);
+   assert.equal(talks[3].tag.en, 'Never arrived');
+});
+
 test('words that never reached their bot are the person\'s, and say so', () => {
    const [mine] = room.talksOf(log({ kind: 'unsent', step: 'rs', text: 'Look at the admin' }, { kind: 'end', how: 'stopped' })).slice(1);
    assert.deepEqual([mine.kind, mine.to, mine.text, mine.unsent], ['me', 'rs', 'Look at the admin', true]);

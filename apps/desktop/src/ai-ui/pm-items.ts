@@ -42,7 +42,8 @@ export function countsOf(...rooms: RoomNow[]): Words {
    };
 }
 
-export const low = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+// A name in capitals, such as PM or CI, stays as it is. VI: Tên viết hoa cả chữ, như PM hay CI, giữ nguyên.
+export const low = (words: string) => (/^\p{Lu}{2}/u.test(words) ? words : words.charAt(0).toLowerCase() + words.slice(1));
 export const nameOfTask = ({ identifier, title }: Job['task']) => identifier ?? title;
 // The bot a job is with now; none is the PM. VI: Bot đang giữ một việc; không có thì là PM.
 export function roleIn(job: JobNow): string | undefined {
@@ -64,6 +65,7 @@ export function standingOf(job: JobNow, room: RoomNow): Words {
       case 'paused': return job.paused === 'room' ? { vi: 'tạm nhường chỗ, sẽ tự chạy tiếp', en: 'gave up its place, goes on by itself' } : { vi: 'đang dừng', en: 'paused' };
       case 'queue': {
          const first = room.jobs.find(({ id }) => id === job.after);
+         if (job.starting) return { vi: 'đang chuẩn bị nhánh', en: 'getting its branch ready' };
          if (job.problem) return job.problem;
          if (job.after) return { vi: `bắt đầu sau ${first ? nameOfTask(first.task) : 'việc khác'}`, en: `begins after ${first ? nameOfTask(first.task) : 'another job'}` };
          return job.place && job.place > 1 ? { vi: `chờ tới lượt, thứ ${job.place}`, en: `waits its turn, number ${job.place}` } : { vi: 'chờ tới lượt', en: 'waits its turn' };
