@@ -61,6 +61,8 @@ pull request and commit references, which are for us.
   VI: Danh sách issue: các nút Filter, Insights và Display không còn nhảy sang trái khi danh sách đang tải, nên bấm ngay sau khi mở danh sách, My issues, chu kỳ hoặc hồ sơ vẫn trúng đúng nút. Nút Save as view và nút ba chấm nay đứng đầu hàng.
 - The chat page shown inside Flowie Desktop before 0.60.0 draws no seasonal decorations, which took about a third of a processor core, and no longer repeats Inbox notifications there. Messages are still announced, and nothing changes in a browser. (DTD-2404, #844)
   VI: Trang chat nằm trong Flowie Desktop trước bản 0.60.0 không còn vẽ đồ trang trí theo mùa, vốn tốn khoảng một phần ba nhân CPU, và không còn báo lặp thông báo Inbox ở đó. Tin nhắn vẫn được báo, và trên trình duyệt không đổi gì.
+- Outgoing webhooks: Send test always sends at once. Now and then it sent nothing and showed no result, because the time stored with the test could read a moment later than the clock; the test then went out a few seconds later. Rebuild `api`. (DTD-2445, #844)
+  VI: Webhook gửi đi: nút gửi thử luôn gửi ngay. Thỉnh thoảng nó không gửi và không hiện kết quả, vì giờ lưu cùng lượt thử có thể trễ hơn đồng hồ một chút; lượt thử đó vài giây sau mới đi. Cần dựng lại `api`.
 
 ## [0.51.2] — 2027-01-01 09:45 +07
 
