@@ -187,7 +187,7 @@ test('the merged worktrees of a project share one fetch, so none misses its mark
    assert.equal(count(), 2);
 });
 
-test('a fetch that failed is not kept for the next check, and is told by its kind alone, once', async () => {
+test('a fetch that gave nothing is not kept for the next check, and is told by its kind alone, once', async () => {
    const { repo, workspaces, worktree } = await project();
    await worktree('first');
    const told = [];
@@ -198,6 +198,12 @@ test('a fetch that failed is not kept for the next check, and is told by its kin
    assert.deepEqual(told, ['NO_REMOTE']);
    git(repo, 'config', '--unset', 'remote.origin.uploadpack');
    assert.deepEqual(await names(workspaces), ['first']);
+   // No origin for a while is no failure, and is not kept either. VI: Vắng origin một lúc không phải là lỗi, và cũng không được giữ.
+   const later = new Workspaces(workspaces.store);
+   git(repo, 'remote', 'rename', 'origin', 'away');
+   assert.deepEqual(await names(later), []);
+   git(repo, 'remote', 'rename', 'away', 'origin');
+   assert.deepEqual(await names(later), ['first']);
    // "No" is an answer, not a failure. VI: "Không" là một câu trả lời, không phải lỗi.
    await worktree('open', false);
    assert.deepEqual(await names(workspaces), ['first']);

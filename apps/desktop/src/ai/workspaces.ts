@@ -598,21 +598,20 @@ export class Workspaces {
    // origin's default branch and its commit (git.ts `fetchedDefault`). The sidebar's mark may reuse a result
    // up to FETCH_EVERY old, and one still under way: a project's worktrees are asked about at once. A removal always
    // fetches again and gets nothing when that fetch fails. Git refuses a fetch into a ref another one is writing, so
-   // each waits for the one before it to end. A fetch that failed is not kept for the next question.
+   // each waits for the one before it to end. One that gave nothing is not kept for the next question.
    // VI: Nhánh mặc định của origin và commit của nó (`fetchedDefault` trong git.ts). Dấu ở sidebar được dùng lại kết quả
    // VI: cũ tối đa FETCH_EVERY, và cả lần đang chạy: các worktree của một dự án được hỏi cùng lúc. Việc xoá luôn fetch
    // VI: lại và không có gì khi lần fetch đó thất bại. Git từ chối fetch vào ref đang được lần khác ghi, nên mỗi lần chờ
-   // VI: lần trước nó xong. Lần fetch bị lỗi không được giữ cho câu hỏi sau.
+   // VI: lần trước nó xong. Lần không cho kết quả thì không được giữ cho câu hỏi sau.
    private async originDefault(repo: Repo, fresh: boolean) {
       if (repo.kind !== 'git') return undefined;
       const last = this.defaults.get(repo.id);
       if (!fresh && last && Date.now() - last.at < FETCH_EVERY) return last.base;
       const fetching = async () => {
          await last?.base;
-         return fetchedDefault(repo.path, (cause) => {
-            this.failed(cause);
-            if (this.defaults.get(repo.id) === entry) this.defaults.delete(repo.id);
-         });
+         const base = await fetchedDefault(repo.path, this.failed);
+         if (!base && this.defaults.get(repo.id) === entry) this.defaults.delete(repo.id);
+         return base;
       };
       const entry = { at: Date.now(), base: fetching() };
       this.defaults.set(repo.id, entry);
