@@ -87,6 +87,7 @@ import { move } from './motion';
 import { TabIcon, tabTitle, Where } from './Tile';
 import { labelOf } from './branch-label';
 import { MovedNotice, MoveDialog } from './ChatMove';
+import { MemoryNotice } from './SettingsMemory';
 import { ShareDialog } from './ShareDialog';
 import { ChatFeeds } from './chat/ChatFeeds';
 
@@ -293,6 +294,7 @@ export function App() {
          <MoveDialog />
          <ShareDialog />
          <MovedNotice />
+         <MemoryNotice />
          <UnsavedChanges />
          <Problem />
          <Shortcuts />

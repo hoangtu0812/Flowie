@@ -108,7 +108,7 @@ test('no command of an agent and no other client reads or changes a book', async
       });
    });
    const before_ = await call('memory.read', 'soul');
-   for (const method of ['memory.read', 'memory.add', 'memory.edit', 'memory.remove', 'memory.suggestions', 'memory.accept', 'memory.dismiss']) assert.equal(await asCli(method, 'soul', before_.lines[0].id, 'x'), 'Unknown method.');
+   for (const method of ['memory.read', 'memory.add', 'memory.edit', 'memory.remove', 'memory.restore', 'memory.suggestions', 'memory.accept', 'memory.dismiss']) assert.equal(await asCli(method, 'soul', before_.lines[0].id, 'x'), 'Unknown method.');
    assert.ok(await asCli('orch.run', 'memory.add', { text: 'x' }, {}), 'refused');
    const cli = await new Promise((done) => execFile(process.execPath, [join(APP, 'dist', 'cli.js'), 'memory', 'add', 'x'], { env: { ...process.env, FLOWIE_HOME: work.profile } }, (error) => done(error)));
    assert.ok(cli, 'there is no such command');

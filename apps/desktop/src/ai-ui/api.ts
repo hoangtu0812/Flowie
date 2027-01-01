@@ -88,6 +88,7 @@ import type { RoomView } from '../ai/flow-rooms';
 import type { Running, RunView } from '../ai/flow-runs';
 import type { Commands, PmRoom, RoleId, RoleSet, RoomLine, PlanShown } from '../ai/flow-plan';
 import type { Pm, SavedFlows } from '../ai/flow-saved';
+import type { MemoryBook } from '../ai/memory';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -198,6 +199,14 @@ export const api = {
    models: (agent?: AgentId) => call<{ agent: AgentId; models: ChatModel[]; effort: string; tiers?: Partial<Record<Tier, string>> }[]>('daemon:call', 'agents.models', agent),
    workers: () => call<Shown[]>('daemon:call', 'orch.workers'),
    onWorkers: (listen: () => void) => ipcRenderer.on('ai:workers:changed', () => listen()),
+   // The person's notes (ai/memory.ts). `book`: 'soul', or the id of a project. VI: Sổ nhớ của người dùng (ai/memory.ts). `book`: 'soul', hoặc mã của một dự án.
+   memory: {
+      read: (book: string) => call<MemoryBook>('daemon:call', 'memory.read', book),
+      add: (book: string, text: string) => call<MemoryBook>('daemon:call', 'memory.add', book, text),
+      edit: (book: string, id: string, text: string) => call<MemoryBook>('daemon:call', 'memory.edit', book, id, text),
+      remove: (book: string, id: string) => call<MemoryBook>('daemon:call', 'memory.remove', book, id),
+      restore: (book: string, id: string) => call<MemoryBook>('daemon:call', 'memory.restore', book, id),
+   },
    // Tasks run through a flow (DTD-2281). VI: Task chạy theo quy trình (DTD-2281).
    flows: {
       list: (lang: 'vi' | 'en', place?: string) => call<Flow[]>('daemon:call', 'flow.list', lang, place),

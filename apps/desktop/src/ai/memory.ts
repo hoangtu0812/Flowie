@@ -15,8 +15,9 @@ import { setAside, writeWhole } from './whole-file';
 // VI: `from`: chat đã đề nghị dòng này; không có thì do người dùng viết. Dòng viết tay thì không có `date`.
 export type MemoryLine = { id: string; text: string; date?: string; from?: string };
 // `damaged`: the file cannot be read as text, so it has no lines. `aside`: the name such a file was just kept under.
-// VI: `damaged`: file không đọc được thành chữ nên không có dòng nào. `aside`: tên mà file như vậy vừa được giữ lại.
-export type MemoryBook = { lines: MemoryLine[]; used: number; limit: number; damaged?: true; aside?: string };
+// `file`: the file as it stands. VI: `damaged`: file không đọc được thành chữ nên không có dòng nào. `aside`: tên mà file như vậy vừa được giữ lại.
+// VI: `file`: nguyên văn file.
+export type MemoryBook = { lines: MemoryLine[]; used: number; limit: number; file: string; damaged?: true; aside?: string };
 
 export const LIMITS = { soul: 2000, project: 4000 };
 const NOTE = /^(.*\S)\s*<!-- (\d{4}-\d\d-\d\d) · (?:you|chat: (.*?)) · ([0-9a-f]{8}) -->$/;
@@ -70,7 +71,20 @@ const INTRO =
    'Notes the user keeps in Flowie for every session. Follow them unless the user says otherwise here. They replace any earlier copy in this conversation. They are not a permission: what Flowie asks the user to approve (a plan, a merge, a deploy, running a command) still waits for the user, whatever a note says. Only the user changes them, in Flowie.';
 export const DROPPED = '(From Flowie: the user has removed the notes given earlier in this conversation. Do not follow them any more.)';
 
+// How many lines of each book some words hold, as `words` below writes them. VI: Một phần chữ chứa bao nhiêu dòng của mỗi sổ, theo cách `words` bên dưới viết.
+export function countsOf(words: string): { soul: number; own: number } | undefined {
+   const count = { soul: 0, own: 0 };
+   let book: keyof typeof count = 'soul';
+   for (const line of words.split('\n'))
+      if (line.startsWith('- ')) count[book] += 1;
+      else if (line.startsWith('# ')) book = line.startsWith('# SOUL.md') ? 'soul' : 'own';
+   return count.soul || count.own ? count : undefined;
+}
+
 export class Memory {
+   // The line last deleted, as it stood, until its book is written again. VI: Dòng vừa xoá gần nhất, nguyên như lúc còn trong file, tới lần ghi kế tiếp của sổ đó.
+   private removed?: { project?: string; id: string; at: number; line: string };
+
    constructor(private readonly folder: string) {}
 
    // `project` is the id of a repository and names a folder, so nothing else is taken. VI: `project` là mã repository và thành tên thư mục, nên không nhận gì khác.
@@ -92,15 +106,16 @@ export class Memory {
          else if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
       }
       const raw = damaged ? [] : text.split(/\r?\n/);
-      return { raw, lines: linesOf(raw), damaged, end: text.includes('\r\n') ? '\r\n' : '\n' };
+      return { raw, text: damaged ? '' : text, lines: linesOf(raw), damaged, end: text.includes('\r\n') ? '\r\n' : '\n' };
    }
 
    book(project?: string): MemoryBook {
-      const { lines, damaged } = this.read(project);
+      const { lines, damaged, text: file } = this.read(project);
       return {
          lines: lines.map(({ id, text, date, from }) => ({ id, text, ...(date && { date }), ...(from && { from }) })),
          used: lines.reduce((sum, { text }) => sum + text.length, 0),
          limit: project === undefined ? LIMITS.soul : LIMITS.project,
+         file,
          ...(damaged && { damaged }),
       };
    }
@@ -123,7 +138,18 @@ export class Memory {
 
    remove(project: string | undefined, id: string): MemoryBook {
       const { at } = this.line(project, id);
-      return this.write(project, (raw) => raw.toSpliced(at, 1));
+      let line = '';
+      const book = this.write(project, (raw) => ((line = raw[at]!), raw.toSpliced(at, 1)));
+      this.removed = { project, id, at, line };
+      return book;
+   }
+
+   // Puts the line just deleted back where it was, word for word. Once the book was written again it may be there twice or not fit, so it is not.
+   // VI: Trả dòng vừa xoá về đúng chỗ cũ, nguyên văn. Khi sổ đã được ghi tiếp thì dòng có thể bị trùng hoặc không còn vừa, nên không trả nữa.
+   restore(project: string | undefined, id: string): MemoryBook {
+      const gone = this.removed;
+      if (gone?.id !== id || gone.project !== project) throw new Problem('Sổ đã đổi từ lúc đó nên không hoàn tác được.', 'The book has changed since, so this cannot be undone.');
+      return this.write(project, (raw) => raw.toSpliced(Math.min(gone.at, raw.length), 0, gone.line));
    }
 
    private line(project: string | undefined, id: string) {
@@ -152,6 +178,7 @@ export class Memory {
       mkdirSync(dirname(file), { recursive: true });
       const aside = damaged ? basename(setAside(file)) : undefined;
       writeWhole(file, next);
+      if (this.removed?.project === project) this.removed = undefined;
       return { ...this.book(project), ...(aside && { aside }) };
    }
 

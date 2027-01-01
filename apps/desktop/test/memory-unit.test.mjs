@@ -15,7 +15,7 @@ import { until } from './wait.mjs';
 const require = createRequire(import.meta.url);
 require('electron');
 require.cache[require.resolve('electron')].exports = { app: { getVersion: () => '0.0.0-test' } };
-const { LIMITS, Memory } = require('../dist/ai/memory.js');
+const { countsOf, LIMITS, Memory } = require('../dist/ai/memory.js');
 const { Chats } = require('../dist/ai/chat.js');
 
 const root = mkdtempSync(join(tmpdir(), 'flowie-memory-unit-'));
@@ -64,6 +64,40 @@ test('a full book takes no more, is still read whole, and can be made shorter', 
    assert.equal(memory.edit(undefined, memory.book().lines[0].id, 'x'.repeat(2500)).used, 2505, 'shorter, though still too long');
 });
 
+test('a deleted line goes back where it was, word for word, until its book is written again', () => {
+   const { memory, folder, soul } = fresh();
+   mkdirSync(folder);
+   const before = '# SOUL\r\n\r\n- First\r\n*  By hand   \r\n- Last\r\n';
+   writeFileSync(soul, before);
+   const [, { id }, { id: last }] = memory.book().lines;
+   assert.equal(memory.remove(undefined, id).lines.length, 2);
+   refused(() => memory.restore('shop', id), /has changed/);
+   refused(() => memory.restore(undefined, last), /has changed/);
+   memory.add('shop', 'Another book');
+   assert.deepEqual(texts(memory.restore(undefined, id)), ['First', 'By hand', 'Last']);
+   assert.equal(readFileSync(soul, 'utf8'), before);
+   refused(() => memory.restore(undefined, id), /has changed/);
+   // The book made shorter by hand meanwhile. VI: Trong lúc đó sổ bị sửa tay cho ngắn lại.
+   memory.remove(undefined, last);
+   writeFileSync(soul, '- First');
+   assert.deepEqual(texts(memory.restore(undefined, last)), ['First', 'Last']);
+   memory.remove(undefined, last);
+   memory.add(undefined, 'Last');
+   refused(() => memory.restore(undefined, last), /has changed/);
+   assert.equal(memory.book().file, readFileSync(soul, 'utf8'), 'the file as it stands');
+});
+
+test('the lines of each book are counted from the words a session was given', () => {
+   const { memory } = fresh();
+   assert.equal(countsOf(memory.words('shop')), undefined);
+   memory.add('shop', '# MEMORY.md, a line that looks like a title');
+   assert.deepEqual(countsOf(memory.words('shop')), { soul: 0, own: 1 });
+   memory.add(undefined, '# SOUL.md');
+   memory.add(undefined, 'Second');
+   assert.deepEqual(countsOf(memory.words('shop')), { soul: 2, own: 1 });
+   assert.deepEqual(countsOf(memory.words()), { soul: 2, own: 0 });
+});
+
 test('the same line twice is refused, and one that is only alike is not', () => {
    const { memory } = fresh();
    const [{ id }] = memory.add('shop', 'Run pnpm test first.').lines;
@@ -103,7 +137,7 @@ test('a damaged file gives no words, and is kept when the next line is written',
       const { memory, folder, soul } = fresh();
       mkdirSync(folder);
       writeFileSync(soul, bytes);
-      assert.deepEqual(memory.book(), { lines: [], used: 0, limit: 2000, damaged: true });
+      assert.deepEqual(memory.book(), { lines: [], used: 0, limit: 2000, file: '', damaged: true });
       assert.equal(memory.words(), '');
       refused(() => memory.remove(undefined, '00000000'), /no longer/);
       assert.deepEqual(readFileSync(soul), bytes, 'untouched by a change that did not happen');
@@ -158,6 +192,8 @@ for (const agent of ['claude', 'codex', 'antigravity', 'opencode']) {
       mkdirSync(folder);
       const log = join(folder, 'agent.log');
       let ends = 0;
+      // What the head of the chat says it was given. VI: Đầu chat ghi là đã được đưa gì.
+      const counted = (id = chatId) => chats.open(id, 'shop::main', agent).notes;
       const start = () =>
          new Chats(join(folder, 'chats'), (channel, _id, record) => void (channel === 'ai:chat:record' && record.kind === 'turn' && (ends += 1)), async () => folder,
             () => ({ FAKE_CLAUDE_LOG: log, FAKE_CODEX_LOG: log, FAKE_AGY_LOG: log, FAKE_OPENCODE_LOG: log }), undefined, undefined, undefined, undefined, undefined,
@@ -191,23 +227,29 @@ for (const agent of ['claude', 'codex', 'antigravity', 'opencode']) {
          const first = await say('hello');
          const [at, not] = systemic ? [first.own, first.said] : [first.said, first.own];
          assert.match(at, /SOUL\.md[^]*Soul line[^]*MEMORY\.md[^]*Shop line/);
+         assert.deepEqual(counted(), { soul: 1, own: 1 });
          assert.ok(!/Soul line|Stock line/.test(not) && !at.includes('Stock line'));
 
          memory.edit('shop', line, 'Shop changed');
+         memory.add('shop', 'One more');
          assert.ok(!/changed|line/.test((await say('hello again')).said), 'an open session stays as it is');
+         assert.deepEqual(counted(), { soul: 1, own: 1 }, 'as many as it was given');
 
          chats.closeAll();
          chats = start();
+         assert.deepEqual(counted(), { soul: 1, own: 1 }, 'kept over a restart');
          assert.match((await say('hello back')).said, /replace any earlier copy[^]*Shop changed/);
+         assert.deepEqual(counted(), { soul: 1, own: 2 });
          chats.closeAll();
          chats = start();
          assert.ok(!/Shop/.test((await say('hello once more')).said), 'told once');
 
-         memory.remove('shop', line);
+         for (const { id } of memory.book('shop').lines) memory.remove('shop', id);
          memory.remove(undefined, memory.book().lines[0].id);
          chats.closeAll();
          chats = start();
          assert.match((await say('hello at last')).said, /has removed the notes/);
+         assert.equal(counted(), undefined);
 
          const other = await say('hello', randomUUID(), 'stock::main');
          assert.ok(/Stock line/.test(other.own + other.said) && !/Shop/.test(other.own + other.said));

@@ -8,7 +8,7 @@
 // VI: Mỗi agent chạy sau một engine (chat-claude.ts điều khiển Claude Code qua Agent SDK, chat-codex.ts điều
 // VI: khiển `codex app-server`); file này giữ phần dùng chung: journal trên đĩa, hàng đợi, Stop, và việc
 // VI: chuyển một chat từ agent này sang agent khác.
-import { DROPPED, markOf } from './memory';
+import { countsOf, DROPPED, markOf } from './memory';
 import { hasRecords, setAside, writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -230,6 +230,7 @@ type Saved = Pick<
    forgets?: boolean;
    told?: string;
    counted?: Session['counted'];
+   notes?: ChatState['notes'];
    spent?: Spent;
    carry?: boolean;
    // Messages still waiting, with the card one shows as. VI: Các tin còn đang chờ, kèm thẻ mà tin đó hiện ra.
@@ -369,6 +370,7 @@ export class Chats {
                canFork: false,
                commands: commandsOf(runs),
                queued: [],
+               notes: saved.notes,
                spent: saved.spent,
                next: saved.next,
                stuck: saved.stuck,
@@ -907,6 +909,8 @@ export class Chats {
          if (this.all.get(chat.state.chatId) === chat && (chat.carry || chat.session.told !== told)) {
             chat.carry = false;
             chat.session.told = told;
+            chat.state.notes = countsOf(chat.memory ?? '');
+            this.publish(chat);
             this.save(chat);
          }
       } catch (cause) {
@@ -1621,6 +1625,7 @@ export class Chats {
          forgets: chat.session.forgets,
          told: chat.session.told,
          counted: chat.session.counted,
+         notes: chat.state.notes,
          spent: chat.state.spent,
          carry: chat.carry,
          queued: chat.state.queued

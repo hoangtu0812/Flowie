@@ -1441,6 +1441,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'memory.add': (book, text, chat) => noted(memory.add(bookAsked(book), String(text ?? ''), typeof chat === 'string' ? chat : undefined)),
       'memory.edit': (book, id, text) => noted(memory.edit(bookAsked(book), String(id), String(text ?? ''))),
       'memory.remove': (book, id) => noted(memory.remove(bookAsked(book), String(id))),
+      'memory.restore': (book, id) => noted(memory.restore(bookAsked(book), String(id))),
       'memory.suggestions': () => suggestions.list(),
       'memory.accept': (id, given) => noted(suggestions.accept(String(id), given ?? {})),
       'memory.dismiss': (id) => suggestions.dismiss(String(id)),

@@ -679,6 +679,7 @@ const PANE_METHODS = new Set<string>([
    'memory.add',
    'memory.edit',
    'memory.remove',
+   'memory.restore',
    // Runs of flows (DTD-2281). VI: Các lần chạy quy trình (DTD-2281).
    'flow.list',
    'flow.saved',

@@ -70,6 +70,7 @@ import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, showWorkerChat, startWorker, useWorkers } from '../workers';
 import { giveTask } from '../flows';
 import { reasonOf } from '../CodeView';
+import { NotesRead } from '../SettingsMemory';
 import { shareChat, useCanShare } from '../share';
 import { PaneBar, TileName } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, Running, StatusGlyph, useTicking } from '../ui';
@@ -493,6 +494,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                      <Button onClick={open}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
                   </div>
                )}
+               {state?.notes && !!turns.length && <NotesRead notes={state.notes} worktreeId={tab.worktreeId} />}
                {turns.map((turn, index) => (
                   // Only a turn that ended without error is run from: the rest may be cut short.
                   // VI: Chỉ lượt đã xong không lỗi mới được chạy lệnh: phần còn lại có thể bị cụt.
