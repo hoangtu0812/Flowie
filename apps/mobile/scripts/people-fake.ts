@@ -95,6 +95,8 @@ export function fakeServer(now = Date.now()) {
       const at = list.findIndex((message) => message.id === id);
       return { data: (list[at] = { ...list[at]!, ...change(list[at]!) }) };
    };
+   // Operations that get no answer until taken out. VI: Các hành động không được trả lời cho tới khi bỏ ra.
+   const down: string[] = [];
    const calls: [string, ...unknown[]][] = [];
    const files = new Map<string, ChatFile>();
    const tasks: { id: string; identifier: string; title: string }[] = [];
@@ -167,6 +169,7 @@ export function fakeServer(now = Date.now()) {
    };
    return {
       calls,
+      down,
       next,
       // Somebody else writes. VI: Một người khác viết.
       says: (id: string, by: Exclude<keyof typeof people, 'me'>, content: string) => {
@@ -177,6 +180,7 @@ export function fakeServer(now = Date.now()) {
       becomes: (state: PeopleState) => become(state),
       do: async <T>(name: string, ...given: unknown[]): Promise<PeopleAnswer<T>> => {
          calls.push([name, ...given]);
+         if (down.includes(name)) return { status: 0 };
          const way = CHANGES.includes(name) ? next.shift() : undefined;
          if (way === 'off') return { status: 0 };
          if (way && way !== 'lost') return way;

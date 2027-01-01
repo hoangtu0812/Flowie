@@ -554,16 +554,12 @@ export class Workspaces {
          );
       }
       const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
-      // A project just made by `git init` has nothing a branch could begin from, and git would only say "invalid reference".
-      // VI: Dự án vừa tạo bằng `git init` chưa có gì để nhánh bắt đầu từ đó, còn git thì chỉ nói "invalid reference".
-      if (!trees.some(({ head }) => /[1-9a-f]/.test(head ?? ''))) {
-         throw new Problem(
-            'Dự án chưa có commit nào nên chưa tạo được nhánh. Hãy commit lần đầu rồi thử lại.',
-            'The project has no commit yet, so no branch can begin from it. Make the first commit, then try again.'
-         );
-      }
       await addWorktree(repo.path, path, branch, { existing, base: request.start ?? base }).catch(async (cause) => {
          await this.tidy(repo);
+         // A project just made by `git init` has nothing a branch could begin from, and git only says "invalid reference". One that fetched its remote has, though its own HEAD is empty.
+         // VI: Dự án vừa tạo bằng `git init` chưa có gì để nhánh bắt đầu từ đó, còn git chỉ nói "invalid reference". Dự án đã fetch từ remote thì có, dù HEAD của nó còn trống.
+         if (!(await git(repo.path, 'rev-list', '--all', '-n', '1').catch(() => 'unknown')).trim())
+            throw new Problem('Dự án chưa có commit nào nên chưa tạo được nhánh. Hãy commit lần đầu rồi thử lại.', 'The project has no commit yet, so no branch can begin from it. Make the first commit, then try again.');
          throw cause;
       });
 

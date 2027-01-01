@@ -187,7 +187,9 @@ export async function openThread(id: string, messageId?: string) {
       void catchUp(id);
    } catch (cause) {
       const { status } = cause as Refused;
-      if (status === -1 || run !== lastRun.get(id) || get().threads[id]?.status === 'ready') return;
+      if (status === -1 || run !== lastRun.get(id)) return;
+      // What is open stays; a message that was asked for and cannot be led to is said. VI: Phần đang mở vẫn giữ; không đưa tới được tin đã hỏi thì báo.
+      if (get().threads[id]?.status === 'ready') return messageId ? whyNot(cause) : undefined;
       patch(id, { ...NONE, status: status === 403 || status === 404 ? 'missing' : 'failed' });
    }
 }
@@ -268,12 +270,16 @@ async function flush() {
          const { clientKey, conversationId, content, mentionIds, replyTo, files } = next;
          try {
             const { data } = await ask<Message>('send', conversationId, { content, clientKey, mentionIds, replyToId: replyTo?.id, attachmentIds: files.map(({ id }) => id) });
-            // On an older page the new message would leave a gap; the newest page is opened instead. VI: Đang ở trang cũ thì tin mới sẽ tạo khoảng trống; mở trang mới nhất thay vào đó.
-            if (get().threads[conversationId]?.hasNewer) void openThread(conversationId);
-            else {
-               await catchUp(conversationId);
-               merge(conversationId, [data]);
-            }
+            if (!get().threads[conversationId]?.hasNewer) await catchUp(conversationId);
+            // On an older page, or when what came before it could not be read, the new message would leave a gap; the newest page is opened instead.
+            // Until that is here the conversation has newer messages, so nothing counts as read.
+            // VI: Đang ở trang cũ, hoặc không đọc được phần tới trước đó, thì tin mới sẽ tạo khoảng trống; mở trang mới nhất thay vào đó.
+            // VI: Khi trang đó chưa về, cuộc trò chuyện còn tin mới hơn, nên không gì bị coi là đã đọc.
+            const thread = get().threads[conversationId];
+            if (thread?.status === 'ready' && (thread.hasNewer || data.seq > (thread.messages.at(-1)?.seq ?? 0) + 1)) {
+               patch(conversationId, { hasNewer: true });
+               void openThread(conversationId);
+            } else merge(conversationId, [data]);
             dropMessage(clientKey);
             refresh();
          } catch (cause) {
@@ -446,6 +452,7 @@ function stopTyping(id: string, person: string) {
 // VI: Các ô và trang đang hiện một cuộc trò chuyện, khi cửa sổ đang nhận bàn phím. Tiến trình chính được báo để không ra thông báo về chúng.
 const inSight = new Map<symbol, string>();
 export const looking = () => document.hasFocus() && document.visibilityState === 'visible';
+const isSeen = (id: string) => [...inSight.values()].includes(id);
 const tellWatched = () => void api.people.watch(looking() ? [...inSight.values()] : []).catch(() => {});
 export function seeThread(id: string) {
    const one = Symbol(id);
@@ -454,6 +461,12 @@ export function seeThread(id: string) {
    return () => {
       inSight.delete(one);
       tellWatched();
+      // Out of sight, it begins anew the next time: at what is not read yet, or at its end. An older page is kept, and `choose` opens the newest.
+      // VI: Khuất rồi thì lần sau nó bắt đầu lại: ở phần chưa đọc, hoặc ở cuối. Trang cũ thì được giữ, và `choose` mở trang mới nhất.
+      const thread = get().threads[id];
+      if (isSeen(id) || thread?.status !== 'ready' || thread.hasNewer) return;
+      const read = thread.conversation!.lastReadSeq;
+      patch(id, { target: undefined, newAfter: thread.messages.some(({ seq, author }) => seq > read && author.id !== get().state.me?.id) ? read : undefined });
    };
 }
 
@@ -485,8 +498,8 @@ function onEvent(event: PeopleEvent) {
    switch (event.type) {
       case 'chat.message.created':
          if (authorId) stopTyping(id, authorId);
-         if (authorId !== me && !looking()) {
-            // What arrives while nobody looks starts under a new "New messages" line. VI: Tin tới lúc không ai nhìn nằm dưới một vạch "Tin mới" mới.
+         if (authorId !== me && !(looking() && isSeen(id))) {
+            // What arrives while nobody looks at it starts under a new "New messages" line. VI: Tin tới lúc không ai nhìn vào đó nằm dưới một vạch "Tin mới" mới.
             const read = threads[id]?.conversation?.lastReadSeq;
             if (read !== undefined) patch(id, { newAfter: read });
          }
@@ -499,7 +512,8 @@ function onEvent(event: PeopleEvent) {
       case 'chat.read': {
          if (userId === me) refresh();
          const conversation = threads[id]?.conversation;
-         if (conversation) patch(id, { conversation: { ...conversation, members: conversation.members.map((one) => (one.id === userId ? { ...one, lastReadSeq: Math.max(one.lastReadSeq, event.seq ?? 0) } : one)) } });
+         // The person may have read it on another device. VI: Người dùng có thể đã đọc ở thiết bị khác.
+         if (conversation) patch(id, { conversation: { ...conversation, ...(userId === me && { lastReadSeq: Math.max(conversation.lastReadSeq, event.seq ?? 0) }), members: conversation.members.map((one) => (one.id === userId ? { ...one, lastReadSeq: Math.max(one.lastReadSeq, event.seq ?? 0) } : one)) } });
          return;
       }
       case 'chat.typing':
