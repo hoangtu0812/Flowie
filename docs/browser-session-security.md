@@ -85,15 +85,15 @@ the fixed address `flowie://signed-in` with a code. The app exchanges the code a
   or revoked alone.
 - `/auth/refresh` and `/auth/logout` take `{"refreshToken"}` in the body for the
   app; the answer then carries the tokens in its body and never touches cookies.
-- A phone that loses the answer of a refresh may use the same refresh token again
-  within 60 seconds and gets the same new one (DTD-2471), so a session never has
-  two that work. Later, or with an older token, the whole session is revoked and
-  the history shows a revocation: somebody else may hold a copy. The price is that
-  a copied token also works within those 60 seconds. A browser session has no such
-  minute. Signing out works with any true token of the session.
+- For each refresh the app makes 32 random bytes, keeps them before it asks, and
+  sends them as `attempt` (DTD-2471). If the answer is lost it sends the same token
+  with the same `attempt`, however late, and gets the same new token, so a session
+  never has two that work. Any other use of an old token revokes the whole session
+  and shows in the history: somebody else may hold a copy. Browser sessions have no
+  second use. Signing out works with any true token of the session.
 - These tokens are computed with `AUTH_JWT_SECRET` from the session and the number
-  of its refreshes, and only their hash is stored. After that secret is changed
-  the newest token still works once; the one before does not.
+  of its refreshes, and only hashes are stored. After that secret is changed the
+  newest token still works once; older ones are refused.
 - PKCE stops another app that catches the code. It cannot tell which app opened
   the page, which is why the page always asks.
 

@@ -30,8 +30,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Server: a phone that loses its connection just as it renews its sign-in is no longer signed out of Chat; it can ask again for a minute. A copied sign-in that is used later ends the whole session of that phone. Web and Desktop sign-ins work as before. To deploy: rebuild `migrate` and `api`, and run `migrate` before `api`; it adds two columns. (DTD-2471, #881)
-  VI: Máy chủ: điện thoại mất mạng đúng lúc làm mới đăng nhập không còn bị đăng xuất khỏi Chat; nó được hỏi lại trong một phút. Bản sao đăng nhập bị dùng muộn hơn thì cả phiên của điện thoại đó kết thúc. Đăng nhập trên web và Desktop giữ nguyên. Khi triển khai: dựng lại `migrate` và `api`, chạy `migrate` trước `api`; có thêm hai cột.
+- Server: a phone that loses its connection just as it renews its sign-in is no longer signed out of Chat; it asks for the same answer again, however long it was away. A copied sign-in that is used ends the whole session of that phone. Web and Desktop sign-ins work as before. To deploy: rebuild `migrate` and `api`, and run `migrate` before `api`; it adds two columns. (DTD-2471, #881)
+  VI: Máy chủ: điện thoại mất mạng đúng lúc làm mới đăng nhập không còn bị đăng xuất khỏi Chat; nó hỏi lại đúng câu trả lời đó, dù mất mạng bao lâu. Bản sao đăng nhập bị đem dùng thì cả phiên của điện thoại đó kết thúc. Đăng nhập trên web và Desktop giữ nguyên. Khi triển khai: dựng lại `migrate` và `api`, chạy `migrate` trước `api`; có thêm hai cột.
 - Web: a Microsoft sign-in that fails, and starting a two-step sign-in again, no longer lose the page you were going to. (DTD-2462, #873)
   VI: Web: đăng nhập Microsoft bị lỗi, hoặc bắt đầu lại bước xác thực hai lớp, không còn làm mất trang bạn đang muốn tới.
 - Desktop: when the Flowie window on the computer is closed, a phone that asks for tasks or worktrees is told so, instead of a message about worktrees only. (DTD-2463, #874)

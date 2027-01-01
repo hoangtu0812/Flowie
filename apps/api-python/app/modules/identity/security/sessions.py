@@ -26,9 +26,6 @@ from .queries import (
     ROTATE_SESSION_SELECT_SESSIONS_2,
 )
 
-# How long the phone app may use the refresh token before the newest once more, after an answer was lost.
-# VI: App điện thoại được dùng lại refresh token liền trước token mới nhất trong bao lâu, khi mất câu trả lời.
-LOST_ANSWER = timedelta(seconds=60)
 APP_REFRESH = re.compile(r"([a-z0-9]{1,64})\.([0-9]{1,9})\.[A-Za-z0-9_-]{43}")
 
 
@@ -182,13 +179,14 @@ async def create_session(
     return access_token(actual, identifier, settings), refresh
 
 
-async def rotate_session(db, refresh, request, settings):
-    """A new access and refresh token for an unused refresh token. The phone app may use the one before
-    again within `LOST_ANSWER` and gets the same new token, so the session never has two that work. Any
-    older use means that somebody else has a copy, and ends the session.
-    VI: Access và refresh token mới cho một refresh token chưa dùng. App điện thoại được dùng lại token liền
-    VI: trước trong `LOST_ANSWER` và nhận đúng token mới đã cấp, nên phiên không bao giờ có hai token cùng
-    VI: dùng được. Dùng token cũ hơn nghĩa là có người khác giữ bản sao, và phiên bị kết thúc.
+async def rotate_session(db, refresh, request, settings, *, attempt=None):
+    """A new access and refresh token for an unused refresh token. A phone app that lost the answer sends the
+    same token with the same `attempt` and gets the same new token, however late, so the session never has
+    two that work. Any other use of an old token means that somebody has a copy, and ends the session.
+    VI: Access và refresh token mới cho một refresh token chưa dùng. App điện thoại mất câu trả lời thì gửi
+    VI: lại đúng token đó kèm đúng `attempt` đó và nhận đúng token mới đã cấp, dù muộn bao lâu, nên phiên
+    VI: không bao giờ có hai token cùng dùng được. Dùng token cũ theo cách khác nghĩa là có người giữ bản
+    VI: sao, và phiên bị kết thúc.
     """
     source, generation = app_refresh_source(refresh, settings)
     owner = (
@@ -215,8 +213,9 @@ async def rotate_session(db, refresh, request, settings):
         raise expired()
     repeated = row["refresh_token_hash"] != hash_token(refresh)
     if repeated and (
-        generation != row["refresh_generation"] - 1
-        or now - row["refresh_rotated_at"] > LOST_ANSWER
+        attempt is None
+        or generation != row["refresh_generation"] - 1
+        or row["refresh_attempt_hash"] != hash_token(attempt)
     ):
         await db.execute(
             LOGOUT_SESSION_UPDATE_SESSIONS, {"id": row["id"], "user": owner, "now": now}
@@ -250,6 +249,7 @@ async def rotate_session(db, refresh, request, settings):
         {
             "id": row["id"],
             "hash": hash_token(replacement),
+            "attempt": hash_token(attempt) if attempt else None,
             "now": now,
             "expires": now + timedelta(days=settings.auth_refresh_token_ttl_days),
         },

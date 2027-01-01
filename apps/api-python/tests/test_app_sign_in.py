@@ -229,13 +229,9 @@ async def phone_session(w):
     return (await exchange(w, await code_for(w))).json()["data"]["refreshToken"]
 
 
-async def renew(w, token):
-    answer = await w.phone.post("refresh", json={"refreshToken": token})
+async def renew(w, token, attempt="a"):
+    answer = await w.phone.post("refresh", json={"refreshToken": token, "attempt": attempt * 43})
     return answer.json()["data"] if answer.status_code == 200 else answer.status_code
-
-
-async def wait(w, seconds):
-    await w.sql("UPDATE sessions SET refresh_rotated_at=refresh_rotated_at-make_interval(secs=>:seconds) WHERE user_id=:id", seconds=seconds, id=w.user.id)
 
 
 def test_a_refresh_whose_answer_was_lost_can_be_asked_again():
@@ -243,12 +239,14 @@ def test_a_refresh_whose_answer_was_lost_can_be_asked_again():
         async with world() as w:
             first = await phone_session(w)
             second = (await renew(w, first))["refreshToken"]
+            # Days later, as after a phone was off. VI: Nhiều ngày sau, như khi điện thoại bị tắt.
+            await w.sql("UPDATE sessions SET last_used_at=last_used_at-interval '9 days',created_at=created_at-interval '9 days' WHERE user_id=:id", id=w.user.id)
             again = await renew(w, first)
             assert again != 401, "the phone is signed out because one answer was lost"
             assert again["refreshToken"] == second != first
             assert (await w.phone.get("sessions", headers=holding(again["accessToken"]))).status_code == 200
             # The new one goes on as always. VI: Token mới dùng tiếp như thường.
-            third = (await renew(w, second))["refreshToken"]
+            third = (await renew(w, second, "b"))["refreshToken"]
             assert third not in (first, second)
             assert len(await w.sql("SELECT id FROM sessions WHERE user_id=:id AND revoked_at IS NULL", id=w.user.id)) == 2
 
@@ -266,22 +264,17 @@ def test_two_refreshes_at_once_give_one_token():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("late", [True, False], ids=["a minute later", "two refreshes later"])
-def test_an_old_refresh_token_ends_the_session(late):
+@pytest.mark.parametrize("more,attempt", [(0, "x"), (1, "a"), (3, "x")], ids=["another attempt", "the attempt of two refreshes ago", "a thief far ahead"])
+def test_an_old_refresh_token_ends_the_session(more, attempt):
     async def run():
         async with world() as w:
             first = await phone_session(w)
             newest = await renew(w, first)
-            if late:
-                await wait(w, 59)
-                assert (await renew(w, first))["refreshToken"] == newest["refreshToken"]
-                # Asked again, the minute does not begin anew. VI: Hỏi lại không làm phút đó tính lại từ đầu.
-                await wait(w, 2)
-            else:
-                newest = await renew(w, newest["refreshToken"])
-            assert await renew(w, first) == 401
+            for count in range(more):
+                newest = await renew(w, newest["refreshToken"], str(count))
+            assert await renew(w, first, attempt) == 401
             assert (await w.phone.get("sessions", headers=holding(newest["accessToken"]))).status_code == 401
-            assert await renew(w, newest["refreshToken"]) == 401
+            assert await renew(w, newest["refreshToken"], "y") == 401
             events = (await w.browser.get(f"{ORIGIN}/api/v1/account-security/events?kind=SESSION_REVOKED")).json()["data"]
             assert [event["method"] for event in events] == ["REFRESH_REUSED"]
             # Only the phone is signed out. VI: Chỉ điện thoại bị đăng xuất.
@@ -299,7 +292,7 @@ def test_an_old_refresh_token_ends_the_session(late):
     ],
     ids=["revoked", "ran out", "account locked"],
 )
-def test_the_minute_opens_no_session_that_has_ended(between):
+def test_asking_again_opens_no_session_that_has_ended(between):
     async def run():
         async with world() as w:
             first = await phone_session(w)
@@ -316,7 +309,7 @@ def test_signing_out_works_with_the_token_before_the_lost_answer():
             first = await phone_session(w)
             newest = await renew(w, first)
             assert (await w.phone.post("logout", json={"refreshToken": first})).status_code == 204
-            assert await renew(w, newest["refreshToken"]) == 401 == await renew(w, first)
+            assert await renew(w, newest["refreshToken"], "b") == 401 == await renew(w, first)
             assert (await w.phone.get("sessions", headers=holding(newest["accessToken"]))).status_code == 401
 
     asyncio.run(run())
@@ -326,12 +319,13 @@ def test_a_made_up_refresh_token_ends_nothing():
     async def run():
         async with world() as w:
             first = await phone_session(w)
-            newest = (await renew(w, (await renew(w, first))["refreshToken"]))["refreshToken"]
+            newest = (await renew(w, (await renew(w, first))["refreshToken"], "b"))["refreshToken"]
             session, count, proof = newest.split(".")
             for wrong in (f"{session}.0.{proof}", f"{session}.9.{proof}", f"{session}.0.", session, f"{session}.٠.{proof}", f"{session}.{'9' * 400}.{proof}"):
                 assert await renew(w, wrong) == 401
                 assert (await w.phone.post("logout", json={"refreshToken": wrong})).status_code == 204
-            assert count == "2" and await renew(w, newest) != 401
+            assert (await w.phone.post("refresh", json={"refreshToken": newest, "attempt": "short"})).status_code == 400
+            assert count == "2" and await renew(w, newest, "c") != 401
 
     asyncio.run(run())
 

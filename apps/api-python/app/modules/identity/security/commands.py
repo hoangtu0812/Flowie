@@ -28,7 +28,7 @@ CREATE_SESSION_INSERT_SESSIONS = text(
 
 ROTATE_SESSION_UPDATE_SESSIONS = text(
     "UPDATE sessions SET refresh_token_hash=:hash,last_used_at=:now,expires_at=:expires,"
-    "refresh_generation=refresh_generation+1,refresh_rotated_at=:now WHERE id=:id"
+    "refresh_generation=refresh_generation+1,refresh_attempt_hash=:attempt WHERE id=:id"
 )
 
 

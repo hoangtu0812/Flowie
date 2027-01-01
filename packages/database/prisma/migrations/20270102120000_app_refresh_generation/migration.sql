@@ -1,2 +1,2 @@
-ALTER TABLE "sessions" ADD COLUMN "refresh_generation" INTEGER,
-ADD COLUMN "refresh_rotated_at" TIMESTAMP(3);
+ALTER TABLE "sessions" ADD COLUMN "refresh_attempt_hash" TEXT,
+ADD COLUMN "refresh_generation" INTEGER;
