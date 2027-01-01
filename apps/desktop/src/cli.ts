@@ -335,10 +335,12 @@ async function hook(agent: string, given?: string) {
 // VI: `--<tên>-file <đường dẫn>` lấy chữ của tuỳ chọn từ file UTF-8, nên dấu nháy, `%` và `!` tới Flowie nguyên vẹn
 // VI: kể cả khi qua cmd.exe (flowie.cmd). `--file <đường dẫn>` đứng riêng đưa toàn bộ đầu vào của lệnh thành
 // VI: `content`, như JSON của theme: CLI tự đọc vì daemon chạy ở thư mục khác.
-export function withFiles(options: Record<string, string | boolean | string[]>) {
+// The `--file` of a plan names a file the job will change, which may not be there yet, so it is never read.
+// VI: `--file` của một kế hoạch nêu file mà việc sẽ sửa, có thể chưa tồn tại, nên không bao giờ được đọc.
+export function withFiles(options: Record<string, string | boolean | string[]>, [group]: string[] = []) {
    const given = { ...options };
    for (const [key, value] of Object.entries(options)) {
-      if ((key !== 'file' && !key.endsWith('-file')) || typeof value !== 'string') continue;
+      if ((key === 'file' ? group === 'plan' : !key.endsWith('-file')) || typeof value !== 'string') continue;
       delete given[key];
       given[key === 'file' ? 'content' : key.slice(0, -5)] = readFileSync(value, 'utf8').replace(/\r?\n$/, '');
    }
@@ -351,7 +353,7 @@ export async function run(argv: string[]) {
    const words = parsed.words;
    let options: Record<string, string | boolean | string[]>;
    try {
-      options = withFiles(parsed.options);
+      options = withFiles(parsed.options, words);
    } catch (cause) {
       console.error(clean(`flowie: cannot read ${(cause as Error).message}`));
       process.exit(2);

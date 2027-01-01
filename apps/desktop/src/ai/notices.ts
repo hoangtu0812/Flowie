@@ -94,11 +94,12 @@ export class Notices {
    // A flow waits for a decision (flow-runs.ts); told once for each question. VI: Một quy trình chờ quyết định (flow-runs.ts); mỗi câu hỏi báo một lần.
    private readonly asked = new Set<string>();
    flows(runs: RunView[], fresh = true) {
-      for (const { id: flow, task, worktreeId, asks } of runs) {
-         for (const ask of asks) {
+      for (const { id: flow, task, worktreeId, asks, steps } of runs) {
+         // With the questions of bots that the PM left unanswered. VI: Kèm câu hỏi của bot mà PM đã không trả lời.
+         for (const ask of [...asks.map(({ id, title }) => ({ id, body: title.vi })), ...steps.flatMap(({ question, name }) => (question ? [{ id: question.id, body: `${name.vi} hỏi: ${question.text.slice(0, 200)}` }] : []))]) {
             if (this.asked.has(ask.id)) continue;
             this.asked.add(ask.id);
-            if (fresh) this.add({ kind: 'needs', title: `Quy trình cần bạn · ${task.identifier ?? task.title}`, body: ask.title.vi, place: { worktreeId, flow } });
+            if (fresh) this.add({ kind: 'needs', title: `Quy trình cần bạn · ${task.identifier ?? task.title}`, body: ask.body, place: { worktreeId, flow } });
          }
       }
    }

@@ -46,6 +46,12 @@ test('a repeated flag keeps every value, and an option can come from a file, unt
    writeFileSync(join(folder, 'note.txt'), '50% "done"! & more\n');
    assert.deepEqual(withFiles(parse(['send', '--text-file', join(folder, 'note.txt'), '--type', 'status']).options), { text: '50% "done"! & more', type: 'status' });
    assert.throws(() => withFiles({ 'prompt-file': join(folder, 'missing.md') }));
+   // The one file a plan names stays a path, whether it is there or not; its other words still come from files. VI: File duy nhất mà kế hoạch nêu vẫn là đường dẫn, dù có hay chưa; các chữ khác của nó vẫn lấy từ file được.
+   for (const named of [join(folder, 'note.txt'), 'src/new.ts']) {
+      const plan = parse(['plan', 'propose', '--goal-file', join(folder, 'note.txt'), '--file', named]);
+      assert.deepEqual(commandOf(plan.words, withFiles(plan.options, plan.words)), { command: 'plan.propose', options: { goal: '50% "done"! & more', file: named } });
+   }
+   assert.equal(withFiles({ file: join(folder, 'note.txt') }, ['theme', 'set']).content, '50% "done"! & more');
    rmSync(folder, { recursive: true, force: true });
 });
 
