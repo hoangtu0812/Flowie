@@ -408,6 +408,12 @@ export async function gitDone() {
 // Ends the commands that prepare worktrees; each is written down as stopped and can be run again. VI: Kết thúc các lệnh đang chuẩn bị worktree; mỗi lệnh được ghi là đã dừng và chạy lại được.
 export const stopPreparing = () => workspaces?.preparing.stopAll();
 
+// A kept bot ends its step, but only the open app begins the next one (flow-runs.ts) and keeps the computer awake (agent-care.ts). Closing the window leaves both on.
+// VI: Bot được giữ lại làm hết bước của nó, nhưng chỉ app đang mở mới bắt đầu bước sau (flow-runs.ts) và giữ máy thức (agent-care.ts). Đóng cửa sổ thì cả hai vẫn còn.
+const JOBS_STOP = `Việc của PM: nếu thoát, bot làm nốt bước đang chạy rồi việc dừng lại, và máy có thể ngủ. Mở lại Flowie thì việc đi tiếp. Muốn việc chạy tiếp, chọn Ở lại rồi đóng cửa sổ.
+
+Jobs of the PM: if you quit, the bots finish the step they are at, then the job stops, and the computer may go to sleep. It goes on when you open Flowie again. To let it run on, choose Stay, then close the window.`;
+
 export function mayQuit(): 'quit' | 'stop' | 'stay' {
    store?.flush();
    keeping = false;
@@ -454,7 +460,7 @@ Flowie không được dùng “Flowie Safe Storage” nên không giữ đượ
    const choice = dialog.showMessageBoxSync({
       type: 'question',
       message: 'Thoát Flowie? / Quit Flowie?',
-      detail,
+      detail: daemon.state.jobs ? `${detail}\n\n${JOBS_STOP}` : detail,
       buttons: [
          'Thoát, phiên vẫn chạy / Quit, keep them running',
          'Dừng hết và thoát / Stop all and quit',

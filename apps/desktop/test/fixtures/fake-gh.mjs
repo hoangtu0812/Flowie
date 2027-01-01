@@ -34,6 +34,11 @@ const save = () => {
 };
 const flag = (name) => args[args.indexOf(name) + 1];
 
+// As gh does before a sign-in. VI: Như gh khi chưa đăng nhập.
+if (state.signedOut) {
+   console.error('To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.');
+   process.exit(4);
+}
 if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
    console.log(JSON.stringify(state.open ?? []));
 } else if (args[0] === 'pr' && args[1] === 'list') {
