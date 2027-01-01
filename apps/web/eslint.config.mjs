@@ -37,6 +37,13 @@ const eslintConfig = [
          'no-restricted-imports': [
             'error',
             {
+               paths: [
+                  {
+                     name: 'next/font/google',
+                     message:
+                        'A build must not need Google: take the font from an @fontsource package.',
+                  },
+               ],
                patterns: [
                   {
                      group: ['**/mock-data', '**/mock-data/**', '**/e2e/**'],
