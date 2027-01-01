@@ -52,6 +52,7 @@ import type { Agreed, JobSide, Protection, RoomLine } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
+import { Memory } from './ai/memory';
 import { PmSources } from './ai/pm-source';
 import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
@@ -388,6 +389,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // Where chats that are not open here work, for `tabsOf`. A chat moves only while it is open here, so its journal is read once and again only after it was. VI: Nơi làm việc của các chat chưa mở
    // VI: ở đây, cho `tabsOf`. Chat chỉ chuyển chỗ khi đang mở ở đây, nên journal của nó được đọc một lần, và chỉ đọc lại sau khi chat đã được mở.
    const resting: Record<string, string> = {};
+   const memory = new Memory(join(home, 'memory'));
    const chats: Chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
@@ -485,7 +487,8 @@ function serve(home: string, appKey: string, pipe: string) {
       (agent) => chatStart(agentsSettings(), agent),
       () => agentsSettings().custom,
       ({ chatId }, text): string | undefined =>
-         speaksOfFlow(text) && !text.trimStart().startsWith('/') && !flows.leadBy(chatId) && !orchestration.workers().some((worker) => worker.chatId === chatId) ? FLOW_HINT : undefined
+         speaksOfFlow(text) && !text.trimStart().startsWith('/') && !flows.leadBy(chatId) && !orchestration.workers().some((worker) => worker.chatId === chatId) ? FLOW_HINT : undefined,
+      ({ worktreeId }) => memory.words(bookOf(worktreeId))
    );
    // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
    // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
@@ -769,6 +772,13 @@ function serve(home: string, appKey: string, pipe: string) {
    });
    orchestration.flows = flows;
    const deskAt = (place: string) => deskFor({ deskOfRepo }, place);
+   // The project whose notes a place has: repositories of one project share them, as they share its desk; the shared desk has none of its own.
+   // VI: Dự án có sổ nhớ dùng ở một nơi: các repository cùng dự án dùng chung sổ như dùng chung bàn; Bàn chung không có sổ riêng.
+   const bookOf = (place: string) => {
+      savedWorkspace();
+      return inWorktree(place) ? deskAt(place).split('::')[0]! : undefined;
+   };
+   const bookAsked = (book: unknown) => (book === 'soul' ? undefined : (worktreePath(String(book)), bookOf(String(book))));
    // The rooms of the desks (DTD-2329). VI: Phòng của các bàn (DTD-2329).
    const rooms: FlowRooms = new FlowRooms(join(home, 'flow-rooms.json'), sealKey, {
       runs: () => flows.views().map((run) => ({ ...run, desk: deskAt(run.desk) })),
@@ -1383,6 +1393,14 @@ function serve(home: string, appKey: string, pipe: string) {
          const [language, installed] = [lang === 'en' ? ('en' as const) : ('vi' as const), await flowAgents()];
          return place ? (await shelf.of(projectOf(place), language, installed)).flows : sampleFlows(language, installed);
       },
+      // The person's notes (memory.ts). Only the app's window reaches these: `flowie` has `orch.run` alone (see `call`), and a phone its own list
+      // (mobile/server.ts). `book`: 'soul', or a worktree of the project.
+      // VI: Sổ nhớ của người dùng (memory.ts). Chỉ cửa sổ app gọi được: `flowie` chỉ có `orch.run` (xem `call`), còn điện thoại có danh sách riêng
+      // VI: (mobile/server.ts). `book`: 'soul', hoặc một worktree của dự án.
+      'memory.read': (book) => memory.book(bookAsked(book)),
+      'memory.add': (book, text, chat) => memory.add(bookAsked(book), String(text ?? ''), typeof chat === 'string' ? chat : undefined),
+      'memory.edit': (book, id, text) => memory.edit(bookAsked(book), String(id), String(text ?? '')),
+      'memory.remove': (book, id) => memory.remove(bookAsked(book), String(id)),
       'flow.saved': async (place, lang) => shelf.of(projectOf(place), lang === 'en' ? 'en' : 'vi', await flowAgents()),
       'flow.save': (place, given, rev, pm) => saveFlows(place, given, rev, pm),
       'flow.build': (id, place, given) => buildFlow(String(id), place, (given ?? {}) as Record<string, unknown>),

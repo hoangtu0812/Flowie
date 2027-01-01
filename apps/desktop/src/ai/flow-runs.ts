@@ -80,7 +80,7 @@ type StepRun = {
 };
 // `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
 // `deploy`: it let a deploy go that has not begun yet. VI: `deploy`: nó đã cho một lần deploy đi mà lần đó chưa bắt đầu.
-type Grant = { step: string; ask: string; commit?: string; option: string; label?: Words; deploy?: boolean; by: string; device?: string; at: number };
+type Grant = { step: string; ask: string; commit?: string; option: string; label?: Words; words?: string; deploy?: boolean; by: string; device?: string; at: number };
 // A phone that answers, and whether it is still one the person has paired. VI: Điện thoại đang trả lời, và nó còn nằm trong số máy người dùng đã ghép không.
 export type Answering = { id: string; name: string; paired(): boolean; mayDeploy(): boolean };
 type Run = {
@@ -373,7 +373,7 @@ export class FlowRuns {
       const was = this.noted.get(run.id);
       this.noted.set(run.id, this.markOf(run));
       const entries: NewEntry[] = was ? [] : [{ kind: 'start', flow: run.flow.name, task: run.task, steps: run.flow.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), icon: step.icon ?? KINDS[step.kind].icon, agent: step.agent })), agent: run.agent }];
-      for (const { ask, step, option, label, commit, by } of run.grants.slice(was?.grants ?? 0)) entries.push({ kind: 'answer', ask, step, option, label, commit, by });
+      for (const { ask, step, option, label, words, commit, by } of run.grants.slice(was?.grants ?? 0)) entries.push({ kind: 'answer', ask, step, option, label, ...(words && { words }), commit, by });
       for (const { id: step, kind } of run.flow.steps) {
          const [at, old] = [run.steps[step]!, was?.steps[step] ?? { state: 'idle' as const, startedAt: undefined, verdict: undefined }];
          const { state, note } = at;
@@ -402,7 +402,7 @@ export class FlowRuns {
       for (const one of entries) {
          if (one.kind === 'start') said({ kind: 'job', job, task: run.task, what: 'began' });
          else if (one.kind === 'ask') said({ kind: 'ask', job, ask: one.ask });
-         else if (one.kind === 'answer') said({ kind: 'answer', job, ask: one.ask, label: one.label, by: one.by });
+         else if (one.kind === 'answer') said({ kind: 'answer', job, ask: one.ask, label: one.label, ...(one.words && { words: one.words }), by: one.by });
          else if (one.kind === 'end') {
             said({ kind: 'job', job, task: run.task, what: one.how });
             if (one.how === 'done') this.host.wake?.(desk, 'ended', `${this.nameOfTask(run)} is done${run.led!.merge?.pull ? ` and merged into ${run.led!.merge.into} by pull request #${run.led!.merge.pull.number}` : ` on the branch ${run.branch}`}.${run.led!.unhosted ? ' Nothing was merged or deployed: the project is on neither GitHub nor Azure DevOps, so the person merges that branch themselves. Say so.' : ''} Tell the person briefly what was done.`, job);
@@ -617,6 +617,7 @@ export class FlowRuns {
 
    // `opened` are the deploys a yes lets go: a check that comes only after this question, on the way to them, is said to be still open, and a security review always.
    // VI: `opened` là các bước deploy mà lời đồng ý cho đi: bước kiểm nằm sau câu hỏi này, trên đường tới chúng, được nói là chưa chạy; review bảo mật thì luôn được nói.
+   // A job of the PM said on its plan that nobody looks at security (pm-items.ts). VI: Việc do PM dẫn đã nói ở kế hoạch là không ai xem bảo mật (pm-items.ts).
    private async factsFor(run: Run, step: FlowStep, commit: string, opened: FlowStep[]) {
       const facts: Ask['facts'] = [];
       const add = (ok: boolean, vi: string, en: string, tech?: true) => facts.push({ ok, words: { vi, en }, ...(tech && { tech }) });
@@ -632,7 +633,7 @@ export class FlowRuns {
       const [later, way] = [after(run.flow, step.id), opened.flatMap(({ id }) => [...before(run.flow, id)])];
       const still = run.flow.steps.filter((one) => later.has(one.id) && checks(run.flow, one) && (one.kind === 'rs' || way.includes(one.id)));
       for (const name of still.map(nameOf)) add(false, `${name.vi}: chưa chạy, chỉ chạy sau khi bạn duyệt`, `${name.en}: not done yet, it runs only after you approve`);
-      if (![...early, ...still].some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
+      if (!run.led && ![...early, ...still].some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
       const files = await this.files(run);
       add(true, `${files.length} file đổi từ lúc bắt đầu`, `${files.length} ${files.length === 1 ? 'file' : 'files'} changed since the start`, true);
       const data = files.filter((file) => DATABASE.test(file));
@@ -1298,6 +1299,7 @@ export class FlowRuns {
          if (phone && ask.deploy && option === 'yes' && !phone.mayDeploy()) throw new Problem('Máy tính này không cho điện thoại duyệt deploy. Hãy duyệt trên máy tính, hoặc bật lại ở trang Mobile của Flowie Desktop.', 'This computer does not let phones approve a deploy. Approve it on the computer, or turn this on in the Mobile page of Flowie Desktop.');
          run.asks = run.asks.filter((one) => one !== ask);
          const said = this.take(run, step, ask, option, phone);
+         if (option === 'back' && words.trim()) run.grants.at(-1)!.words = words.trim().slice(0, 2000);
          if (run.led && ask.why === 'stuck' && option === 'again') await this.onceMore(run, step);
          else if (run.led) this.after(run, step, option, said, words.trim());
          await this.advance(run);

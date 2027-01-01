@@ -7,6 +7,7 @@ import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
 import { deskFor, deskOf, isAway, shownAt, tabsByDesk } from './desk-of';
 import { closeTab, cornered, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, twoIn, useApp } from './store';
+import { useFlows } from './flows';
 import { nestedTabs } from './worker-tree';
 import { useWorkers } from './workers';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, replaceLeaf, show, showNear, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
@@ -163,11 +164,23 @@ export const zoomTile = () => {
 // Closing a tile closes its tab, as the tab's own × does; an empty tile just goes, and the last one stays empty. VI: Đóng ô là đóng tab của nó, như nút × của tab; ô trống thì chỉ biến mất, còn ô cuối cùng thì ở lại, để trống.
 export function closeTile(worktreeId: string, id: string) {
    const tab = tabsByDesk(useApp.getState())[worktreeId]?.find((one) => one.id === id);
-   if (tab) return closeTab(tab);
+   if (tab) return leaveTab(tab);
    setTiles(worktreeId, (tiles) => {
       const left = dropLeaf(tiles.root, id);
       return left ? { root: left, active: tiles.active === id ? leaves(left)[0]! : tiles.active } : tiles;
    });
+}
+
+// What the person's × does to a tab. A bot at work for a PM was only looked at: its tile goes and it works on, as closing the chat would stop it in
+// the middle; its thread opens it again. VI: Nút × của người dùng làm gì với một tab. Bot đang làm việc cho PM chỉ là được mở ra xem: ô biến mất còn
+// VI: bot vẫn làm tiếp, vì đóng chat là dừng nó giữa chừng; luồng việc mở lại được.
+export function leaveTab(tab: Tab) {
+   const state = useApp.getState();
+   const desk = deskOf(state, tab);
+   const tiles = state.tiles[desk];
+   const works = useFlows.getState().runs.some((run) => run.led && !run.endedAt && run.steps.some(({ chatId, state: now }) => chatId === tab.chatId && ['run', 'ask', 'limit'].includes(now)));
+   if (works && tiles && leaves(tiles.root).includes(tab.id)) shelveTile(desk, tab.id);
+   else closeTab(tab);
 }
 
 // The tile goes and its tab stays open on the shelf (Desks.tsx), with whatever runs in it. VI: Ô biến mất còn tab vẫn mở trong khay (Desks.tsx), cùng thứ đang chạy trong đó.
