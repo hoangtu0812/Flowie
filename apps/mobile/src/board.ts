@@ -113,7 +113,7 @@ export function overKeyboard(boxes: Box[], at: number, room: Room, covered: numb
 
 // Pages that are no tile of a desk take all the room of the tiles; so does Git when it was opened over something else.
 // VI: Các trang không phải ô của bàn thì dùng hết chỗ của các ô; Git cũng vậy khi được mở từ trên một thứ khác.
-const PAGES = new Set<Route['name']>(['project', 'new', 'sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'room', 'files', 'commit', 'run', 'log', 'settings', 'look', 'notices', 'pair']);
+const PAGES = new Set<Route['name']>(['project', 'new', 'sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'room', 'files', 'commit', 'run', 'log', 'settings', 'look', 'notices', 'people', 'talk', 'pair']);
 const isPage = (route: Route, index: number) => PAGES.has(route.name) || (route.name === 'changes' && index > 1);
 export const fills = (stack: Route[]) => stack.some(isPage);
 // The stack without them, for a tile that is left. VI: Chồng trang bỏ các trang đó, cho ô mà người dùng rời đi.
@@ -124,7 +124,7 @@ export const settled = (stack: Route[]) => {
 
 // The page in a stack that stands beside what was opened from it, when there is room. VI: Trang trong chồng sẽ đứng cạnh thứ được mở từ nó, khi đủ chỗ.
 export const BESIDE_FROM = 760;
-const LISTS = new Set<Route['name']>(['changes', 'files', 'sessions', 'tasks']);
+const LISTS = new Set<Route['name']>(['changes', 'files', 'sessions', 'tasks', 'people']);
 // These were not opened from a list, whatever lies under them. VI: Các trang này không mở từ danh sách nào, dù bên dưới có gì.
 const ALONE = new Set<Route['name']>(['new', 'settings', 'look', 'notices', 'usage', 'automations', 'pair']);
 // A run of CI stands beside the Checks it was opened from, and a log beside its run. VI: Lượt chạy CI đứng cạnh trang Checks đã mở nó, và log đứng cạnh lượt của nó.

@@ -58,6 +58,9 @@ export type Route =
    | { name: 'room'; hostId: string; desk: string; job?: string; card?: string }
    // As the list had it, to show while the rest is read. VI: Đúng như danh sách đang có, để hiện trong lúc đọc phần còn lại.
    | { name: 'task'; hostId: string; worktreeId: string; task: PhoneTask; status: Pick<PhoneTaskColumn, 'name' | 'category' | 'color'> }
+   // Chat between people: the list, and the conversation chosen in it (people.generated.ts). No computer has a part in it. VI: Chat giữa người với người: danh sách, và cuộc trò chuyện đang chọn trong đó (people.generated.ts). Không máy tính nào tham gia.
+   | { name: 'people' }
+   | { name: 'talk' }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
    // A run of CI as the list had it, and the log of one of its steps (checks.tsx); `repo` is the repository it is of.

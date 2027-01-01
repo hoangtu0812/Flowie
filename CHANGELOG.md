@@ -19,8 +19,15 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336, #862)
+  VI: App điện thoại: Chat với đồng nghiệp có màn hình riêng, gồm danh sách, tìm kiếm, và khung chat có trích dẫn, ảnh, tệp, task và tin chưa đọc. App đọc và gửi theo đúng luật của Flowie Desktop và không cần máy tính nào đang bật. Chưa dùng được: phần đăng nhập làm tiếp theo.
+
 ### Fixed
 
+- Web: text typed right after choosing a value in a list, such as the assignee of a new issue, is no longer lost. The list took the focus back to its button even when you had already moved to another field. Rebuild `web`. (DTD-2458, #863)
+  VI: Web: chữ gõ ngay sau khi chọn một giá trị trong danh sách, ví dụ người được giao của task mới, không còn bị mất. Trước đây danh sách kéo con trỏ về nút của nó dù bạn đã chuyển sang ô khác. Cần build lại `web`.
 - Flowie Desktop: a job of the PM's room that cannot begin no longer stands still without a word. In a project without any commit the room says to make the first one, while one that has only fetched its remote begins from there as before; such a job counts as waiting for you, and one press tries it again, on the phone too. That press runs the plan you agreed to and agrees to nothing new. (DTD-2457, #860, #861)
   VI: Flowie Desktop: việc trong phòng PM không bắt đầu được thì không còn nằm im. Dự án chưa có commit nào thì phòng bảo bạn commit lần đầu, còn dự án mới chỉ fetch từ remote vẫn bắt đầu từ đó như trước; việc đó được tính là đang chờ bạn, và bấm một nút là thử lại, trên điện thoại cũng vậy. Nút này chạy đúng kế hoạch bạn đã đồng ý, không phải lời đồng ý mới.
 - Flowie Desktop: when Claude Code is not signed in, the PM's room says so and how to sign in, instead of "The agent stopped"; a used-up plan reported the same way is now recognised, for the PM and for its bots. What git or an agent says is shown with keys hidden and without your home folder. (DTD-2457, #860)
@@ -44,6 +51,8 @@ pull request and commit references, which are for us.
 
 - Desktop tests: whether the PM's room stands still while it is out of sight is judged by beats counted in the page, so a busy machine no longer fails it. Nothing to rebuild. (DTD-2457, #861)
   VI: Bài thử Desktop: phòng PM có đứng yên khi bị khuất hay không được xét theo nhịp đếm ngay trong trang, nên máy bận không còn làm bài thử hỏng. Không cần build lại gì.
+- `docs/browser-session-security.md`: closing the API's port to everyone but the proxy is now a step of its own, before `FORWARDED_ALLOW_IPS` is set. (DTD-2455, #863)
+  VI: `docs/browser-session-security.md`: chỉ để proxy vào được cổng API nay là một bước riêng, làm trước khi đặt `FORWARDED_ALLOW_IPS`.
 - Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)
   VI: Bài thử Desktop: GitHub giả ghi trọn file trạng thái và báo rõ lý do khi không đọc được, thay vì chạy tiếp như thể file rỗng; trường hợp dịch vụ chậm lúc gộp có bài thử riêng. Không cần build lại gì.
 ## [0.54.1] — 2027-01-01 18:33 +07
