@@ -158,6 +158,13 @@ export const withAnswer = (draft: string, options: string[], answer: string) => 
 // The answers a question takes from a phone: a merge is pressed on the computer. Another question on the same step is answered like any.
 // VI: Các câu trả lời mà điện thoại bấm được cho một câu hỏi: gộp thì bấm trên máy tính. Câu hỏi khác ở cùng bước đó được trả lời như mọi câu.
 export const answersOf = ({ merge, options }: Extract<Item, { kind: 'ask' }>['ask']) => (merge ? [] : options);
+// What is new in a plan against the version before: each new line with the one that made way for it, as Desktop's `against` (PmRoom.tsx).
+// VI: Phần mới của kế hoạch so với bản trước: mỗi dòng mới kèm dòng đã nhường chỗ cho nó, như `against` của Desktop (PmRoom.tsx).
+export function against(now: string[], before?: string[]): { text?: string; was?: string; fresh?: true }[] {
+   if (!before) return now.map((text) => ({ text }));
+   const gone = before.filter((one) => !now.includes(one));
+   return [...now.map((text) => (before.includes(text) ? { text } : { text, fresh: true as const, was: gone.shift() })), ...gone.map((was) => ({ was, fresh: true as const }))];
+}
 // The job whose end a line tells with a card, by the rule of Desktop's `resultOf` (PmRoom.tsx); every other job line stays one line.
 // VI: Việc mà một dòng báo kết thúc bằng thẻ, theo đúng luật `resultOf` của Desktop (PmRoom.tsx); các dòng việc khác vẫn là một dòng.
 export function resultOf(room: RoomNow, { job: id, what }: Extract<Item, { kind: 'job' }>['line']) {

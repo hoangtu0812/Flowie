@@ -14,6 +14,7 @@ import { hashOf } from './flow-hash';
 import type { Changed, NewEntry } from './flow-log';
 import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, oneLine, type PmSide, type Pull, type Team, UNHOSTED } from './flow-plan';
 import { Problem, type GitWork } from './git';
+import { changedFiles } from './history';
 import type { Hosting, Landed, Landing } from './hosting';
 import { sealHolds, sealOf } from './sealed';
 import type { AgentId, ChatPermissionMode } from './types';
@@ -2367,11 +2368,30 @@ export class FlowRuns {
    // VI: với nhánh chính mà nó đã được cập nhật theo, không có thì so với chỗ nó bắt đầu. Quá dài thì cắt bớt.
    async changes(runId: string): Promise<{ text: string; cut?: true }> {
       await this.ready;
-      const run = this.runOf(runId);
-      const to = run.led?.merge?.commit ?? run.asks.find(({ commit }) => commit)?.commit ?? (run.branch ? `refs/heads/${run.branch}` : 'HEAD');
-      // The worktree of a job that is over may be gone; the project's own folder has the same commits. VI: Worktree của việc đã xong có thể không còn; thư mục của dự án có cùng các commit đó.
-      const text = await this.host.git(this.host.folderOf(run.desk ?? run.worktreeId), '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', `${run.led?.merge?.tip ?? run.base}...${to}`, '--');
+      const text = await this.diff(this.runOf(runId));
       return text.length > MOST_DIFF ? { text: text.slice(0, text.lastIndexOf('\n', MOST_DIFF) + 1), cut: true } : { text };
+   }
+   // The commit that is asked about, else the newest. VI: Commit đang được hỏi, không có thì commit mới nhất.
+   private upTo = (run: Run) => run.led?.merge?.commit ?? run.asks.find(({ commit }) => commit)?.commit ?? (run.branch ? `refs/heads/${run.branch}` : 'HEAD');
+   // The worktree of a job that is over may be gone; the project's own folder has the same commits. VI: Worktree của việc đã xong có thể không còn; thư mục của dự án có cùng các commit đó.
+   private inDesk = (run: Run, ...args: string[]) => this.host.git(this.host.folderOf(run.desk ?? run.worktreeId), ...args);
+   private diff = (run: Run, to = this.upTo(run), ...more: string[]) =>
+      this.inDesk(run, '--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', `${run.led?.merge?.tip ?? run.base}...${to}`, ...(more.length ? more : ['--']));
+   // The same file by file, for a phone: which files, and then one of them at the very commit of that list. A job that moved on meanwhile says so, so
+   // two commits are never read as one. VI: Cũng những thay đổi đó theo từng file, cho điện thoại: có file nào, rồi một file trong số đó ở đúng commit của danh
+   // VI: sách. Việc đã đi tiếp trong lúc đó thì báo rõ, nên không bao giờ đọc hai commit như một.
+   async changedFiles(runId: string) {
+      await this.ready;
+      const run = this.runOf(runId);
+      const commit = (await this.inDesk(run, 'rev-parse', '--verify', `${this.upTo(run)}^{commit}`)).trim();
+      const [names, counts] = await Promise.all([this.diff(run, commit, '--name-status', '-z', '--'), this.diff(run, commit, '--numstat', '-z', '--')]);
+      return { commit, files: changedFiles(names, counts) };
+   }
+   async changedFile(runId: string, commit: string, path: string) {
+      const now = await this.changedFiles(runId);
+      if (now.commit !== commit) throw new Problem('Việc này đã có commit mới hơn. Mở lại danh sách thay đổi.', 'This job has a newer commit. Open the list of changes again.');
+      if (!now.files.some((file) => file.path === path)) throw new Problem('Việc này không đổi file đó.', 'This job did not change that file.');
+      return this.diff(this.runOf(runId), commit, '--', path);
    }
 
    // The app made the task of a job that had none; its branch keeps its name. VI: App vừa tạo task cho một việc chưa có mã; nhánh của nó giữ nguyên tên.
