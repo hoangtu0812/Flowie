@@ -618,7 +618,7 @@ function PlanCard({ item: { plan, open, how, job, made }, room, steps, onOpen }:
    const box = useRef<HTMLFieldSetElement>(null);
    const name = nameOfTask(plan.task);
    if (!open) {
-      if (how !== 'agreed') return <Hint icon={how === 'dropped' ? undefined : <Undo2 aria-hidden />}>{how === 'dropped' ? say({ vi: `Đã bỏ kế hoạch cho ${name}.`, en: `The plan for ${name} was dropped.` }) : say({ vi: `Kế hoạch trước cho ${name}, đã thay bằng bản dưới`, en: `The plan before for ${name}, replaced by the one below` })}</Hint>;
+      if (how !== 'agreed') return <Hint icon={how === 'dropped' ? undefined : <Undo2 aria-hidden />}>{how === 'dropped' ? say({ vi: `Đã bỏ kế hoạch cho ${name}.`, en: `The plan for ${name} was dropped.` }) : say(plan.rev > 1 ? { vi: 'Kế hoạch trước, đã thay bằng bản dưới', en: 'The plan before, replaced by the one below' } : { vi: 'Kế hoạch đầu, đã thay bằng bản dưới', en: 'The first plan, replaced by the one below' })}</Hint>;
       return (
          <div data-given={plan.id} className={cn(CARD, QUIET, 'gap-1.5 px-3 py-[9px]')}>
             <div className="flex flex-wrap items-center gap-[7px]">

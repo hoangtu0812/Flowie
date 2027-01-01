@@ -165,7 +165,7 @@ test('a plan is agreed to by its button, or by words written while its card is i
    await work.pane.keyboard.type('go');
    const next = plan('152', 'Lọc đơn theo ngày', { rev: 2, hash: 'hash-152-2' });
    await put({ ...ROOMS.plan, plans: [next] }, [...JOURNAL.slice(0, 3), { n: 4, at: JOURNAL[2].at + 1, kind: 'plan', plan: next }]);
-   await room().getByText('The plan before for KV-152, replaced by the one below').waitFor();
+   await room().getByText('The first plan, replaced by the one below').waitFor();
    await work.pane.keyboard.type(' ahead');
    await work.pane.keyboard.press('Enter');
    assert.deepEqual((await told('pm.send', 5)).slice(1), ['go ahead', [], null]);
@@ -456,6 +456,59 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    await button('Send', inThread).click();
    assert.deepEqual(await told('flow.answer', answers + 1), ['job-140', merge.id, 'back', merge.commit, 'The button is too small']);
    await side().getByRole('button', { name: 'Close' }).click();
+});
+
+// In each look the two cards that let something begin or go in: their button can be reached, and only a press on it counts.
+// VI: Ở mỗi kiểu hiện, hai thẻ cho bắt đầu việc hoặc cho gộp: nút của chúng bấm tới được, và chỉ bấm nút mới tính.
+test('light and dark, wide and narrow, in Vietnamese and English: only a press on the button begins a job or merges it', async () => {
+   const count = async () => Promise.all(['pm.agree', 'pm.merge', 'flow.answer'].map(async (method) => (await asked(method)).length));
+   const reached = (at) => until('the button can be pressed', () => at.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const whole = node.closest('[data-pm-room]');
+      return whole.scrollWidth <= whole.clientWidth && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === node;
+   }));
+   const type = async (words) => {
+      const sent = (await asked('pm.send')).length;
+      await input().click();
+      await work.pane.keyboard.type(words);
+      await work.pane.keyboard.press('Enter');
+      await told('pm.send', sent + 1);
+      await until('the box is empty', async () => (await input().inputValue()) === '');
+   };
+   const [at, , of] = merging('ask');
+   try {
+      for (const scheme of ['light', 'dark']) for (const lang of ['vi', 'en']) for (const wide of [1440, 620]) {
+         await work.theme(scheme, lang);
+         await contentSize(work.app, work.pane, wide, 900);
+         const [go, merges] = lang === 'vi' ? ['Làm đi', 'Gộp'] : ['Go ahead', 'Merge'];
+         const before = await count();
+         await put(ROOMS.plan);
+         const yes = button(go, card('plan-152'));
+         await yes.waitFor();
+         await yes.scrollIntoViewIfNeeded();
+         await reached(yes);
+         await shot(`lam-di-${scheme}-${lang}-${wide}`);
+         await type(lang === 'vi' ? 'gộp đi' : 'merge it');
+         assert.deepEqual(await count(), before, 'words and a card in sight begin nothing here');
+         await yes.scrollIntoViewIfNeeded();
+         await yes.click();
+         assert.deepEqual(await told('pm.agree', before[0] + 1), [work.worktreeId, { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, null]);
+         await put(at, [], of);
+         const press = button(merges, card(merge.id));
+         await press.scrollIntoViewIfNeeded();
+         await reached(press);
+         await shot(`gop-${scheme}-${lang}-${wide}`);
+         await type(lang === 'vi' ? 'gộp đi' : 'merge it');
+         assert.deepEqual(await count(), [before[0] + 1, before[1], before[2]], 'words merge nothing');
+         await press.scrollIntoViewIfNeeded();
+         await press.click();
+         assert.deepEqual(await told('pm.merge', before[1] + 1), [work.worktreeId, 'job-140', merge.id, merge.commit]);
+         assert.deepEqual(await count(), [before[0] + 1, before[1] + 1, before[2]], 'one press, one call');
+      }
+   } finally {
+      await work.theme('light', 'en');
+      await contentSize(work.app, work.pane, 1440, 900);
+   }
 });
 
 test('a press that finds the card closed says why in a notice', async () => {
