@@ -113,6 +113,10 @@ import { claim, clearSocket, daemonFile, PROTOCOL, type DaemonFile, type DaemonS
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
 // VI: Khi không còn gì chạy và không ai kết nối, daemon chờ chừng này rồi mới thoát.
 const LINGER = 5_000;
+// And then this long once more. After it stood still, as on a busy computer, the first wait is over before it hears who connected meanwhile; a
+// hello heard in the second one keeps it (`heard`). VI: Rồi chờ thêm chừng này. Sau khi bị đứng yên, như trên máy bận, lần chờ đầu đã hết trước khi
+// VI: nó nghe thấy ai kết nối trong lúc đó; lời chào nghe được trong lần chờ thứ hai giữ nó lại (`heard`).
+const LISTEN_AGAIN = 1_000;
 
 // An app this far behind in reading gets no more chat events until it has caught up; then it reads its chats again.
 // VI: App đọc chậm tới mức này thì không nhận thêm sự kiện chat cho tới khi theo kịp; khi đó nó đọc lại các chat.
@@ -2146,7 +2150,7 @@ function serve(home: string, appKey: string, pipe: string) {
       const phones = mobile?.status();
       if ((phones?.enabled && !phones.paused) || automations.scheduled()) return;
       const busy = ptys.list().some(({ alive }) => alive) || working() > 0 || orchestration.pending();
-      if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
+      if (!busy && !watchers().length) leaving = setTimeout(() => (leaving = setTimeout(leave, LISTEN_AGAIN)), LINGER);
    }
 
    function leave() {

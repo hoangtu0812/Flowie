@@ -24,6 +24,11 @@ pull request and commit references, which are for us.
 - Flowie Desktop: when the folder that holds a project's worktrees is refused as a link or not a folder, the log now says what Windows, macOS or Linux reported it to be, to find out why this was once seen with a folder Flowie had made itself. (DTD-2474, #905)
   VI: Flowie Desktop: khi thư mục chứa worktree của dự án bị từ chối vì là liên kết hoặc không phải thư mục, log giờ ghi hệ điều hành báo đó là loại gì, để tìm ra vì sao lỗi này từng xảy ra với chính thư mục Flowie tạo.
 
+### Fixed
+
+- Flowie Desktop: on a busy computer, the background process that holds terminals and agents no longer ends by mistake while the app is connecting to it at the start. (DTD-2473, #903)
+  VI: Flowie Desktop: trên máy đang bận, tiến trình nền giữ terminal và agent không còn tự thoát nhầm đúng lúc app đang kết nối tới nó khi khởi động.
+
 ## [0.60.1] — 2027-01-02 05:07 +07
 
 ### Changed
