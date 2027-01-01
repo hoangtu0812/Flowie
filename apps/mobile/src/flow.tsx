@@ -19,6 +19,7 @@ import { mix } from './palette';
 import { DESK, matches, onePerProject, placeName, problemText } from './places';
 import { Pressable } from './press';
 import type { PhoneFlowAsk, PhoneFlowRun, PhoneFlowStep, PhoneTask, PhoneTasks } from './protocol';
+import { StopSheet } from './room-cards';
 import { call, callOnce, newOnce, refresh, reload, show, toast, useSide, useStore } from './store';
 import { ListRow } from './tab-row';
 import { Text } from './text';
@@ -166,6 +167,7 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
    const [busy, setBusy] = useState('');
    const [reading, setReading] = useState(false);
    const [sure, setSure] = useState<string>();
+   const [stopping, setStopping] = useState(false);
    const sent = useRef<{ option: string; once: string }>(undefined);
    const answer = async (option: string) => {
       buzz();
@@ -187,6 +189,7 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
       refresh(hostId, 0);
    };
    const press = (option: string) => {
+      if (option === 'stop') return setStopping(true);
       if (!asksAgain(ask, option)) return void answer(option);
       setSure(option);
       setReading(true);
@@ -221,7 +224,7 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
          </ScrollView>
          {/* Very large letters make even the answers scroll before they leave the screen. VI: Chữ rất to thì chính các câu trả lời cũng cuộn được, thay vì ra khỏi màn hình. */}
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ flexDirection: side ? 'row' : 'column', flexWrap: side ? 'wrap' : 'nowrap', gap: 8 }}>
-            {!reading && tell}
+            {!reading && !stopping && tell}
             {ask.options.map(({ id, label, main }) => (
                <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off || barred(ask, id, deploy)} busy={busy === id && !reading} onPress={() => press(id)} />
             ))}
@@ -257,6 +260,7 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
                )}
             </View>
          </Sheet>
+         <StopSheet name={taskName(run)} branch={run.branch} open={stopping} close={() => setStopping(false)} off={off} busy={busy === 'stop'} problem={problem} stop={() => void answer('stop')} />
       </View>
    );
 }

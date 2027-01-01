@@ -15,9 +15,9 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { begunWith, botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, withAnswer, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
-import { AskCard, BotCard, ChoicesCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
-import { Dots, jobAbout, jobTitle, Thread } from './room-job';
+import { begunWith, botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, resultOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, whereOf, withAnswer, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { AskCard, BotCard, ChoicesCard, Hint, PlanCard, ResultCard, TaskName, type Ended } from './room-cards';
+import { Dots, jobAbout, jobTitle, Thread, useNow } from './room-job';
 import type { PhonePlanShown } from './protocol';
 import { back, changeDraft, EMPTY_DRAFT, getState, hostName, navigate, newOnce, readRoom, refresh, saidKey, sendMessage, useSide, useStore, type Route } from './store';
 import { Text } from './text';
@@ -57,13 +57,15 @@ function JobRow({ room, job, here, tall, open, answer }: { room: RoomNow; job: J
    const gate = job.asks[0]?.why === 'gate';
    const need = useFill(0.11);
    const pose = waits ? 'ask' : job.state === 'run' ? 'work' : 'sleep';
+   const now = useNow();
+   const where = whereOf(job, now);
    return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingLeft: tall ? 10 : 8, paddingRight: 6, paddingVertical: tall ? 10 : 0, borderRadius: 12, borderWidth: 2, borderColor: here ? colors.border : 'transparent', backgroundColor: waits ? need : here ? colors.card : undefined }}>
          <Pressable accessibilityRole="button" accessibilityState={{ selected: here }} accessibilityHint={t('Opens the thread of this job')} onPress={open} style={{ flex: 1, flexDirection: 'row', alignItems: tall ? 'flex-start' : 'center', gap: 10, minHeight: tall ? 44 : 50 }}>
             {gate ? <You size={30} /> : <Bot cell={botIn(room, roleIn(job), pose)} />}
             <View style={{ flex: 1 }}>
                <Text prose numberOfLines={tall ? 2 : 1} style={{ fontSize: 14, lineHeight: 20, fontWeight: '500', color: colors.text }}><TaskName task={job.task} /></Text>
-               <Text prose numberOfLines={tall ? 3 : 1} style={{ fontSize: 13, lineHeight: 18, color: waits ? colors.attention : colors.muted }}>{say(standingOf(job, room))}</Text>
+               <Text prose numberOfLines={tall ? 4 : 2} style={{ fontSize: 13, lineHeight: 18, color: waits ? colors.attention : colors.muted }}>{[say(standingOf(job, room, now)), where && say(where)].filter(Boolean).join(' · ')}</Text>
             </View>
          </Pressable>
          {card ? (
@@ -317,12 +319,15 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
          }
          case 'note':
             return <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 7 }}><Icon name="Clock" size={16} color={colors.muted} /><Text prose style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}>{say(item.words)}</Text></View>;
-         case 'job':
+         case 'job': {
+            const done = resultOf(room, item.line);
+            if (done) return <ResultCard job={done} open={() => open(done.id)} />;
             return (
                <Pressable accessibilityRole="button" accessibilityHint={t('Opens the thread of this job')} hitSlop={{ top: 12, bottom: 12 }} onPress={() => open(item.line.job)}>
                   <Hint icon={item.line.what === 'merged' ? 'GitMerge' : item.line.what === 'paused' ? 'Pause' : item.line.what === 'waits' ? 'Clock' : 'Check'}>{t(JOB_WORDS[item.line.what], nameOfTask(item.line.task))}</Hint>
                </Pressable>
             );
+         }
          case 'plan':
             return <PlanCard hostId={hostId} room={room} item={item} open={open} />;
          case 'ask':
@@ -456,7 +461,7 @@ export function RoomPage({ hostId, desk, job: first, card }: Omit<Extract<Route,
       return (
          <View style={{ flex: 1 }} {...measure}>
             <Screen page subtitle={thread ? jobAbout(thread, room) : undefined}>
-               {thread ? <Thread hostId={hostId} room={room} job={thread} live={front} /> : <Empty title={t('This job is gone')}>{t('The computer no longer keeps it.')}</Empty>}
+               {thread ? <Thread hostId={hostId} room={room} job={thread} live={front} alone /> : <Empty title={t('This job is gone')}>{t('The computer no longer keeps it.')}</Empty>}
             </Screen>
          </View>
       );
