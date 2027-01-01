@@ -353,7 +353,7 @@ export function ResultCard({ job, changes, open }: { job: JobNow; changes?: bool
       <Card label={title}>
          <Title>{title}</Title>
          <Words>{job.goal}</Words>
-         {merged ? <PullLink pull={merged} /> : !!job.branch && <Hint icon="GitBranch">{job.branch}</Hint>}
+         {merged ? <PullLink pull={merged} /> : job.here?.done ? <Hint icon="GitMerge">{t('Merged into {0} on the computer, pushed nowhere', job.here.done.into)}</Hint> : !!job.branch && <Hint icon="GitBranch">{job.branch}</Hint>}
          {(out || !!merged) && <Hint icon={out ? 'Rocket' : 'Info'}>{out ? t('Deployed, as the Deploy bot reports') : t('Not deployed yet. What people use has not changed.')}</Hint>}
          {!!took && <Hint icon="Clock">{(job.round ?? 1) > 1 ? t('Took {0}, {1} rounds of review', took, job.round!) : t('Took {0}', took)}</Hint>}
          <Button wide variant="secondary" label={t('See the thread')} onPress={() => open()} />

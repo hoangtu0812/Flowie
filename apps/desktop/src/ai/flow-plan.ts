@@ -134,7 +134,8 @@ export function roleOf(flow: { steps: Pick<FlowStep, 'id' | 'kind'>[] }, step: P
 // `into`: the branch it was merged into. VI: `into`: nhánh đã nhận nó.
 // The work of a job that is over, in a project on no service: the commit that can go into the main branch on this computer, and where it went.
 // VI: Phần việc của một việc đã xong, ở dự án không nằm trên dịch vụ nào: commit gộp được vào nhánh chính trên máy này, và nó đã vào đâu.
-export type Here = { commit: string; done?: { into: string; at: number } };
+// `clash`: the files where the last press found a conflict, for the commit on the card. VI: `clash`: các file mà lần bấm gần nhất gặp xung đột, với đúng commit trên thẻ.
+export type Here = { commit: string; done?: { into: string; at: number }; clash?: string[] };
 export type Pull = { number: number; url: string; state: 'open' | 'merged'; into?: string };
 // Two jobs that change the same files (DTD-2430). VI: Hai việc cùng sửa một số file (DTD-2430).
 // Files that would conflict if both branches were joined now, not every file both changed. VI: Các file sẽ xung đột nếu gộp hai nhánh lúc này, không phải mọi file cả hai cùng đổi.
@@ -310,6 +311,9 @@ export const PM_CALLS = [
    // The button on the card of a job that is over, in a project on no service: the job and the commit on the card. Nothing else does this either.
    // VI: Nút trên thẻ của một việc đã xong, ở dự án không nằm trên dịch vụ nào: việc và commit trên thẻ. Cũng không gì khác làm được điều này.
    'pm.mergeHere',
+   // Beside it after a conflict: the bot settles it in the job's own worktree, and the job comes back to its card. It merges nothing into the person's folder.
+   // VI: Nằm cạnh nút đó sau khi gặp xung đột: bot giải quyết trong worktree của chính việc đó, rồi việc trở lại thẻ của nó. Lệnh này không gộp gì vào thư mục của người dùng.
+   'pm.redoHere',
 ] as const;
 // What the PM's chat may run without a question, each a plain `flowie` command. None says that the person agreed, answers a question of a
 // job, or sets access. `<job>` is a task's id such as KV-140, or the id of a job.

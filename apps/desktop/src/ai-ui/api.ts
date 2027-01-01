@@ -251,6 +251,7 @@ export const api = {
       // `ask` and `commit` as the card shows them. VI: `ask` và `commit` đúng như thẻ đang hiện.
       merge: (desk: string, job: string, ask: string, commit: string) => call<void>('daemon:call', 'pm.merge', desk, job, ask, commit),
       mergeHere: (desk: string, job: string, commit: string) => call<void>('daemon:call', 'pm.mergeHere', desk, job, commit),
+      redoHere: (desk: string, job: string, commit: string) => call<void>('daemon:call', 'pm.redoHere', desk, job, commit),
    },
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
    asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('daemon:call', 'orch.person', command, options, coordinator),

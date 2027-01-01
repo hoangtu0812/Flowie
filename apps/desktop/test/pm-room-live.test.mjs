@@ -47,8 +47,8 @@ after(async () => {
 const give = async (app, holds, brief = 'It is port 8080') => {
    const { pane } = app;
    const here = pane.locator('[data-pm-room]:visible');
-   await openMenu(pane, 'Team');
-   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(pane, 'PM');
+   await pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
    // This brief makes the played agent leave a file, so there is a commit to merge. VI: Đề bài này làm agent đóng giả để lại một file, nên có commit để gộp.
    await writeFile(wish, `flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" --flow "Đường ngắn" --brief "c1: ${brief}" --brief "rc: Read them" --brief "dep: Open the pull request"`);
    await here.locator('[data-pm-input]').click();
@@ -151,9 +151,19 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
       await result.getByRole('alert').getByText(/Nothing was merged\. The folder of the project has changes that are not committed: readme\.md\./).waitFor();
       assert.deepEqual([await readFile(file, 'utf8'), alone.git('rev-parse', 'HEAD').trim()], ['# Mine\n', before]);
       await writeFile(file, '# Read me\n');
+      // The person wrote the same file meanwhile: a press gives it back to the bot, which settles it, and merging takes another. VI: Trong lúc đó người dùng viết cùng file: một lần bấm giao lại cho bot giải quyết, và gộp vẫn cần bấm lần nữa.
+      await writeFile(join(alone.repository, 'port.md'), '9090\n');
+      alone.git('add', '-A');
+      alone.git('commit', '-q', '-m', 'mine');
+      const mine = alone.git('rev-parse', 'HEAD').trim();
+      await go.click();
+      await result.getByRole('alert').getByText(/main changed the same lines as this job in port\.md/).waitFor();
+      await result.getByRole('button', { name: 'Ask the PM to redo it on the newest main', exact: true }).click();
+      const settled = await until('it is over again', async () => (await callDaemon(alone.profile, alone.app, 'flow.runs')).find(({ endedAt, commit }) => endedAt && commit !== run.commit), 90_000);
+      assert.deepEqual([alone.git('rev-parse', 'HEAD').trim(), await readFile(join(alone.repository, 'port.md'), 'utf8')], [mine, '9090\n'], 'nothing is merged by itself');
       await go.click();
       await result.getByText(/^Into main on this computer at/).waitFor();
-      assert.deepEqual([alone.git('log', '-1', '--format=%P').trim(), alone.git('status', '--porcelain').trim()], [`${before} ${run.commit}`, '']);
+      assert.deepEqual([alone.git('merge-base', '--is-ancestor', settled.commit, 'HEAD'), (await readFile(join(alone.repository, 'port.md'), 'utf8')).trim(), alone.git('status', '--porcelain').trim(), await result.count()], ['', '8080', '', 1]);
       // The job that ended wakes the PM, which answers first. VI: Việc vừa xong gọi PM dậy, và PM trả lời trước đã.
       await until('the PM is free', async () => (await here.locator('[data-pm-counts]').innerText()) === 'free');
       const side = alone.pane.locator('[data-pm-side]:visible');
@@ -281,8 +291,8 @@ test('without Claude Code and Codex the room says so, sends nothing, and a job a
       other.pane.setDefaultTimeout(30_000);
       await contentSize(other.app, other.pane, 1440, 900);
       const here = other.pane.locator('[data-pm-room]:visible');
-      await openMenu(other.pane, 'Team');
-      await other.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+      await openMenu(other.pane, 'PM');
+      await other.pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
       await here.locator('[data-pm-bar="missing"]').getByText(/The PM needs Claude Code or Codex/).waitFor();
       await here.locator('[data-pm-input]').fill('Anyone there?');
       await here.locator('[data-pm-input]').press('Enter');

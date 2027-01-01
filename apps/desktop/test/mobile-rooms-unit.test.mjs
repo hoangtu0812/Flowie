@@ -154,7 +154,7 @@ test('a phone never chooses how commands run, and is told where to', async () =>
 
 test('a phone reaches no call of the window, and only pauses a job or lets it go on', async () => {
    const room = await begin();
-   for (const method of ['pm.merge', 'pm.mergeHere', 'pm.team', 'pm.commands', 'pm.agree', 'pm.send', 'pm.pick', 'pm.choose', 'flow.answer']) assert.equal(await room.call(method, [DESK]), 'Not allowed.');
+   for (const method of ['pm.merge', 'pm.mergeHere', 'pm.redoHere', 'pm.team', 'pm.commands', 'pm.agree', 'pm.send', 'pm.pick', 'pm.choose', 'flow.answer']) assert.equal(await room.call(method, [DESK]), 'Not allowed.');
    assert.equal(await room.call('mobile.pauseJob', [DESK, 'j']), 'ok');
    assert.equal(await room.call('mobile.resumeJob', [DESK, 'j']), 'ok');
    assert.deepEqual(room.did, [[DESK, 'j', 'pause'], [DESK, 'j', 'resume']]);
@@ -304,4 +304,11 @@ test('reading a room makes no chat, and the log holds no word the person wrote',
    const log = await readFile(join(room.home, 'mobile-audit.log'), 'utf8');
    assert.match(log, /"mobile.tellPm"[^\n]*13 chars/);
    assert.doesNotMatch(log, /PRIVATE/);
+});
+
+test('the phone is told that a job was merged on the computer, and into which branch', async () => {
+   const room = await begin();
+   const here = { commit: '4f2d0a9e', done: { into: 'main', at: 5 } };
+   const [{ jobs: [job] }] = rooms.phoneRooms([{ desk: DESK, most: 2, team: [], ...room.it.part(DESK), jobs: [{ id: 'j', task: { title: 'x' }, flow: 'Short', state: 'done', steps: [], asks: [], here }] }]);
+   assert.deepEqual(job.here, here);
 });
