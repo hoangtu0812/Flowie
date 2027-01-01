@@ -13,7 +13,7 @@ import { NotesBar, useNotes } from './notes';
 import { problemText } from './places';
 import { Pressable } from './press';
 import { PullRequest } from './pull-request';
-import type { PhoneChange, PhoneChanges, PhoneCode, PhoneCommit, PhoneCommitDetails, PhoneCommits } from './protocol';
+import type { PhoneChange, PhoneChanges, PhoneCode, PhoneCommit, PhoneCommitDetails, PhoneCommits, PhoneJobChanges } from './protocol';
 import { back, call, hostName, isOld, navigate, toast, turnTo, useSide, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -356,6 +356,43 @@ function History({ hostId, worktreeId, online }: { hostId: string; worktreeId: s
    );
 }
 
+// All that a job of a PM's room changed (DTD-2470), up to the commit its card asks about. It is read again when the job moves on. VI: Mọi thứ một việc trong
+// VI: phòng PM đã đổi (DTD-2470), tới đúng commit mà thẻ của nó đang hỏi. Việc đi tiếp thì đọc lại.
+export function JobChanges({ hostId, desk, job, moved }: { hostId: string; desk: string; job: string; moved: string }) {
+   const { colors } = useColors();
+   const online = useStore((state) => state.status[hostId] === 'online');
+   const [got, setGot] = useState<PhoneJobChanges>();
+   const [problem, setProblem] = useState('');
+   useEffect(() => {
+      if (!online) return;
+      let here = true;
+      void call<PhoneJobChanges>(hostId, 'mobile.jobChanges', desk, job).then(
+         (next) => here && (setGot(next), setProblem('')),
+         (cause) => here && setProblem(problemText(cause))
+      );
+      return () => void (here = false);
+   }, [online, hostId, desk, job, moved]);
+   const note = (words: string) => <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>{words}</Text>;
+   if (!got) return problem ? note(problem) : online ? <Skeleton rows={3} /> : note(t('Not read yet. It comes when the computer is reached.'));
+   return (
+      <View style={{ gap: 8 }}>
+         {!!problem && note(problem)}
+         {note(got.files.length + got.hidden ? `${files(got.files.length + got.hidden + got.more)} · ${got.commit.slice(0, 7)}` : t('This job has changed no file yet.'))}
+         {!!got.files.length && (
+            <Group>
+               {got.files.map((file, index) => (
+                  <View key={file.path} style={{ borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
+                     <FileRow file={file} onPress={() => navigate({ name: 'diff', hostId, worktreeId: desk, job, file, staged: false, files: got.files, commit: got.commit })} />
+                  </View>
+               ))}
+            </Group>
+         )}
+         {!!got.hidden && note(t('Files that may hold secrets, not shown: {0}', got.hidden))}
+         {!!got.more && note(t('Only the first {0} are shown.', files(got.files.length)))}
+      </View>
+   );
+}
+
 export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeId: string; hash: string }) {
    const { colors } = useColors();
    const online = useStore((state) => state.status[hostId] === 'online');
@@ -411,7 +448,7 @@ export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeI
 export function Diff(route: Extract<Route, { name: 'diff' }>) {
    // The list beside it has the notes already. VI: Danh sách bên cạnh đã có phần ghi chú.
    const hasList = !!useContext(Here).beside;
-   const { hostId, worktreeId, chatId, file, staged, commit, files: all = [] } = route;
+   const { hostId, worktreeId, chatId, file, staged, commit, files: all = [], job } = route;
    const at = all.indexOf(file);
    const turn = (by: 1 | -1) => turnTo({ ...route, file: all[at + by] }, by);
    const { colors } = useColors();
@@ -427,7 +464,7 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
    const noted = on && findNote(notes, noteOn(file.path, on));
    useEffect(() => {
       if (!online) return;
-      void (commit ? call<string | PhoneCode>(hostId, 'mobile.commitDiff', worktreeId, commit, file.path, true) : call<string | PhoneCode>(hostId, 'mobile.diff', worktreeId, file.path, staged, true)).then(
+      void (job ? call<PhoneCode>(hostId, 'mobile.jobDiff', worktreeId, job, commit, file.path) : commit ? call<string | PhoneCode>(hostId, 'mobile.commitDiff', worktreeId, commit, file.path, true) : call<string | PhoneCode>(hostId, 'mobile.diff', worktreeId, file.path, staged, true)).then(
          (reply) => {
             const code = codeOf(reply);
             setLines(diffLines(code.text));

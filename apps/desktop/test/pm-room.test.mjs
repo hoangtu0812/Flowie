@@ -118,8 +118,11 @@ test('the room opens with the PM and its box at once, and a suggestion is sent',
    assert.equal(await input().isVisible(), true);
    assert.equal(await jobs().count(), 0);
    assert.equal((await told('pm.open'))[0], work.worktreeId);
-   await button('Who is on the team?').click();
-   assert.deepEqual((await told('pm.send')).slice(1), ['Who is on the team?', [], null, null]);
+   // Without Flowie there is no list of tasks to ask about. VI: Không có Flowie thì không có danh sách task để hỏi.
+   await button('What can Checkout do?').waitFor();
+   await button('Find me a small fault worth fixing first').waitFor();
+   await button('I want to add a small feature').click();
+   assert.deepEqual((await told('pm.send')).slice(1), ['I want to add a small feature', [], null, null]);
 });
 
 test('typed words go to the PM, and words that could not be sent stay in the box', async () => {
@@ -215,6 +218,11 @@ test('the first yes of a project waits until the person chose how commands run, 
    assert.equal(await button('Go ahead', at).getAttribute('aria-disabled'), 'true', 'a screen reader hears that it is not ready');
    await button('Go ahead', at).click({ force: true });
    await until('the question has the keyboard', () => choice.evaluate((node) => node.contains(document.activeElement)));
+   // Each such press shows the choice, and it goes by itself. VI: Lần bấm nào như vậy cũng chỉ ra chỗ chọn, rồi tự tắt.
+   const shines = () => choice.evaluate((node) => node.getAnimations().length);
+   await until('it goes by itself', async () => (await shines()) === 0);
+   await button('Go ahead', at).click({ force: true });
+   await until('it is shown again', async () => (await shines()) === 1);
    assert.equal((await asked('pm.agree')).length, agrees);
    await at.locator('[data-plan-briefs] summary').click();
    assert.match(await at.locator('[data-plan-step="c1"]').innerText(), /Claude · changes files in its own branch; runs commands the way you choose below/);
@@ -392,6 +400,7 @@ test('a job that is over is one card, and the plan that was agreed to stays fold
    const result = room().locator('[data-result="job-131"]');
    assert.match((await result.innerText()).replace(/\s+/g, ' '), /^Done: KV-131 .*Merged Pull request #12, into main Deploy Over at \d\d:\d\d, as the Deploy bot reports Took 47 min, 2 rounds of review See the changes See the thread/);
    assert.equal(await room().getByText(/was merged · see the thread/).count(), 0, 'the merge is told once');
+   await result.getByText('Your own folder is still on the branch main. Flowie does not bring this change into it.').waitFor();
    // The window reads only lines newer than those it has, so the next tests begin from none. VI: Cửa sổ chỉ đọc dòng mới hơn dòng đã có, nên các bài sau bắt đầu lại từ không có dòng nào.
    await put(ROOMS.first);
    await work.pane.reload();
@@ -501,9 +510,12 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    assert.equal(await inThread.locator('[data-why]').count(), 0, 'Escape closes the box');
    assert.equal(await side().count(), 1, 'and not the thread');
    await button('Send back', inThread).click();
+   // The keys of the box for the PM. VI: Cùng phím với ô nhắn PM.
    await work.pane.keyboard.type('The button is too small');
-   await button('Send to Code', inThread).click();
-   assert.deepEqual(await told('flow.answer', answers + 1), ['job-140', merge.id, 'back', merge.commit, 'The button is too small']);
+   await work.pane.keyboard.press('Shift+Enter');
+   await work.pane.keyboard.type('Make it 40 px');
+   await work.pane.keyboard.press('Enter');
+   assert.deepEqual(await told('flow.answer', answers + 1), ['job-140', merge.id, 'back', merge.commit, 'The button is too small\nMake it 40 px']);
    await side().getByRole('button', { name: 'Close' }).click();
 });
 
@@ -941,6 +953,18 @@ test('narrow, the thread lies over the room; nothing moves while the room is out
    await until('they move again', async () => (await time()) !== still);
 });
 
+test('with a thread open beside the talk, the name of the room and where its jobs stand are still read whole', async () => {
+   const [, job] = ROOMS.working.jobs;
+   await put(ROOMS.working, [], { runs: [runOf(job)], logs: { [job.id]: logOf(job) } });
+   await contentSize(work.app, work.pane, 1280, 800);
+   await jobs().filter({ hasText: 'KV-131' }).getByRole('button').first().click();
+   await side().waitFor();
+   const cut = () => room().evaluate((node) => [...node.querySelectorAll('h2 .truncate, [data-pm-counts], [data-job] .truncate')].filter((one) => one.scrollWidth > one.clientWidth + 1 && !one.closest('[data-pm-side]')).map((one) => one.textContent));
+   await until('nothing is cut', async () => (await cut()).length === 0);
+   await side().getByRole('button', { name: 'Close' }).click();
+   await contentSize(work.app, work.pane, 1440, 900);
+});
+
 test('the line of the room in the list is the PM, with its dots and what waits', async () => {
    const { pane } = work;
    const row = tabRows(pane, 'flow').first();
@@ -983,6 +1007,39 @@ test('the line of the room in the list is the PM, with its dots and what waits',
    await row.getByRole('button').first().click();
    await room().waitFor();
    await told('pm.open', opens + 1);
+});
+
+test('a project shows its PM in the list before its room is open, and the room opens there', async () => {
+   const { pane } = work;
+   await put(ROOMS.approve, JOURNAL);
+   await openMenu(pane, 'Terminal');
+   await pane.locator('[data-launcher]').getByText('New terminal', { exact: true }).first().click();
+   await tabRows(pane, 'terminal').first().waitFor();
+   const row = tabRows(pane, 'flow').first();
+   await row.hover();
+   await row.getByRole('button', { name: 'Close PM' }).click();
+   // The tile slides out first. VI: Ô trượt ra trước đã.
+   await room().waitFor({ state: 'detached' });
+   const closed = pane.locator(`[data-pm-row="${work.worktreeId}"]`);
+   await closed.locator('[data-pm-waits]').getByText('1 for you', { exact: true }).waitFor();
+   assert.equal(await pane.locator('[data-pm-row]').count(), 1, 'the shared desk has none');
+   const top = (await closed.boundingBox()).y;
+   // Before the daemon told of the rooms the line is there too: one that came later would move the list under a press. VI: Trước khi daemon cho biết các phòng, dòng này cũng đã có: nếu hiện trễ, nó làm danh sách nhảy ngay lúc bấm.
+   await work.app.evaluate(() => void (globalThis.pm.room = undefined));
+   await say('flow:changed');
+   await closed.locator('[data-pm-waits]').waitFor({ state: 'detached' });
+   assert.equal((await closed.boundingBox()).y, top);
+   const named = structuredClone(ROOMS.approve);
+   await put({ ...named, pm: { ...named.pm, name: { vi: 'An', en: 'An' } } }, JOURNAL);
+   await closed.getByText(/^An\b/).first().waitFor();
+   await put(ROOMS.approve, JOURNAL);
+   await closed.getByText(/^PM\b/).first().waitFor();
+   await shot('pm-row-closed');
+   await closed.click();
+   await room().waitFor();
+   assert.equal(await closed.count(), 0);
+   assert.equal((await row.boundingBox()).y, top, 'above the terminal, where it stood');
+   await pane.getByRole('button', { name: /^Close Terminal/ }).first().click({ force: true });
 });
 
 test('after the daemon started again nothing is sent before the PM is open, and the words stay', async () => {
@@ -1253,6 +1310,27 @@ test('a job that is over names its branch only when a commit was made there', as
    await line.getByText(job.branch).waitFor();
 });
 
+test('a job on no service is merged on this computer by the button of its result; why it was refused stays there', async () => {
+   const [job] = ROOMS.working.jobs;
+   const commit = '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567';
+   const over = { ...job, id: 'job-210', goal: 'Phí giao hàng theo vùng.', state: 'done', now: undefined, endedAt: job.startedAt + 1, steps: job.steps.map((step) => ({ ...step, state: 'done' })), here: { commit } };
+   const at = (here) => [{ ...ROOMS.working, jobs: [{ ...over, here }] }, [{ n: 205, at: Date.now(), kind: 'job', job: over.id, task: job.task, what: 'done' }], { runs: [{ ...runOf(over), state: 'done', commit }] }];
+   await put(...at({ commit }));
+   const result = room().locator('[data-result="job-210"]');
+   const go = button('Merge into main on this computer', result);
+   await result.getByText('Only you can press it. It changes the files in your own folder and pushes nothing.').waitFor();
+   await work.app.evaluate(() => void (globalThis.pm.fail = 'pm.mergeHere'));
+   await go.click();
+   await result.getByRole('alert').getByText('It could not be sent.').waitFor();
+   await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
+   await shot('merge-here-refused');
+   await go.click();
+   assert.deepEqual(await told('pm.mergeHere', 2), [work.worktreeId, 'job-210', commit]);
+   await put(...at({ commit, done: { into: 'main', at: Date.now() } }));
+   await result.getByText(/^Into main on this computer at \d\d:\d\d\. It was pushed nowhere\.$/).waitFor();
+   assert.deepEqual([await go.count(), await result.getByRole('alert').count()], [0, 0]);
+});
+
 // Late in the file, as the window reads only lines after the last it knows. VI: Nằm gần cuối file, vì cửa sổ chỉ đọc các dòng sau dòng cuối nó đã biết.
 test('in a low window typed words still go with a long plan whose buttons are in sight, and not with one out of sight', async () => {
    await contentSize(work.app, work.pane, 1000, 480);
@@ -1334,4 +1412,69 @@ test('work a check sent back is told once, with its job and whether it was put r
    await says('Code fixed it');
    await put({ ...ROOMS.first, pm: ROOMS.working.pm }, [line]);
    await says('Sent back to Code');
+});
+
+test('while one job merges, the button of the next says whom it waits for, and is lit again after it', async () => {
+   const second = { id: 'job-170', task: { identifier: 'KV-170', title: 'In phiếu giao hàng' }, asks: [{ ...merge, id: 'ask-170', step: 'flowie:merge', title: w('Gộp KV-170 vào main?', 'Merge KV-170 into main?') }] };
+   const [{ jobs: [next] }] = merging('ask', second);
+   const at = (first) => [{ ...ROOMS.working, jobs: [next, first] }, [], { runs: [], logs: {} }];
+   const merges = (await asked('pm.merge')).length;
+   const go = button('Merge', card('ask-170'));
+   await put(...at(onItsWay()[0].jobs[0]));
+   await card('ask-170').getByText('KV-140 is being merged. You can press this after it.').waitFor();
+   assert.equal(await go.getAttribute('aria-disabled'), 'true');
+   await go.click({ force: true });
+   assert.equal((await asked('pm.merge')).length, merges);
+   assert.match(await room().locator('[data-pm-counts]').innerText(), /1 for you/, 'it still waits for the person');
+   // One that cannot go on by itself holds nobody up. VI: Việc không tự đi tiếp được thì không giữ ai lại.
+   await put(...at({ ...onItsWay()[0].jobs[0], state: 'broken', now: undefined }));
+   await until('it can be pressed', async () => (await go.getAttribute('aria-disabled')) !== 'true');
+   await go.click();
+   assert.deepEqual(await told('pm.merge', merges + 1), [work.worktreeId, 'job-170', 'ask-170', merge.commit]);
+});
+
+test('what was sent back is shown with the words of the person, and a job is named once for the lines about it', async () => {
+   const [job] = ROOMS.working.jobs;
+   const line = (n, more) => ({ n, at: Date.now(), job: job.id, ...more });
+   await put(ROOMS.working, [
+      line(951, { kind: 'ask', ask: { ...merge, id: 'ask-951' } }), line(952, { kind: 'answer', ask: 'ask-951', label: w('Trả lại Code', 'Back to Code'), words: 'Use the words of the shop.', by: 'desktop' }),
+      line(953, { kind: 'ask', ask: { ...merge, id: 'ask-953' } }), line(954, { kind: 'answer', ask: 'ask-953', label: w('Gộp', 'Merge'), by: 'desktop' }),
+   ]);
+   // Only the two lines of this test are looked at, as the talk keeps those of the tests before. VI: Chỉ xem hai dòng của bài này, vì cuộc trò chuyện còn giữ dòng của các bài trước.
+   const [sent, next] = [/Use the words of the shop\./, /You pressed “Merge”/].map((words) => room().locator('article[data-line="ask"]').filter({ hasText: words }).last());
+   await sent.locator('[data-sent-words]').getByText('Use the words of the shop.', { exact: true }).waitFor();
+   await next.waitFor();
+   assert.deepEqual([await sent.getByText('About KV-140.').count(), await next.getByText('About KV-140.').count()], [1, 0]);
+});
+
+test('a plan that was dropped can still be read, and says that no code was touched', async () => {
+   const gone = plan('180', 'Đổi màu nút', {});
+   await put(ROOMS.working, [{ n: 961, at: Date.now(), kind: 'plan', plan: gone }, { n: 962, at: Date.now(), kind: 'plan-end', plan: gone.id, how: 'dropped' }]);
+   const line = room().locator('[data-given="plan-180"]');
+   await line.getByText('The plan for KV-180 was dropped; nobody has touched the code.').waitFor();
+   assert.equal(await line.locator('[data-plan-do]').count(), 0);
+   await button('See the plan again', line).click();
+   await line.locator('[data-plan-do]').waitFor();
+   assert.equal(await line.getByRole('button', { name: 'Go ahead' }).count(), 0, 'it is only read');
+});
+
+test('a plan whose flow has no security review says so, and one that has it does not', async () => {
+   const without = plan('190', 'Đổi màu nút');
+   const rs = { ...without.steps[1], id: 'rs', kind: 'rs', name: w('Review bảo mật', 'Security review') };
+   await put({ ...ROOMS.plan, plans: [without] });
+   await card('plan-190').locator('[data-plan-unreviewed]').getByText('This flow has no security review.').waitFor();
+   await put({ ...ROOMS.plan, plans: [{ ...without, rev: 2, steps: [...without.steps, rs] }] });
+   await room().locator('[data-card="plan-190"][data-rev="2"]').waitFor();
+   assert.equal(await card('plan-190').locator('[data-plan-unreviewed]').count(), 0);
+});
+
+test('a paused job is not among what needs the person, whatever it will ask', async () => {
+   const [now, , of] = merging('ask');
+   const needs = work.pane.locator('[data-needs^="flow:"]');
+   await put(now, [], of);
+   await until('its question is in the list', async () => (await needs.count()) === 1);
+   await put({ ...now, jobs: now.jobs.map((job, at) => (at ? job : { ...job, state: 'paused', paused: 'person' })) }, [], { ...of, runs: of.runs.map((run) => ({ ...run, paused: 'person' })) });
+   await until('it is not, while paused', async () => (await needs.count()) === 0);
+   assert.equal(await room().locator('[data-pm-counts]').innerText(), '2 jobs');
+   await jobs().filter({ hasText: 'KV-140' }).getByText('paused').waitFor();
 });

@@ -3,6 +3,7 @@
 // VI: Những gì người mới gặp đầu tiên, trong app thật (DTD-2125): dự án vừa thêm hiện ngay trên màn hình, automation bắt đầu được từ một
 // VI: ví dụ, yêu cầu của agent không che nút nào của trang, và không câu chữ nào mời làm điều không có nút.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -107,6 +108,17 @@ test('Settings has its Vietnamese name in the menu and at the top of its page', 
    await pane.getByRole('button', { name: 'Close', exact: true }).first().click();
 });
 
+test('a Git project just added shows its PM in the list, and a press opens its room', async () => {
+   const other = join(work.folder, 'with-git');
+   await mkdir(other);
+   for (const args of [['init', '-q', '-b', 'main'], ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'first']]) execFileSync('git', ['-C', other, ...args]);
+   await work.app.evaluate(({ dialog }, path) => void (dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })), other);
+   await pane.getByRole('button', { name: 'Add project' }).click();
+   const section = pane.locator('[data-desk-section]', { hasText: 'with-git' });
+   await section.locator('[data-pm-row]').click();
+   await pane.locator('[data-pm-room]:visible').waitFor();
+});
+
 test('a project just added is on screen, and the shared desk offers no worker it cannot start', async () => {
    const other = join(work.folder, 'other-place');
    await mkdir(other);
@@ -122,6 +134,7 @@ test('a project just added is on screen, and the shared desk offers no worker it
    await pane.locator('[data-worktree-tab]', { hasText: 'other-place' }).waitFor();
    await pane.locator('[data-block]:visible').first().waitFor();
    assert.equal(await workers.count(), 0, 'the shared desk is left');
+   assert.equal(await pane.locator('[data-desk-section]', { hasText: 'other-place' }).locator('[data-pm-row]').count(), 0, 'a folder without Git has no PM');
    await shot('project');
 });
 

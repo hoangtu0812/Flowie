@@ -69,7 +69,7 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
    const idOf = (path) => (shared ? `${main}::${path}` : path);
    const pathOf = (id) => id.split('::').at(-1);
    git(main, 'worktree', 'add', '-q', '-b', beside ? 'kv-8' : 'kv-7', root);
-   const all = { main, root, workers: new Map(), opened: [], told: [], wentOn: [], halted: [], notes: [], logged: [], woken: [], lowered: [], leads: [], set, window: true, git: NAMED };
+   const all = { main, root, workers: new Map(), opened: [], told: [], wentOn: [], halted: [], notes: [], logged: [], woken: [], lowered: [], leads: [], joins: [], set, window: true, git: NAMED };
    const host = {
       git: async (at, ...args) => all.stays && args.includes('--merge') ? assert.fail('cannot undo') : execFileSync('git', [...all.git, ...args], { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
       work: (at, ...args) => gits.gitWork(at, [...all.git, ...args], all.limit),
@@ -104,6 +104,7 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
       spoke: () => all.spoke,
       wake: (desk, why, text, job) => all.woken.push({ why, text, job }),
       hosting: async () => (all.none ? 'none' : undefined),
+      join: async (...given) => (all.joins.push(given), all.joining ? all.joining() : 'main'),
    };
    if (beside) {
       // One daemon holds both; the bots of each are kept apart. VI: Một daemon giữ cả hai; bot của mỗi việc được để riêng.
@@ -823,6 +824,7 @@ test('only the button merges, for the commit on the card; the deploy is asked ab
    const ask = await card(all);
    assert.deepEqual([ask.step, ask.merge.into, ask.options.map(({ id }) => id)], [M, 'main', ['back', 'stop']]);
    assert.ok(ask.facts.some(({ ok, words }) => ok && words.en === 'No conflict with main'), JSON.stringify(ask.facts));
+   assert.ok(!ask.facts.some(({ words }) => /security/.test(words.en)), 'its plan said that already');
    assert.ok(ask.facts.some(({ words }) => words.en === '+1 −0 lines'));
    assert.equal(all.view().rests, true);
    for (const option of ['yes', 'merge']) await refused(all.it.answer(all.id, ask.id, option, ask.commit), /no such answer/);
@@ -857,16 +859,23 @@ test('what a job changed can be read before the merge and after it; sent back wi
    const shown = await all.it.changes(all.id);
    assert.match(shown.text, /^diff --git a\/order\.ts b\/order\.ts[\s\S]*\+one/);
    assert.equal(shown.cut, undefined);
+   // File by file, for a phone, at the commit of the card. VI: Theo từng file, cho điện thoại, ở đúng commit của thẻ.
+   const list = await all.it.changedFiles(all.id);
+   assert.deepEqual(list, { commit: ask.commit, files: [{ status: 'A', path: 'order.ts', added: 1, removed: 0 }] });
+   assert.match(await all.it.changedFile(all.id, ask.commit, 'order.ts'), /^diff --git a\/order\.ts b\/order\.ts[\s\S]*\+one/);
+   for (const path of ['.', '', '*', 'README.md', '--stat']) await refused(all.it.changedFile(all.id, ask.commit, path), /did not change that file/);
    const woken = all.woken.length;
    await all.it.answer(all.id, ask.id, 'back', ask.commit, undefined, ' Call it “two” ');
    assert.match((await all.bot('c1', 2)).brief, /They wrote:\nCall it “two”/);
+   assert.equal(all.notes.findLast(({ kind }) => kind === 'answer').words, 'Call it “two”', 'the room can show what was sent');
    assert.equal(all.woken.length, woken, 'the PM has nothing to ask');
    await work(all, 'order.ts', 'two\n', 2);
    const next = await card(all, ask.commit);
    await press(all);
    await until(() => all.view().state === 'done', 'the end');
    assert.equal(all.view().pull.into, 'main');
-   assert.ok(next.commit);
+   await refused(all.it.changedFile(all.id, ask.commit, 'order.ts'), /newer commit/);
+   assert.match(await all.it.changedFile(all.id, next.commit, 'order.ts'), /\+two/);
    assert.match((await all.it.changes(all.id)).text, /\+two/, 'also once it is in the main branch');
 });
 
@@ -1079,7 +1088,59 @@ test('a project on no service ends with its branch: nothing is merged or deploye
    await work(all);
    await until(() => all.view().state === 'done', 'the end');
    assert.deepEqual([all.at('g').state, all.at('dep').state, all.at(M)], ['skip', 'skip', undefined]);
-   assert.match(all.woken.at(-1).text, /Nothing was merged or deployed/);
+   assert.match(all.woken.at(-1).text, /Nothing was merged or deployed.*with the button on its card, or by hand/);
+});
+
+test('a job that is over is merged on this computer by the press alone: once, for the commit on its card, and one at a time', async () => {
+   const all = await begin(ships(), { start: false });
+   all.none = true;
+   await all.start();
+   await refused(all.it.mergeHere(all.id, 'x'), /nothing to merge/);
+   await work(all);
+   await until(() => all.view().state === 'done', 'the end');
+   const { here, commit } = all.view();
+   assert.deepEqual([here, all.joins], [{ commit }, []], 'nothing is merged by itself');
+   await refused(all.it.mergeHere(all.id, all.view().commit.replace(/^./, 'z')), /code changed after this card/);
+   // Refused by git: the card keeps its button. VI: Git từ chối: thẻ vẫn còn nút.
+   all.joining = () => Promise.reject(Object.assign(new Error('x'), { en: 'Nothing was merged. The folder has changes.' }));
+   await refused(all.it.mergeHere(all.id, commit), /The folder has changes/);
+   assert.deepEqual(all.view().here, { commit });
+   let go;
+   all.joining = () => new Promise((done) => (go = done));
+   const presses = [all.it.mergeHere(all.id, commit), all.it.mergeHere(all.id, commit)];
+   await until(() => go, 'it merges');
+   go('main');
+   await presses[0];
+   await refused(presses[1], /nothing to merge/);
+   assert.deepEqual([all.joins.length, all.joins[1].slice(1), all.view().here.done.into, all.notes.at(-1).what], [2, [commit, 'Merge KV-7: cancel an order'], 'main', 'merged']);
+});
+
+test('another job of the project waits while one is merged on this computer, and a job of a service has no such button', async () => {
+   const one = await begin(plain(), { start: false, shared: true });
+   one.none = true;
+   await one.start();
+   const two = await begin(plain(), { beside: one, shared: true });
+   await work(one, 'a.ts');
+   await work(two, 'b.ts');
+   await until(() => one.view().state === 'done' && two.view().state === 'done', 'both end');
+   let go;
+   one.joining = () => new Promise((done) => (go = done));
+   const first = one.it.mergeHere(one.id, one.view().here.commit);
+   await until(() => go, 'the first merges');
+   await refused(one.it.mergeHere(two.id, two.view().here.commit), /Another job of the project is being merged/);
+   go('main');
+   await first;
+   one.joining = undefined;
+   await one.it.mergeHere(two.id, two.view().here.commit);
+   assert.equal(one.joins.length, 2);
+
+   const hosted = await begin(plain(), { hosted: true });
+   await work(hosted);
+   await card(hosted);
+   await press(hosted);
+   await until(() => hosted.view().state === 'done', 'the end');
+   assert.equal(hosted.view().here, undefined);
+   await refused(hosted.it.mergeHere(hosted.id, hosted.view().commit), /nothing to merge/);
 });
 
 // The card as Flowie draws it for a project on no service. VI: Thẻ như Flowie vẽ cho dự án không nằm trên dịch vụ nào.

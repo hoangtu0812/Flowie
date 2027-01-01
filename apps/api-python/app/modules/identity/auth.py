@@ -109,6 +109,10 @@ class LoginInput(BaseModel):
 
 class RefreshInput(BaseModel):
     refreshToken: str | None = Field(default=None, max_length=512)
+    # 32 random bytes in base64url that the phone app keeps before it asks, and sends again with the same
+    # token until it has the answer. VI: 32 byte ngẫu nhiên dạng base64url mà app điện thoại cất trước khi
+    # VI: hỏi, và gửi lại cùng token đó tới khi có câu trả lời.
+    attempt: str | None = Field(default=None, pattern=r'^[A-Za-z0-9_-]{43}$')
 
 
 class RegisterInput(BaseModel):
@@ -913,7 +917,7 @@ async def refresh(
     if not refresh_token:
         raise expired()
     settings = request.app.state.settings
-    access, replacement, user = await rotate_session(db, refresh_token, request, settings)
+    access, replacement, user = await rotate_session(db, refresh_token, request, settings, attempt=payload.attempt if payload else None)
     user = _runtime_user(user, settings)
     data = {'user': _authenticated_user(user), 'workspace': await _first_workspace(db, user['id'])}
     await db.commit()

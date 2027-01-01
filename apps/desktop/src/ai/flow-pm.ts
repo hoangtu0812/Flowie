@@ -175,7 +175,7 @@ export function statusOf(room: Pick<PmRoom, 'plans' | 'source'> & Partial<Facts>
       `State of the room at ${new Date(now).toTimeString().slice(0, 5)}, from Flowie's own data:`,
       ...(source ? [readsLine(source)] : []),
       ...(jobs
-         ? [`Jobs (at most ${most} at once): ${going.length ? '' : 'none'}`.trimEnd(), ...going.map((job) => jobLine(job, now)), ...(over.length ? [`Ended last: ${over.map(({ task, state }) => `${taskName(task)} ${state === 'stopped' ? 'stopped by the person' : state}`).join('; ')}`] : [])]
+         ? [`Jobs (at most ${most} at once): ${going.length ? '' : 'none'}`.trimEnd(), ...going.map((job) => jobLine(job, now)), ...(over.length ? [`Ended last: ${over.map(({ task, state, here }) => `${taskName(task)} ${state === 'stopped' ? 'stopped by the person' : state}${here ? (here.done ? `, merged by the person into ${quoted(here.done.into, 100)} on this computer` : ', not merged: the button on its card does that') : ''}`).join('; ')}`] : [])]
          : ['Jobs, queue and team: could not be read just now. Say so when asked; do not guess.']),
       ...(team?.length ? [`Bots: ${team.map(({ id, agent, access }) => `${id} ${agent ?? '-'} (${access})`).join(', ')}`] : []),
       ...(jobs && !commands ? ['How the bots that write code run commands: the person has not chosen yet. They pick one of the two choices on the card, and then press its button or write "làm đi"; or they choose in the panel of the team. Until then no plan that writes or tests code begins. Never choose or recommend one for them.'] : []),
@@ -1018,7 +1018,7 @@ function lineText(line: RoomLine) {
       case 'ask':
          return `[flowie] job ${line.job} asks the person: ${quoted(line.ask.title.en)}`;
       case 'answer':
-         return `[flowie] the person answered job ${line.job}: ${quoted(line.label?.en ?? '')}`;
+         return `[flowie] the person answered job ${line.job}: ${quoted(line.label?.en ?? '')}${line.words ? `, and wrote to the bot: ${quoted(line.words, 400)}` : ''}`;
       case 'back':
       case 'task':
          return `[flowie] job ${line.job}: ${quoted(asWords(line).en, 400)}`;

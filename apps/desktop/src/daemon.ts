@@ -52,6 +52,8 @@ import type { Agreed, JobSide, Protection, RoomLine } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
+import { Memory } from './ai/memory';
+import { mergeHere } from './ai/merge-here';
 import { PmSources } from './ai/pm-source';
 import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
@@ -80,7 +82,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneProjects, phoneSaid, phoneSessions, tilesOf, type Places } from './mobile/desk';
 import { SessionReader } from './ai/session-reader';
 import { phoneFlows, phoneStart, sized } from './mobile/flows';
-import { keptToComputer, phoneRooms, roomCalls } from './mobile/rooms';
+import { keptToComputer, phoneRooms, roomCalls, whyOf } from './mobile/rooms';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
@@ -388,6 +390,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // Where chats that are not open here work, for `tabsOf`. A chat moves only while it is open here, so its journal is read once and again only after it was. VI: Nơi làm việc của các chat chưa mở
    // VI: ở đây, cho `tabsOf`. Chat chỉ chuyển chỗ khi đang mở ở đây, nên journal của nó được đọc một lần, và chỉ đọc lại sau khi chat đã được mở.
    const resting: Record<string, string> = {};
+   const memory = new Memory(join(home, 'memory'));
    const chats: Chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
@@ -485,7 +488,8 @@ function serve(home: string, appKey: string, pipe: string) {
       (agent) => chatStart(agentsSettings(), agent),
       () => agentsSettings().custom,
       ({ chatId }, text): string | undefined =>
-         speaksOfFlow(text) && !text.trimStart().startsWith('/') && !flows.leadBy(chatId) && !orchestration.workers().some((worker) => worker.chatId === chatId) ? FLOW_HINT : undefined
+         speaksOfFlow(text) && !text.trimStart().startsWith('/') && !flows.leadBy(chatId) && !orchestration.workers().some((worker) => worker.chatId === chatId) ? FLOW_HINT : undefined,
+      ({ worktreeId }) => memory.words(bookOf(worktreeId))
    );
    // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
    // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
@@ -766,9 +770,25 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       clash: clashesOf,
       land: landBranch,
+      join: async (desk, commit, message) => {
+         const repo = gitRepos().find(({ id }) => id === projectOf(deskAt(desk)));
+         if (!repo) throw new Problem('Không thấy thư mục của dự án.', 'The folder of the project cannot be found.');
+         // It may have got a service since, where the work goes by a pull request. VI: Từ đó dự án có thể đã có dịch vụ, nơi phần việc đi bằng pull request.
+         if ((await hostingOf(repo.path)) !== 'none') throw new Problem('Chưa gộp gì. Dự án nay đã có GitHub hoặc Azure DevOps, nên hãy gộp nhánh của việc này bằng pull request.', 'Nothing was merged. The project is on GitHub or Azure DevOps now, so merge the branch of this job by a pull request.');
+         const { branch } = await sources.baseOf(repo);
+         await mergeHere(repo.path, branch, commit, message);
+         return branch;
+      },
    });
    orchestration.flows = flows;
    const deskAt = (place: string) => deskFor({ deskOfRepo }, place);
+   // The project whose notes a place has: repositories of one project share them, as they share its desk; the shared desk has none of its own.
+   // VI: Dự án có sổ nhớ dùng ở một nơi: các repository cùng dự án dùng chung sổ như dùng chung bàn; Bàn chung không có sổ riêng.
+   const bookOf = (place: string) => {
+      savedWorkspace();
+      return inWorktree(place) ? deskAt(place).split('::')[0]! : undefined;
+   };
+   const bookAsked = (book: unknown) => (book === 'soul' ? undefined : (worktreePath(String(book)), bookOf(String(book))));
    // The rooms of the desks (DTD-2329). VI: Phòng của các bàn (DTD-2329).
    const rooms: FlowRooms = new FlowRooms(join(home, 'flow-rooms.json'), sealKey, {
       runs: () => flows.views().map((run) => ({ ...run, desk: deskAt(run.desk) })),
@@ -1049,7 +1069,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return { desk, ...(flowie && { flowie }), ...(on && { on }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
       }));
    };
-   const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
+   const phoneRoom = roomCalls({ pm, flows, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
    // The project of Flowie a repository is linked to, on the server that is connected. VI: Dự án Flowie mà repository được liên kết, trên máy chủ đang kết nối.
    const flowieOf = (desk: string) => {
       const { repos = [], settings } = savedWorkspace();
@@ -1383,6 +1403,14 @@ function serve(home: string, appKey: string, pipe: string) {
          const [language, installed] = [lang === 'en' ? ('en' as const) : ('vi' as const), await flowAgents()];
          return place ? (await shelf.of(projectOf(place), language, installed)).flows : sampleFlows(language, installed);
       },
+      // The person's notes (memory.ts). Only the app's window reaches these: `flowie` has `orch.run` alone (see `call`), and a phone its own list
+      // (mobile/server.ts). `book`: 'soul', or a worktree of the project.
+      // VI: Sổ nhớ của người dùng (memory.ts). Chỉ cửa sổ app gọi được: `flowie` chỉ có `orch.run` (xem `call`), còn điện thoại có danh sách riêng
+      // VI: (mobile/server.ts). `book`: 'soul', hoặc một worktree của dự án.
+      'memory.read': (book) => memory.book(bookAsked(book)),
+      'memory.add': (book, text, chat) => memory.add(bookAsked(book), String(text ?? ''), typeof chat === 'string' ? chat : undefined),
+      'memory.edit': (book, id, text) => memory.edit(bookAsked(book), String(id), String(text ?? '')),
+      'memory.remove': (book, id) => memory.remove(bookAsked(book), String(id)),
       'flow.saved': async (place, lang) => shelf.of(projectOf(place), lang === 'en' ? 'en' : 'vi', await flowAgents()),
       'flow.save': (place, given, rev, pm) => saveFlows(place, given, rev, pm),
       'flow.build': (id, place, given) => buildFlow(String(id), place, (given ?? {}) as Record<string, unknown>),
@@ -1450,6 +1478,11 @@ function serve(home: string, appKey: string, pipe: string) {
          if (!jobsAt(roomAt(desk)).some(({ id }) => id === job)) throw new Problem('Không có việc này.', 'There is no such job.');
          await flows.merge(String(job), String(ask), String(commit));
          void flows.tick();
+      },
+      'pm.mergeHere': async (desk, job, commit) => {
+         await Promise.all([flows.ready, rooms.ready]);
+         if (!jobsAt(roomAt(desk)).some(({ id }) => id === job)) throw new Problem('Không có việc này.', 'There is no such job.');
+         await flows.mergeHere(String(job), String(commit));
       },
       'orch.workers': () => orchestration.shown(),
       'orch.prepared': (worktreeId, setup) => orchestration.prepared(String(worktreeId), setup as Setup),
@@ -1682,6 +1715,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const asking = [...records].reverse().find((record) => record.kind === 'approval' && record.state === 'pending');
          if (asking?.kind !== 'approval') continue;
          const input = asking.input as Record<string, unknown>;
+         const why = whyOf(asking, state.agent, state.worktreeId);
          found.push({
             kind: 'approval',
             chatId,
@@ -1691,6 +1725,7 @@ function serve(home: string, appKey: string, pipe: string) {
             approvalId: asking.id,
             tool: asking.toolName,
             detail: String(input.command ?? input.file_path ?? input.plan ?? asking.title ?? '').slice(0, 400),
+            ...(why && { why }),
             ...(asking.toolName === FLOW_TOOL && input.projects ? { choose: true as const } : {}),
             at: state.turnStartedAt ?? Date.now(),
          });

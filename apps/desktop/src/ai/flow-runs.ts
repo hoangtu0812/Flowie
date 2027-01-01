@@ -12,8 +12,9 @@ import { ACCESS, after, before, changes, checkFlow, checks, deploying, find, fro
 import { plain } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { Changed, NewEntry } from './flow-log';
-import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, oneLine, type PmSide, type Pull, type Team, UNHOSTED } from './flow-plan';
+import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, oneLine, type PmSide, type Here, type Pull, type Team, UNHOSTED } from './flow-plan';
 import { Problem, type GitWork } from './git';
+import { changedFiles } from './history';
 import type { Hosting, Landed, Landing } from './hosting';
 import { sealHolds, sealOf } from './sealed';
 import type { AgentId, ChatPermissionMode } from './types';
@@ -80,7 +81,7 @@ type StepRun = {
 };
 // `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
 // `deploy`: it let a deploy go that has not begun yet. VI: `deploy`: nó đã cho một lần deploy đi mà lần đó chưa bắt đầu.
-type Grant = { step: string; ask: string; commit?: string; option: string; label?: Words; deploy?: boolean; by: string; device?: string; at: number };
+type Grant = { step: string; ask: string; commit?: string; option: string; label?: Words; words?: string; deploy?: boolean; by: string; device?: string; at: number };
 // A phone that answers, and whether it is still one the person has paired. VI: Điện thoại đang trả lời, và nó còn nằm trong số máy người dùng đã ghép không.
 export type Answering = { id: string; name: string; paired(): boolean; mayDeploy(): boolean };
 type Run = {
@@ -136,6 +137,8 @@ type Led = {
    merge?: Merge;
    // The project is on neither GitHub nor Azure DevOps, so the job ends with its branch. VI: Dự án không nằm trên GitHub hay Azure DevOps, nên việc dừng ở nhánh của nó.
    unhosted?: true;
+   // Where the person merged it on this computer, afterwards. VI: Người dùng đã gộp nó vào đâu trên máy này, sau khi việc xong.
+   here?: Here['done'];
    // The jobs the PM was told it would conflict with. VI: Các việc mà PM đã được báo là sẽ xung đột với nó.
    met?: string[];
 };
@@ -188,6 +191,7 @@ export type RunView = {
    paused?: 'person' | 'room';
    rests?: true;
    pull?: Pull;
+   here?: Here;
    overlaps?: { job: string; task: Run['task']; files: string[] }[];
    // The last round before the person is asked; what they agreed to. VI: Vòng cuối trước khi hỏi người dùng; điều họ đã đồng ý.
    rounds: number;
@@ -239,6 +243,8 @@ export interface FlowHost {
    main?(folder: string): Promise<{ name: string; commit: string } | undefined>;
    clash?(folder: string, one: string, other: string): Promise<string[] | undefined>;
    land?(folder: string, given: Landing): Promise<Landed>;
+   // Merges a commit into the main branch in the project's own folder, and says which branch that is (merge-here.ts). VI: Gộp một commit vào nhánh chính ngay trong thư mục của dự án, và trả về tên nhánh đó (merge-here.ts).
+   join?(desk: string, commit: string, message: string): Promise<string>;
 }
 export type Prepared = { runId: string; step: FlowStep; options: Record<string, unknown>; words: string; place: string; again?: string; commit: string; told: string[] };
 
@@ -373,7 +379,7 @@ export class FlowRuns {
       const was = this.noted.get(run.id);
       this.noted.set(run.id, this.markOf(run));
       const entries: NewEntry[] = was ? [] : [{ kind: 'start', flow: run.flow.name, task: run.task, steps: run.flow.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), icon: step.icon ?? KINDS[step.kind].icon, agent: step.agent })), agent: run.agent }];
-      for (const { ask, step, option, label, commit, by } of run.grants.slice(was?.grants ?? 0)) entries.push({ kind: 'answer', ask, step, option, label, commit, by });
+      for (const { ask, step, option, label, words, commit, by } of run.grants.slice(was?.grants ?? 0)) entries.push({ kind: 'answer', ask, step, option, label, ...(words && { words }), commit, by });
       for (const { id: step, kind } of run.flow.steps) {
          const [at, old] = [run.steps[step]!, was?.steps[step] ?? { state: 'idle' as const, startedAt: undefined, verdict: undefined }];
          const { state, note } = at;
@@ -402,10 +408,10 @@ export class FlowRuns {
       for (const one of entries) {
          if (one.kind === 'start') said({ kind: 'job', job, task: run.task, what: 'began' });
          else if (one.kind === 'ask') said({ kind: 'ask', job, ask: one.ask });
-         else if (one.kind === 'answer') said({ kind: 'answer', job, ask: one.ask, label: one.label, by: one.by });
+         else if (one.kind === 'answer') said({ kind: 'answer', job, ask: one.ask, label: one.label, ...(one.words && { words: one.words }), by: one.by });
          else if (one.kind === 'end') {
             said({ kind: 'job', job, task: run.task, what: one.how });
-            if (one.how === 'done') this.host.wake?.(desk, 'ended', `${this.nameOfTask(run)} is done${run.led!.merge?.pull ? ` and merged into ${run.led!.merge.into} by pull request #${run.led!.merge.pull.number}` : ` on the branch ${run.branch}`}.${run.led!.unhosted ? ' Nothing was merged or deployed: the project is on neither GitHub nor Azure DevOps, so the person merges that branch themselves. Say so.' : ''} Tell the person briefly what was done.`, job);
+            if (one.how === 'done') this.host.wake?.(desk, 'ended', `${this.nameOfTask(run)} is done${run.led!.merge?.pull ? ` and merged into ${run.led!.merge.into} by pull request #${run.led!.merge.pull.number}` : ` on the branch ${run.branch}`}.${run.led!.unhosted ? ' Nothing was merged or deployed: the project is on neither GitHub nor Azure DevOps, so the person merges it into the main branch on this computer with the button on its card, or by hand. Say so.' : ''} Tell the person briefly what was done.`, job);
          }
       }
    }
@@ -617,6 +623,7 @@ export class FlowRuns {
 
    // `opened` are the deploys a yes lets go: a check that comes only after this question, on the way to them, is said to be still open, and a security review always.
    // VI: `opened` là các bước deploy mà lời đồng ý cho đi: bước kiểm nằm sau câu hỏi này, trên đường tới chúng, được nói là chưa chạy; review bảo mật thì luôn được nói.
+   // A job of the PM said on its plan that nobody looks at security (pm-items.ts). VI: Việc do PM dẫn đã nói ở kế hoạch là không ai xem bảo mật (pm-items.ts).
    private async factsFor(run: Run, step: FlowStep, commit: string, opened: FlowStep[]) {
       const facts: Ask['facts'] = [];
       const add = (ok: boolean, vi: string, en: string, tech?: true) => facts.push({ ok, words: { vi, en }, ...(tech && { tech }) });
@@ -632,7 +639,7 @@ export class FlowRuns {
       const [later, way] = [after(run.flow, step.id), opened.flatMap(({ id }) => [...before(run.flow, id)])];
       const still = run.flow.steps.filter((one) => later.has(one.id) && checks(run.flow, one) && (one.kind === 'rs' || way.includes(one.id)));
       for (const name of still.map(nameOf)) add(false, `${name.vi}: chưa chạy, chỉ chạy sau khi bạn duyệt`, `${name.en}: not done yet, it runs only after you approve`);
-      if (![...early, ...still].some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
+      if (!run.led && ![...early, ...still].some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
       const files = await this.files(run);
       add(true, `${files.length} file đổi từ lúc bắt đầu`, `${files.length} ${files.length === 1 ? 'file' : 'files'} changed since the start`, true);
       const data = files.filter((file) => DATABASE.test(file));
@@ -1298,6 +1305,7 @@ export class FlowRuns {
          if (phone && ask.deploy && option === 'yes' && !phone.mayDeploy()) throw new Problem('Máy tính này không cho điện thoại duyệt deploy. Hãy duyệt trên máy tính, hoặc bật lại ở trang Mobile của Flowie Desktop.', 'This computer does not let phones approve a deploy. Approve it on the computer, or turn this on in the Mobile page of Flowie Desktop.');
          run.asks = run.asks.filter((one) => one !== ask);
          const said = this.take(run, step, ask, option, phone);
+         if (option === 'back' && words.trim()) run.grants.at(-1)!.words = words.trim().slice(0, 2000);
          if (run.led && ask.why === 'stuck' && option === 'again') await this.onceMore(run, step);
          else if (run.led) this.after(run, step, option, said, words.trim());
          await this.advance(run);
@@ -2061,6 +2069,31 @@ export class FlowRuns {
       });
    }
 
+   // The person pressed the button on the card of a job that is over, in a project on no service (DTD-2460). Only the daemon's window calls this, and a
+   // project does one at a time. VI: Người dùng bấm nút trên thẻ của một việc đã xong, ở dự án không nằm trên dịch vụ nào (DTD-2460). Chỉ cửa sổ của daemon gọi
+   // VI: hàm này, và mỗi dự án một lần một lúc.
+   private readonly joining = new Set<string>();
+   async mergeHere(runId: string, commit: string) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         const { here } = this.view(run);
+         if (!here || here.done || !this.host.join) throw new Problem('Việc này không có gì để gộp trên máy này.', 'This job has nothing to merge on this computer.');
+         if (commit !== here.commit) throw new Problem('Code đã đổi sau khi thẻ này hiện ra, nên chưa gộp gì. Hãy xem lại.', 'The code changed after this card was shown, so nothing was merged. Look at it again.');
+         const project = projectOf(run);
+         if (this.joining.has(project)) throw new Problem('Một việc khác của dự án đang được gộp. Hãy chờ việc đó xong rồi bấm lại.', 'Another job of the project is being merged. Wait until it is in, then press again.');
+         this.joining.add(project);
+         try {
+            const into = await this.host.join(run.desk ?? run.worktreeId, commit, `Merge ${this.nameOfTask(run)}`);
+            run.led!.here = { into, at: Date.now() };
+         } finally {
+            this.joining.delete(project);
+         }
+         this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'merged' });
+         this.save(run);
+      });
+   }
+
    // Takes a merge the person let go one part further, outside the turn of the run as it may take minutes. VI: Đưa lần gộp mà người dùng đã cho đi thêm một đoạn, ngoài lượt của lần chạy vì có thể mất vài phút.
    private carry(run: Run) {
       const { merge, goal } = run.led!;
@@ -2353,6 +2386,7 @@ export class FlowRuns {
          ...(!run.endedAt && run.told?.length && { told: run.told }),
          ...(run.led && { led: true, ...(!run.endedAt && run.led.paused && { paused: run.led.paused }) }),
          ...(run.led?.merge?.pull && { pull: run.led.merge.pull }),
+         ...(run.led?.unhosted && run.endedAt && !run.stopped && commit && commit !== run.base && { here: { commit, ...(run.led.here && { done: run.led.here }) } }),
          ...(!run.endedAt && this.overlaps.has(run.id) && { overlaps: this.overlaps.get(run.id) }),
          ...(run.led && !run.endedAt && (run.asks.length || run.led.merge?.commit || Object.values(run.steps).some(({ held }) => held)) && run.asks.every((one) => one.deploy || one.merge || (one.why === 'stuck' && one.options.some(({ id }) => id === 'again'))) && !run.flow.steps.some(({ id }) => id !== MERGE && ['run', 'limit'].includes(run.steps[id]!.state)) && { rests: true }),
       };
@@ -2365,11 +2399,30 @@ export class FlowRuns {
    // VI: với nhánh chính mà nó đã được cập nhật theo, không có thì so với chỗ nó bắt đầu. Quá dài thì cắt bớt.
    async changes(runId: string): Promise<{ text: string; cut?: true }> {
       await this.ready;
-      const run = this.runOf(runId);
-      const to = run.led?.merge?.commit ?? run.asks.find(({ commit }) => commit)?.commit ?? (run.branch ? `refs/heads/${run.branch}` : 'HEAD');
-      // The worktree of a job that is over may be gone; the project's own folder has the same commits. VI: Worktree của việc đã xong có thể không còn; thư mục của dự án có cùng các commit đó.
-      const text = await this.host.git(this.host.folderOf(run.desk ?? run.worktreeId), '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', `${run.led?.merge?.tip ?? run.base}...${to}`, '--');
+      const text = await this.diff(this.runOf(runId));
       return text.length > MOST_DIFF ? { text: text.slice(0, text.lastIndexOf('\n', MOST_DIFF) + 1), cut: true } : { text };
+   }
+   // The commit that is asked about, else the newest. VI: Commit đang được hỏi, không có thì commit mới nhất.
+   private upTo = (run: Run) => run.led?.merge?.commit ?? run.asks.find(({ commit }) => commit)?.commit ?? (run.branch ? `refs/heads/${run.branch}` : 'HEAD');
+   // The worktree of a job that is over may be gone; the project's own folder has the same commits. VI: Worktree của việc đã xong có thể không còn; thư mục của dự án có cùng các commit đó.
+   private inDesk = (run: Run, ...args: string[]) => this.host.git(this.host.folderOf(run.desk ?? run.worktreeId), ...args);
+   private diff = (run: Run, to = this.upTo(run), ...more: string[]) =>
+      this.inDesk(run, '--literal-pathspecs', '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', `${run.led?.merge?.tip ?? run.base}...${to}`, ...(more.length ? more : ['--']));
+   // The same file by file, for a phone: which files, and then one of them at the very commit of that list. A job that moved on meanwhile says so, so
+   // two commits are never read as one. VI: Cũng những thay đổi đó theo từng file, cho điện thoại: có file nào, rồi một file trong số đó ở đúng commit của danh
+   // VI: sách. Việc đã đi tiếp trong lúc đó thì báo rõ, nên không bao giờ đọc hai commit như một.
+   async changedFiles(runId: string) {
+      await this.ready;
+      const run = this.runOf(runId);
+      const commit = (await this.inDesk(run, 'rev-parse', '--verify', `${this.upTo(run)}^{commit}`)).trim();
+      const [names, counts] = await Promise.all([this.diff(run, commit, '--name-status', '-z', '--'), this.diff(run, commit, '--numstat', '-z', '--')]);
+      return { commit, files: changedFiles(names, counts) };
+   }
+   async changedFile(runId: string, commit: string, path: string) {
+      const now = await this.changedFiles(runId);
+      if (now.commit !== commit) throw new Problem('Việc này đã có commit mới hơn. Mở lại danh sách thay đổi.', 'This job has a newer commit. Open the list of changes again.');
+      if (!now.files.some((file) => file.path === path)) throw new Problem('Việc này không đổi file đó.', 'This job did not change that file.');
+      return this.diff(this.runOf(runId), commit, '--', path);
    }
 
    // The app made the task of a job that had none; its branch keeps its name. VI: App vừa tạo task cho một việc chưa có mã; nhánh của nó giữ nguyên tên.

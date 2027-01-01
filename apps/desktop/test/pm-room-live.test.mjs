@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
+import { callDaemon, contentSize, openMenu, pressTile, tabRows, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
 let work, bin, wish, full;
@@ -22,7 +22,7 @@ before(async () => {
    const pulls = join(bin, 'gh.json');
    await writeFile(pulls, JSON.stringify({ created: [], real: true, checks: [{ name: 'build', conclusion: 'SUCCESS' }] }));
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_GIT_HOSTING: 'github', FLOWIE_GH_PATH: fileURLToPath(new URL('fixtures/fake-gh.mjs', import.meta.url)), FAKE_GH_STATE: pulls },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_FLOW_HOLD: join(bin, 'hold'), FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_GIT_HOSTING: 'github', FLOWIE_GH_PATH: fileURLToPath(new URL('fixtures/fake-gh.mjs', import.meta.url)), FAKE_GH_STATE: pulls },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -67,8 +67,29 @@ const give = async (app, holds, brief = 'It is port 8080') => {
 };
 
 test('a message, a plan, one press, and a job that runs until the merge, which the person presses', async () => {
+   // Its bot stays at work until this file is gone. VI: Bot của nó cứ làm việc tới khi file này mất.
+   const hold = join(bin, 'hold');
+   await writeFile(hold, '');
    const yes = await give(work);
    await jobs().first().waitFor();
+   // The room tells the work of its bots: they take no line in the list and no place on the shelf, and the thread opens the session of each.
+   // VI: Phòng đã kể việc của các bot: chúng không chiếm dòng ở danh sách, không chiếm chỗ ở khay, và luồng việc mở được phiên của từng bot.
+   const { pane } = work;
+   await until('its bot has a chat', async () => (await callDaemon(work.profile, work.app, 'flow.runs'))[0]?.steps.find(({ id, chatId }) => id === 'c1' && chatId));
+   await jobs().first().getByRole('button').first().click();
+   await pane.locator('[data-pm-side]:visible').getByRole('tab', { name: 'Chart' }).click();
+   await pane.locator('[data-pm-side]:visible [data-step="c1"][data-state="run"]').waitFor();
+   assert.deepEqual([await tabRows(pane, 'agent-session').count(), await pane.locator('[data-shelved]').count()], [0, 0]);
+   await pane.locator('[data-pm-side]:visible [data-step="c1"]').getByRole('button').click();
+   const session = pane.locator('[data-tile][data-tab-kind="agent-session"]:visible');
+   await session.waitFor();
+   assert.equal(await tabRows(pane, 'agent-session').count(), 1, 'what the person has open is in the list');
+   await pressTile(session, 'Close tile');
+   await session.waitFor({ state: 'detached' });
+   assert.equal(await tabRows(pane, 'agent-session').count(), 0);
+   assert.equal((await callDaemon(work.profile, work.app, 'flow.runs'))[0].steps.find(({ id }) => id === 'c1').state, 'run', 'its bot works on');
+   await pane.locator('[data-pm-side]:visible').getByRole('button', { name: 'Close' }).click();
+   await rm(hold);
    await until('it waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 for you', 90_000);
    assert.equal(await yes.count(), 0, 'the plan is not asked twice');
    await room().locator('[data-given]').getByText('You agreed · Write the notes').waitFor();
@@ -121,6 +142,18 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
       await result.locator('[data-see-changes]').click();
       await here.locator('[data-changed-file]').first().waitFor();
       await result.getByRole('button', { name: 'See the thread' }).click();
+      // The press merges in the person's own folder, and only when nothing of theirs is in the way. VI: Lần bấm gộp ngay trong thư mục của người dùng, và chỉ khi không vướng gì của họ.
+      const file = join(alone.repository, 'readme.md');
+      const before = alone.git('rev-parse', 'HEAD').trim();
+      await writeFile(file, '# Mine\n');
+      const go = result.getByRole('button', { name: 'Merge into main on this computer', exact: true });
+      await go.click();
+      await result.getByRole('alert').getByText(/Nothing was merged\. The folder of the project has changes that are not committed: readme\.md\./).waitFor();
+      assert.deepEqual([await readFile(file, 'utf8'), alone.git('rev-parse', 'HEAD').trim()], ['# Mine\n', before]);
+      await writeFile(file, '# Read me\n');
+      await go.click();
+      await result.getByText(/^Into main on this computer at/).waitFor();
+      assert.deepEqual([alone.git('log', '-1', '--format=%P').trim(), alone.git('status', '--porcelain').trim()], [`${before} ${run.commit}`, '']);
       // The job that ended wakes the PM, which answers first. VI: Việc vừa xong gọi PM dậy, và PM trả lời trước đã.
       await until('the PM is free', async () => (await here.locator('[data-pm-counts]').innerText()) === 'free');
       const side = alone.pane.locator('[data-pm-side]:visible');

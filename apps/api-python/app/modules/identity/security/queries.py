@@ -23,7 +23,7 @@ def read_page_select_sql_2(select, clause) -> TextClause:
 LOGOUT_SESSION_SELECT_USERS = text("SELECT id FROM users WHERE id=:user FOR UPDATE")
 
 
-ROTATE_SESSION_SELECT_SESSIONS = text("SELECT user_id FROM sessions WHERE refresh_token_hash=:hash")
+ROTATE_SESSION_SELECT_SESSIONS = text("SELECT user_id FROM sessions WHERE refresh_token_hash=:hash OR id=:session")
 
 
 ACTIVE_IDENTITY_SELECT_SESSIONS = text(
@@ -38,12 +38,12 @@ LOCK_ACCOUNT_SELECT_USERS = text("SELECT * FROM users WHERE id=:id FOR UPDATE")
 
 
 ROTATE_SESSION_SELECT_SESSIONS_2 = text(
-    "SELECT * FROM sessions WHERE refresh_token_hash=:hash AND user_id=:user AND revoked_at IS NULL AND expires_at>:now FOR UPDATE"
+    "SELECT * FROM sessions WHERE (refresh_token_hash=:hash OR id=:session) AND user_id=:user AND revoked_at IS NULL AND expires_at>:now FOR UPDATE"
 )
 
 
 LOGOUT_SESSION_SELECT_SESSIONS = text(
-    "SELECT id,user_id FROM sessions WHERE refresh_token_hash=:hash AND revoked_at IS NULL AND expires_at>:now"
+    "SELECT id,user_id FROM sessions WHERE (refresh_token_hash=:hash OR id=:session) AND revoked_at IS NULL AND expires_at>:now"
 )
 
 

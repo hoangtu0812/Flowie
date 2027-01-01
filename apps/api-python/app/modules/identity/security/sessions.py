@@ -1,3 +1,6 @@
+import hmac
+import re
+from base64 import urlsafe_b64encode
 from datetime import timedelta
 from secrets import token_urlsafe
 
@@ -22,6 +25,33 @@ from .queries import (
     ROTATE_SESSION_SELECT_SESSIONS,
     ROTATE_SESSION_SELECT_SESSIONS_2,
 )
+
+APP_REFRESH = re.compile(r"([a-z0-9]{1,64})\.([0-9]{1,9})\.[A-Za-z0-9_-]{43}")
+
+
+def app_refresh_token(session, generation, settings):
+    """The refresh token of a phone app's session after `generation` renewals (DTD-2471). It is computed,
+    not drawn at random: the database keeps only hashes, and yet the same token must be given again when
+    its answer was lost, and a true old token told from a made-up one.
+    VI: Refresh token của phiên app điện thoại sau `generation` lần làm mới (DTD-2471). Nó được tính ra chứ
+    VI: không lấy ngẫu nhiên: database chỉ giữ dạng băm, mà vẫn phải trả lại được đúng token đó khi mất câu
+    VI: trả lời, và phân biệt được token cũ thật với token bịa.
+    """
+    proof = hmac.digest(
+        settings.auth_jwt_secret.encode(), f"app-refresh:{session}:{generation}".encode(), "sha256"
+    )
+    return f"{session}.{generation}.{urlsafe_b64encode(proof).rstrip(b'=').decode()}"
+
+
+def app_refresh_source(token, settings):
+    """The session and generation of a token that `app_refresh_token` made; (None, None) for any other.
+    VI: Phiên và số lần làm mới của token do `app_refresh_token` tạo; token khác thì là (None, None).
+    """
+    if found := APP_REFRESH.fullmatch(token):
+        session, generation = found[1], int(found[2])
+        if hmac.compare_digest(app_refresh_token(session, generation, settings), token):
+            return session, generation
+    return None, None
 
 
 def expired():
@@ -112,7 +142,8 @@ async def create_session(
     *,
     method="PASSWORD",
     authenticated_at=None,
-    mfa_verified_at=None
+    mfa_verified_at=None,
+    app=False
 ):
     actual = await lock_account(db, user["id"])
     if actual["auth_version"] != user.get("auth_version", 0):
@@ -126,7 +157,8 @@ async def create_session(
         and (mfa_verified_at is None or mfa_verified_at < configured["enabled_at"])
     ):
         raise expired()
-    identifier, refresh, now = cuid(), token_urlsafe(48), utcnow()
+    identifier, now = cuid(), utcnow()
+    refresh = app_refresh_token(identifier, 0, settings) if app else token_urlsafe(48)
     await db.execute(
         CREATE_SESSION_INSERT_SESSIONS,
         {
@@ -138,6 +170,7 @@ async def create_session(
             "now": now,
             "method": method,
             "mfa": mfa_verified_at,
+            "generation": 0 if app else None,
             "authenticated": authenticated_at
             or (now if method in {"PASSWORD", "REGISTRATION"} else None),
         },
@@ -146,11 +179,20 @@ async def create_session(
     return access_token(actual, identifier, settings), refresh
 
 
-async def rotate_session(db, refresh, request, settings):
+async def rotate_session(db, refresh, request, settings, *, attempt=None):
+    """A new access and refresh token for an unused refresh token. A phone app that lost the answer sends the
+    same token with the same `attempt` and gets the same new token, however late, so the session never has
+    two that work. Any other use of an old token means that somebody has a copy, and ends the session.
+    VI: Access và refresh token mới cho một refresh token chưa dùng. App điện thoại mất câu trả lời thì gửi
+    VI: lại đúng token đó kèm đúng `attempt` đó và nhận đúng token mới đã cấp, dù muộn bao lâu, nên phiên
+    VI: không bao giờ có hai token cùng dùng được. Dùng token cũ theo cách khác nghĩa là có người giữ bản
+    VI: sao, và phiên bị kết thúc.
+    """
+    source, generation = app_refresh_source(refresh, settings)
     owner = (
         await db.execute(
             ROTATE_SESSION_SELECT_SESSIONS,
-            {"hash": hash_token(refresh)},
+            {"hash": hash_token(refresh), "session": source},
         )
     ).scalar_one_or_none()
     if owner is None:
@@ -161,13 +203,26 @@ async def rotate_session(db, refresh, request, settings):
         (
             await db.execute(
                 ROTATE_SESSION_SELECT_SESSIONS_2,
-                {"hash": hash_token(refresh), "user": owner, "now": now},
+                {"hash": hash_token(refresh), "session": source, "user": owner, "now": now},
             )
         )
         .mappings()
         .first()
     )
     if row is None:
+        raise expired()
+    repeated = row["refresh_token_hash"] != hash_token(refresh)
+    if repeated and (
+        attempt is None
+        or generation != row["refresh_generation"] - 1
+        or row["refresh_attempt_hash"] != hash_token(attempt)
+    ):
+        await db.execute(
+            LOGOUT_SESSION_UPDATE_SESSIONS, {"id": row["id"], "user": owner, "now": now}
+        )
+        await record_event(db, owner, "SESSION_REVOKED", "REFRESH_REUSED", request)
+        # The refusal below rolls back what is not committed. VI: Lời từ chối bên dưới hoàn lại những gì chưa commit.
+        await db.commit()
         raise expired()
     from .mfa.repository import factor
 
@@ -181,12 +236,20 @@ async def rotate_session(db, refresh, request, settings):
         )
     ):
         raise expired()
-    replacement = token_urlsafe(48)
+    if repeated:
+        replacement = app_refresh_token(row["id"], row["refresh_generation"], settings)
+        return access_token(user, row["id"], settings), replacement, user
+    replacement = (
+        token_urlsafe(48)
+        if row["refresh_generation"] is None
+        else app_refresh_token(row["id"], row["refresh_generation"] + 1, settings)
+    )
     await db.execute(
         ROTATE_SESSION_UPDATE_SESSIONS,
         {
             "id": row["id"],
             "hash": hash_token(replacement),
+            "attempt": hash_token(attempt) if attempt else None,
             "now": now,
             "expires": now + timedelta(days=settings.auth_refresh_token_ttl_days),
         },
@@ -257,7 +320,14 @@ async def logout_session(db, request, settings, *, refresh=None):
             (
                 await db.execute(
                     LOGOUT_SESSION_SELECT_SESSIONS,
-                    {"hash": hash_token(refresh), "now": utcnow()},
+                    # The app may not have the newest token when an answer was lost; any true one of the
+                    # session ends it. VI: App có thể không có token mới nhất khi mất câu trả lời; token thật nào
+                    # VI: của phiên cũng kết thúc được phiên.
+                    {
+                        "hash": hash_token(refresh),
+                        "session": app_refresh_source(refresh, settings)[0],
+                        "now": utcnow(),
+                    },
                 )
             )
             .mappings()

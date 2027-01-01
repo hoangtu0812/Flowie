@@ -2,19 +2,20 @@
 // lets it go on. What was said comes from Flowie Desktop 0.60.2 and newer; with an older one the chart and the button are still here.
 // VI: Luồng của một việc trong phòng PM (DTD-2431): các bot đã nói gì với nhau, việc đang ở bước nào, và nút tạm dừng hoặc cho chạy tiếp. Phần đã nói cần
 // VI: Flowie Desktop từ 0.60.2; với bản cũ hơn thì sơ đồ và nút vẫn có.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Animated, ScrollView, View } from 'react-native';
 import { Bot, You } from './bot';
+import { JobChanges } from './changes';
 import { MERGE } from './flow.generated';
 import { say, STEP_STATES } from './flows';
-import { openLink } from './links';
 import { Markdown, Spans } from './markdown';
 import { useBeat, useMayMove } from './motion';
 import { Pressable } from './press';
 import type { PhoneFlowState } from './protocol';
-import { botIn, botName, meetsOf, standingOf, timeOf, turnOf, type JobNow, type RoomNow } from './room';
-import { Hint, Problem, useAct } from './room-cards';
-import { readRoom, saidKey, useStore } from './store';
+import { roomName } from './places';
+import { botIn, botName, choosing, meetsOf, standingOf, timeOf, turnOf, whereOf, type BotAsk, type JobNow, type RoomNow } from './room';
+import { AskCard, BotCard, Hint, Problem, PullLink, useAct, type Ended } from './room-cards';
+import { openRoom, readRoom, saidKey, useStore } from './store';
 import { cellOf, flowName, membersIn, shortOf, talksOf, type Pose } from './team-room.generated';
 import { Smaller, Text } from './text';
 import { STATE, useColors } from './theme';
@@ -151,38 +152,83 @@ function Turn({ hostId, desk, job, turn }: { hostId: string; desk: string; job: 
    );
 }
 
-// All of a thread under its header. `live` while it is looked at: then it is read on with every news of the computer.
-// VI: Toàn bộ luồng bên dưới đầu trang của nó. `live` là đang được xem: khi đó nó được đọc tiếp mỗi khi máy tính có tin mới.
-export function Thread({ hostId, room, job, live }: { hostId: string; room: RoomNow; job: JobNow; live: boolean }) {
+// The time, new every half minute, so the minutes of a job move while nothing else comes in. VI: Giờ hiện tại, đổi mỗi nửa phút, để số phút của một việc vẫn chạy khi không có gì mới tới.
+export function useNow() {
+   const [now, setNow] = useState(Date.now);
+   useEffect(() => {
+      const timer = setInterval(() => setNow(Date.now()), 30_000);
+      return () => clearInterval(timer);
+   }, []);
+   return now;
+}
+function Where({ job }: { job: JobNow }) {
+   const { colors } = useColors();
+   const where = whereOf(job, useNow());
+   return !!where && <Text prose style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{say(where)}</Text>;
+}
+
+// What a job waits for the person with, for a thread that is a page of its own: the room with these cards is not in sight there.
+// VI: Những thẻ mà việc đang chờ người dùng, dành cho luồng là một trang riêng: ở đó không nhìn thấy phòng có các thẻ này.
+function Waiting({ hostId, room, job }: { hostId: string; room: RoomNow; job: JobNow }) {
+   const project = useStore((state) => roomName(state.homes[hostId], room.desk));
+   const [later, setLater] = useState<string[]>([]);
+   const [ended, setEnded] = useState<{ ask: BotAsk; how: Ended }[]>([]);
+   const waits = job.waits ?? [];
+   // A command that was answered stays, with how. VI: Lệnh đã trả lời thì vẫn ở lại, kèm kết quả.
+   const bots = [...ended.map(({ ask }) => ask).filter(({ approval }) => !waits.some((one) => one.approval.approvalId === approval.approvalId)), ...waits];
+   const card = choosing(job)?.card;
+   return (
+      <>
+         {job.asks.map((ask) => <AskCard key={ask.id} hostId={hostId} room={room} project={project} item={{ kind: 'ask', key: ask.id, job: job.id, ask, open: true }} later={later.includes(ask.id)} setLater={(on) => setLater((had) => (on ? [...had, ask.id] : had.filter((one) => one !== ask.id)))} />)}
+         {bots.map((wait) => {
+            const { approvalId } = wait.approval;
+            return <BotCard key={approvalId} hostId={hostId} room={room} wait={wait} ended={ended.find(({ ask }) => ask.approval.approvalId === approvalId)?.how} end={(how) => setEnded((had) => [...had, { ask: wait, how }])} />;
+         })}
+         {!!card && <Button wide variant="primary" label={t('Answer in the room')} onPress={() => openRoom(hostId, room.desk, card)} />}
+      </>
+   );
+}
+
+// All of a thread under its header. `live` while it is looked at: then it is read on with every news of the computer. `to`: made anew by each press that
+// asks for its changes. VI: Toàn bộ luồng bên dưới đầu trang của nó. `live` là đang được xem: khi đó nó được đọc tiếp mỗi khi máy tính có tin mới. `to`: được tạo
+// VI: mới ở mỗi lần bấm muốn xem phần thay đổi.
+export function Thread({ hostId, room, job, live, alone, to }: { hostId: string; room: RoomNow; job: JobNow; live: boolean; alone?: boolean; to?: { changes?: true } }) {
    const { colors } = useColors();
    const bottom = useBottom();
-   const [tab, setTab] = useState<'talk' | 'chart'>('talk');
+   const [tab, setTab] = useState<'talk' | 'chart' | 'changes'>(to?.changes ? 'changes' : 'talk');
    const online = useStore((state) => state.status[hostId] === 'online');
    const view = useStore((state) => state.homes[hostId]);
    useEffect(() => {
       if (live && online) void readRoom(hostId, room.desk, job.id);
    }, [live, online, view, hostId, room.desk, job.id]);
    const turn = turnOf(job);
+   // The list is kept over both tabs, so a card in it keeps what it was doing; another tab begins at its top. VI: Danh sách dùng chung cho hai tab để thẻ trong đó giữ nguyên việc đang làm; chuyển tab thì bắt đầu từ đầu.
+   const list = useRef<ComponentRef<typeof ScrollView>>(null);
+   const show = (next: typeof tab) => {
+      setTab(next);
+      list.current?.scrollTo({ y: 0, animated: false });
+   };
+   useEffect(() => {
+      if (to?.changes) show('changes');
+   }, [to]);
    return (
       <View style={{ flex: 1, paddingBottom: bottom }}>
          <View style={{ gap: 4, paddingHorizontal: 16, paddingBottom: 10 }}>
             <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>{job.task.title}</Text>
+            <Where job={job} />
             {meetsOf(job).map((words) => <Text key={words.en} prose style={{ fontSize: 13, lineHeight: 18, color: colors.attention }}>{say(words)}</Text>)}
-            {!!job.pull && (
-               <Pressable accessibilityRole="link" hitSlop={{ top: 8, bottom: 8 }} onPress={() => openLink(job.pull!.url)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 28 }}>
-                  <Icon name="GitPullRequest" size={16} color={colors.link} />
-                  <Text style={{ fontSize: 14, lineHeight: 20, color: colors.link }}>{`Pull request #${job.pull.number}`}</Text>
-               </Pressable>
-            )}
+            {!!job.pull && <PullLink pull={job.pull} />}
          </View>
          <View accessibilityRole="tablist" style={{ marginHorizontal: 16, marginBottom: 10 }}>
             <Segments>
-               <Chip selected={tab === 'talk'} onPress={() => setTab('talk')}>{t('Talk')}</Chip>
-               <Chip selected={tab === 'chart'} onPress={() => setTab('chart')}>{t('Chart')}</Chip>
+               <Chip selected={tab === 'talk'} onPress={() => show('talk')}>{t('Talk')}</Chip>
+               <Chip selected={tab === 'chart'} onPress={() => show('chart')}>{t('Chart')}</Chip>
+               {room.changes && !!job.steps.length && <Chip selected={tab === 'changes'} onPress={() => show('changes')}>{t('Changes')}</Chip>}
             </Segments>
          </View>
-         <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16 }}>
-            {tab === 'talk' ? <TalkTab hostId={hostId} room={room} job={job} /> : <ChartTab room={room} job={job} />}
+         <ScrollView ref={list} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16 }}>
+            {alone && <Waiting hostId={hostId} room={room} job={job} />}
+            {tab === 'talk' ? <TalkTab hostId={hostId} room={room} job={job} /> : tab === 'chart' ? <ChartTab room={room} job={job} /> : <JobChanges hostId={hostId} desk={room.desk} job={job.id} moved={[...job.asks.map(({ commit }) => commit), ...job.steps.map(({ state }) => state)].join()} />}
          </ScrollView>
          {turn && <Turn key={turn} hostId={hostId} desk={room.desk} job={job} turn={turn} />}
       </View>

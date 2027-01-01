@@ -75,6 +75,9 @@ export function listenToFlows() {
    // A task given by words in a chat opens the room too; without a run it waits there. VI: Task giao bằng lời trong chat cũng mở phòng; không có lần chạy thì nó đang chờ ở đó.
    api.app.on('ai:flow:given', ({ desk, runId }) => void refreshFlows().then(() => openFlow(String(desk), runId ? String(runId) : undefined)));
    api.flows.onSaved(() => useFlows.setState(({ saved }) => ({ saved: saved + 1 })));
+   // A project that was just added has a room too, and the daemon only tells of changes in the rooms. Without this its tile would show no PM. VI: Dự án vừa thêm cũng có
+   // VI: phòng, mà daemon chỉ báo khi trong phòng có thay đổi. Thiếu bước này, ô của dự án đó sẽ không có PM.
+   useApp.subscribe((now, was) => now.deskOfRepo !== was.deskOfRepo && void refreshRooms());
    void refreshFlows();
 }
 
@@ -121,7 +124,7 @@ export async function addGitProject() {
 export const pmRoomsAt = (desk: string) => (usePm.getState().rooms ?? []).filter((room) => deskFor(useApp.getState(), room.desk) === desk);
 // The same for a tab, followed; none for a tab that is no room. VI: Cũng vậy cho một tab, có theo dõi; tab không phải phòng thì không có.
 const NO_ROOMS: PmRoom[] = [];
-export const usePmRooms = (tab: Tab) => usePm(useShallow(() => (tab.contentType === 'flow' ? pmRoomsAt(tab.worktreeId) : NO_ROOMS)));
+export const usePmRooms = (tab: Pick<Tab, 'contentType' | 'worktreeId'>) => usePm(useShallow(() => (tab.contentType === 'flow' ? pmRoomsAt(tab.worktreeId) : NO_ROOMS)));
 // The chats of the PMs and of every bot in a job they lead, also a bot whose step went on in another chat: the person speaks to these in the room.
 // VI: Chat của các PM và của mọi bot trong việc do PM dẫn, kể cả bot mà bước của nó đã sang chat khác: người dùng nói với chúng ở trong phòng.
 export function usePmChats() {
@@ -249,7 +252,8 @@ export function useFlowAsks(): Waiting[] {
    const runs = useFlows((state) => state.runs);
    const rooms = usePm((state) => state.rooms);
    return [
-      ...runs.flatMap(({ id, desk, task, asks, steps }): Waiting[] => {
+      // A paused job waits for nobody: the person stopped it, and its room says what it will ask. VI: Việc đang tạm dừng không chờ ai: người dùng đã dừng nó, và phòng của nó nói nó sẽ hỏi gì.
+      ...runs.filter(({ paused }) => !paused).flatMap(({ id, desk, task, asks, steps }): Waiting[] => {
          const one = { task, place: desk, open: () => openFlow(desk, id) };
          return [
             ...asks.map((ask) => ({ ...one, id: ask.id, title: ask.title, agent: steps.find((step) => step.id === ask.step)?.agent, at: ask.at, approve: ask.why === 'gate' || ask.why === 'start' })),

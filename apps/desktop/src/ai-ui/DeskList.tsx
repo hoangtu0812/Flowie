@@ -12,7 +12,7 @@ import { cleanTitle, DESK, SETUP, type Tab } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
 import { took } from './chat/activity';
 import { labelOf } from './branch-label';
-import { goTo, useDeskStates, useTabState } from './Desks';
+import { goTo, useBotTabs, useDeskStates, useTabState } from './Desks';
 import { Doing } from './Doing';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
@@ -24,14 +24,15 @@ import { chatIn } from './NewChat';
 import { projectsOf, type Project } from './project-desks';
 import { addProject, ProjectMenu, SharedMenu } from './Sidebar';
 import { deskFor, isAway, tabsByDesk } from './desk-of';
-import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, SLIM, toggleFolded, togglePin, useApp, useSay, worktreeById } from './store';
-import { PmPicture, RENAME, RenameBox, TabIcon, tabTitle, useTabName } from './Tile';
+import { AGENT_NAMES, closeDrawer, keepDrawer, openActivity, placeOf, SLIM, toggleFolded, togglePin, useApp, useSay, worktreeById } from './store';
+import { PmPicture, pmTitle, RENAME, RenameBox, TabIcon, tabTitle, useTabName } from './Tile';
 import { takesTasks, useTabTasks } from './task-hands';
 import { useTasks } from './tasks';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
+import { leaveTab } from './tile-actions';
 import { SETUP_WORDS, stuckOn, waitsFor, waitsUnder, workerState, type nestedTabs } from './worker-tree';
-import { useFlowAsks, usePmRooms } from './flows';
+import { openFlow, useFlowAsks, usePmRooms } from './flows';
 import { useBots } from './pm-bots';
 import { countsOf, tallyOf } from './pm-room';
 import { Dots } from './TeamBot';
@@ -42,8 +43,8 @@ import { useNest, useReports, useWorkers } from './workers';
 const NO_TABS: Tab[] = [];
 // What every row has to know, worked out once for the whole list. `hits`: the tabs that match what is looked for, when something is.
 // VI: Những gì mọi dòng cần biết, tính một lần cho cả danh sách. `hits`: các tab khớp với thứ đang tìm, khi có tìm.
-type Facts = ReturnType<typeof nestedTabs> & { crowded: Set<string>; tasks: Record<string, string[]>; hits?: Set<string> };
-const Facts = createContext<Facts>({ under: new Map(), nested: new Set(), crowded: new Set(), tasks: {} });
+type Facts = ReturnType<typeof nestedTabs> & { crowded: Set<string>; tasks: Record<string, string[]>; bots: Set<string>; hits?: Set<string> };
+const Facts = createContext<Facts>({ under: new Map(), nested: new Set(), crowded: new Set(), tasks: {}, bots: new Set() });
 // Whether a tab or a worker under it, however deep, matches. VI: Một tab, hoặc worker nằm dưới nó dù sâu bao nhiêu, có khớp không.
 const hit = ({ hits, under }: Facts, id: string): boolean => !hits || hits.has(id) || !!under.get(id)?.some(({ tab }) => hit({ hits, under } as Facts, tab.id));
 const ROW = 'relative flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px]';
@@ -181,6 +182,7 @@ export function DeskList({ floating }: { floating: boolean }) {
 function useFacts(): Facts {
    const nest = useNest();
    const tasks = useTabTasks();
+   const bots = useBotTabs();
    const words = useFilter((state) => state.words);
    const tabsByWorktree = useApp((state) => state.tabsByWorktree);
    const listings = useApp((state) => state.listings);
@@ -192,8 +194,8 @@ function useFacts(): Facts {
       const atWork = new Set(busy.split(','));
       const titles = new Map(Object.values(useTasks.getState().boards).flatMap((board) => board.tasks.map(({ identifier, title }) => [identifier, title])));
       const found = words.trim() && tabs.filter((tab) => matches(words, { name: tabTitle(tab), label: labelOf(listings, tab.worktreeId), tasks: (tasks[tab.id] ?? []).map((id) => ({ id, title: titles.get(id) })) }));
-      return { ...nest, tasks, crowded: crowded(tabs.filter(({ id }) => atWork.has(id)), nest.under), hits: found ? new Set(found.map(({ id }) => id)) : undefined };
-   }, [nest, tasks, words, tabsByWorktree, listings, busy]);
+      return { ...nest, tasks, bots, crowded: crowded(tabs.filter(({ id }) => atWork.has(id)), nest.under), hits: found ? new Set(found.map(({ id }) => id)) : undefined };
+   }, [nest, tasks, bots, words, tabsByWorktree, listings, busy]);
 }
 
 // What the list is narrowed to. While the box has the keys it offers the branches and tasks that are open, so none has to be typed.
@@ -339,10 +341,14 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
    const [showDone, setShowDone] = useState(false);
    const mergedCount = useApp((state) => (project ? project.repos.flatMap(({ worktrees }) => worktrees).filter((one) => state.merged.includes(one.id)).length : 0));
    const name = project?.name ?? say({ vi: 'Bàn chung', en: 'Shared desk' });
-   const all = tabs.filter((tab) => !facts.nested.has(tab.id) && hit(facts, tab.id));
+   // Looking for a bot by its name still finds it. VI: Tìm bot theo tên thì vẫn thấy.
+   const all = tabs.filter((tab) => !facts.nested.has(tab.id) && hit(facts, tab.id) && (!!facts.hits || !facts.bots.has(tab.id)));
    const old = facts.hits ? [] : all.filter((tab) => done.has(tab.id));
    if (facts.hits && !all.length) return null;
    const row = (tab: Tab) => <TabRow key={tab.id} tab={tab} />;
+   // The room stands first, where its PM stood before it was opened. VI: Phòng đứng đầu, đúng chỗ PM của nó đã đứng trước khi phòng được mở.
+   const room = tabs.find(({ contentType }) => contentType === 'flow');
+   const now = all.filter((tab) => !old.includes(tab)).toSorted((one, other) => Number(other === room) - Number(one === room));
    return (
       <section data-desk-section={id} aria-label={name} className="mt-2.5">
          <div className="group/desk flex h-[30px] items-center rounded-lg pr-0.5 pl-0">
@@ -378,7 +384,8 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
             </span>
          </div>
          {project?.repos.map(({ repo, error, errorVi }) => error && <p key={repo.id} className="m-0 px-2.5 pb-1 text-xs [overflow-wrap:anywhere] text-destructive select-text">{say({ vi: errorVi ?? error, en: error })}</p>)}
-         {!shut && all.filter((tab) => !old.includes(tab)).map(row)}
+         {!shut && !facts.hits && !room && project?.repos.some(({ repo }) => repo.kind !== 'folder') && <PmRow id={id} />}
+         {!shut && now.map(row)}
          {!shut && !!old.length && (
             <button type="button" data-finished={old.length} aria-expanded={showDone} onClick={() => setShowDone(!showDone)} className={SUB}>
                <CheckCheck className="size-[15px] shrink-0" />
@@ -397,6 +404,27 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
       </section>
    );
 });
+
+// The PM of a project whose room is not open yet: a press opens it. A folder without Git has none. It is there before the daemon told of its rooms, which only bring
+// the count: a line that came later would push the list down under the pointer. VI: PM của dự án chưa mở phòng: bấm là mở. Thư mục không có Git thì không có PM. Dòng này có mặt
+// VI: trước cả khi daemon cho biết các phòng, vì phòng chỉ mang thêm con số: nếu hiện trễ, nó sẽ đẩy danh sách xuống ngay dưới con trỏ.
+function PmRow({ id }: { id: string }) {
+   const say = useSay();
+   const pms = useBots(usePmRooms({ contentType: 'flow', worktreeId: id }));
+   const jobs = tallyOf(pms);
+   return (
+      <button type="button" data-pm-row={id} onClick={() => (closeDrawer(), openFlow(id))} className={cn(ROW, 'pr-2 text-foreground/80 hover:bg-foreground/5 hover:text-foreground')}>
+         <PmPicture pose={jobs.wait ? 'ask' : 'wait'} className="mr-1 -ml-1 size-[22px]" />
+         <span className="min-w-0 flex-1 truncate">{pmTitle(pms) ?? 'PM'}<span className="sr-only"> {say(countsOf(...pms))}</span></span>
+         <PmEnd jobs={jobs} />
+      </button>
+   );
+}
+function PmEnd({ jobs }: { jobs: ReturnType<typeof tallyOf> }) {
+   const say = useSay();
+   if (jobs.wait) return <span aria-hidden data-pm-waits className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{say({ vi: `${jobs.wait} chờ bạn`, en: `${jobs.wait} for you` })}</span>;
+   return jobs.run ? <span data-beat={4} className="flex shrink-0"><Dots /></span> : null;
+}
 
 // What a folded desk must still tell. VI: Điều mà một bàn đang thu gọn vẫn phải cho biết.
 function FoldedState({ id }: { id: string }) {
@@ -466,7 +494,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
    );
    return (
       <>
-      <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-glow={glows || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, 'pr-2', side && 'h-[50px]! rounded-[9px]!', two && 'h-[46px]!', glows && 'row-glow', on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
+      <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-glow={glows || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, 'pr-2', side && 'h-[50px]! rounded-[9px]!', two && 'h-[46px]!', glows && 'row-glow', on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && leaveTab(tab)}>
          {/* It slides over the rows, so it lets presses through: the second of a double click must reach its row. VI: Nó trượt trên các dòng nên cho cú bấm đi qua: cú thứ hai của bấm đúp phải tới được dòng của nó. */}
          {on && <span aria-hidden data-flip="row" className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
          {jobs ? <PmPicture pose={jobs.wait ? 'ask' : 'wait'} className="mr-1 -ml-1 size-[22px]" /> : <TabIcon tab={tab} />}
@@ -515,9 +543,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
          {(!!kids || !!time || !!state) && (
             <span data-row-end={kids ? 'keeps' : 'goes'} className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-11 justify-end group-hover/row:invisible' : 'group-hover/row:hidden')}>
                {time && <span className={cn('text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
-               {jobs?.wait ? <span aria-hidden data-pm-waits className="text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{say({ vi: `${jobs.wait} chờ bạn`, en: `${jobs.wait} for you` })}</span>
-                  : jobs?.run ? <span data-beat={4} className="flex"><Dots /></span>
-                  : state && <StatusGlyph state={state} />}
+               {jobs?.wait || jobs?.run ? <PmEnd jobs={jobs} /> : state && <StatusGlyph state={state} />}
             </span>
          )}
          {!naming && (
@@ -525,7 +551,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
                <button type="button" data-row-tool aria-label={`${say(RENAME)} ${name}`} title={`${say(RENAME)} (F2)`} onClick={rename} className={cn(ROW_BUTTON, 'right-7')}>
                   <Pencil />
                </button>
-               <button type="button" aria-label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} onClick={() => closeTab(tab)} className={cn(ROW_BUTTON, 'right-1')}>
+               <button type="button" aria-label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} onClick={() => leaveTab(tab)} className={cn(ROW_BUTTON, 'right-1')}>
                   <X />
                </button>
             </>

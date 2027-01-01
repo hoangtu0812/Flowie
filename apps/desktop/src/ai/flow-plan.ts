@@ -132,6 +132,9 @@ export function roleOf(flow: { steps: Pick<FlowStep, 'id' | 'kind'>[] }, step: P
 
 /* ---- the room as it is shown ---- */
 // `into`: the branch it was merged into. VI: `into`: nhánh đã nhận nó.
+// The work of a job that is over, in a project on no service: the commit that can go into the main branch on this computer, and where it went.
+// VI: Phần việc của một việc đã xong, ở dự án không nằm trên dịch vụ nào: commit gộp được vào nhánh chính trên máy này, và nó đã vào đâu.
+export type Here = { commit: string; done?: { into: string; at: number } };
 export type Pull = { number: number; url: string; state: 'open' | 'merged'; into?: string };
 // Two jobs that change the same files (DTD-2430). VI: Hai việc cùng sửa một số file (DTD-2430).
 // Files that would conflict if both branches were joined now, not every file both changed. VI: Các file sẽ xung đột nếu gộp hai nhánh lúc này, không phải mọi file cả hai cùng đổi.
@@ -170,6 +173,7 @@ export type Job = {
    branch?: string;
    // Its pull request, once the person pressed Merge. VI: Pull request của nó, sau khi người dùng bấm Gộp.
    pull?: Pull;
+   here?: Here;
    worktreeId?: string;
    // Led by a chat of its own, as before the PM: the PM can stop it and no more. VI: Do một chat riêng dẫn, như trước khi có PM: PM chỉ dừng được nó.
    lead?: string;
@@ -236,7 +240,8 @@ export type NewLine =
    | { kind: 'plan-end'; plan: string; how: 'agreed' | 'dropped' | 'changed'; consent?: Pick<Consent, 'how' | 'words' | 'by'> }
    | { kind: 'job'; job: string; task: RoomTask; what: 'began' | 'waits' | 'paused' | 'on' | 'done' | 'stopped' | 'merged' }
    | { kind: 'ask'; job: string; ask: Ask }
-   | { kind: 'answer'; job: string; ask: string; label?: Words; by: string }
+   // `words`: what the person wrote with it, when they sent work back. VI: `words`: điều người dùng viết kèm, khi trả việc lại.
+   | { kind: 'answer'; job: string; ask: string; label?: Words; words?: string; by: string }
    // A bot's question with answers to press. It is open while a step of its job names `card`. VI: Câu hỏi của một bot kèm các câu trả lời để bấm. Thẻ còn mở khi một bước của việc còn nêu `card`.
    | { kind: 'choices'; job: string; task: RoomTask; by: Words; card: string; text: string; options: string[] }
    // A check was not satisfied: why, in the first words of its report, and the round that begins. VI: Một bước kiểm chưa đạt: vì sao, theo những chữ đầu của báo cáo, và vòng vừa bắt đầu.
@@ -302,6 +307,9 @@ export const PM_CALLS = [
    // such answer, so neither a phone, a bot, `flowie` nor words can. VI: Nút trên thẻ gộp (`Ask.merge`): việc, câu hỏi của nó và commit trên thẻ. Không gì khác gộp
    // VI: được một việc: `flow.answer` không có câu trả lời đó, nên điện thoại, bot, `flowie` hay lời nhắn đều không gộp được.
    'pm.merge',
+   // The button on the card of a job that is over, in a project on no service: the job and the commit on the card. Nothing else does this either.
+   // VI: Nút trên thẻ của một việc đã xong, ở dự án không nằm trên dịch vụ nào: việc và commit trên thẻ. Cũng không gì khác làm được điều này.
+   'pm.mergeHere',
 ] as const;
 // What the PM's chat may run without a question, each a plain `flowie` command. None says that the person agreed, answers a question of a
 // job, or sets access. `<job>` is a task's id such as KV-140, or the id of a job.
