@@ -66,6 +66,38 @@ for known accounts and applies hourly limits: `AUTH_LOGIN_ACCOUNT_LIMIT=20`,
 The isolated loopback UI harness raises its own synthetic-test limits; production
 does not inherit that override. Use secure cookies and HTTPS on CT107.
 
+## Addresses behind a reverse proxy
+
+Behind a proxy, every request reaches the API from the proxy, so the API records
+the proxy's address for everyone until it is told which proxy to believe. That
+address is used by the device list, the sign-in history and the hourly limits
+per address. `FORWARDED_ALLOW_IPS` names the proxies, as comma-separated
+addresses or networks. The default, `127.0.0.1`, ignores `X-Forwarded-For` from
+anywhere else.
+
+1. Sign in through the proxy and open Settings → Security. If devices on
+   different networks all show one address, that is the address at which the API
+   sees the proxy. With Docker it is often the gateway of the API's network, not
+   the address of the proxy's machine.
+2. Set `FORWARDED_ALLOW_IPS` to that address. With several proxies in a row, name
+   every one of them.
+3. Apply it with `docker compose --profile app up -d api`. No image is rebuilt.
+4. Sign in again from two networks and check that the new sessions show two
+   addresses. Older sessions keep the address they were recorded with.
+
+- Never use `*` or `0.0.0.0/0`: the API would then believe whatever address a
+  caller claims.
+- Name only an address that nothing but the proxy calls from. If people can reach
+  the API's published port without the proxy and arrive from the same address,
+  close that port to them first.
+- The proxy must add the caller's address, as `$proxy_add_x_forwarded_for` does in
+  `sub-path-deployment.md`.
+- The address can change when Docker creates its network again. The API then
+  ignores the header, as it does by default, until the setting is corrected.
+
+Browsers call the API directly; the web server never calls it for them, so the
+proxy in front of the API is the only one that matters.
+
 ## Local checks
 
 Integration tests verify live-token revocation, ownership, concurrent refresh,

@@ -245,7 +245,8 @@ export type PhoneChange = { path: string; status: string; added: number; removed
 // VI: `head` là commit mà nhánh đang đứng; `ahead` đếm commit chưa push và `behind` đếm commit chưa pull, tính theo lần fetch gần nhất.
 // VI: `upstream` cho biết nhánh có nơi để pull. Desktop cũ không gửi các trường này.
 // `hosted`: its remote is on GitHub or Azure DevOps, so `mobile.pr` can answer. VI: `hosted`: remote nằm trên GitHub hoặc Azure DevOps, nên `mobile.pr` trả lời được.
-export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string; head?: string; ahead?: number; behind?: number; upstream?: boolean; hosted?: boolean };
+// `writer`: the agent `mobile.writeCommit` asks, only in the answer to `mobile.changes`. VI: `writer`: agent mà `mobile.writeCommit` hỏi, chỉ có trong câu trả lời của `mobile.changes`.
+export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string; head?: string; ahead?: number; behind?: number; upstream?: boolean; hosted?: boolean; writer?: string };
 // The branch's newest pull request (`mobile.pr`); `again` on a check says it can run again. `problem` is why the service could not be asked.
 // `mobile.prLog(worktreeId, name)` reads why a check failed, `mobile.prNotes` the comments nobody dealt with, `mobile.rerunChecks` runs the
 // failed ones again, and `mobile.mergePr(worktreeId, branch, head, way)` merges what the person was shown, one of `mobile.mergeWays`.

@@ -97,6 +97,7 @@ import { cliRuntime, cmdShim } from './ai/node-path';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
 import { AGENTS_DEFAULTS, agentsOf, chatStart } from './ai/agent-settings';
+import { commitWriter } from './ai/commit-message';
 import { isQuiet, runsBehind } from './ai/turn';
 import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
@@ -2271,10 +2272,11 @@ function serve(home: string, appKey: string, pipe: string) {
             notRemoving(worktreeId);
             if (!overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             const root = worktreePath(worktreeId);
+            const writer = () => commitWriter(savedWorkspace().settings?.defaultAgent, agentsSettings().each);
             if (method === 'mobile.changes') {
                // Asked for by hand, the counts are of now; without a network they are of the last time. VI: Người dùng tự làm mới thì số đếm là của lúc này; không có mạng thì là của lần trước.
                if (args[1] === true) await fetchAll(root).catch(() => {});
-               return phoneChanges(root);
+               return { ...(await phoneChanges(root)), writer: await writer() };
             }
             if (method === 'mobile.push' || method === 'mobile.pull') return phoneSync(root, method === 'mobile.push' ? 'push' : 'pull', args[1], args[2]);
             if (method === 'mobile.pr' || method === 'mobile.rerunChecks' || method === 'mobile.mergePr') {
@@ -2285,7 +2287,7 @@ function serve(home: string, appKey: string, pipe: string) {
             if (method === 'mobile.mergeWays') return mergeWays(root);
             if (method === 'mobile.prLog') return checkFailure(root, await git(root, 'branch', '--show-current'), String(args[1]));
             if (method === 'mobile.prNotes') return reviewNotes(root, await git(root, 'branch', '--show-current'));
-            if (method === 'mobile.writeCommit') return phoneWriteCommit(root, savedWorkspace().settings?.defaultAgent ?? 'claude');
+            if (method === 'mobile.writeCommit') return phoneWriteCommit(root, await writer());
             if (method === 'mobile.branches' || method === 'mobile.newWorktree') {
                const repo = savedWorkspace().repos!.find(({ id }) => id === worktreeId.split('::')[0])!;
                const bases = async () => phoneBranches(root, repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path)));

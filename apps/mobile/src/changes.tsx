@@ -86,7 +86,7 @@ export function Git({ hostId, worktreeId, chatId, first }: { hostId: string; wor
       try {
          const next = await call<PhoneChanges>(hostId, method, worktreeId, ...args);
          if (mine === turn.current) {
-            setView(next);
+            setView((was) => ({ writer: was?.writer, ...next }));
             setProblem('');
          }
          return true;
@@ -197,6 +197,7 @@ export function Git({ hostId, worktreeId, chatId, first }: { hostId: string; wor
                         <Button wide={!side} variant="primary" style={{ flex: side ? undefined : 1 }} label={t('Commit {0}', files(staged))} busy={busy && !doing} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking('commit')} />
                      </View>
                   </View>
+                  {git && !message.trim() && !!view?.writer && <Text style={{ paddingHorizontal: 4, fontSize: 13, color: colors.muted }}>{t('{0} writes it on the computer.', AGENT_NAMES[view.writer] ?? view.writer)}</Text>}
                </View>
                )}
                </>

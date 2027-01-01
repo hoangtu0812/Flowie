@@ -495,6 +495,7 @@ export const VI: Record<string, string> = {
    Pull: 'Pull',
    Push: 'Push',
    'Write it for me': 'Viết hộ',
+   '{0} writes it on the computer.': '{0} trên máy tính sẽ viết.',
    '{0} to push': '{0} chưa push',
    '{0} to pull': '{0} chưa pull',
    'Same as the remote': 'Khớp với remote',
