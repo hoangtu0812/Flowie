@@ -344,6 +344,7 @@ export class ClaudeEngine implements Engine {
             if (message.subtype === 'init') {
                room.session.started = true;
                room.state.commands = message.slash_commands ?? [];
+               room.state.named = message.model || undefined;
                void this.query?.supportedModels().then(
                   (models) =>
                      room.models(modelsOf(models)),
