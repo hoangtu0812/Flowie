@@ -240,7 +240,7 @@ type Book = { log: string; files?: ChatAttachment[]; asked?: { job: string; text
 // VI: Chat do tiến trình này mở. `began`: đã nhận lời dặn PM. `sent`: các tin đang chờ mà lượt đang chạy trả lời.
 // `spoken`: what it wrote in this turn that is in the room already. VI: `spoken`: những gì nó viết trong lượt này mà phòng đã có.
 // `tasks`: the hash of each task it was given, so one that did not change is not given twice. VI: `tasks`: hash của từng task đã đưa, để task chưa đổi không bị đưa hai lần.
-type Live = { chatId: string; lastAt: number; began?: true; stale?: true; busy?: true; sent: Waiting[]; upTo: number; context: number; tasks: Map<string, string>; folder?: string; spoken?: string };
+type Live = { chatId: string; lastAt: number; began?: true; stale?: true; busy?: true; sent: Waiting[]; settled?: string[]; upTo: number; context: number; tasks: Map<string, string>; folder?: string; spoken?: string };
 export type TurnResult = { reply: string; failed: boolean; stopped: boolean; error?: string; context?: number };
 export type NewTask = { title: string; description: string; project: { id: string; name: string } };
 export interface PmHost extends JobSide {
@@ -844,11 +844,31 @@ export class FlowPm implements PmSide {
    // Whether a path is a file the person attached here. VI: Đường dẫn có phải file người dùng đã đính kèm ở đây không.
    given = (desk: string, path: unknown) => isOneOf(this.bookOf(desk)?.files ?? [], path);
    // The PM passed an answer on to this step (`flowie job tell`). VI: PM đã chuyển câu trả lời tới bước này (`flowie job tell`).
-   answered(desk: string, job: string, step: string) {
+   // A turn that fails gives its messages again, so what this settles is taken out of them, or the bot would get the answer twice. An answer of the person goes only
+   // when these are its very words: otherwise it stays, and the PM is told what it passed on already.
+   // VI: Lượt bị lỗi thì giao lại các tin của nó, nên điều đã xong ở đây được bỏ ra, không thì bot nhận câu trả lời hai lần. Câu trả lời của người dùng chỉ được bỏ khi
+   // VI: lời chuyển đi đúng y như vậy: nếu không thì nó còn đó, và PM được cho biết mình đã chuyển gì.
+   answered(desk: string, job: string, step: string, words?: unknown) {
       const book = this.bookOf(desk);
-      if (!book?.asked) return;
-      book.asked = book.asked.filter((one) => one.job !== job || !one.text.includes(`--step ${step} `));
+      if (!book) return;
+      const live = this.live.get(desk);
+      const passed = String(words ?? '').trim();
+      if (passed && live?.busy) {
+         const mine = live.sent.filter(({ of }) => of === `${job} ${step}`);
+         const over = mine.filter(({ why, text }) => why || text.trim().toLowerCase() === passed.toLowerCase());
+         book.waiting = book.waiting.filter((one) => !over.includes(one));
+         for (const one of mine) if (!over.includes(one)) one.about = `${one.about ?? ''} Your turn before was cut off after you told this bot: ${quoted(passed, 400)}. If that was this answer, do not pass it on again.`.trim();
+      }
+      book.asked = book.asked?.filter((one) => one.job !== job || !one.text.includes(`--step ${step} `));
       this.save();
+   }
+   // Whether the person answered this step itself during the turn that runs, which the PM cannot know yet. True once: what it says after that is meant.
+   // VI: Người dùng có tự trả lời bước này trong lượt đang chạy không, điều PM chưa thể biết. Chỉ đúng một lần: PM nói lại sau đó là có chủ ý.
+   overtaken(desk: string, job: string, step: string) {
+      const live = this.live.get(desk);
+      if (!live?.settled?.includes(`${job} ${step}`)) return false;
+      live.settled = live.settled.filter((one) => one !== `${job} ${step}`);
+      return true;
    }
    // The person answered this step itself: what still waits about it goes, or a PM that comes back would answer it a second time.
    // VI: Người dùng đã tự trả lời bước này: những gì còn chờ về nó được bỏ, không thì PM chạy lại sẽ trả lời lần thứ hai.
@@ -856,6 +876,8 @@ export class FlowPm implements PmSide {
       const book = this.bookOf(desk);
       if (!book) return;
       book.waiting = book.waiting.filter(({ of }) => of !== `${job} ${step}`);
+      const live = this.live.get(desk);
+      if (live?.busy) live.settled = [...(live.settled ?? []), `${job} ${step}`];
       this.answered(desk, job, step);
       this.save();
    }
@@ -918,7 +940,7 @@ export class FlowPm implements PmSide {
          const said = items.filter(({ why }) => !why).map((one) => one.text);
          const at = Date.now();
          const card: ChatRecord = said.length ? { kind: 'user', id: randomUUID(), text: said.join('\n\n'), at, ...(files.length && { attachments: files }) } : { kind: 'note', id: randomUUID(), event: 'flowie', text: WHY[items[0]!.why!], at };
-         Object.assign(live, { busy: true, began: true, spoken: '', sent: items, upTo: lines.at(-1)?.n ?? 0 });
+         Object.assign(live, { busy: true, began: true, spoken: '', sent: items, settled: undefined, upTo: lines.at(-1)?.n ?? 0 });
          delete book.limit;
          await this.host.send(live.chatId, card, text, files);
       } catch (cause) {

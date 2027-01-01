@@ -55,7 +55,7 @@ export const Falling = memo(function Falling({ fall }: { fall: Fall }) {
    const { width, height } = useWindowDimensions();
    const count = effectParticleCount(width, height, fall);
    return (
-      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
+      <View pointerEvents="none" accessible={false} aria-hidden style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
          {Array.from({ length: fall.layers }, (_, depth) => (
             <Layer key={`${depth} ${width} ${height}`} {...{ fall, depth, width, height }} count={Math.ceil(count / fall.layers)} />
          ))}
@@ -65,7 +65,7 @@ export const Falling = memo(function Falling({ fall }: { fall: Fall }) {
 
 // Snow lying on the message box. VI: Tuyết đọng trên ô nhập.
 export const Ledge = ({ frost, outline }: { frost: NonNullable<Palette['frost']>; outline: string }) => (
-   <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: 10, right: 10, top: -8, height: 9 }}>
+   <View pointerEvents="none" aria-hidden style={{ position: 'absolute', left: 10, right: 10, top: -8, height: 9 }}>
       {/* Its outline first, as white snow on a white box would not be seen. VI: Vẽ viền trước, vì tuyết trắng trên ô trắng sẽ không thấy được. */}
       {[outline, frost.ledgeColor].map((tintColor, index) => (
          <Image key={index} source={require('./art/fx-ledge.png')} resizeMode="stretch" style={{ position: 'absolute', top: index - 1, width: '100%', height: 9, tintColor }} />
@@ -80,7 +80,7 @@ export function Lights({ seasonal }: { seasonal: NonNullable<Palette['seasonal']
    const glow = useBeat(seasonal.lights ? seasonal.lights.periodSeconds * 500 : 1000, !!seasonal.lights);
    const ride = useBeat((wait + 8) * 1000, !!seasonal.sleigh);
    return (
-      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ height: 32, overflow: 'hidden' }}>
+      <View pointerEvents="none" aria-hidden style={{ height: 32, overflow: 'hidden' }}>
          {!!seasonal.sleigh && (
             <Animated.Image
                source={require('./art/fx-sleigh.png')}
@@ -138,7 +138,7 @@ export function Landscape({ live, color, ground }: { live: boolean; color: strin
    return (
       <View
          pointerEvents="none"
-         importantForAccessibility="no-hide-descendants"
+         aria-hidden
          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SCENE, overflow: 'hidden' }}
       >
@@ -174,7 +174,7 @@ export function Ring({ kind, color, radius, fill }: { kind: keyof typeof RINGS; 
 }
 export const Hat = () => <Image accessible={false} source={require('./art/fx-hat.png')} style={{ position: 'absolute', left: 14, top: -9, width: 30, height: 22, transform: [{ rotate: '14deg' }] }} />;
 export const Gifts = () => (
-   <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', right: 22, top: -25 }}>
+   <View pointerEvents="none" aria-hidden style={{ position: 'absolute', right: 22, top: -25 }}>
       <Image source={require('./art/fx-gifts.png')} style={{ width: 109, height: 25 }} />
    </View>
 );

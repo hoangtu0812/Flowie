@@ -151,7 +151,7 @@ test('the home folder itself, the folder of all homes and, on Windows, a share a
    }
 });
 
-test('where the next worktree goes: checked when it is made, before anything is created', async () => {
+test('where the next worktree goes: checked when it is made, before anything is created', async (t) => {
    const root = join(home, 'root');
    await mkdir(root);
    const elsewhere = join(home, 'elsewhere');
@@ -164,11 +164,18 @@ test('where the next worktree goes: checked when it is made, before anything is 
    // A link put in place of the project folder is refused, and nothing is made where it points.
    // VI: Link đặt vào chỗ thư mục dự án bị từ chối, và không tạo gì ở nơi nó trỏ tới.
    await symlink(elsewhere, join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+   const logged = t.mock.method(console, 'error', () => {});
    await refused(worktreeParent({ root: root, project: 'linked', defaultRoot: join(home, 'default'), taken: [] }), /project folder linked is a link/);
    assert.deepEqual(await readdir(elsewhere), []);
    // A file in its place too. VI: File nằm ở chỗ đó cũng vậy.
    await writeFile(join(root, 'plain'), '');
    await refused(worktreeParent({ root: root, project: 'plain', defaultRoot: join(home, 'default'), taken: [] }), /project folder plain/);
+   // The log says what each one was, both times it was looked at, and not where. VI: Log cho biết mỗi thứ là gì ở cả hai lần xem, và không nói ở đâu.
+   const lines = logged.mock.calls.map(({ arguments: [line] }) => line);
+   logged.mock.restore();
+   assert.equal(lines.length, 2);
+   assert.match(lines[0], /^\[worktree\] project folder refused: link, mode 12\d+; asked again: link, mode 12\d+$/);
+   assert.match(lines[1], /^\[worktree\] project folder refused: file, mode 10\d+; asked again: file, mode 10\d+$/);
    // A chosen folder that is gone is not made again; only the default one is made on first use.
    // VI: Thư mục đã chọn mà mất thì không được tạo lại; chỉ thư mục mặc định được tạo ở lần dùng đầu.
    await refused(worktreeParent({ root: join(home, 'gone'), project: 'acme', defaultRoot: join(home, 'default'), taken: [] }), /workspace folder is gone/);

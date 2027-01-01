@@ -7,7 +7,7 @@
 // VI: trắng, không tự điền mặc định, nên thứ được lưu là đúng thứ người dùng chọn. Khoá lạ cũng bị từ chối. Các cài đặt có
 // VI: từ trước bước kiểm tra này (agent mặc định, usage, điều phối, thông báo) giữ dạng mà setter của chúng tạo ra.
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, type Stats } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
@@ -46,6 +46,10 @@ export const PREFIX_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 const refuse = (vi: string, en: string): never => {
    throw new Problem(vi, en);
 };
+
+// What lstat says something is, for the log: no name and no path. VI: lstat nói đó là gì, để ghi log: không có tên hay đường dẫn.
+const kindOf = (stat: Stats) =>
+   `${stat.isSymbolicLink() ? 'link' : stat.isDirectory() ? 'folder' : stat.isFile() ? 'file' : 'other'}, mode ${stat.mode.toString(8)}`;
 
 export function checkBranchPrefix(prefix: unknown) {
    if (
@@ -288,6 +292,9 @@ export async function worktreeParent(place: {
       const parent = join(root, name);
       const stat = await lstat(parent).catch(() => undefined);
       if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) {
+         // Windows was seen to refuse a folder Flowie had just made (DTD-2474). The second look only tells the log whether that passes; the answer stays no.
+         // VI: Windows từng từ chối thư mục Flowie vừa tạo (DTD-2474). Lần xem thứ hai chỉ để log biết trạng thái đó có thoáng qua không; câu trả lời vẫn là không.
+         console.error(`[worktree] project folder refused: ${kindOf(stat)}; asked again: ${await lstat(parent).then(kindOf, (cause) => cause.code)}`);
          refuse(
             `Thư mục dự án ${name} là liên kết hoặc không phải thư mục; Flowie không tạo worktree qua nó.`,
             `The project folder ${name} is a link or not a folder; Flowie does not make worktrees through it.`
