@@ -8,6 +8,7 @@
 // VI: trong Settings. Không hiện gì khi cửa sổ Flowie đang được focus hay trong giờ yên lặng; các thông báo đến sát
 // VI: nhau được gộp làm một. Bấm vào thì mở chat hoặc Activity tương ứng. Khi có cửa sổ đang được focus thì app được báo thay vào đó, và có
 // VI: thể phát âm (ai-ui/sound.ts).
+import type { Plan } from './flow-plan';
 import type { RunView } from './flow-runs';
 import { appendFileSync } from 'node:fs';
 import { needKey, type NeedItem, type ResultItem } from '../mobile/protocol';
@@ -20,7 +21,7 @@ export type { NoticeSettings };
 export const NOTICES: NoticeSettings = { needs: true, done: true, failed: true, people: true, quietFrom: '', quietTo: '' };
 
 // Where a click goes. VI: Nơi một cú bấm dẫn tới.
-export type Place = { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean; flow?: string };
+export type Place = { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean; flow?: string; room?: true };
 export type Notice = { title: string; body: string; place: Place; kind: 'needs' | 'done' | 'failed' };
 export type Heard = 'needs' | 'done';
 
@@ -28,6 +29,7 @@ const GATHER_MS = Number(process.env.FLOWIE_NOTIFY_GATHER_MS) || 1500;
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
 const agentName = (agent: string) => NAMES[agent] ?? agent;
 const keyOf = needKey;
+const nameOf = ({ identifier, title }: Plan['task']) => (identifier ? `${identifier} ${title}` : title);
 
 const minutes = (time: string) => {
    const match = /^(\d{1,2}):(\d{2})$/.exec(time);
@@ -95,23 +97,40 @@ export class Notices {
    // A flow waits for a decision (flow-runs.ts); told once for each question. VI: Một quy trình chờ quyết định (flow-runs.ts); mỗi câu hỏi báo một lần.
    private readonly asked = new Set<string>();
    flows(runs: RunView[], fresh = true) {
-      for (const { id: flow, task, worktreeId, asks, steps } of runs) {
+      for (const { id: flow, task, worktreeId, desk, asks, steps } of runs) {
          // With the questions of bots that the PM left unanswered. VI: Kèm câu hỏi của bot mà PM đã không trả lời.
          for (const ask of [...asks.map(({ id, title }) => ({ id, body: title.vi })), ...steps.flatMap(({ question, name }) => (question ? [{ id: question.id, body: `${name.vi} hỏi: ${question.text.slice(0, 200)}` }] : []))]) {
             if (this.asked.has(ask.id)) continue;
             this.asked.add(ask.id);
+            if (steps.some(({ question }) => question?.card && question.id === ask.id)) this.raised.set(desk, Date.now());
             if (fresh) this.add({ kind: 'needs', title: `Quy trình cần bạn · ${task.identifier ?? task.title}`, body: ask.body, place: { worktreeId, flow } });
          }
       }
    }
 
-   result(item: ResultItem) {
+   // When the PM of a desk last put a card before the person. VI: Lần cuối PM của một bàn đưa thẻ cho người dùng.
+   private readonly raised = new Map<string, number>();
+   plan({ id, task }: Pick<Plan, 'id' | 'task'>, desk: string) {
+      this.raised.set(desk, Date.now());
+      this.add({ kind: 'needs', title: 'Kế hoạch chờ bạn đồng ý', body: nameOf(task), place: { worktreeId: desk, flow: id } });
+   }
+   // A job the person agreed to could not begin. VI: Việc người dùng đã đồng ý không bắt đầu được.
+   stuck(job: string, task: Plan['task'], why: string, desk: string) {
+      this.add({ kind: 'needs', title: `Việc chưa bắt đầu được · ${nameOf(task)}`, body: why, place: { worktreeId: desk, flow: job } });
+   }
+
+   // `item.room`: the desk of the PM whose turn it was, which began at `since`. A card of that turn has told the person already, so nothing is told and it says false.
+   // VI: `item.room`: bàn của PM vừa xong lượt, lượt đó bắt đầu lúc `since`. Thẻ của lượt đó đã báo người dùng rồi, nên không báo gì và trả về false.
+   result(item: ResultItem, since = 0) {
+      const { room } = item;
+      if (room && !item.failed && (!item.text || (this.raised.get(room) ?? 0) >= since)) return false;
       this.add({
          kind: item.failed ? 'failed' : 'done',
-         title: `${agentName(item.agent)} ${item.failed ? 'bị lỗi' : 'đã xong'} · ${item.worktree}`,
+         title: `${room ? 'PM' : agentName(item.agent)} ${item.failed ? 'bị lỗi' : room ? 'nhắn bạn' : 'đã xong'} · ${item.worktree}`,
          body: item.text || (item.failed ? 'Lượt vừa rồi bị lỗi.' : 'Đã xong.'),
-         place: { worktreeId: item.worktreeId, chatId: item.chatId },
+         place: room ? { worktreeId: room, room: true } : { worktreeId: item.worktreeId, chatId: item.chatId },
       });
+      return true;
    }
 
    // A phone was paired: told at once, whatever is turned off or in front, as the person may not be the one who did it.

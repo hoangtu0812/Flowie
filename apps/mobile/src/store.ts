@@ -13,7 +13,7 @@ import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAns
 import { DESK, deskAt, desksOf, draftsToKeep, isTooOld, leadOf, parsed, problemText, rowsOf, sharedImages, spotOf, tabOf } from './places';
 import { flowNeeds } from './flows';
 import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type PhoneJobLine, type PhoneRoomLine, type PhoneRun, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
-import { readOn } from './room';
+import { readOn, roomNeeds } from './room';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -961,7 +961,7 @@ async function loadHome(hostId: string, fresh?: boolean): Promise<void> {
          const before = state.homes[hostId];
          // The shared desk is named in the phone's language. VI: Bàn chung mang tên theo ngôn ngữ của điện thoại.
          for (const tree of view.worktrees) if (tree.id === DESK) tree.name = tree.repo = t('Shared desk');
-         view.needs = [...flowNeeds(view), ...view.needs];
+         view.needs = [...flowNeeds(view), ...roomNeeds(view), ...view.needs];
          set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
          if (view.needs.length !== (state.hosts.find(({ id }) => id === hostId)?.waiting ?? 0)) seen([hostId]);
          onNews(hostId, before, view);
@@ -1021,10 +1021,10 @@ export async function readRoom(hostId: string, desk: string, job?: string): Prom
    if (again) return readRoom(hostId, desk, job);
 }
 // Opens the room of a PM, or leads the one that is already open to a card. VI: Mở phòng PM, hoặc đưa phòng đang mở tới một thẻ.
-export function openRoom(hostId: string, desk: string, card?: string) {
+export function openRoom(hostId: string, desk: string, card?: string, job?: string) {
    const at = state.stack.findIndex((route) => route.name === 'room' && route.hostId === hostId && route.desk === desk);
    if (at > 0) set(({ stack }) => ({ stack: stack.slice(0, at), turn: undefined }));
-   navigate({ name: 'room', hostId, desk, card });
+   navigate({ name: 'room', hostId, desk, card, ...(!card && job && { job }) });
 }
 
 // An older desktop answers "Not allowed." for a method it does not know. VI: Desktop cũ trả lời "Not allowed." cho method nó chưa biết.

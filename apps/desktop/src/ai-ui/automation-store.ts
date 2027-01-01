@@ -70,9 +70,9 @@ export function listenToAutomations() {
 // Where a notification leads: Activity, or a worktree on the tab of its chat, wherever that tab is now.
 // VI: Nơi một thông báo dẫn tới: Activity, hoặc worktree ở đúng tab chat của nó, dù tab đó giờ ở đâu.
 export function openPlace(place: unknown) {
-   const { worktreeId, chatId, tabId, activity, flow } = (place ?? {}) as { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean; flow?: string };
+   const { worktreeId, chatId, tabId, activity, flow, room } = (place ?? {}) as { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean; flow?: string; room?: boolean };
    if (activity) return openActivity();
-   if (flow && worktreeId) return openFlow(worktreeId, flow);
+   if ((flow || room) && worktreeId) return openFlow(worktreeId, flow);
    const tab = allTabs().find((one) => (tabId ? one.id === tabId : !!chatId && one.chatId === chatId));
    if (!tab && !worktreeId) return;
    if (tab) showTab(tab);

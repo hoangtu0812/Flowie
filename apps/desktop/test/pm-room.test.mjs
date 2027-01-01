@@ -149,6 +149,23 @@ test('the head and the strip say what really runs, with the jobs in the order of
    assert.match(await jobs().last().innerText(), /begins after KV-131/);
 });
 
+test('a job with a long name still shows what it does, in Vietnamese and English, wide and narrow (DTD-2457)', async () => {
+   const title = 'Rà lại toàn bộ cách tính phí giao hàng cho đơn nhiều kho và sửa các chỗ làm tròn sai trong báo cáo đối soát cuối tháng';
+   await put({ ...ROOMS.working, jobs: ROOMS.working.jobs.map((job) => ({ ...job, task: { ...job.task, title } })) });
+   for (const lang of ['vi', 'en']) {
+      await work.theme('light', lang);
+      for (const wide of [620, 1000, 1440]) {
+         await contentSize(work.app, work.pane, wide, 900);
+         const seen = () => work.pane.locator('[data-pm-jobs]:visible [data-job] > button').evaluateAll((rows) => rows.map((row) => {
+            const words = [...row.querySelectorAll('span.truncate')].at(-1);
+            return words.scrollWidth <= words.clientWidth + 1 || words.clientWidth >= 120;
+         }));
+         await until(`the state is read at ${wide} (${lang})`, async () => { const all = await seen(); return all.length > 0 && all.every(Boolean); });
+      }
+   }
+   await work.theme('light', 'en');
+});
+
 test('a plan is agreed to by its button, or by words written while its card is in sight', async () => {
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
    await card('plan-152').waitFor();

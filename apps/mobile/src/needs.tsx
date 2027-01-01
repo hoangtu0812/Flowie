@@ -27,14 +27,14 @@ function useCardOf(hostId: string, need: NeedItem) {
    const at = cardOf(view, need);
    if (!at) return undefined;
    const room = roomsOf(view).find(({ desk }) => desk === at.desk)!;
-   const job = room.jobs.find(({ id }) => id === at.job)!;
-   const wait = job.waits?.find(({ approval }) => approval.approvalId === at.card);
-   const role = wait ? job.steps.find(({ id }) => id === wait.step)?.role : roleIn(job);
+   const job = room.jobs.find(({ id }) => id === at.job);
+   const wait = job?.waits?.find(({ approval }) => approval.approvalId === at.card);
+   const role = wait ? job!.steps.find(({ id }) => id === wait.step)?.role : job && roleIn(job);
    return {
       title: need.kind === 'flow' ? say(need.detail) : `${say(botName(room, role))} ${say(wait!.words)}`,
-      about: `${say(botName(room))} · ${roomName(view, at.desk)} · ${nameOfTask(job.task)}`,
-      icon: role || wait || need.kind !== 'flow' || job.asks.find(({ id }) => id === at.card)?.why !== 'gate' ? <Bot cell={botIn(room, role, 'ask')} /> : <You size={30} />,
-      open: () => (endAsking(), openRoom(hostId, at.desk, at.card)),
+      about: `${say(botName(room))} · ${roomName(view, at.desk)} · ${job ? nameOfTask(job.task) : need.kind === 'flow' ? need.task : ''}`,
+      icon: !job || role || wait || need.kind !== 'flow' || job.asks.find(({ id }) => id === at.card)?.why !== 'gate' ? <Bot cell={botIn(room, role, 'ask')} /> : <You size={30} />,
+      open: () => (endAsking(), openRoom(hostId, at.desk, at.card, at.job)),
    };
 }
 
