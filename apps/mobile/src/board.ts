@@ -134,7 +134,8 @@ export const listIn = (stack: Route[]) => (ALONE.has(stack[stack.length - 1].nam
 // Pages of one column: on a tablet no wider than COLUMN, in the middle of their room. Lists, code and the tiles use all of it.
 // VI: Các trang một cột: trên máy tính bảng không rộng quá COLUMN, nằm giữa phần của chúng. Danh sách, code và các ô dùng hết chỗ.
 export const COLUMN = 700;
-export const isColumn = ({ name }: Route) => ALONE.has(name) || name === 'read' || name === 'task' || name === 'flow';
+const COLUMNS = new Set<Route['name']>([...ALONE, 'read', 'task', 'flow', 'people-info', 'people-find', 'people-new', 'people-task']);
+export const isColumn = ({ name }: Route) => COLUMNS.has(name);
 
 // Whether two routes show the same thing, whatever they were opened with. VI: Hai route có cho xem cùng một thứ không, bất kể được mở kèm gì.
 export const sameTab = (one: Route | undefined, other: Route) => {
