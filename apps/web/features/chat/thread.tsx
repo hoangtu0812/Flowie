@@ -228,12 +228,43 @@ function SearchBar({ id, base, onClose }: { id: string; base: string; onClose: (
    );
 }
 
+/**
+ * Stands where messages are still to come. Its height never changes, so the messages do not move.
+ * VI: Đứng ở chỗ còn tin chưa tải. Chiều cao không đổi, để các tin không xê dịch.
+ */
+function MorePage({
+   failed,
+   loading,
+   error,
+   onRetry,
+}: {
+   failed: boolean;
+   loading: keyof typeof messages;
+   error: keyof typeof messages;
+   onRetry: () => void;
+}) {
+   const tx = useMessages(messages);
+   return (
+      <p
+         role={failed ? 'alert' : undefined}
+         className="flex h-10 items-center justify-center gap-2 text-xs text-muted-foreground"
+      >
+         {tx(failed ? error : loading)}
+         {failed && (
+            <button type="button" className="underline" onClick={onRetry}>
+               {tx('Try again')}
+            </button>
+         )}
+      </p>
+   );
+}
+
 function Stream({ conversation, narrow }: { conversation: Conversation; narrow: boolean }) {
    const tx = useMessages(messages);
    const { timezone, locale } = useAccountTime();
    const { id, members, lastReadSeq } = conversation;
    const thread = useChatStore((state) => state.threads[id])!;
-   const { messages: shown, hasNewer, newAfter, opened, target } = thread;
+   const { messages: shown, hasOlder, hasNewer, newAfter, opened, target } = thread;
    const queue = useChatStore((state) => state.outgoing);
    const outgoing = queue.filter((item) => item.conversationId === id);
    const typing = useChatStore((state) => state.typing[id]) ?? [];
@@ -245,6 +276,13 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
    const placed = useRef<number>(undefined);
    const last = useRef<{ first?: string; height: number }>({ height: 0 });
    const loading = useRef(false);
+   /**
+    * A new value after each page, so the place is looked at again: a page that does not fill the room
+    * causes no scrolling. A side that failed waits for the person.
+    * VI: Giá trị mới sau mỗi trang, để xem lại vị trí: trang chưa đầy khung thì không gây ra cuộn. Phía bị lỗi
+    * VI: thì chờ người dùng.
+    */
+   const [asked, setAsked] = useState<{ failed?: 'older' | 'newer' }>({});
    const [away, setAway] = useState(false);
    const [flash, setFlash] = useState<string>();
    const [removing, setRemoving] = useState<ChatMessage>();
@@ -274,17 +312,19 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
    }, [id, read]);
 
    const load = useCallback(
-      (work: (id: string) => Promise<void>) => {
+      (side: 'older' | 'newer') => {
          if (loading.current) return;
          loading.current = true;
-         // Scrolling again retries a failed page. VI: Cuộn tiếp sẽ thử lại trang bị lỗi.
-         void work(id)
-            .catch(() => undefined)
-            .finally(() => {
-               loading.current = false;
-            });
+         const done = (failed?: typeof side) => {
+            loading.current = false;
+            setAsked({ failed });
+         };
+         void (side === 'older' ? loadOlder : loadNewer)(id).then(
+            () => done(),
+            () => done(side)
+         );
       },
-      [id]
+      [id, loadOlder, loadNewer]
    );
    const onScroll = useCallback(() => {
       const element = box.current;
@@ -293,10 +333,10 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
       const below = element.scrollHeight - element.scrollTop - element.clientHeight;
       stick.current = below < NEAR_END && !current.hasNewer;
       setAway(current.hasNewer || below > 600);
-      if (element.scrollTop < 300 && current.hasOlder) load(loadOlder);
-      else if (below < 300 && current.hasNewer) load(loadNewer);
+      if (element.scrollTop < 300 && current.hasOlder && asked.failed !== 'older') load('older');
+      else if (below < 300 && current.hasNewer && asked.failed !== 'newer') load('newer');
       void markRead();
-   }, [id, load, loadOlder, loadNewer, markRead]);
+   }, [id, load, asked, markRead]);
 
    useLayoutEffect(() => {
       const element = box.current;
@@ -304,6 +344,7 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
       const { first, height } = last.current;
       if (placed.current !== opened) {
          placed.current = opened;
+         setAsked({});
          if (!target || !show(target)) {
             stick.current = true;
             element.scrollTop = element.scrollHeight;
@@ -327,11 +368,12 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
       const observer = new ResizeObserver(() => {
          if (stick.current) element.scrollTop = element.scrollHeight;
          last.current.height = element.scrollHeight;
+         onScroll();
       });
       observer.observe(element);
       observer.observe(content.current);
       return () => observer.disconnect();
-   }, []);
+   }, [onScroll]);
    useEffect(() => {
       const looked = () => void markRead();
       window.addEventListener('focus', looked);
@@ -384,6 +426,14 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
                   aria-label={tx('Messages')}
                   className={cn('mx-auto mt-auto w-full max-w-4xl pb-3', narrow ? 'px-3' : 'px-6')}
                >
+                  {hasOlder && (
+                     <MorePage
+                        failed={asked.failed === 'older'}
+                        loading="Loading older messages…"
+                        error="Older messages could not be loaded."
+                        onRetry={() => setAsked({})}
+                     />
+                  )}
                   {shown.map((message) => {
                      const label = dayLabel(message.createdAt, {
                         timezone,
@@ -420,6 +470,14 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
                         </Fragment>
                      );
                   })}
+                  {hasNewer && (
+                     <MorePage
+                        failed={asked.failed === 'newer'}
+                        loading="Loading newer messages…"
+                        error="Newer messages could not be loaded."
+                        onRetry={() => setAsked({})}
+                     />
+                  )}
                   {!hasNewer &&
                      outgoing.map((item) => (
                         <OutgoingMessage
@@ -497,7 +555,18 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
                </button>
             )}
          </div>
-         <Composer conversation={conversation} narrow={narrow} onSent={toEnd} />
+         {conversation.readOnly ? (
+            <p
+               role="status"
+               className="shrink-0 border-t px-4 py-3 text-center text-muted-foreground"
+            >
+               {tx(
+                  'You can only read this chat. To write, open it from a workspace you are both in.'
+               )}
+            </p>
+         ) : (
+            <Composer conversation={conversation} narrow={narrow} onSent={toEnd} />
+         )}
          {removing && (
             <ConfirmDialog
                title={tx('Delete this message?')}

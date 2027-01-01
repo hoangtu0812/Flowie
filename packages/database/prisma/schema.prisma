@@ -3578,13 +3578,23 @@ model ChatConversation {
   lastMessageAt DateTime @default(now()) @map("last_message_at")
   createdById   String   @map("created_by")
   createdAt     DateTime @default(now()) @map("created_at")
+  /// Set on a row that only says "this direct chat belongs to this workspace too" and that its id now
+  /// leads to the chat named here; it has no members and no messages. Two people have a single chat
+  /// without it: a partial unique index on direct_key, which Prisma cannot declare, lives in the migration.
+  /// VI: Có trên dòng chỉ để nói "chat riêng này cũng thuộc workspace này" và id của nó nay dẫn tới cuộc được
+  /// VI: nêu ở đây; dòng đó không có thành viên và tin nào. Hai người chỉ có một cuộc không mang trường này:
+  /// VI: unique index một phần trên direct_key, thứ Prisma không khai báo được, nằm trong migration.
+  mergedIntoId  String?  @map("merged_into_id")
 
-  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdBy User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  members   ChatMember[]
-  messages  ChatMessage[]
+  workspace  Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy  User               @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  mergedInto ChatConversation?  @relation("ChatPlaces", fields: [mergedIntoId], references: [id], onDelete: Cascade)
+  places     ChatConversation[] @relation("ChatPlaces")
+  members    ChatMember[]
+  messages   ChatMessage[]
 
   @@unique([workspaceId, directKey])
+  @@index([mergedIntoId])
   @@map("chat_conversations")
 }
 

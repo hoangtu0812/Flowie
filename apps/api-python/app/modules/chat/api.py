@@ -28,7 +28,7 @@ from ..attachments.api import MAX_ATTACHMENT_BYTES, store_attachment
 from ..identity.auth import current_user
 from ..search.service import normalized_text
 from ..work_items.issue_search import NORMALIZED, VIETNAMESE
-from .access import audience, conversation_for, draft_key, message_for
+from .access import audience, conversation_for, draft_key, message_for, writable
 from .commands import (
     ADD_INSERT_CHAT_MEMBERS,
     LINK_INSERT_CHAT_MESSAGE_ISSUES,
@@ -135,12 +135,12 @@ async def list_conversations(
 @router.post("/conversations")
 async def open_conversation(payload: CreateInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     await workspace_access(db, payload.workspaceId, user["id"])
-    identifier, created = await create_conversation(db, payload.workspaceId, user["id"], payload.userIds, (payload.name or "").strip() or None)
+    identifier, created, changed = await create_conversation(db, payload.workspaceId, user["id"], payload.userIds, (payload.name or "").strip() or None)
     conversation = await conversation_for(db, identifier, user["id"])
     data = await conversation_detail(db, conversation, user["id"])
     people = await audience(db, identifier)
     await db.commit()
-    if created:
+    if changed:
         await emit(payload.workspaceId, people, "chat.conversation.changed", conversationId=identifier)
     return {"data": data, "meta": {"created": created}}
 
@@ -166,7 +166,7 @@ async def search_chat(
         return {"data": {"conversations": [], "messages": []}, "meta": {"hasMore": False}}
     match = {"pattern": literal_search(query), "accents": VIETNAMESE, "normalized": NORMALIZED}
     rows = (await db.execute(SEARCH_SELECT_CHAT_MESSAGES, {
-        "user": user["id"], "conversation": conversationId, "limit": limit + 1, **match,
+        "user": user["id"], "id": conversationId, "limit": limit + 1, **match,
     })).mappings().all()
     messages = await present_messages(db, list(rows[:limit]), user["id"])
     found = [] if conversationId else await conversations(db, user["id"], MATCHING, params=match)
@@ -194,19 +194,19 @@ async def _changed(db: AsyncSession, conversation: Any, user_id: str) -> dict[st
 async def rename_conversation(conversation_id: str, payload: RenameInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     conversation = await conversation_for(db, conversation_id, user["id"], lock=True)
     _group(conversation)
-    await db.execute(RENAME_UPDATE_CHAT_CONVERSATIONS, {"id": conversation_id, "name": (payload.name or "").strip() or None})
+    await db.execute(RENAME_UPDATE_CHAT_CONVERSATIONS, {"id": conversation["id"], "name": (payload.name or "").strip() or None})
     return await _changed(db, conversation, user["id"])
 
 
 @router.put("/conversations/{conversation_id}/mute")
 async def mute_conversation(conversation_id: str, payload: MuteInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     conversation = await conversation_for(db, conversation_id, user["id"])
-    await db.execute(MUTE_UPDATE_CHAT_MEMBERS, {"id": conversation_id, "user": user["id"], "muted": payload.muted})
+    await db.execute(MUTE_UPDATE_CHAT_MEMBERS, {"id": conversation["id"], "user": user["id"], "muted": payload.muted})
     data = await conversation_detail(db, conversation, user["id"])
     await db.commit()
     # Muting is private: only the person's own other apps hear about it.
     # VI: Tắt thông báo là việc riêng: chỉ các app khác của chính người đó được báo.
-    await emit(conversation["workspace_id"], [user["id"]], "chat.conversation.changed", conversationId=conversation_id)
+    await emit(conversation["workspace_id"], [user["id"]], "chat.conversation.changed", conversationId=conversation["id"])
     return {"data": data}
 
 
@@ -252,7 +252,7 @@ async def list_messages(
 
     async def page(size: int, *, newest_first: bool, low: int = 0, high: int = LAST_SEQ) -> tuple[list[Any], bool]:
         rows = (await db.execute(page_select_chat_messages_sql(newest_first=newest_first), {
-            "conversation": conversation_id, "after": low, "before": high, "limit": size + 1,
+            "conversation": conversation["id"], "after": low, "before": high, "limit": size + 1,
         })).mappings().all()
         return list(rows[:size]), len(rows) > size
 
@@ -275,13 +275,13 @@ async def list_messages(
 @router.post("/conversations/{conversation_id}/messages")
 async def post_message(conversation_id: str, payload: MessageInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     data, people = await send_message(db, conversation_id, user, payload)
-    workspace_id = (await conversation_for(db, conversation_id, user["id"]))["workspace_id"]
+    conversation = await conversation_for(db, conversation_id, user["id"])
     await db.commit()
     # `muted` and `mentioned` differ per person: they tell each app whether to alert.
     # VI: `muted` và `mentioned` khác nhau theo từng người: chúng cho app biết có nên báo hay không.
     for person, muted in (people or {}).items():
         await emit(
-            workspace_id, [person], "chat.message.created", conversationId=conversation_id, messageId=data["id"], seq=data["seq"],
+            conversation["workspace_id"], [person], "chat.message.created", conversationId=conversation["id"], messageId=data["id"], seq=data["seq"],
             authorId=user["id"], muted=muted, mentioned=person in data["mentionIds"],
         )
     return {"data": data}
@@ -291,22 +291,23 @@ async def post_message(conversation_id: str, payload: MessageInput, user: Any = 
 async def mark_read(conversation_id: str, payload: ReadInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     conversation = await conversation_for(db, conversation_id, user["id"])
     now = utcnow()
-    row = (await db.execute(READ_UPDATE_CHAT_MEMBERS, {"id": conversation_id, "user": user["id"], "seq": payload.seq, "now": now})).mappings().first()
+    row = (await db.execute(READ_UPDATE_CHAT_MEMBERS, {"id": conversation["id"], "user": user["id"], "seq": payload.seq, "now": now})).mappings().first()
     if row is None:
         return {"data": {"lastReadSeq": conversation["last_read_seq"]}}
     if row["last_read_seq"] == row["last_seq"]:
-        await db.execute(READ_UPDATE_NOTIFICATIONS, {"workspace": conversation["workspace_id"], "user": user["id"], "id": conversation_id, "now": now})
-    people = await audience(db, conversation_id)
+        await db.execute(READ_UPDATE_NOTIFICATIONS, {"user": user["id"], "id": conversation["id"], "now": now})
+    people = await audience(db, conversation["id"])
     await db.commit()
-    await emit(conversation["workspace_id"], people, "chat.read", conversationId=conversation_id, userId=user["id"], seq=row["last_read_seq"])
+    await emit(conversation["workspace_id"], people, "chat.read", conversationId=conversation["id"], userId=user["id"], seq=row["last_read_seq"])
     return {"data": {"lastReadSeq": row["last_read_seq"]}}
 
 
 @router.post("/conversations/{conversation_id}/typing")
 async def typing(conversation_id: str, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     conversation = await conversation_for(db, conversation_id, user["id"])
-    people = set(await audience(db, conversation_id)) - {user["id"]}
-    await emit(conversation["workspace_id"], people, "chat.typing", conversationId=conversation_id, userId=user["id"])
+    writable(conversation)
+    people = set(await audience(db, conversation["id"])) - {user["id"]}
+    await emit(conversation["workspace_id"], people, "chat.typing", conversationId=conversation["id"], userId=user["id"])
     return {"data": {"sent": True}}
 
 
@@ -317,7 +318,7 @@ async def list_files(
 ) -> dict[str, Any]:
     conversation = await conversation_for(db, conversation_id, user["id"])
     rows = (await db.execute(FILES_SELECT_ATTACHMENTS, {
-        "workspace": conversation["workspace_id"], "conversation": conversation_id, "before": before, "limit": limit + 1,
+        "workspace": conversation["workspace_id"], "conversation": conversation["id"], "before": before, "limit": limit + 1,
     })).mappings().all()
     return {
         "data": [
@@ -339,9 +340,10 @@ async def upload_file(
     VI: Tải lên một tệp mà chỉ người gửi mở được cho tới khi có tin nhắn mang nó.
     """
     conversation = await conversation_for(db, conversation_id, user["id"])
+    writable(conversation)
     body = await file.read(MAX_ATTACHMENT_BYTES + 1)
     stored = await store_attachment(
-        db, request.app.state.settings, conversation["workspace_id"], user["id"], "chat-draft", draft_key(conversation_id, user["id"]),
+        db, request.app.state.settings, conversation["workspace_id"], user["id"], "chat-draft", draft_key(conversation["id"], user["id"]),
         file.filename, file.content_type, body,
     )
     await db.commit()
@@ -350,8 +352,8 @@ async def upload_file(
 
 @router.get("/conversations/{conversation_id}/issues")
 async def list_linked_issues(conversation_id: str, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    await conversation_for(db, conversation_id, user["id"])
-    rows = (await db.execute(CONVERSATION_ISSUES_SELECT_CHAT_MESSAGE_ISSUES, {"conversation": conversation_id, "user": user["id"]})).mappings()
+    conversation = await conversation_for(db, conversation_id, user["id"])
+    rows = (await db.execute(CONVERSATION_ISSUES_SELECT_CHAT_MESSAGE_ISSUES, {"conversation": conversation["id"], "user": user["id"]})).mappings()
     return {"data": [{**present_issue(row), "messageId": row["message_id"]} for row in rows]}
 
 
@@ -392,6 +394,7 @@ async def remove_message(message_id: str, request: Request, user: Any = Depends(
 @router.post("/messages/{message_id}/reactions/toggle")
 async def toggle_reaction(message_id: str, payload: ReactionInput, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     message, conversation = await message_for(db, message_id, user["id"], lock=True)
+    writable(conversation)
     if message["deleted_at"]:
         raise ApiError(400, "This message was deleted.", "Bad Request")
     params = {"id": message_id, "user": user["id"], "emoji": payload.emoji.strip()}
@@ -406,6 +409,7 @@ async def link_issue(message_id: str, payload: IssueInput, user: Any = Depends(c
     VI: Đặt thẻ của một task dưới tin nhắn, dùng cho task vừa tạo từ tin đó.
     """
     message, conversation = await message_for(db, message_id, user["id"], lock=True)
+    writable(conversation)
     if message["deleted_at"]:
         raise ApiError(400, "This message was deleted.", "Bad Request")
     linked = await db.execute(LINK_INSERT_CHAT_MESSAGE_ISSUES, {

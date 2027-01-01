@@ -35,8 +35,12 @@ type Host = { store: Store; tell: (channel: string, value?: unknown) => void; sh
 let host: Host;
 // One sign-in, from the session given to its end. An answer that comes for an earlier one is dropped. VI: Một lần đăng nhập, từ lúc có phiên tới lúc kết thúc. Câu trả lời tới cho lần trước đó thì bỏ.
 type Life = {
-   me?: Person;
-   workspace?: { id: string; slug: string };
+   me?: Person & { email?: string };
+   workspace?: { id: string; slug: string; name: string };
+   // Every workspace of the account, the one above first. VI: Mọi workspace của tài khoản, cái ở trên đứng đầu.
+   places: string[];
+   // The server lists one workspace only, as before DTD-2434: a conversation begun in another would not be in the list. VI: Máy chủ chỉ liệt kê một workspace, như trước DTD-2434: cuộc tạo ở workspace khác sẽ không có trong danh sách.
+   single?: boolean;
    stop: AbortController;
    // The refresh has its own, since a sign-out lets it end. VI: Lần làm mới có cái riêng, vì đăng xuất để nó chạy xong.
    last: AbortController;
@@ -118,7 +122,7 @@ export function startPeople(given: Host) {
 
 function begin(address: string) {
    server = address;
-   const one: Life = { stop: new AbortController(), last: new AbortController(), renewed: 0, timers: [], tries: 0, refused: 0, notices: new Set(), groups: new Set() };
+   const one: Life = { stop: new AbortController(), last: new AbortController(), renewed: 0, timers: [], tries: 0, refused: 0, notices: new Set(), groups: new Set(), places: [] };
    life = one;
    save({ signedIn: true });
    set({ stage: 'opening', address, online: false, ended: undefined, host: undefined, wrong: undefined, me: undefined });
@@ -215,11 +219,13 @@ async function enter(one: Life) {
          one.refused = 0;
          await renew(one);
       }
-      const [{ data: me }, { data: memberships }] = await Promise.all([ask<Person>(one, '/users/me'), ask<{ workspace: { id: string; slug: string } }[]>(one, '/workspaces/me')]);
+      const [{ data: me }, { data: memberships }] = await Promise.all([ask<Person & { email?: string }>(one, '/users/me'), ask<{ workspace: { id: string; slug: string; name: string } }[]>(one, '/workspaces/me')]);
       const places = memberships.map(({ workspace }) => workspace);
       const place = places.find(({ slug }) => slug === saved()?.workspace) ?? places[0];
-      one.me = { id: me.id, name: me.name };
-      one.workspace = place && { id: place.id, slug: place.slug };
+      // The address tells two accounts of one person apart: for the window only, never for a log or a notice. VI: Email để phân biệt hai tài khoản của một người: chỉ cho cửa sổ, không vào nhật ký hay thông báo.
+      one.me = { id: me.id, name: me.name, email: me.email };
+      one.workspace = place && { id: place.id, slug: place.slug, name: place.name };
+      one.places = [...new Set([place, ...places].flatMap((one) => one?.id ?? []))];
       save({ workspace: place?.slug });
       set({ stage: place ? 'open' : 'empty', online: true, me: one.me });
       if (!place) return later(one);
@@ -235,7 +241,7 @@ async function enter(one: Life) {
 // Growing pauses with some chance in them, so a server that comes back is not asked by everyone at once. VI: Khoảng chờ tăng dần và có phần ngẫu nhiên, để máy chủ vừa trở lại không bị mọi máy hỏi cùng lúc.
 function later(one: Life) {
    clearTimeout(one.again);
-   one.again = setTimeout(() => void enter(one), Math.min(30_000, RETRY_MS * 2 ** one.tries++) * (1 + Math.random() / 2));
+   one.again = setTimeout(() => void enter(one), Math.min(RETRY_MS * 30, RETRY_MS * 2 ** one.tries++) * (1 + Math.random() / 2));
 }
 function comeBack(one: Life) {
    clearTimeout(one.again);
@@ -409,9 +415,16 @@ const onWeb = (one: Life, slug: unknown, path: string) => `${server}/${encodeURI
 // Everything the window may ask for. VI: Mọi thứ cửa sổ được phép xin.
 const DOES: Record<string, (one: Life, ...given: any[]) => Promise<{ data: unknown; meta?: unknown }>> = {
    list: async (one) => {
-      const answer = await ask<Conversation[]>(one, `/chat/conversations?workspaceId=${one.workspace!.id}`);
-      answer.data.forEach(({ id, kind }) => kind === 'group' && one.groups.add(id));
-      return answer;
+      const from = (id: string) => ask<Conversation[]>(one, `/chat/conversations?workspaceId=${id}`);
+      const { data } = await from(one.workspace!.id);
+      data.forEach(({ id, kind }) => kind === 'group' && one.groups.add(id));
+      // Nothing here tells nothing about the server. One that lists every workspace gives the same nothing for each of them, so a chat found
+      // by another is the proof. VI: Danh sách trống không cho biết gì về máy chủ. Máy chủ liệt kê mọi workspace thì hỏi workspace nào cũng trống
+      // VI: như nhau, nên tìm thấy chat khi hỏi một workspace khác là bằng chứng.
+      one.single = data.length
+         ? data.some(({ workspaceSlug }) => !workspaceSlug)
+         : (await Promise.allSettled(one.places.slice(1).map(from))).some((answer) => answer.status === 'fulfilled' && answer.value.data.length > 0);
+      return { data, meta: { only: one.single && one.places.length > 1 ? one.workspace!.name : undefined } };
    },
    unread: (one) => ask(one, `/chat/unread?workspaceId=${one.workspace!.id}`),
    conversation: (one, id) => ask(one, at(id)),
@@ -517,10 +530,26 @@ const DOES: Record<string, (one: Life, ...given: any[]) => Promise<{ data: unkno
    read: (one, id, seq) => ask(one, at(id, '/read'), { method: 'POST', body: { seq: Number(seq) } }),
    typing: (one, id) => ask(one, at(id, '/typing'), { method: 'POST' }),
    create: (one, ids, name, home) => ask(one, '/chat/conversations', { method: 'POST', body: { workspaceId: homeIn(one, home), userIds: places(ids, 100), name: text(name, 80).trim() || null } }),
-   // Names only: the server's list has addresses and roles as well. VI: Chỉ lấy tên: danh sách của máy chủ còn có email và vai trò.
+   // The people of one workspace, or of all of this account's: each once, and `missing` when some workspaces did not answer.
+   // Names only: the server's list has addresses and roles as well.
+   // VI: Người của một workspace, hoặc của mọi workspace của tài khoản này: mỗi người một lần, và `missing` khi có workspace không trả lời.
+   // VI: Chỉ lấy tên: danh sách của máy chủ còn có email và vai trò.
    people: async (one, home) => {
-      const { data } = await ask<(Known & { teams?: { role: string }[] })[]>(one, `/users?workspaceId=${homeIn(one, home)}`);
-      return { data: data.filter(({ id, teams }) => id !== one.me!.id && !teams?.some(({ role }) => role === 'BOT')).map(({ id, name, title, isOnline }): Known => ({ id, name, title: title ?? null, isOnline: !!isOnline })) };
+      const asked = home === undefined && !one.single ? one.places : [homeIn(one, home)];
+      const answers = await Promise.allSettled(asked.map((id) => ask<(Omit<Known, 'at'> & { teams?: { role: string }[] })[]>(one, `/users?workspaceId=${id}`)));
+      const all = new Map<string, Known>();
+      answers.forEach((answer, index) => {
+         if (answer.status === 'rejected') return;
+         for (const { id, name, title, isOnline, teams } of answer.value.data) {
+            if (id === one.me!.id || teams?.some(({ role }) => role === 'BOT')) continue;
+            const known = all.get(id);
+            if (known) known.at.push(asked[index]!);
+            else all.set(id, { id, name, title: title ?? null, isOnline: !!isOnline, at: [asked[index]!] });
+         }
+      });
+      const failed = answers.filter((answer) => answer.status === 'rejected');
+      if (failed.length === answers.length) throw failed[0]!.reason;
+      return { data: [...all.values()], meta: { missing: failed.length > 0 } };
    },
 };
 export async function doPeople(name: string, ...given: unknown[]): Promise<PeopleAnswer> {

@@ -26,11 +26,17 @@ export const messages = {
    'Back to chats': 'Về danh sách chat',
    'Start a conversation': 'Bắt đầu trò chuyện',
    'Message a colleague or create a group.': 'Nhắn cho đồng nghiệp hoặc tạo nhóm.',
+   'You can only read this chat. To write, open it from a workspace you are both in.':
+      'Bạn chỉ đọc được cuộc trò chuyện này. Muốn nhắn, hãy mở nó từ một workspace mà cả hai đang tham gia.',
    'Chat unavailable': 'Không mở được cuộc trò chuyện',
    'It was not found or you are not a member.':
       'Cuộc trò chuyện không tồn tại hoặc bạn không phải thành viên.',
    'Could not load this chat.': 'Không tải được cuộc trò chuyện.',
    'Loading chat…': 'Đang tải cuộc trò chuyện…',
+   'Loading older messages…': 'Đang tải tin cũ hơn…',
+   'Loading newer messages…': 'Đang tải tin mới hơn…',
+   'Older messages could not be loaded.': 'Không tải được các tin cũ hơn.',
+   'Newer messages could not be loaded.': 'Không tải được các tin mới hơn.',
    'Online': 'Online',
    'Offline': 'Offline',
    'No longer active': 'Không còn hoạt động',

@@ -140,12 +140,17 @@ export const useChatStore = create<ChatState>((set, get) => {
       const conversation = await scoped(chat.getConversation(id));
       if (get().threads[id]) patch(id, { conversation });
    });
+   // A page goes only where it was asked for: the chat can be opened at another place meanwhile, and
+   // messages would be missing between the two. The same holds for `loadOlder` and `loadNewer`.
+   // VI: Một trang chỉ vào đúng chỗ đã xin nó: trong lúc đó cuộc trò chuyện có thể được mở ở chỗ khác, và
+   // VI: giữa hai phần sẽ thiếu tin. `loadOlder` và `loadNewer` cũng vậy.
    const catchUp = coalesced(async (id) => {
       for (let more = true; more;) {
          const thread = get().threads[id];
          if (thread?.status !== 'ready' || thread.hasNewer) return;
          const after = thread.messages.at(-1)?.seq ?? 0;
          const page = await scoped(chat.loadMessages(id, { after, limit: 100 }));
+         if ((get().threads[id]?.messages.at(-1)?.seq ?? 0) !== after) continue;
          merge(id, page.data);
          more = page.meta.hasNewer;
       }
@@ -392,12 +397,14 @@ export const useChatStore = create<ChatState>((set, get) => {
          const first = get().threads[id]?.messages[0]?.seq;
          if (!first) return;
          const page = await scoped(chat.loadMessages(id, { before: first }));
+         if (get().threads[id]?.messages[0]?.seq !== first) return;
          merge(id, page.data, { hasOlder: page.meta.hasOlder });
       },
       loadNewer: async (id) => {
          const last = get().threads[id]?.messages.at(-1)?.seq;
          if (!last) return;
          const page = await scoped(chat.loadMessages(id, { after: last }));
+         if (get().threads[id]?.messages.at(-1)?.seq !== last) return;
          merge(id, page.data, { hasNewer: page.meta.hasNewer });
       },
       setConversation: (conversation) => {

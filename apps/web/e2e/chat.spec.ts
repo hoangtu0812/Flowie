@@ -182,6 +182,9 @@ test('a group carries mentions, files and tasks, and sends waiting messages once
       ).toBeVisible();
       await expect(requester.getByText(fixture.issues[0].title)).toHaveCount(0);
 
+      // The "Seen by" line pushes the messages up when it appears, from under a pointer that rests.
+      // VI: Dòng "Đã xem" khi hiện ra đẩy các tin lên, khiến con trỏ đang để yên rơi ra ngoài tin.
+      await expect(owner.getByTestId('seen-by')).toBeVisible();
       const asked = bubble(owner, `Please look ${stamp}`);
       await point(asked);
       await asked.getByRole('button', { name: 'Create task' }).click();
@@ -270,6 +273,199 @@ test('a chat of one workspace is read and answered from another', async ({ brows
       await Promise.all([owner, requester, lan].map((page) => page.context().close()));
    }
 });
+
+test('the id of a merged chat opens the kept one, and a chat nobody shares is read only', async ({
+   browser,
+}) => {
+   const stamp = Date.now();
+   const [owner, requester] = await Promise.all([
+      person(browser, fixture.email),
+      person(browser, fixture.deskRequesterEmail),
+   ]);
+   try {
+      const id = await conversation(owner, [(await me(requester)).id]);
+      const sent = await say(requester, id, `Kept ${stamp}`);
+      const { id: messageId } = (await sent.json()).data;
+      // As the server answers the id of a chat merged into another. VI: Đúng như máy chủ trả lời id của một cuộc đã nhập vào cuộc khác.
+      await owner.route(`${api}/chat/conversations/old-id*/**`, (route) =>
+         route.continue({ url: route.request().url().replace('old-id', id) })
+      );
+      await owner.route(`${api}/chat/conversations/old-id`, async (route) => {
+         const response = await route.fetch({
+            url: route.request().url().replace('old-id', id),
+         });
+         const { data } = await response.json();
+         const merged = { ...data, id: 'old-id', mergedIntoId: id };
+         await route.fulfill({ response, json: { data: merged } });
+      });
+      await owner.goto(`/${fixture.slug}/chat/old-id?message=${messageId}`);
+      await expect(owner).toHaveURL(
+         new RegExp(`/${fixture.slug}/chat/${id}\\?message=${messageId}$`)
+      );
+      await expect(bubble(owner, `Kept ${stamp}`)).toBeVisible();
+      await expect(chat(owner).locator('form textarea')).toBeVisible();
+
+      await owner.route(`${api}/chat/conversations/${id}`, async (route) => {
+         const response = await route.fetch();
+         const { data } = await response.json();
+         await route.fulfill({ response, json: { data: { ...data, readOnly: true } } });
+      });
+      await owner.reload();
+      const message = bubble(owner, `Kept ${stamp}`);
+      await expect(message).toBeVisible();
+      await expect(chat(owner).getByText('You can only read this chat.')).toBeVisible();
+      await expect(chat(owner).locator('form textarea')).toHaveCount(0);
+      await expect(message.getByRole('button', { name: 'Copy link to message' })).toBeAttached();
+      for (const name of ['Reply', 'Create task'])
+         await expect(message.getByRole('button', { name })).toHaveCount(0);
+   } finally {
+      await Promise.all([owner, requester].map((page) => page.context().close()));
+   }
+});
+
+/**
+ * A group with `count` messages, `line 0` the oldest, served in pages of `size`: short pages stand for a
+ * tall window. With more than 40 unread the chat would open at the first of them. `steer` decides about each request for messages before it goes on.
+ * VI: Nhóm có `count` tin, `line 0` cũ nhất, trả theo trang `size` tin: trang ngắn thay cho cửa sổ cao.
+ * VI: Quá 40 tin chưa đọc thì chat mở ở tin chưa đọc đầu tiên. `steer` quyết định với từng lần xin tin trước khi cho đi tiếp.
+ */
+async function longChat(
+   page: Page,
+   other: Page,
+   { count, size }: { count: number; size: number },
+   steer: (asked: URLSearchParams) => Promise<'fail' | void> | 'fail' | void = () => undefined
+) {
+   const stamp = Date.now();
+   // A group, because two people share one direct chat and every test would write to the same.
+   // VI: Dùng nhóm, vì hai người chỉ có một chat riêng nên mọi test sẽ cùng ghi vào một cuộc.
+   const people = (
+      await (await page.request.get(`${api}/users?workspaceId=${fixture.workspace_id}`)).json()
+   ).data as { id: string; email: string }[];
+   const third = people.find((one) => one.email === fixture.deskRequesterEmail)!;
+   const id = await conversation(page, [(await me(other)).id, third.id], `Long ${stamp}`);
+   for (let index = 0; index < count; index++)
+      expect(
+         (await say(other, id, `line ${index} of${index === 5 ? ' needle' : ''} ${stamp}`)).ok()
+      ).toBeTruthy();
+   await page.route(new RegExp(`/conversations/${id}/messages(\\?|$)`), async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const url = new URL(route.request().url());
+      if ((await steer(url.searchParams)) === 'fail')
+         return route.fulfill({ status: 500, json: {} });
+      // Catching up names its own size. VI: Lần đọc bù tự nêu cỡ trang.
+      if (!url.searchParams.has('limit')) url.searchParams.set('limit', String(size));
+      await route.continue({ url: url.href });
+   });
+   const lines = async () =>
+      (await page.locator('[data-message]').allInnerTexts())
+         .flatMap((text) => /line (\d+) of/.exec(text)?.[1] ?? [])
+         .map(Number);
+   return { id, stamp, lines, url: `/${fixture.slug}/chat/${id}` };
+}
+const upTo = (count: number) => Array.from({ length: count }, (_, index) => index);
+
+test('older messages come until the room is full, also when it grows', async ({ browser }) => {
+   const [owner, lan] = await Promise.all([
+      person(browser, fixture.email),
+      person(browser, fixture.chatMemberEmail),
+   ]);
+   try {
+      const long = await longChat(owner, lan, { count: 24, size: 4 });
+      await owner.setViewportSize({ width: 1280, height: 500 });
+      await owner.goto(long.url);
+      await expect.poll(async () => (await long.lines()).length).toBeGreaterThan(4);
+      await owner.setViewportSize({ width: 1280, height: 2000 });
+      await expect.poll(long.lines).toEqual(upTo(24));
+   } finally {
+      await Promise.all([owner, lan].map((page) => page.context().close()));
+   }
+});
+
+test('a page of older messages that fails is said, and asked for again only by hand', async ({
+   browser,
+}) => {
+   const [owner, lan] = await Promise.all([
+      person(browser, fixture.email),
+      person(browser, fixture.chatMemberEmail),
+   ]);
+   try {
+      let broken = true;
+      let asked = 0;
+      const long = await longChat(owner, lan, { count: 12, size: 4 }, (query) => {
+         if (!query.has('before') || !broken) return;
+         asked++;
+         return 'fail';
+      });
+      await owner.goto(long.url);
+      const notice = chat(owner).getByRole('alert');
+      await expect(notice).toContainText('Older messages could not be loaded.');
+      // Nothing may ask by itself now, however long one waits. VI: Từ đây không được tự xin lại, chờ bao lâu cũng vậy.
+      await owner.waitForTimeout(1_500);
+      expect(asked).toBe(1);
+      expect(await long.lines()).toEqual([8, 9, 10, 11]);
+      broken = false;
+      await notice.getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(long.lines).toEqual(upTo(12));
+      await expect(notice).toHaveCount(0);
+   } finally {
+      await Promise.all([owner, lan].map((page) => page.context().close()));
+   }
+});
+
+for (const late of ['older', 'new'] as const)
+   test(`${late} messages that arrive after the chat was opened elsewhere leave no gap`, async ({
+      browser,
+   }) => {
+      const [owner, lan] = await Promise.all([
+         person(browser, fixture.email),
+         person(browser, fixture.chatMemberEmail),
+      ]);
+      try {
+         let go = () => {};
+         const gate = new Promise<void>((done) => (go = done));
+         let held = 0;
+         let hold = late === 'older';
+         const long = await longChat(owner, lan, { count: 40, size: 10 }, async (query) => {
+            if (!hold || !query.has(late === 'older' ? 'before' : 'after')) return;
+            held++;
+            await gate;
+         });
+         await owner.goto(long.url);
+         await expect(bubble(owner, 'line 39 of')).toBeVisible();
+         let last = 39;
+         if (late === 'new') {
+            await owner.waitForLoadState('networkidle');
+            hold = true;
+            await say(lan, long.id, `line ${++last} of ${long.stamp}`);
+         }
+         await expect.poll(() => held).toBe(1);
+         await chat(owner).getByRole('button', { name: 'Search in this chat' }).click();
+         await chat(owner).getByRole('textbox', { name: 'Search in this chat' }).fill('needle');
+         await chat(owner)
+            .getByRole('link', { name: /line 5 of needle/ })
+            .click();
+         await expect(bubble(owner, 'line 5 of')).toBeVisible();
+         await expect.poll(long.lines).not.toContain(39);
+         hold = false;
+         const arrived = owner.waitForResponse((answer) =>
+            new RegExp(late === 'older' ? 'before=' : 'after=').test(answer.url())
+         );
+         go();
+         await arrived;
+         await expect
+            .poll(async () => {
+               await owner
+                  .getByTestId('chat-stream')
+                  .evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+               return (await long.lines()).at(-1);
+            })
+            .toBe(last);
+         const shown = await long.lines();
+         expect(shown).toEqual(upTo(last + 1).slice(shown[0]));
+      } finally {
+         await Promise.all([owner, lan].map((page) => page.context().close()));
+      }
+   });
 
 test('a phone shows one screen at a time inside another app', async ({ browser }) => {
    const stamp = Date.now();
