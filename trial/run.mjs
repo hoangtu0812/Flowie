@@ -14,7 +14,9 @@ const nodes = () => { for (let i = 0; i < 6; i++) { try { sh('rm', '-f', '/sdcar
 const find = (re) => nodes().filter((one) => (re.test(one.text) || re.test(one.what)) && one.box[3] - one.box[1] > 4).sort((a, b) => b.press - a.press);
 const tap = (x, y) => sh('input', 'tap', `${Math.round(x)}`, `${Math.round(y)}`);
 async function press(re) { for (let i = 0; i < 4; i++) { const [one] = find(re); if (one) { tap((one.box[0] + one.box[2]) / 2, (one.box[1] + one.box[3]) / 2); await sleep(1500); return one; } await sleep(700); } bad++; console.log(`FAIL no ${re}: ${nodes().map((one) => one.text || one.what).filter(Boolean).join(' / ').slice(0, 900)}`); }
-const box = () => nodes().find((one) => one.cls === 'EditText' && one.box[1] > H / 2) ?? nodes().filter((one) => one.cls === 'EditText').at(-1);
+// The dump lists covered screens too, lowest first: the last box is the one on top. VI: Bản dò có cả màn bị che, màn dưới cùng trước: ô cuối là ô trên cùng.
+const box = () => nodes().filter((one) => one.cls === 'EditText').at(-1);
+const keyboardDown = async () => { if (/mInputShown=true/.test(sh('dumpsys', 'input_method'))) { sh('input', 'keyevent', '4'); await sleep(1500); } };
 const typed = async (words) => { const b = box(); tap((b.box[0] + b.box[2]) / 2, (b.box[1] + b.box[3]) / 2); for (let i = 0; i < 20 && !/mInputShown=true/.test(sh('dumpsys', 'input_method')); i++) await sleep(1000); await sleep(2500); sh('input', 'text', words.replaceAll(' ', '%s')); await sleep(1200); };
 const X = tablet ? W * 0.75 : W / 2;
 const drag = async (from, to, ms = 500) => { sh('input', 'swipe', `${Math.round(X)}`, `${Math.round(H * from)}`, `${Math.round(X)}`, `${Math.round(H * to)}`, `${ms}`); await sleep(1500); };
@@ -40,7 +42,7 @@ check('it was marked as read', now.read === 78, `${now.read}`);
 
 // Older ones come in above and nothing jumps. VI: Tin cũ vào phía trên và không gì nhảy chỗ.
 const begun = now.messages; let last; const jumps = [];
-for (let i = 0; i < 22 && (now.older || i < 3 || (last ?? 99) > 1); i++) { await drag(0.35, 0.6, 700); const seen = numbers(); if (seen.length) { const top = Math.min(...seen.map(({ at }) => at)), bottom = Math.max(...seen.map(({ at }) => at)); if (last !== undefined && bottom < last) jumps.push([last, top, bottom]); last = top; } if (i === 1) shot('cuon-len'); }
+for (let i = 0; i < 60 && (now.older || i < 3 || (last ?? 99) > 1); i++) { await drag(0.35, 0.6, 700); const seen = numbers(); if (seen.length) { const top = Math.min(...seen.map(({ at }) => at)), bottom = Math.max(...seen.map(({ at }) => at)); if (last !== undefined && bottom < last) jumps.push([last, top, bottom]); last = top; } if (i === 1) shot('cuon-len'); }
 check('going up, every screen joins the one before', !jumps.length && last === 1, `${begun} then ${now.messages} messages, top is ${last}, gaps ${JSON.stringify(jumps)}`); shot('dau-chat');
 
 // Somebody writes while older ones are read. VI: Có người viết khi đang đọc tin cũ.
@@ -64,7 +66,7 @@ await tell({ next: ['lost'] }); await typed('tin hai'); await press(/^Gửi$/); 
 await tell({ next: [{ status: 403, message: 'Bạn không còn trong nhóm.' }] }); await typed('tin ba'); await press(/^Gửi$/); check('a refusal says why', find(/^Chưa gửi được\. Bạn không còn trong nhóm\.$/).length === 1); shot('bi-tu-choi'); await press(/^Gửi lại$/); await until((a) => !a.outgoing.length, 'sent when asked');
 
 // The quote leads to what it quotes. VI: Trích dẫn dẫn tới tin gốc.
-sh('input', 'keyevent', '4'); await sleep(1500);
+await keyboardDown();
 for (let i = 0; i < 8 && !find(/^Đỗ Hoài An\n?|xem ảnh nhé\.$/).some((one) => one.press); i++) await drag(0.35, 0.55); shot('trich-dan-anh-task');
 const quote = find(/Nút Tải thêm bị lệch/).find((one) => one.press); if (quote) { tap((quote.box[0] + quote.box[2]) / 2, (quote.box[1] + quote.box[3]) / 2); await sleep(900); shot('toi-tin-goc'); const at = there(/^Nút Tải thêm bị lệch trên máy tính bảng, xem ảnh nhé\.$/); check('the quote leads there', at.length > 0, JSON.stringify(at)); } else check('a quote to press', false, nodes().map((one) => one.text || one.what).filter(Boolean).join(' / ').slice(0, 600));
 
@@ -74,7 +76,7 @@ await press(/^Đỗ Hoài An, /); await sleep(1500); check('the start of a short
 if (tablet) check('beside the list, in place', now.stack.filter((one) => one === 'talk').length === 1, JSON.stringify(now.stack)); else { sh('input', 'keyevent', '4'); await sleep(1200); }
 await press(/^Tạ Quang Dũng, /); await sleep(1500); check('one who left can be read only', find(/đã rời workspace/).length === 1 && !nodes().some((one) => one.cls === 'EditText' && /Nhắn cho/.test(one.what))); shot('da-roi');
 await tell({ settings: { language: 'en', theme: 'dark' }, people: true }); shot('danh-sach-toi');
-const search = nodes().find((one) => one.cls === 'EditText'); tap((search.box[0] + search.box[2]) / 2, (search.box[1] + search.box[3]) / 2); await sleep(3000); sh('input', 'text', 'hop'); await sleep(2500); shot('tim'); check('search says what it found', find(/^Messages$|^Nothing found/).length > 0);
+const search = box(); tap((search.box[0] + search.box[2]) / 2, (search.box[1] + search.box[3]) / 2); await sleep(3000); sh('input', 'text', 'hop'); await sleep(2500); shot('tim'); check('search says what it found', find(/^Messages$|^Nothing found/).length > 0);
 sh('settings', 'put', 'system', 'font_scale', '1.5'); await sleep(4000); await tell({ settings: { language: 'vi', theme: 'dark' }, people: true }); shot('danh-sach-chu-lon'); await press(/^Phát hành app, /); await sleep(2500); shot('chat-chu-lon');
 check('the app never closed by itself', !/FATAL/.test(run('adb', ['logcat', '-d', '-s', 'AndroidRuntime:E']).toString()));
 console.log(`${bad} failed`); process.exit(bad ? 1 : 0);
