@@ -3,9 +3,12 @@
 // VI: tên từ phần đứng cạnh mặt.
 import { View } from 'react-native';
 import { mix } from './palette';
+import { usePeople } from './people.generated';
 import { faceOf, initials, othersIn, type Conversation } from './people-text.generated';
 import { Text } from './text';
 import { useColors } from './theme';
+import { Icon } from './ui';
+import { t } from './words';
 
 // `gone`: no longer in the workspace. VI: `gone`: không còn trong workspace.
 export function Face({ name, size = 32, online, gone }: { name: string; size?: number; online?: boolean; gone?: boolean }) {
@@ -39,6 +42,19 @@ export function Unread({ count, quiet }: { count: number | '@'; quiet?: boolean 
    return (
       <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: quiet ? colors.subtle : colors.link }}>
          <Text maxFontSizeMultiplier={1} style={{ fontSize: 11 /* off the scale: a count in a 20 dp badge */, fontWeight: '600', color: quiet ? colors.muted : colors.card }}>{count === '@' ? '@' : count > 99 ? '99+' : count}</Text>
+      </View>
+   );
+}
+
+// Over the list and a chat while the server is not reached. VI: Nằm trên danh sách và khung chat khi chưa tới được máy chủ.
+export function Offline() {
+   const { colors } = useColors();
+   const online = usePeople(({ state }) => state.online);
+   if (online) return null;
+   return (
+      <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.subtle }}>
+         <Icon name="WifiOff" size={16} color={colors.muted} />
+         <Text prose style={{ flex: 1, fontSize: 13, lineHeight: 18, color: colors.text }}>{t('Connecting again… Messages are sent once you are back online.')}</Text>
       </View>
    );
 }

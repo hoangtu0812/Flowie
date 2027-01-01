@@ -32,6 +32,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): chat đang mở vẫn mở sau khi khoá rồi mở khoá app hoặc đổi ngôn ngữ. Nút tới tin mới nhất chỉ đếm tin tới từ lúc mở chat. Địa chỉ `localhost` được giải thích thay vì mở ra. Danh sách chat cũng báo khi chưa tới được máy chủ, tin dừng ở 10.000 ký tự, và hiện mặt những người đang gõ.
 - Flowie Desktop: a job of the PM's room that cannot begin no longer stands still without a word. In a project without a commit the room says to make the first one; such a job counts as waiting for you, and one press tries it again, on the phone too. That press runs the plan you agreed to and agrees to nothing new. (DTD-2457, #860)
   VI: Flowie Desktop: việc trong phòng PM không bắt đầu được thì không còn nằm im. Dự án chưa có commit thì phòng bảo bạn commit lần đầu; việc đó được tính là đang chờ bạn, và bấm một nút là thử lại, trên điện thoại cũng vậy. Nút này chạy đúng kế hoạch bạn đã đồng ý, không phải lời đồng ý mới.
 - Flowie Desktop: when Claude Code is not signed in, the PM's room says so and how to sign in, instead of "The agent stopped"; a used-up plan reported the same way is now recognised, for the PM and for its bots. What git or an agent says is shown with keys hidden and without your home folder. (DTD-2457, #860)
