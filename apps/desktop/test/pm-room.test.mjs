@@ -110,8 +110,8 @@ after(async () => {
 
 test('the room opens with the PM and its box at once, and a suggestion is sent', async () => {
    await put(ROOMS.first);
-   await openMenu(work.pane, 'Team');
-   await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(work.pane, 'PM');
+   await work.pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
    await room().getByRole('heading', { name: /^Hello, I am the PM of Checkout$/ }).waitFor();
    await zoomTile(room());
    assert.equal(await room().locator('[data-pm-counts]').innerText(), 'free');
@@ -1035,6 +1035,13 @@ test('a project shows its PM in the list before its room is open, and the room o
    await put(ROOMS.approve, JOURNAL);
    await closed.getByText(/^PM\b/).first().waitFor();
    await shot('pm-row-closed');
+   // Folded, the project itself says what waits. VI: Thu gọn thì chính dòng dự án cho biết có gì đang chờ.
+   const head = pane.locator(`[data-go-desk="${work.worktreeId}"]`);
+   assert.equal(await head.locator('[data-pm-waits]').count(), 0);
+   await pane.locator(`[data-fold="${work.worktreeId}"]`).click();
+   await head.locator('[data-pm-waits]').getByText('1 for you', { exact: true }).waitFor();
+   await shot('pm-row-folded');
+   await pane.locator(`[data-fold="${work.worktreeId}"]`).click();
    await closed.click();
    await room().waitFor();
    assert.equal(await closed.count(), 0);
@@ -1326,6 +1333,13 @@ test('a job on no service is merged on this computer by the button of its result
    await shot('merge-here-refused');
    await go.click();
    assert.deepEqual(await told('pm.mergeHere', 2), [work.worktreeId, 'job-210', commit]);
+   // After a conflict the bot can settle it, by a press of its own. VI: Sau khi gặp xung đột thì có nút riêng để bot giải quyết.
+   await put(...at({ commit, clash: ['src/fees.ts'] }));
+   await result.getByText('main changed the same lines as this job in src/fees.ts. Given back, a bot settles it in the worktree of this job, and then you press Merge.').waitFor();
+   await shot('merge-here-clash');
+   await button('Ask the PM to redo it on the newest main', result).click();
+   assert.deepEqual(await told('pm.redoHere', 1), [work.worktreeId, 'job-210', commit]);
+   assert.equal((await asked('pm.mergeHere')).length, 2);
    await put(...at({ commit, done: { into: 'main', at: Date.now() } }));
    await result.getByText(/^Into main on this computer at \d\d:\d\d\. It was pushed nowhere\.$/).waitFor();
    assert.deepEqual([await go.count(), await result.getByRole('alert').count()], [0, 0]);
@@ -1477,4 +1491,39 @@ test('a paused job is not among what needs the person, whatever it will ask', as
    await until('it is not, while paused', async () => (await needs.count()) === 0);
    assert.equal(await room().locator('[data-pm-counts]').innerText(), '2 jobs');
    await jobs().filter({ hasText: 'KV-140' }).getByText('paused').waitFor();
+});
+
+test('the merge card of a paused job says so and lets it go on, and its button merges only after that', async () => {
+   const [now, , of] = merging('ask');
+   const at = (more) => put({ ...now, jobs: now.jobs.map((job, index) => (index ? job : { ...job, ...more })) }, [], of);
+   const [merges, resumes] = [(await asked('pm.merge')).length, (await asked('pm.resume')).length];
+   await at({ state: 'paused', paused: 'person' });
+   const go = button('Merge', card(merge.id));
+   await card(merge.id).getByText('This job is paused. Let it go on, then you can merge.').waitFor();
+   assert.equal(await go.getAttribute('aria-disabled'), 'true');
+   await go.click({ force: true });
+   await shot('merge-paused');
+   await button('Go on', card(merge.id)).click();
+   const [, job] = await told('pm.resume', resumes + 1);
+   assert.deepEqual([job, (await asked('pm.merge')).length], [now.jobs[0].id, merges]);
+   // One the room set aside goes on by itself. VI: Việc mà phòng tạm gác thì tự chạy tiếp.
+   await at({ state: 'paused', paused: 'room' });
+   await card(merge.id).getByText('This job gave up its place and goes on by itself.').waitFor();
+   assert.equal(await button('Go on', card(merge.id)).count(), 0);
+   await at({});
+   await until('it can be pressed', async () => (await go.getAttribute('aria-disabled')) !== 'true');
+   assert.equal(await card(merge.id).locator('[data-still]').count(), 0);
+});
+
+test('the first words of the PM promise a deploy only where the project has a service', async () => {
+   const hello = room().locator('[data-pm-hello]');
+   const visit = async (more) => {
+      await put({ ...ROOMS.first, ...more });
+      await work.pane.reload();
+      await room().waitFor();
+   };
+   await visit({});
+   await hello.getByText(/Merging and deploying always wait for your press\.$/).waitFor();
+   await visit({ on: undefined });
+   await hello.getByText(/Merging always waits for your press\.$/).waitFor();
 });

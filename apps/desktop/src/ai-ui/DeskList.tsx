@@ -428,8 +428,13 @@ function PmEnd({ jobs }: { jobs: ReturnType<typeof tallyOf> }) {
 
 // What a folded desk must still tell. VI: Điều mà một bàn đang thu gọn vẫn phải cho biết.
 function FoldedState({ id }: { id: string }) {
+   const say = useSay();
    const state = useDeskStates()(id);
-   return state && state !== 'done' ? <StatusGlyph state={state} /> : null;
+   const pms = useBots(usePmRooms({ contentType: 'flow', worktreeId: id }));
+   const jobs = tallyOf(pms);
+   // What waits for the person goes before all else. VI: Việc đang chờ người dùng đứng trước mọi thứ khác.
+   if (jobs.wait) return <><span className="sr-only">{say(countsOf(...pms))}</span><PmEnd jobs={jobs} /></>;
+   return state && state !== 'done' ? <StatusGlyph state={state} /> : <PmEnd jobs={jobs} />;
 }
 
 // A tab's line, then those of the workers it gave work to, wherever their worktree is; they fold away under it.

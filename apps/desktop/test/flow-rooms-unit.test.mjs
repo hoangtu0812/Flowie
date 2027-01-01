@@ -105,6 +105,12 @@ test('one task runs at a time and the next begins by itself; two or three may ru
    await room.end('r1');
    assert.deepEqual([room.waits(), room.runs.at(-1).task.title, room.runs.at(-1).given.permissionMode], [['three', 'four'], 'two', 'auto']);
    assert.deepEqual(room.view().done.map(({ id, state }) => [id, state]), [['r1', 'done']]);
+   // One that goes on again is over no more, and is told anew at its next end. VI: Việc chạy lại thì không còn là đã xong, và được ghi lại ở lần kết thúc sau.
+   room.runs = room.runs.map((run) => (run.id === 'r1' ? { ...run, state: 'run', endedAt: undefined } : run));
+   room.it.look();
+   assert.deepEqual(room.view().done, []);
+   await room.end('r1');
+   assert.deepEqual(room.view().done.map(({ id }) => id), ['r1']);
    await room.it.setMost(DESK, 3);
    await soon();
    await soon();

@@ -216,3 +216,20 @@ for (const agent of ['claude', 'codex', 'antigravity', 'opencode']) {
       }
    });
 }
+
+test('a chat is the person’s once they wrote there, over a restart, and never one that another agent gave its work', () => {
+   const [own, given, opened, nobody] = Array.from({ length: 4 }, () => randomUUID());
+   const folder = join(root, 'whose');
+   const start = () => new Chats(folder, () => {}, async () => folder, () => ({}));
+   const card = { kind: 'orchestration', id: 'x', event: 'task', worker: 'Lead', agent: 'claude', text: 'do it', at: 1 };
+   mkdirSync(folder, { recursive: true });
+   for (const [id, records] of [[own, []], [given, [card]], [opened, [{ kind: 'user', id: 'u', text: 'words of an agent', at: 1 }]]]) writeFileSync(join(folder, `${id}.json`), JSON.stringify({ chatId: id, worktreeId: 'shop::main', agent: 'claude', started: false, records }));
+   const chats = start();
+   for (const id of [own, given, opened]) chats.open(id, 'shop::main', 'claude');
+   for (const id of [own, given, nobody]) chats.wrote(id);
+   assert.deepEqual([own, given, opened, nobody].map(chats.isPersons), [true, false, false, false]);
+   for (const id of [own, given, opened]) chats.close(id);
+   const again = start();
+   for (const id of [own, given, opened]) again.open(id, 'shop::main', 'claude');
+   assert.deepEqual([own, given, opened].map(again.isPersons), [true, false, false]);
+});

@@ -96,8 +96,8 @@ test('a phone gives a task to a saved flow, and approves its deploy at the commi
    await goToDesk(work.pane, 'Checkout');
    await work.pane.locator('[data-mobile-page]').waitFor({ state: 'detached' });
    // The same question stands open in the PM's room on the computer, and the phone's answer closes it there. VI: Cùng câu hỏi đó đang mở trong phòng PM trên máy tính, và câu trả lời từ điện thoại đóng nó ở đó.
-   await openMenu(work.pane, 'Team');
-   await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(work.pane, 'PM');
+   await work.pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
    const buttons = work.pane.locator(`[data-pm-room]:visible [data-pm-feed] [data-card="${ask.id}"] button`);
    await buttons.first().waitFor();
    await phone.call('mobile.answerFlow', run.id, ask.id, 'yes', ask.commit);
@@ -114,8 +114,8 @@ test('a phone saves the flows of a project and has one proposed, by the same rul
    const now = await phone.call('mobile.flows', main.id, 'en');
    // The drawing board is open on the computer, with nothing changed on it. VI: Bảng vẽ đang mở trên máy tính và chưa ai sửa gì.
    const { pane } = work;
-   await openMenu(pane, 'Team');
-   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(pane, 'PM');
+   await pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
    await zoomTile(pane.locator('[data-flow]:visible'));
    await pane.getByRole('button', { name: 'See the team', exact: true }).click();
    await pane.getByRole('button', { name: 'See and change the flows', exact: true }).click();

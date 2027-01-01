@@ -84,6 +84,7 @@ const [checks, run, log] = ['tile', 'run', 'log'].map((name) => ({ name }));
 assert.equal(listIn([host, checks, run]), 1, 'a run stands beside the list it was picked in');
 assert.equal(listIn([host, checks, run, log]), 2, 'and a log beside its run');
 assert.deepEqual(['pair', 'settings', 'task', 'home', 'session', 'changes', 'files', 'diff'].map((name) => isColumn({ name })), [true, true, true, false, false, false, false, false]);
+assert.ok(['people-info', 'people-find', 'people-new', 'people-task'].every((name) => isColumn({ name })) && !['people', 'talk'].some((name) => isColumn({ name })), 'what is opened over a talk is one column; the talk keeps its own');
 assert.equal(sameTab({ name: 'terminal', hostId: 'h', ptyId: 'p', title: 'a' }, { name: 'terminal', hostId: 'h', ptyId: 'p', title: 'b' }), true);
 assert.equal(sameTab(chat, { ...chat, tabId: 'd' }), false);
 assert.deepEqual([sameTab(chat, { ...chat, worktreeId: 'other' }), sameTab({ ...chat, tabId: undefined }, { ...chat, tabId: undefined, worktreeId: 'other' })], [true, false], 'a chat is the same one after it went to another branch');

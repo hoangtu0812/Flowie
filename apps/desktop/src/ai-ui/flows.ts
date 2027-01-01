@@ -122,6 +122,9 @@ export async function addGitProject() {
 // The PM rooms a desk shows: its project's, or one for each repository of a project that has several.
 // VI: Các phòng PM mà một bàn hiện: phòng của dự án, hoặc mỗi repository một phòng khi dự án có nhiều repository.
 export const pmRoomsAt = (desk: string) => (usePm.getState().rooms ?? []).filter((room) => deskFor(useApp.getState(), room.desk) === desk);
+// Whether the room a place opens is that of a PM; until the daemon told of its rooms, every project with Git has one (DeskList.tsx).
+// VI: Phòng mở ra từ một nơi có phải là phòng của PM không; khi daemon chưa kể về các phòng thì dự án nào có Git cũng có (DeskList.tsx).
+export const hasPm = (place: string) => (usePm.getState().rooms ? pmRoomsAt(deskFor(useApp.getState(), place)).length > 0 : isGit(place));
 // The same for a tab, followed; none for a tab that is no room. VI: Cũng vậy cho một tab, có theo dõi; tab không phải phòng thì không có.
 const NO_ROOMS: PmRoom[] = [];
 export const usePmRooms = (tab: Pick<Tab, 'contentType' | 'worktreeId'>) => usePm(useShallow(() => (tab.contentType === 'flow' ? pmRoomsAt(tab.worktreeId) : NO_ROOMS)));

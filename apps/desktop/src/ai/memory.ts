@@ -23,7 +23,16 @@ const NOTE = /^(.*\S)\s*<!-- (\d{4}-\d\d-\d\d) · (?:you|chat: (.*?)) · ([0-9a-
 // "The password is …", which secrets.ts leaves out as it reads code. VI: "Mật khẩu là …", dạng mà secrets.ts bỏ qua vì nó đọc mã.
 const SAID = /(?:mật khẩu|mật mã|khoá|khóa|pass(?:word|wd|phrase|code)|token|secret|api[ _-]?key)[^\n]{0,30}?(?:\sis\s|\slà\s|[:=])\s*["'`]?(?=\S*[\d#@$!%^&*])\S{6,}/i;
 
-export const clean = (text: string) => text.normalize('NFC').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+// What a reader does not see: letters without a shape, and those that turn the order of the others, so a line would say something else than it
+// shows. The two that join an emoji stay where they do so.
+// VI: Những gì người đọc không thấy: ký tự không có hình, và ký tự đảo thứ tự các chữ khác, làm một dòng nói khác với những gì nó hiện. Hai ký tự ghép emoji
+// VI: thì giữ lại ở đúng chỗ ghép.
+const HIDDEN = /(?!(?<=\p{Emoji})[\uFE0E\uFE0F]|(?<=\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)\u200D(?=\p{Extended_Pictographic}))[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800]/gu;
+const shown = (text: string) => text.replace(HIDDEN, '');
+export const hidden = (text: string) => shown(text) !== text;
+// shortcut: this also drops the joiners some scripts need, such as Persian. Keep them between letters when Flowie is used in one.
+// VI: shortcut: cách này cũng bỏ ký tự nối mà vài hệ chữ cần, như tiếng Ba Tư. Giữ chúng lại giữa các chữ khi Flowie được dùng với hệ chữ đó.
+export const clean = (text: string) => shown(text).normalize('NFC').replace(/[\s\p{Cc}]+/gu, ' ').trim();
 const secret = (text: string) => SAID.test(text) || secretsIn(text).length > 0;
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 // Names one version of the words, so a session that goes on is told only of another. VI: Gọi tên một bản của phần chữ, để phiên tiếp nối chỉ được báo khi bản khác đi.
@@ -32,6 +41,10 @@ function today() {
    const now = new Date();
    return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((one) => String(one).padStart(2, '0')).join('-');
 }
+const named = (chat: string) => {
+   const name = clean(chat.replace(/[<>·]/g, ' ')).slice(0, 80).trim();
+   return secret(name) ? undefined : name;
+};
 const written = (text: string, id: string, from?: string) => `- ${text} <!-- ${today()} · ${from ? `chat: ${from}` : 'you'} · ${id} -->`;
 
 // Every line with words is one to remember, however it was written; only a title on top is not. A line without an id of its own, or with one that a
@@ -94,19 +107,18 @@ export class Memory {
 
    add(project: string | undefined, given: string, chat = ''): MemoryBook {
       const text = this.checked(project, given);
-      const named = clean(chat.replace(/[<>·]/g, ' ')).slice(0, 80).trim();
-      const line = written(text, randomBytes(4).toString('hex'), secret(named) ? undefined : named);
+      const line = written(text, randomBytes(4).toString('hex'), named(chat));
       return this.write(project, (raw) => {
          while (raw.length && !raw.at(-1)!.trim()) raw.pop();
          return [...(raw.length ? raw : [project === undefined ? '# SOUL' : '# MEMORY', '']), line, ''];
       });
    }
 
-   // The words are the person's from now on, and of today. VI: Từ lúc này chữ là của người dùng, và mang ngày hôm nay.
-   edit(project: string | undefined, id: string, given: string): MemoryBook {
+   // The words are of today, and the person's own unless they took them from a chat. VI: Chữ mang ngày hôm nay, và là của người dùng, trừ khi họ lấy từ một chat.
+   edit(project: string | undefined, id: string, given: string, chat = ''): MemoryBook {
       const old = this.line(project, id);
       const text = this.checked(project, given, old);
-      return text === old.text ? this.book(project) : this.write(project, (raw) => raw.with(old.at, written(text, id)));
+      return text === old.text ? this.book(project) : this.write(project, (raw) => raw.with(old.at, written(text, id, named(chat))));
    }
 
    remove(project: string | undefined, id: string): MemoryBook {
@@ -121,14 +133,14 @@ export class Memory {
    }
 
    // The words are never part of what is thrown: an error may end in a log. VI: Chữ không bao giờ nằm trong lỗi ném ra: lỗi có thể vào log.
-   private checked(project: string | undefined, given: string, old?: MemoryLine) {
+   checked(project: string | undefined, given: string, old?: MemoryLine, fits = true) {
       const text = clean(given);
       if (!text) throw new Problem('Chưa có chữ nào.', 'Nothing was typed.');
       if (secret(given) || secret(text)) throw new Problem('Dòng này giống mật khẩu hoặc khoá nên không được lưu. Hãy để bí mật ở nơi riêng của nó; sổ chỉ ghi lấy ở đâu.', 'This line looks like a password or key, so it is not saved. Keep secrets where they belong; the book only says where to find them.');
       const { lines, used, limit } = this.book(project);
       if (lines.some((one) => one.id !== old?.id && clean(one.text) === text)) throw new Problem('Dòng này đã có trong sổ.', 'This line is already in the book.');
       const more = text.length - (old?.text.length ?? 0);
-      if (more > 0 && used + more > limit) throw new Problem('Sổ đầy. Hãy xoá hoặc gộp vài dòng rồi lưu lại.', 'The book is full. Delete or merge some lines, then save again.');
+      if (fits && more > 0 && used + more > limit) throw new Problem('Sổ đầy. Hãy xoá hoặc gộp vài dòng rồi lưu lại.', 'The book is full. Delete or merge some lines, then save again.');
       return text;
    }
 
