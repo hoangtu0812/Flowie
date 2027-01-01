@@ -17,11 +17,6 @@ export * from './pm-items.generated.ts';
 // A phone says how many run too; this takes the place of Desktop's own. VI: Điện thoại nói cả số việc đang chạy; hàm này thế chỗ hàm của Desktop.
 export const countsOf = (...rooms: RoomNow[]) => countsIn(rooms, true);
 
-// Half of a card is seen, or it fills half of what is seen: with the keyboard up a long plan is taller than the list, and its middle above it.
-// VI: Thấy được nửa thẻ, hoặc thẻ chiếm nửa phần đang thấy: khi bàn phím mở, kế hoạch dài cao hơn danh sách và phần giữa của nó nằm phía trên.
-export const inView = (card: { y: number; height: number }, { top, tall }: { top: number; tall: number }) =>
-   Math.min(card.y + card.height, top + tall) - Math.max(card.y, top) >= Math.min(card.height, tall) / 2 && tall > 0;
-
 // What a yes names. `taskShown` lets the computer make the task, so it may go only with a plan whose card says so (PlanCard); `newTask` is part of `hash`,
 // so a plan with the same hash has the same card. VI: Điều mà lời đồng ý nêu. `taskShown` cho máy tính tạo task, nên chỉ được gửi cùng kế hoạch mà thẻ có nói điều đó
 // VI: (PlanCard); `newTask` nằm trong `hash`, nên kế hoạch cùng hash thì thẻ cũng như nhau.
