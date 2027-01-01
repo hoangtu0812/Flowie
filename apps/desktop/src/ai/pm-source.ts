@@ -104,7 +104,10 @@ export class PmSources {
       if (linuxOf(path)) return this.ownFolder(repo);
       const { base, remote, far, ref, branch } = await this.baseOf(repo);
       const fetched = far ? this.fetch(id, path, remote, branch) : undefined;
-      const why = fetched ? await Promise.race([fetched, delay(this.patience, 'offline' as const, { ref: false }).then((late) => (this.late.set(id, fetched), late))]) : ('local' as const);
+      const first = fetched ? await Promise.race([fetched, delay(this.patience, 'slow' as const, { ref: false })]) : ('local' as const);
+      // Only a fetch that is still under way is late. VI: Chỉ lần lấy còn đang chạy mới là đến muộn.
+      if (first === 'slow') this.late.set(id, fetched!);
+      const why = first === 'slow' ? 'offline' : first;
       const commit = (await git(path, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`)).trim();
       const folder = join(this.root, this.nameOf(id));
       const was = this.noteOf(folder);
@@ -121,7 +124,10 @@ export class PmSources {
    private fetch(id: string, path: string, remote: string, branch: string) {
       const now = this.fetching.get(id);
       if (now) return now;
-      const work = gitWork(path, ['-c', 'credential.interactive=false', 'fetch', '--quiet', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`])
+      const run = (...more: string[]) => gitWork(path, ['-c', 'credential.interactive=false', 'fetch', '--quiet', ...more, '--no-tags', '--no-recurse-submodules', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]);
+      // Git before 2.29 cannot leave FETCH_HEAD alone, as in fetchBase (git.ts). VI: Git trước 2.29 không chừa FETCH_HEAD ra được, như ở fetchBase (git.ts).
+      const work = run('--no-write-fetch-head')
+         .then((got) => (!got.ok && /unknown option/.test(got.said) ? run() : got))
          .then(({ ok, said }): PmSource['why'] => (ok ? undefined : SIGN_IN.test(said) ? 'signin' : DENIED.test(said) ? 'denied' : OFFLINE.test(said) ? 'offline' : 'failed'))
          .finally(() => this.fetching.delete(id));
       this.fetching.set(id, work);

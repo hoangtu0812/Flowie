@@ -212,7 +212,7 @@ type Waiting = { n: number; text: string; files?: ChatAttachment[]; why?: Why; a
 // `log`: the name of its journal. `told`: the last line the chat was told of. VI: `log`: tên nhật ký của nó. `told`: dòng cuối mà chat đã được kể.
 // `asked`: what bots asked and nobody told them yet, for a chat made anew. VI: `asked`: điều các bot đã hỏi mà chưa ai trả lời, để kể cho chat mở lại.
 // `files`: what the person attached in this room, and nothing a task or an agent named. VI: `files`: những gì người dùng đã đính kèm trong phòng này, không gồm file do task hay agent nêu tên.
-type Book = { log: string; files?: ChatAttachment[]; asked?: { job: string; text: string }[]; agent: AgentId; model?: string; chatId?: string; plans: Kept[]; waiting: Waiting[]; told: number; limit?: { resetsAt?: number }; failed?: true };
+type Book = { log: string; files?: ChatAttachment[]; asked?: { job: string; text: string }[]; agent: AgentId; model?: string; chatId?: string; plans: Kept[]; waiting: Waiting[]; told: number; limit?: { resetsAt?: number }; failed?: true; spoke?: number };
 // A chat this process opened. `began`: it has the words of the PM. `sent`: the waiting messages its turn answers.
 // VI: Chat do tiến trình này mở. `began`: đã nhận lời dặn PM. `sent`: các tin đang chờ mà lượt đang chạy trả lời.
 // `tasks`: the hash of each task it was given, so one that did not change is not given twice. VI: `tasks`: hash của từng task đã đưa, để task chưa đổi không bị đưa hai lần.
@@ -798,6 +798,8 @@ export class FlowPm implements PmSide {
       const book = this.key ? this.bookOf(desk) : undefined;
       return !!book && !book.waiting.length && !this.live.get(desk)?.busy && !this.waking.has(desk);
    }
+   // When the PM last wrote to the person. VI: Lần gần nhất PM viết cho người dùng.
+   spoke = (desk: string) => (this.key ? this.bookOf(desk)?.spoke : undefined);
    private limited = ({ limit }: Book) => !!limit && !(limit.resetsAt && limit.resetsAt <= Date.now());
 
    private renew(desk: string, book: Book): Live {
@@ -903,7 +905,10 @@ export class FlowPm implements PmSide {
       }
       book.waiting = book.waiting.filter((one) => !live.sent.includes(one));
       book.told = live.upTo;
-      if (reply.trim()) this.line(book, { kind: 'said', text: reply.trim() });
+      if (reply.trim()) {
+         this.line(book, { kind: 'said', text: reply.trim() });
+         book.spoke = Date.now();
+      }
       this.save();
       this.apart(this.wakeUp(desk));
    }

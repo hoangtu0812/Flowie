@@ -183,6 +183,35 @@ test('what came after the PM stopped waiting is read at the next turn, and a tur
    }
 });
 
+test('a fetch that was in time is not taken for a late one: what was just read is kept', async () => {
+   const { repo, root } = project();
+   const sources = new PmSources(root, 5000);
+   assert.equal((await sources.of(repo)).why, undefined);
+   await new Promise((done) => setTimeout(done, 5200));
+   const again = await sources.of(repo, true);
+   await new Promise((done) => setTimeout(done, 20));
+   assert.equal(await sources.of(repo), again, 'not fetched once more');
+});
+
+// The git of this test is a script, which Windows does not start by the name alone. VI: Git của bài này là một script, Windows không mở được chỉ bằng tên.
+test('a git before 2.29, which cannot leave FETCH_HEAD alone, still brings the newest code', { skip: process.platform === 'win32' }, async () => {
+   const { repo, root, push } = project();
+   const newest = push('two\n');
+   const old = join(folder, 'old-git');
+   mkdirSync(old);
+   const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+   writeFileSync(join(old, 'git'), `#!/bin/sh\nfor one; do [ "$one" = --no-write-fetch-head ] && { echo "error: unknown option \\\`no-write-fetch-head'" >&2; exit 129; }; done\nexec '${real}' "$@"\n`);
+   chmodSync(join(old, 'git'), 0o755);
+   const path = process.env.PATH;
+   process.env.PATH = `${old}:${path}`;
+   try {
+      const source = await new PmSources(root).of(repo);
+      assert.deepEqual([source.why, source.commit], [undefined, newest]);
+   } finally {
+      process.env.PATH = path;
+   }
+});
+
 test('a slow remote holds the PM only so long, and the next turn has what came', async () => {
    const { main, repo, root } = project();
    let slow = [];

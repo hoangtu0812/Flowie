@@ -740,6 +740,7 @@ function serve(home: string, appKey: string, pipe: string) {
       note: (desk, line) => pm.note(deskAt(desk), line),
       wake: (desk, why, text, job) => pm.wake(deskAt(desk), why, text, job),
       resting: (desk) => pm.resting(deskAt(desk)),
+      spoke: (desk) => pm.spoke(deskAt(desk)),
       hosting: hostingOf,
       main: async (folder) => {
          const found = await fetchedDefault(folder);

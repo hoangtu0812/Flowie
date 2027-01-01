@@ -74,7 +74,7 @@ type StepRun = {
    // What its bot asked the PM and nobody answered yet. `called`: the PM was called once more about it; `passed`: it went to the person. Both are on disk before
    // anything is said, so a restart of Flowie in between repeats neither. VI: Điều bot của nó đã hỏi PM mà chưa ai trả lời. `called`: đã gọi PM thêm một lần; `passed`:
    // VI: đã chuyển cho người dùng. Cả hai được ghi xuống đĩa trước khi nói gì, nên Flowie khởi động lại giữa chừng cũng không lặp lại.
-   question?: { id: string; text: string; called?: true; passed?: true };
+   question?: { id: string; text: string; at?: number; called?: true; passed?: true };
 };
 // `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
 // `deploy`: it let a deploy go that has not begun yet. VI: `deploy`: nó đã cho một lần deploy đi mà lần đó chưa bắt đầu.
@@ -225,6 +225,8 @@ export interface FlowHost {
    wake?: PmSide['wake'];
    // Whether the PM of this desk has nothing left to do. VI: PM của bàn này có hết việc chưa.
    resting?(desk: string): boolean;
+   // When that PM last wrote to the person. VI: Lần gần nhất PM đó viết cho người dùng.
+   spoke?(desk: string): number | undefined;
    /* For the merge of such a run (hosting.ts, git.ts). VI: Cho việc gộp một lần chạy như vậy (hosting.ts, git.ts). */
    hosting?(folder: string): Promise<Hosting>;
    // The main branch as origin has it now. VI: Nhánh chính đúng như origin đang có.
@@ -246,6 +248,8 @@ const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', a
 const MOST_FILES = 40;
 const MOST_TOLD = 20;
 // A bot with nothing new for so long is said to be quiet. VI: Bot không có gì mới lâu chừng này thì được báo là im lặng.
+// How long the person has to answer the PM before Flowie brings out the question of a bot itself. VI: Người dùng có bao lâu để trả lời PM trước khi Flowie tự đưa câu hỏi của bot ra.
+const TO_ANSWER = 15 * 60_000;
 const QUIET = Number(process.env.FLOWIE_QUIET_MS) || 5 * 60_000;
 // How much of a job's changes the window is given, in letters. VI: Cửa sổ nhận tối đa bao nhiêu chữ trong phần thay đổi của một việc.
 const MOST_DIFF = 400_000;
@@ -1572,7 +1576,7 @@ export class FlowRuns {
       void this.alone(run, async () => {
          const at = run.steps[step.id]!;
          if (at.state !== 'run' || at.workerId !== workerId) return;
-         at.question = { id: randomUUID(), text: question };
+         at.question = { id: randomUUID(), text: question, at: Date.now() };
          this.save(run);
       });
       this.host.log?.(run.id, [{ kind: 'said', step: step.id, text: question, to: 'pm' }]);
@@ -1581,7 +1585,9 @@ export class FlowRuns {
    }
    private answerWith = (run: Run, step: FlowStep) => `flowie job tell ${run.task.identifier ?? run.id} --step ${step.id} --text "<answer>"`;
    // A PM that rested and left a question open is called about it once more, and after that the person gets it. Nothing else would ever move that bot.
+   // A PM that wrote to the person since may have asked them, so they get the time to answer it first: nobody is asked twice, and the bot does not wait for ever.
    // VI: PM đã nghỉ mà để câu hỏi còn mở thì được gọi thêm đúng một lần, sau đó câu hỏi tới người dùng. Ngoài cách này không gì làm bot đó đi tiếp.
+   // VI: PM đã viết cho người dùng sau câu hỏi thì có thể đã hỏi họ, nên họ có thời gian trả lời PM trước: không ai bị hỏi hai lần, và bot không đứng mãi.
    private unanswered(run: Run) {
       const desk = run.desk ?? run.worktreeId;
       if (!run.led || run.led.paused || run.endedAt) return;
@@ -1594,7 +1600,7 @@ export class FlowRuns {
             question.called = true;
             this.save(run);
             this.host.wake?.(desk, 'unanswered', `${name.en} (${step.id}) of ${this.nameOfTask(run)} still stands still on its question:\n\n${question.text}\n\nYou ended your turn and no answer was passed on. If the plan or the person said it, run \`${this.answerWith(run, step)}\` now. If only the person knows and you did not ask them yet, ask them. If you asked them already, do not ask again and end your turn. Flowie does not call you about this question again.`, run.id);
-         } else {
+         } else if (!question.at || (this.host.spoke?.(desk) ?? 0) < question.at || Date.now() - question.at > TO_ANSWER) {
             question.passed = true;
             this.save(run);
             const short = question.text.length > 600 ? `${question.text.slice(0, 600)}…` : question.text;
