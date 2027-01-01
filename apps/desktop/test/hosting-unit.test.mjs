@@ -303,12 +303,17 @@ test('whether the main branch is closed to a direct push: yes, no, or not known,
    process.env.FLOWIE_GIT_HOSTING = 'github';
    assert.match(await unready({ signedOut: true }), /gh\) is not signed in\. Run `gh auth login`/);
    assert.equal(await unready({ created: [] }), undefined);
-   const [gh, path] = [process.env.FLOWIE_GH_PATH, process.env.PATH];
-   Object.assign(process.env, { FLOWIE_GH_PATH: '', PATH: '' });
+   // The person's own PATH is asked of their shell, except on Windows, so it is that answer which is empty here.
+   // VI: PATH của người dùng được hỏi từ shell của họ, trừ trên Windows, nên ở đây chính câu trả lời đó là rỗng.
+   const agents = require('../dist/ai/agents.js');
+   const [gh, path] = [process.env.FLOWIE_GH_PATH, agents.pathOfPerson];
+   process.env.FLOWIE_GH_PATH = '';
+   agents.pathOfPerson = async () => '';
    try {
       assert.match((await guard(work, 'main')).unready?.en ?? '', /gh\) is not installed\. Install it/);
    } finally {
-      Object.assign(process.env, { FLOWIE_GH_PATH: gh, PATH: path });
+      process.env.FLOWIE_GH_PATH = gh;
+      agents.pathOfPerson = path;
    }
 
    git(work, 'remote', 'set-url', 'origin', origin);
