@@ -52,6 +52,8 @@ import type {
 // How often the merged check fetches the default branch of a project again.
 // VI: Bao lâu thì kiểm tra đã merge mới fetch lại nhánh mặc định của một dự án.
 const FETCH_EVERY = 5 * 60_000;
+// How long after a check that failed the same worktree is asked about once more. VI: Sau một lần kiểm bị lỗi bao lâu thì hỏi lại đúng worktree đó một lần.
+const MERGED_RETRY_MS = Number(process.env.FLOWIE_MERGED_RETRY_MS) || 3000;
 // The kind of failure alone: git's words hold addresses, folders and branches. VI: Chỉ loại lỗi: lời của git có địa chỉ, thư mục và nhánh.
 const kindOf = (cause: unknown) => {
    const { message = '', code, cause: under } = cause as { message?: string; code?: unknown; cause?: { code?: unknown } };
@@ -93,7 +95,7 @@ export const originRepo = (known: Worktree[], { from, parent }: { from?: string;
 const shortBase = (base: string) => base.replace(/^origin\//, '');
 
 export class Workspaces {
-   private readonly defaults = new Map<string, { at: number; base: ReturnType<typeof fetchedDefault> }>();
+   private readonly defaults = new Map<string, { at: number; result: Promise<{ base: Awaited<ReturnType<typeof fetchedDefault>>; cause?: unknown }> }>();
 
    // Told the kind of failure, once for each, when whether a worktree is merged could not be checked.
    // VI: Được báo loại lỗi, mỗi loại một lần, khi không kiểm được một worktree đã merge hay chưa.
@@ -604,18 +606,19 @@ export class Workspaces {
    // VI: lại và không có gì khi lần fetch đó thất bại. Git từ chối fetch vào ref đang được lần khác ghi, nên mỗi lần chờ
    // VI: lần trước nó xong. Lần không cho kết quả thì không được giữ cho câu hỏi sau.
    private async originDefault(repo: Repo, fresh: boolean) {
-      if (repo.kind !== 'git') return undefined;
+      if (repo.kind !== 'git') return { base: undefined };
       const last = this.defaults.get(repo.id);
-      if (!fresh && last && Date.now() - last.at < FETCH_EVERY) return last.base;
+      if (!fresh && last && Date.now() - last.at < FETCH_EVERY) return last.result;
       const fetching = async () => {
-         await last?.base;
-         const base = await fetchedDefault(repo.path, this.failed);
+         await last?.result;
+         let cause: unknown;
+         const base = await fetchedDefault(repo.path, (why) => (cause = why));
          if (!base && this.defaults.get(repo.id) === entry) this.defaults.delete(repo.id);
-         return base;
+         return { base, cause };
       };
-      const entry = { at: Date.now(), base: fetching() };
+      const entry = { at: Date.now(), result: fetching() };
       this.defaults.set(repo.id, entry);
-      return entry.base;
+      return entry.result;
    }
 
    // The merged cleanup's rule for one worktree, apart from workers and the caller (the daemon's to say). When
@@ -642,7 +645,7 @@ export class Workspaces {
    // VI: - nó không đang được chuẩn bị (prepare.ts), và không có gì `keptContent` sẽ làm mất, trừ các file dự án đã chép vào mà
    // VI:   vẫn y như ở worktree chính.
    // VI: Chính git kiểm tra lại file đã đổi, chưa theo dõi và khoá khi nó xoá.
-   private async isMergedWorktree(repo: Repo, worktree: Worktree, fresh: boolean) {
+   private async isMergedWorktree(repo: Repo, worktree: Worktree, fresh: boolean, failed = this.failed) {
       if (worktree.isMainWorktree || worktree.discovered || worktree.locked || worktree.prunable) return false;
       if (!worktree.flowieCreatedAt || !worktree.flowieMark || worktree.prepared?.state === 'running') return false;
       try {
@@ -650,12 +653,13 @@ export class Workspaces {
          if (!listed || !(await this.realDirectoryUnderRoot(repo, worktree.path))) return false;
          const admin = await recordOf(worktree.path);
          if ((await readFile(join(admin, 'flowie-mark'), 'utf8').catch(() => '')) !== worktree.flowieMark) return false;
-         const base = await this.originDefault(repo, fresh);
-         if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch, this.failed))) return false;
-         if (!(await reflogInside(worktree.path, base.commit, worktree.branch, this.failed))) return false;
+         const { base, cause } = await this.originDefault(repo, fresh);
+         if (cause) failed(cause);
+         if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch, failed))) return false;
+         if (!(await reflogInside(worktree.path, base.commit, worktree.branch, failed))) return false;
          return !(await keptContent(worktree.path, await unchangedCopies(repo.path, worktree.path, repo.prepare?.files))).length;
       } catch (cause) {
-         this.failed(cause);
+         failed(cause);
          return false;
       }
    }
@@ -688,8 +692,16 @@ export class Workspaces {
          listings.map(async ({ repo, worktrees }) => {
             // Asked every few minutes: with its Linux off, nothing counts as merged. VI: Được hỏi vài phút một lần: bản Linux đang tắt thì không gì tính là đã merge.
             if (await isAsleep(repo.path)) return [];
-            const merged = await Promise.all(worktrees.map((one) => this.isMergedWorktree(repo, one, false)));
-            return worktrees.filter((_, at) => merged[at]);
+            const missed = new Set<Worktree>();
+            const check = (one: Worktree) => this.isMergedWorktree(repo, one, false, (cause) => (missed.add(one), this.failed(cause)));
+            const merged = new Map(await Promise.all(worktrees.map(async (one) => [one, await check(one)] as const)));
+            // Failing is not "no": those alone are asked about once more, then wait for the next check like the rest.
+            // VI: Lỗi không phải là "không": riêng các worktree đó được hỏi lại một lần, rồi chờ lần kiểm sau như các worktree khác.
+            if (missed.size) {
+               await delay(MERGED_RETRY_MS);
+               await Promise.all([...missed].map(async (one) => merged.set(one, await check(one))));
+            }
+            return worktrees.filter((one) => merged.get(one));
          })
       );
       return found.flat();
