@@ -209,39 +209,66 @@ test('600 tasks scroll without holding the window', async () => {
    tasks = Array.from({ length: 600 }, (_, index) => task(index + 1, `Task number ${index + 1} with a title of a usual length`, ['Todo', 'In Progress', 'Technical Review'][index % 3], { startDate: day(index % 60), targetDate: day((index % 60) + 5), assigneeId: 'u2' }));
    await tile().getByRole('button', { name: 'Read the tasks again' }).click();
    await tile().getByRole('status').filter({ hasText: '600 unfinished tasks' }).waitFor();
-   // The middle frame of 60, and the longest. With `slow`, the whole tile is laid out again at each step.
-   // VI: Khung hình đứng giữa trong 60 khung, và khung lâu nhất. Với `slow`, cả ô bị dàn trang lại ở mỗi bước.
+   // The middle frame of 60, and the longest. `busy`: how long the app was at work in the middle one. `rest`: the middle frame right after, with
+   // nothing to do. With `slow`, the whole tile is laid out again at each step.
+   // VI: Khung hình đứng giữa trong 60 khung, và khung lâu nhất. `busy`: app bận bao lâu trong khung đứng giữa. `rest`: khung đứng giữa ngay sau đó,
+   // VI: khi không có việc gì. Với `slow`, cả ô bị dàn trang lại ở mỗi bước.
    const scroll = (box, slow = false) =>
       tile().locator(box).first().evaluate(async (node, slow) => {
          const whole = node.closest('[data-tasks]');
          const frame = () => new Promise((done) => requestAnimationFrame(done));
+         // Runs once the frame under way is drawn. VI: Chạy khi khung hình đang làm đã vẽ xong.
+         const { port1, port2 } = new MessageChannel();
+         const drawn = () => new Promise((done) => ((port1.onmessage = () => done(performance.now())), port2.postMessage(0)));
          await frame();
          let last = await frame();
-         const all = [];
+         const [all, works, idle] = [[], [], []];
          for (let step = 0; step < 60; step++) {
+            const from = performance.now();
             node.scrollTop += 150;
             if (slow) whole.style.letterSpacing = `${(step % 2) / 10}px`;
+            works.push((await drawn()) - from);
             const now = await frame();
             all.push(now - last);
             last = now;
          }
          whole.style.letterSpacing = '';
-         all.sort((one, other) => one - other);
-         return { middle: all[30], longest: all[59] };
+         await frame();
+         for (let [step, before] = [0, await frame()]; step < 20; step++) {
+            const now = await frame();
+            idle.push(now - before);
+            before = now;
+         }
+         port1.close();
+         for (const one of [all, works, idle]) one.sort((one, other) => one - other);
+         return { middle: all[30], longest: all[59], busy: works[30], rest: idle[10] };
       }, slow);
    // A smooth frame is 17 ms; laid out whole at each step, the middle one was 33 ms or more on every machine measured. One
    // pause of a shared test machine makes one long frame, up to 450 ms on macOS, so the longest is only printed.
    // VI: Khung hình mượt là 17 ms; khi dàn lại cả danh sách ở mỗi bước, khung đứng giữa từ 33 ms trở lên trên mọi máy đã đo. Máy
    // VI: test dùng chung khựng một lần thì có một khung dài, tới 450 ms trên macOS, nên khung lâu nhất chỉ được in ra.
    const SMOOTH = 25;
+   // The macOS machines draw at half the rate for a while, also with nothing to do (16 to 32 ms a frame). So a slow result is measured again in a
+   // view opened anew, and the fastest of three counts: a list that is slow is slow each time, as the last check proves. `busy` and `rest` tell whose
+   // fault a slow one was. VI: Máy macOS có lúc chỉ vẽ nửa nhịp, kể cả khi không có việc gì (16 tới 32 ms một khung). Nên kết quả chậm được đo lại trên
+   // VI: màn hình mở mới, và lấy lần nhanh nhất trong ba lần: danh sách chậm thật thì lần nào cũng chậm, như phép kiểm cuối chứng minh. `busy` và `rest`
+   // VI: cho biết lần chậm là do đâu.
+   const measure = async (name, box, slow = false) => {
+      const tries = [];
+      while (tries.length < 3 && !tries.some(({ middle }) => middle < SMOOTH)) {
+         if (tries.length) await view(name === 'Board' ? 'List' : 'Board');
+         await view(name);
+         const one = await scroll(box, slow);
+         tries.push(one);
+         console.log(`${name}${slow ? ' laid out whole' : ''}: ${Object.entries(one).map(([what, ms]) => `${what} ${Math.round(ms)} ms`).join(', ')}`);
+      }
+      return Math.min(...tries.map(({ middle }) => middle));
+   };
    for (const [name, box] of [['List', '[data-list]'], ['Gantt', '[data-gantt]'], ['Board', '[data-column] > div']]) {
-      await view(name);
-      const { middle, longest } = await scroll(box);
-      console.log(`${name}: middle frame ${Math.round(middle)} ms, longest ${Math.round(longest)} ms`);
+      const middle = await measure(name, box);
       assert.ok(middle < SMOOTH, `${name} held the window for ${middle} ms at most steps`);
    }
    // The measure still sees a slow list. VI: Cách đo vẫn nhận ra một danh sách chậm.
-   await view('Gantt');
-   const slow = await scroll('[data-gantt]', true);
-   assert.ok(slow.middle > SMOOTH, `laid out whole at each step, the middle frame was only ${slow.middle} ms`);
+   const slow = await measure('Gantt', '[data-gantt]', true);
+   assert.ok(slow > SMOOTH, `laid out whole at each step, the middle frame was only ${slow} ms`);
 });

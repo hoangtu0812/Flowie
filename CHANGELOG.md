@@ -39,6 +39,8 @@ pull request and commit references, which are for us.
 
 - Desktop: the lines of the Workers tile no longer change places under the pointer at the moment the card of a request closes over them, so a press no longer lands on another worker. The card also comes back when its request is scrolled out of sight. (#845)
   VI: Desktop: các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ đúng lúc thẻ yêu cầu nằm đè lên chúng đóng lại, nên cú bấm không còn rơi vào worker khác. Thẻ cũng hiện lại khi yêu cầu của nó bị cuộn khuất.
+- Tests: the scrolling test of 600 tasks measures a slow result again, up to three times, as a macOS test machine draws at half its rate for a while. The limit is the same, and a list that is really slow still fails. (#845)
+  VI: Kiểm thử: bài cuộn 600 task đo lại khi kết quả chậm, tối đa ba lần, vì máy thử macOS có lúc chỉ vẽ nửa nhịp. Ngưỡng giữ nguyên, và danh sách chậm thật vẫn bị báo hỏng.
 
 ## [0.52.0] — 2027-01-01 13:18 +07
 
