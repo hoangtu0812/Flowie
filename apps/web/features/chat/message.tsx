@@ -132,6 +132,9 @@ export function Message({
    const tx = useMessages(messages);
    const { timezone } = useAccountTime();
    const { orgId } = useParams<{ orgId: string }>();
+   const slug = useChatStore(
+      (state) => state.threads[message.conversationId]?.conversation?.workspaceSlug
+   );
    const me = useChatStore((state) => state.me);
    const setMessage = useChatStore((state) => state.setMessage);
    const [sheet, setSheet] = useState(false);
@@ -150,7 +153,7 @@ export function Message({
       );
    const copyLink = () =>
       void copy(
-         `${window.location.origin}${withBasePath(`/${orgId}/chat/${message.conversationId}?message=${message.id}`)}`,
+         `${window.location.origin}${withBasePath(`/${slug ?? orgId}/chat/${message.conversationId}?message=${message.id}`)}`,
          tx('Link copied.'),
          tx('Could not copy.')
       );
@@ -268,7 +271,11 @@ export function Message({
                   <FileCard key={file.id} file={file} narrow={narrow} />
                ))}
                {message.issues.map((issue) => (
-                  <TaskCard key={issue.identifier} issue={issue} orgId={orgId} narrow={narrow} />
+                  <TaskCard
+                     key={issue.accessible ? issue.id : issue.identifier}
+                     issue={issue}
+                     narrow={narrow}
+                  />
                ))}
                {!hasBubble && reactions}
                <div
@@ -536,7 +543,7 @@ export const quoteOf = (message: ChatMessage): Quote => ({
 
 const CARD = 'max-w-full border bg-card text-card-foreground rounded-[14px]';
 
-function TaskCard({ issue, orgId, narrow }: { issue: IssueCard; orgId: string; narrow: boolean }) {
+function TaskCard({ issue, narrow }: { issue: IssueCard; narrow: boolean }) {
    const tx = useMessages(messages);
    const day = useDayFormatter();
    const size = narrow ? 'w-[255px]' : 'w-88';
@@ -549,7 +556,7 @@ function TaskCard({ issue, orgId, narrow }: { issue: IssueCard; orgId: string; n
    const { icon: StatusIcon } = presentationFor(issue.status.name, issue.status.category);
    return (
       <Link
-         href={issueHref(orgId, issue.identifier)}
+         href={issueHref(issue.workspaceSlug, issue.identifier)}
          {...outsideLink()}
          data-task-card={issue.identifier}
          className={cn(CARD, size, 'block px-3.5 py-2.5 text-left shadow-xs hover:shadow-sm')}

@@ -19,6 +19,10 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Chat shows all your conversations whichever workspace is open: the list, the unread count, search, groups in common and new messages now cover every workspace you are an active member of. Writing to someone you already have a direct chat with in another workspace opens that chat instead of a second one. Who may read a chat has not changed: only the people in it, administrators not included; a task of another workspace shows its content only to members of that workspace. Flowie Desktop 0.60 keeps working and gets the full list too. To deploy: rebuild `api` and `web`; there is no migration. Direct chats two people already have twice stay separate for now. (DTD-2434, #831)
+  VI: Chat hiện mọi cuộc trò chuyện của bạn dù đang mở workspace nào: danh sách, số chưa đọc, tìm kiếm, nhóm chung và tin mới nay gồm mọi workspace mà bạn là thành viên đang hoạt động. Nhắn cho người đã có chat riêng với bạn ở workspace khác thì mở đúng cuộc đó, không tạo cuộc thứ hai. Quyền đọc không đổi: chỉ người tham gia, kể cả admin cũng không đọc được; task của workspace khác chỉ hiện nội dung cho thành viên của workspace đó. Flowie Desktop 0.60 vẫn dùng được và cũng có danh sách đầy đủ. Khi triển khai: dựng lại `api` và `web`; không có migration. Các cuộc chat riêng mà hai người đã lỡ có hai cuộc thì tạm thời vẫn tách riêng.
 ### Added
 
 - Flowie Desktop and the phone app: groundwork for the PM's room on a phone. A paired phone can read what was said in one job of a project's PM, read-only: the newest 200 lines, without folders of the computer, with anything that looks like a key hidden, and only for jobs of the project it asked about. The screens that show it come in the next change; they need the Flowie Desktop released after 0.60.1 for these messages and 0.60.0 for the room itself. A test with a paired phone in the real app covers reading a job in which the flow leaves a step out. (DTD-2431, #830)

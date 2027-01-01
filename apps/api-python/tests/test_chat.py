@@ -90,6 +90,7 @@ async def chat_world(monkeypatch):
             viewer = await member(db, ws, role="ADMIN_VIEWER", name="Viewer")
             foreign_seed, foreigner = await workspace(db, "Foreigner")
             await db.commit()
+        seed["foreign"] = foreign_seed
         app = create_app(Settings.from_environment())
         people = {user["id"]: user for user in (admin, an, binh, chi, viewer, foreigner)}
 
@@ -124,6 +125,18 @@ def scenario(function):
         asyncio.run(main())
     run.__name__ = function.__name__
     return run
+
+
+async def membership(factory, ws, *people, status="ACTIVE", team=None):
+    """Puts people into a workspace, or changes their state in it. VI: Đưa người vào workspace, hoặc đổi trạng thái của họ ở đó."""
+    async with factory() as db:
+        for person in people:
+            await db.execute(text("""INSERT INTO workspace_members(id,workspace_id,user_id,status,role,created_at,updated_at)
+                VALUES (:id,:ws,:user,CAST(:status AS "WorkspaceMemberStatus"),'MEMBER',:now,:now)
+                ON CONFLICT (workspace_id,user_id) DO UPDATE SET status=EXCLUDED.status"""), {"id": cuid(), "ws": ws, "user": person.id, "status": status, "now": utcnow()})
+            if team:
+                await db.execute(text("INSERT INTO team_members(team_id,user_id,role) VALUES (:team,:user,'MEMBER')"), {"team": team, "user": person.id})
+        await db.commit()
 
 
 async def group(owner, ws, *others, name="Phát hành Flowie"):
@@ -430,3 +443,142 @@ async def test_search_finds_people_groups_and_text_without_marks(_factory, seed,
     assert (await search(chi, "0%"))[1] == ["Để mai anh xem 100%"] and (await search(chi, "9%"))[1] == []
     # A read-only administrator chats like anyone else. VI: Admin chỉ đọc vẫn chat như mọi người.
     assert (await viewer.send((await group(viewer, ws, an))["id"], "Chào"))["seq"] == 1
+
+
+@scenario
+async def test_one_list_for_every_workspace_of_a_person(factory, seed, admin, an, binh, chi, viewer, foreigner):
+    # Ân and Bình are in both workspaces, Chi only in the first, the foreigner only in the second.
+    # VI: Ân và Bình ở cả hai workspace, Chi chỉ ở workspace đầu, người lạ chỉ ở workspace sau.
+    ws, far = seed["workspace_id"], seed["foreign"]["workspace_id"]
+    await membership(factory, far, an, binh)
+    near_room = (await group(an, ws, binh, chi))["id"]
+    data = await group(an, far, binh, foreigner, name="Phát hành xa")
+    far_room = data["id"]
+    assert (data["workspaceId"], data["workspaceSlug"]) == (far, seed["foreign"]["slug"])
+    await an.send(near_room, "Kế hoạch gần")
+    file = (await an.call("POST", f"/conversations/{far_room}/files", files={"file": ("xa.txt", b"far", "text/plain")}))["data"]
+    binh.take(), chi.take()
+    message = await an.send(far_room, "Kế hoạch xa", attachmentIds=[file["id"]], mentionIds=[binh.id])
+
+    async def sees(person, workspace, **extra):
+        rows = (await person.call("GET", "/conversations", params={"workspaceId": workspace, **extra}))["data"]
+        total = (await person.call("GET", "/unread", params={"workspaceId": workspace}))["data"]
+        found = (await person.call("GET", "/search", params={"workspaceId": workspace, "q": "ke hoach"}))["data"]["messages"]
+        names = (await person.call("GET", "/search", params={"workspaceId": workspace, "q": "phat hanh"}))["data"]["conversations"]
+        return [row["id"] for row in rows], total, [(item["conversationId"], len(item["attachments"])) for item in found], {item["id"] for item in names}
+
+    everything = [(far_room, 1), (near_room, 0)]
+    for workspace in (ws, far):
+        assert await sees(binh, workspace) == ([far_room, near_room], {"messages": 2, "conversations": 2}, everything, {far_room, near_room})
+        assert [row["id"] for row in (await an.call("GET", "/conversations", params={"workspaceId": workspace, "withUserId": binh.id}))["data"]] == [far_room, near_room]
+    assert await sees(chi, ws) == ([near_room], {"messages": 1, "conversations": 1}, everything[1:], {near_room})
+    assert await sees(foreigner, far) == ([far_room], {"messages": 1, "conversations": 1}, everything[:1], {far_room})
+    for outsider in (admin, viewer):
+        assert await sees(outsider, ws) == ([], {"messages": 0, "conversations": 0}, [], set())
+    # The open workspace is still checked, and a guessed id still finds nothing.
+    # VI: Workspace đang mở vẫn được kiểm tra, và đoán id vẫn không ra gì.
+    for path in ("/conversations", "/unread", "/search"):
+        await chi.call("GET", path, 403, params={"workspaceId": far, "q": "ke hoach"})
+    assert (await chi.call("GET", "/search", params={"workspaceId": ws, "q": "ke hoach", "conversationId": far_room}))["data"]["messages"] == []
+    await chi.call("GET", f"/conversations/{far_room}", 404)
+
+    # Bình has the first workspace open and hears of the second; Chi does not. Another open app hears it once.
+    # VI: Bình đang mở workspace đầu vẫn nhận tin của workspace sau; Chi thì không. Một app khác đang mở nhận đúng một lần.
+    event = {"type": "chat.message.created", "workspaceId": far, "conversationId": far_room, "messageId": message["id"], "seq": 1, "authorId": an.id, "muted": False, "mentioned": True}
+    assert binh.take() == [event] and chi.take() == []
+    second = Socket()
+    await notification_hub.connect(far, binh.id, second)
+    try:
+        # Other notices stay in their own workspace. VI: Thông báo khác vẫn chỉ ở workspace của nó.
+        async with factory() as db:
+            waiting = (await db.execute(text("SELECT id FROM notification_outbox WHERE workspace_id=:ws"), {"ws": far})).scalars().all()
+        for row in waiting:
+            await process_one(factory, row)
+        assert [item["type"] for item in second.events] == ["notification.created"] and binh.take() == []
+        second.events.clear()
+        await binh.call("POST", f"/conversations/{far_room}/read", json={"seq": 1})
+        assert [item["type"] for item in second.events] == [item["type"] for item in binh.take()] == ["chat.read"]
+    finally:
+        notification_hub.disconnect(far, binh.id, second)
+
+    # Losing the second workspace ends access from the first one as well.
+    # VI: Mất workspace sau thì từ workspace đầu cũng mất quyền.
+    await membership(factory, far, binh, status="SUSPENDED")
+    await an.send(far_room, "Kế hoạch xa 2")
+    assert binh.take() == []
+    assert await sees(binh, ws) == ([near_room], {"messages": 1, "conversations": 1}, everything[1:], {near_room})
+    await binh.call("GET", f"/conversations/{far_room}/messages", 404)
+    await binh.call("GET", f"/api/v1/attachments/{file['id']}/download", 404)
+
+
+@scenario
+async def test_a_direct_chat_is_shared_by_every_workspace_of_the_two(factory, seed, _admin, an, binh, chi, _viewer, foreigner):
+    ws, far = seed["workspace_id"], seed["foreign"]["workspace_id"]
+    await membership(factory, far, an, binh, chi)
+
+    async def open_in(person, workspace, other, status=200):
+        answer = await person.call("POST", "/conversations", status, json={"workspaceId": workspace, "userIds": [other.id]})
+        return answer["data"]["id"], answer["meta"]["created"]
+
+    room, created = await open_in(an, ws, binh)
+    assert created and await open_in(binh, far, an) == (room, False)
+    # Opened from two workspaces at the same moment. VI: Cùng lúc mở từ hai workspace.
+    both = await asyncio.gather(open_in(an, ws, chi), open_in(chi, far, an))
+    assert both[0][0] == both[1][0] and sorted(item[1] for item in both) == [False, True]
+    # Someone who shares no workspace that is open here cannot be reached. VI: Người không ở workspace đang mở thì không nhắn được.
+    await an.call("POST", "/conversations", 400, json={"workspaceId": ws, "userIds": [foreigner.id]})
+    await chi.call("POST", "/conversations", 403, json={"workspaceId": "missing", "userIds": [an.id]})
+
+    # Two chats from before: both people get the one written in last, and the other once that one is lost to either.
+    # VI: Hai cuộc có từ trước: cả hai người đều vào cuộc có tin gần nhất, và vào cuộc kia khi một người mất cuộc đó.
+    await an.send(room, "Cũ")
+    old = cuid()
+    async with factory() as db:
+        later = {"id": old, "ws": far, "key": ":".join(sorted((an.id, binh.id))), "user": an.id, "other": binh.id, "now": utcnow()}
+        await db.execute(text("""INSERT INTO chat_conversations(id,workspace_id,kind,direct_key,last_message_at,created_by,created_at)
+            VALUES (:id,:ws,'direct',:key,:now,:user,:now)"""), {key: later[key] for key in ("id", "ws", "key", "now", "user")})
+        await db.execute(text("INSERT INTO chat_members(conversation_id,user_id,joined_at) VALUES (:id,:user,:now),(:id,:other,:now)"), {key: later[key] for key in ("id", "user", "other", "now")})
+        await db.commit()
+    assert await open_in(an, far, binh) == (room, False)
+    await binh.send(old, "Mới hơn")
+    assert await open_in(an, ws, binh) == await open_in(binh, far, an) == (old, False)
+    await membership(factory, far, binh, status="SUSPENDED")
+    assert await open_in(an, ws, binh) == await open_in(binh, ws, an) == (room, False)
+
+
+@scenario
+async def test_cards_of_another_workspace_follow_its_members(factory, seed, _admin, an, binh, chi, _viewer, _foreigner):
+    ws, far_seed = seed["workspace_id"], seed["foreign"]
+    far = far_seed["workspace_id"]
+    await membership(factory, far, an, team=far_seed["team_id"])
+    await membership(factory, far, binh)
+    near = await issue(factory, seed, title="Việc gần", team=False)
+    same = await issue(factory, far_seed, title="Trùng mã", team=False)
+    shared = await issue(factory, far_seed, title="Việc xa mật", team=False)
+    team_only = await issue(factory, far_seed, title="Việc nhóm mật")
+    assert near["identifier"] == same["identifier"]
+    room = (await group(an, ws, binh, chi))["id"]
+    message = await an.send(room, " ".join(item["identifier"] for item in (near, shared, team_only)))
+
+    async def cards(person):
+        listed = (await person.call("GET", f"/conversations/{room}/issues"))["data"]
+        shown = (await person.call("GET", f"/messages/{message['id']}"))["data"]["issues"]
+        assert {card["identifier"]: card.get("title") for card in listed} == {card["identifier"]: card.get("title") for card in shown}
+        return {card["identifier"]: (card.get("title"), card.get("workspaceSlug")) for card in shown}
+
+    here, there = near["identifier"], far_seed["slug"]
+    # The conversation's own workspace wins when both use a code. VI: Hai nơi trùng mã thì lấy workspace của cuộc trò chuyện.
+    full = {here: ("Việc gần", seed["slug"]), shared["identifier"]: ("Việc xa mật", there), team_only["identifier"]: ("Việc nhóm mật", there)}
+    closed = (None, None)
+    assert await cards(an) == full
+    assert await cards(binh) == {**full, team_only["identifier"]: closed}
+    assert await cards(chi) == {**full, shared["identifier"]: closed, team_only["identifier"]: closed}
+    assert "mật" not in str(await chi.call("GET", "/search", params={"workspaceId": ws, "q": shared["identifier"]}))
+    # Neither a code nor an id of a closed task gives a card. VI: Mã hay id của task không mở được đều không cho thẻ.
+    note = await chi.send(room, shared["identifier"])
+    assert note["issues"] == []
+    await chi.call("POST", f"/messages/{note['id']}/issues", 404, json={"issueId": shared["id"]})
+    assert (await binh.call("POST", f"/messages/{note['id']}/issues", json={"issueId": shared["id"]}))["data"]["issues"][0]["title"] == "Việc xa mật"
+    # Out of the other workspace, its tasks close, those of a team too. VI: Ra khỏi workspace kia thì task ở đó đóng lại, cả task của nhóm.
+    await membership(factory, far, an, status="SUSPENDED")
+    assert await cards(an) == {**full, shared["identifier"]: closed, team_only["identifier"]: closed}
