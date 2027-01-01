@@ -8,6 +8,7 @@ import { Camera, Globe, ListChecks, Lock, MessageCircleQuestion, MousePointer2, 
 import { Fragment, useState, type ReactNode } from 'react';
 import { FLOW_TOOL } from '../../ai/flow';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
+import { isShell } from '../../ai/shell-tool';
 import type { ChatAnswer, ChatRecord } from '../../ai/types';
 import { showProblem, useSay } from '../store';
 import { api } from '../api';
@@ -33,7 +34,7 @@ const EDITS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'];
 export function askWords({ toolName, input, title }: Approval, root?: string): { vi: string; en: string } {
    const { target } = describeTool(toolName, input, root);
    if (toolName === 'ExitPlanMode') return { vi: 'Duyệt kế hoạch?', en: 'Ready to start?' };
-   if (toolName === 'Bash') return { vi: 'Chạy lệnh này?', en: 'Run a command?' };
+   if (isShell(toolName)) return { vi: 'Chạy lệnh này?', en: 'Run a command?' };
    if (EDITS.includes(toolName)) return { vi: `Sửa ${target}?`, en: `Edit ${target}?` };
    if (toolName === FLOW_TOOL) return { vi: `Chạy quy trình cho ${input.task}?`, en: `Run the flow for ${input.task}?` };
    const said = toolName === 'AskUserQuestion' ? (input.questions as Question[] | undefined)?.[0]?.question : title;
@@ -376,7 +377,7 @@ export function ApprovalCard({
    const { verb, target } = describeTool(toolName, input, root);
    const title = floating
       ? say(askWords(approval, root))
-      : toolName === 'Bash'
+      : isShell(toolName)
         ? say({ vi: `${agentName} muốn chạy một lệnh`, en: `${agentName} wants to run a command` })
         : EDITS.includes(toolName)
           ? say({ vi: `${agentName} muốn sửa ${target}`, en: `${agentName} wants to edit ${target}` })

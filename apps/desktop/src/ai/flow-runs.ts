@@ -253,9 +253,9 @@ const MOST_TOLD = 20;
 // VI: `id`: lần gọi trong chat của bot, để lần bấm chỉ tính cho đúng lệnh đó. `last`: dòng cuối lệnh đã in, với agent có báo khi lệnh đang chạy.
 export type Running = { id: string; command: string; since: number; last?: string };
 
-// A bot with nothing new for so long is said to be quiet. VI: Bot không có gì mới lâu chừng này thì được báo là im lặng.
 // How long the person has to answer the PM before Flowie brings out the question of a bot itself. VI: Người dùng có bao lâu để trả lời PM trước khi Flowie tự đưa câu hỏi của bot ra.
 const TO_ANSWER = 15 * 60_000;
+// A bot with nothing new for so long is said to be quiet. VI: Bot không có gì mới lâu chừng này thì được báo là im lặng.
 const QUIET = Number(process.env.FLOWIE_QUIET_MS) || 5 * 60_000;
 // How much of a job's changes the window is given, in letters. VI: Cửa sổ nhận tối đa bao nhiêu chữ trong phần thay đổi của một việc.
 const MOST_DIFF = 400_000;

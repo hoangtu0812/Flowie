@@ -574,8 +574,8 @@ async function turn(prompt) {
       flowie('worker', 'done', '--summary', 'Built another way');
       await say('Built.');
    } else if (/You do the step "[\s\S]*Build it with the slow command/.test(prompt)) {
-      // A command that never comes back, until the turn is stopped. VI: Một lệnh không bao giờ xong, tới khi lượt bị dừng.
-      out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id: 'toolu_slow', name: 'Bash', input: { command: 'pnpm build --filter shop' } }] } });
+      // A command that never comes back, until the turn is stopped; by PowerShell, as on Windows. VI: Một lệnh không bao giờ xong, tới khi lượt bị dừng; bằng PowerShell, như trên Windows.
+      out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id: 'toolu_slow', name: 'PowerShell', input: { command: 'pnpm build --filter shop' } }] } });
       while (!interrupted) await wait(100);
    } else if (/It is port 8080/.test(prompt) || /carry on from there\.[\s\S]*Ask which port first/.test(prompt)) {
       // That step with its answer (DTD-2427), also told to go on after a stop. It waits while the test holds it, and leaves its file for Flowie to commit.

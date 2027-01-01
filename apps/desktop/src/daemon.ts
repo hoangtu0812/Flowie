@@ -87,6 +87,7 @@ import { accountOf, readTiers, tiersOf } from './ai/accounts';
 import { isSecret, needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePlaces, phoneProcesses, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneRunLog, phoneRuns, phoneRunSteps, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, reposBeside, type TabHost, taskSessions } from './mobile/phone';
 import { mergesItself, readsGuide, runsFlow, unwrapped } from './ai/flowie-command';
 import { onlyReads, type Reader } from './ai/read-only';
+import { isShell } from './ai/shell-tool';
 import { isChatAgent, isCustom } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
 import { checkFailure, hostingKnown, hostingOf, landBranch, mergeWays, protectionOf, pullEvents, reviewNotes } from './ai/hosting';
@@ -96,7 +97,7 @@ import { cliRuntime, cmdShim } from './ai/node-path';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
 import { AGENTS_DEFAULTS, agentsOf, chatStart } from './ai/agent-settings';
-import { isCommand, isQuiet, runsBehind } from './ai/turn';
+import { isQuiet, runsBehind } from './ai/turn';
 import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
 import { recordCrash } from './crash-log';
@@ -710,7 +711,7 @@ function serve(home: string, appKey: string, pipe: string) {
       running: (id) => {
          const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
          if (!chatId || chats.stateOf(chatId)?.status !== 'working') return;
-         const at = chats.recordsOf(chatId).findLast((record) => record.kind === 'tool' && !record.done && isCommand(record.name) && !!record.startedAt);
+         const at = chats.recordsOf(chatId).findLast((record) => record.kind === 'tool' && !record.done && isShell(record.name) && !!record.startedAt);
          const command = at?.kind === 'tool' && [at.input.command].flat().join(' ').trim();
          if (!command || at?.kind !== 'tool') return;
          const last = at.result?.split('\n').findLast((line) => line.trim())?.trim().slice(0, 200);
