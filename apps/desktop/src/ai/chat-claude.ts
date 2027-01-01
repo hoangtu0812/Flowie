@@ -121,6 +121,13 @@ type Pending = {
    resolve: (result: PermissionResult) => void;
 };
 
+// How far the rules reach that `answer` keeps for the session. VI: Các quy tắc mà `answer` giữ cho cả phiên rộng tới đâu.
+export function lastsOf(command: unknown, suggestions: PermissionUpdate[] = []): 'same' | 'like' | 'any' {
+   const rules = suggestions.flatMap((one) => (one.type === 'addRules' && one.behavior === 'allow' ? one.rules.map(({ ruleContent }) => ruleContent) : [undefined]));
+   if (!rules.length || rules.some((rule) => !rule)) return 'any';
+   return rules.every((rule) => rule === command) ? 'same' : 'like';
+}
+
 const textOf = (content: unknown): string =>
    typeof content === 'string'
       ? content
@@ -286,6 +293,7 @@ export class ClaudeEngine implements Engine {
                      title: options.title,
                      description: options.description ?? options.decisionReason,
                      state: 'pending',
+                     ...(toolName === 'Bash' && { lasts: lastsOf(input.command, options.suggestions) }),
                   });
                   room.status('waiting');
                   options.signal.addEventListener('abort', () => {

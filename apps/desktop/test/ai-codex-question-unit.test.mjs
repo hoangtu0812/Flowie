@@ -89,3 +89,16 @@ test('leave to call an MCP tool is asked of the person, and the answer goes back
    // A form of the server's own has no place in the chat. VI: Biểu mẫu của riêng server không có chỗ trong chat.
    assert.deepEqual(elicit(null).replies, [[7, 'refused']]);
 });
+
+// What the button of the PM's room says of a yes for the whole session (DTD-2444): never less than what is really let through. VI: Nút trong phòng PM nói gì về lời đồng ý cho cả phiên (DTD-2444): không bao giờ nói hẹp hơn thứ thật sự được phép.
+test('a request says how far a yes for the session reaches, and nothing when that is not certain', () => {
+   const command = (more) => ask([], 'item/commandExecution/requestApproval', { command: 'npm test', cwd: '/x', ...more }).record.lasts;
+   assert.deepEqual([command(), command({ networkApprovalContext: { host: 'example.com' } }), command({ command: null })], ['same', undefined, undefined]);
+   const { lastsOf } = require('../dist/ai/chat-claude.js');
+   const rule = (...contents) => ({ type: 'addRules', behavior: 'allow', destination: 'localSettings', rules: contents.map((ruleContent) => ({ toolName: 'Bash', ruleContent })) });
+   const mode = { type: 'setMode', mode: 'acceptEdits', destination: 'session' };
+   assert.deepEqual(
+      [[rule('npm test')], [rule('npm test:*')], [rule('npm test', 'npm run *')], [], undefined, [rule(undefined)], [rule('npm test'), mode]].map((suggestions) => lastsOf('npm test', suggestions)),
+      ['same', 'like', 'like', 'any', 'any', 'any', 'any']
+   );
+});

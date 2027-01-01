@@ -83,6 +83,7 @@ function begin(more = {}) {
       deskOf: (desk) => desk,
       open: (chatId, desk, agent, model, folder) => all.chats.set(chatId, { desk, agent, model, ...(folder && { folder }) }),
       isOpen: (chatId) => all.chats.has(chatId),
+      wrote: () => all.wrote ?? '',
       send: async (chatId, card, text) => void all.sent.push({ chatId, card, text }),
       close: (chatId) => all.chats.delete(chatId),
       changed: () => {},
@@ -547,6 +548,24 @@ test('a start that failed but made its job is begun, and one that cannot be look
    await soon();
    assert.deepEqual([room.plans(), room.begun.length], [[], 1], 'found once, so it began');
    assert.ok(!(await room.lines()).some(({ kind }) => kind === 'note'));
+});
+
+test('what the PM says before its plan stands above the card, once, and only the rest follows (DTD-2444)', async () => {
+   const room = begin();
+   await room.says('KV-152 please');
+   room.wrote = 'This is how.';
+   await room.propose();
+   await room.ends('This is how.');
+   const told = async () => (await room.lines()).flatMap(({ kind, text }) => (kind === 'said' ? [text] : kind === 'plan' ? ['(plan)'] : []));
+   assert.deepEqual(await told(), ['This is how.', '(plan)']);
+   // The same words in a later turn are words again. VI: Cùng câu đó ở lượt sau vẫn là lời mới.
+   await room.says('and the email?');
+   await room.ends('This is how.');
+   await room.says('change it');
+   room.wrote = 'Changed.';
+   await room.propose({ goal: 'Another goal' });
+   await room.ends('Changed.\nOne thing more.');
+   assert.deepEqual(await told(), ['This is how.', '(plan)', 'This is how.', 'Changed.', '(plan)', 'One thing more.']);
 });
 
 test('the PM rests only when no turn runs and nothing waits for one (DTD-2443)', async () => {

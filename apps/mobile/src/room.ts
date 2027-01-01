@@ -7,11 +7,13 @@
 import { say } from './flows.ts';
 import { ACCESS_WORDS } from './flow-words.generated.ts';
 import { isCommand, needLine, repoOf } from './places.ts';
-import { itemsOf, liveIn, low, needsYou, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
+import { countsIn, itemsOf, liveIn, low, needsYou, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
 import type { HomeView, NeedItem, PhonePlan, PhoneRoom, PhoneRoomLine } from './protocol';
 import { language, t } from './words.ts';
 
 export * from './pm-items.generated.ts';
+// A phone says how many run too; this takes the place of Desktop's own. VI: Điện thoại nói cả số việc đang chạy; hàm này thế chỗ hàm của Desktop.
+export const countsOf = (...rooms: RoomNow[]) => countsIn(rooms, true);
 
 // A computer sends the plans that wait for the person and no others. VI: Máy tính chỉ gửi những kế hoạch đang chờ người dùng.
 const whole = (room: PhoneRoom): PmRoom => ({ ...room, plans: room.plans.map((plan) => ({ ...plan, state: 'open' })) });

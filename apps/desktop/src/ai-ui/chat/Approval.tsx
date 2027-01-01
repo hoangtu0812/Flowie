@@ -5,7 +5,7 @@
 // VI: this session hoặc Deny, hoặc lời bảo agent làm khác đi. Kế hoạch có Approve plan / Keep planning;
 // VI: câu hỏi từ agent có các lựa chọn của nó.
 import { Camera, Globe, ListChecks, Lock, MessageCircleQuestion, MousePointer2, ShieldQuestion, Workflow } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { FLOW_TOOL } from '../../ai/flow';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import type { ChatAnswer, ChatRecord } from '../../ai/types';
@@ -46,6 +46,7 @@ export function ApprovalCard({
    root,
    agentName = 'Claude',
    floating,
+   bot,
 }: {
    chatId: string;
    approval: Approval;
@@ -53,6 +54,8 @@ export function ApprovalCard({
    agentName?: string;
    // In the corner card, which has its own frame (ReplyCard.tsx). VI: Trong thẻ ở góc, vốn có khung riêng (ReplyCard.tsx).
    floating?: boolean;
+   // A bot of a job asks to run a command, in the room of its PM: its name, and why it asks (PmRoom.tsx). VI: Bot của một việc xin chạy lệnh, trong phòng của PM: tên nó, và lý do nó xin (PmRoom.tsx).
+   bot?: { name: string; why: ReactNode };
 }) {
    const say = useSay();
    const [note, setNote] = useState('');
@@ -349,6 +352,22 @@ export function ApprovalCard({
                <Button disabled={busy} onClick={() => void answer('deny')}>
                   {say({ vi: 'Không chạy', en: 'Do not run' })}
                </Button>
+            </div>
+         </div>
+      );
+   }
+
+   if (bot) {
+      const until = { same: { vi: `Cho lệnh này suốt phiên của ${bot.name}`, en: `This command for ${bot.name}’s whole session` }, like: { vi: `Cho các lệnh tương tự suốt phiên của ${bot.name}`, en: `Commands like it for ${bot.name}’s whole session` }, any: { vi: `Cho mọi lệnh suốt phiên của ${bot.name}`, en: `Every command for ${bot.name}’s whole session` } };
+      return (
+         <div className={frame} data-approval={approval.id}>
+            <h3 className="m-0 text-[15px] leading-[1.45] font-semibold">{say({ vi: `Cho ${bot.name} chạy lệnh này?`, en: `Let ${bot.name} run this command?` })}</h3>
+            <ToolDetail name={toolName} input={input} root={root} />
+            {bot.why}
+            <div className="flex flex-wrap gap-2">
+               <Button primary disabled={busy} onClick={() => void answer('allow')}>{say({ vi: 'Cho chạy', en: 'Run it' })}</Button>
+               {approval.lasts && <Button disabled={busy} onClick={() => void answer('allow-session')}>{say(until[approval.lasts])}</Button>}
+               <Button disabled={busy} onClick={() => void answer('deny')}>{say({ vi: 'Không', en: 'No' })}</Button>
             </div>
          </div>
       );

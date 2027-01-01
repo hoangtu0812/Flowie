@@ -615,6 +615,8 @@ export class CodexEngine implements Engine {
             input: { command: str(params.command), cwd: str(params.cwd) },
             description: str(params.reason) || undefined,
             state: 'pending',
+            // Codex keeps its yes for this very command; for the network it is another thing. VI: Codex chỉ giữ lời đồng ý cho đúng lệnh này; xin ra mạng thì là chuyện khác.
+            ...(str(params.command) && !params.networkApprovalContext && { lasts: 'same' as const }),
          });
       } else if (method === 'item/fileChange/requestApproval') {
          const tool = room.find(`c:${str(params.itemId)}`);

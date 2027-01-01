@@ -523,13 +523,15 @@ async function turn(prompt) {
          if (line === 'Write') {
             const answer = await useTool('Write', { file_path: 'pm.md', content: 'x' });
             if (answer?.behavior === 'allow') writeFileSync('pm.md', 'x');
-         } else if (line.startsWith('Read ')) log(`read ${JSON.stringify([line.slice(5), (await useTool('Read', { file_path: line.slice(5) }))?.behavior])}`);
+         } else if (line.startsWith('Say ')) await say(line.slice(4));
+         else if (line.startsWith('Read ')) log(`read ${JSON.stringify([line.slice(5), (await useTool('Read', { file_path: line.slice(5) }))?.behavior])}`);
          else await ranFlowie(line);
       }
       const reply = `PM: ${['You are the PM', 'the conversation so far'].filter((part) => prompt.includes(part)).concat('state given').join('; ')}.`;
       // Which messages this turn answers: none when Flowie woke the PM by itself. VI: Lượt này trả lời những tin nào: không có tin nào khi chính Flowie gọi PM.
       log(`pm ${JSON.stringify({ wrote: [...prompt.matchAll(/^The person wrote:\n(.*)/gm)].map(([, words]) => words), reply })}`);
-      await say(reply);
+      // A PM that spoke before its plan adds nothing after it. VI: PM đã nói trước kế hoạch thì không nói thêm sau đó.
+      if (!/^Say /m.test(readFileSync(process.env.FAKE_FLOW_PM, 'utf8'))) await say(reply);
    } else if (process.env.FAKE_FLOW_ASK && prompt.includes('(From Flowie: if the user asks here to run the flow')) {
       // Told of `flowie run start` with a message about a flow (DTD-2326): it runs what the test wrote for it, asked for or not.
       // VI: Được cho biết lệnh `flowie run start` kèm tin nhắc tới quy trình (DTD-2326): nó chạy điều test đã viết sẵn, dù có được yêu cầu hay không.

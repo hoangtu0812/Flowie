@@ -243,7 +243,7 @@ test('a plan is read in a few lines, names who does it, and marks what changed s
    const small = card('plan-160');
    await small.waitFor();
    assert.deepEqual(await small.locator('[data-plan-do] li').allInnerTexts(), ['Đổi chữ trên nút ở trang giỏ hàng']);
-   assert.match((await small.locator('[data-plan-who]').innerText()).replace(/\s+/g, ' '), /^Who .+ Quick review, at most 3 rounds You merge$/, 'no deploy in the small flow');
+   assert.match((await small.locator('[data-plan-who]').innerText()).replace(/\s+/g, ' '), /^Who .+ Quick review You merge$/, 'no deploy in the small flow');
    await small.getByText('A small job has no deploy. Write to me if you want one.', { exact: true }).waitFor();
    assert.equal(await tabRows(work.pane, 'flow').first().locator('[data-pm-waits]').innerText(), '1 for you', 'a plan waits for the person too');
    assert.equal(await room().locator('.team-head [data-bot-picture="ask"]').count(), 1);
@@ -645,7 +645,7 @@ test('a job that stopped by an error is run again from its thread', async () => 
 });
 
 // The chat of a bot at work, which asks to run a command. VI: Chat của một bot đang làm, xin chạy một lệnh.
-const REQUEST = { kind: 'approval', id: 'run-1', toolName: 'Bash', input: { command: 'npm test -- orders', description: 'Runs the tests of the orders' }, state: 'pending' };
+const REQUEST = { kind: 'approval', id: 'run-1', toolName: 'Bash', input: { command: 'npm test -- orders', description: 'Runs the tests of the orders' }, lasts: 'like', state: 'pending' };
 const asking = () => {
    const [job, ...rest] = ROOMS.working.jobs;
    const waits = { ...job, steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'ask', chatId: 'code-chat', worktreeId: work.worktreeId })) };
@@ -668,7 +668,10 @@ test('a bot that asks to run a command is answered in the talk, or in its thread
    assert.equal(await request.locator('[data-bot-why]').innerText(), 'Code wrote: “Runs the tests of the orders”. It runs in the branch of this job.');
    assert.equal(await side().count(), 0);
    await until('the request has the keyboard', () => request.evaluate((node) => node === document.activeElement));
-   await request.getByText('Only you can answer').waitFor();
+   // One title and three buttons, which say how far a yes reaches; what is not known for certain is not offered. VI: Một tiêu đề và ba nút, nói rõ lời đồng ý rộng tới đâu; điều chưa biết chắc thì không mời chọn.
+   assert.equal(await request.getByRole('heading').innerText(), 'Let Code run this command?');
+   assert.deepEqual(await request.getByRole('button').allInnerTexts(), ['Run it', 'Commands like it for Code’s whole session', 'No']);
+   assert.equal(await request.getByRole('textbox').count(), 0);
    await room().locator('[data-line="bot"]').getByRole('button', { name: 'KV-140' }).click();
    await side().locator('[data-bot-card="run-1"]').waitFor();
    assert.equal(await side().locator('[data-pm-now]').count(), 0, 'nothing says that it is at work');
@@ -679,7 +682,7 @@ test('a bot that asks to run a command is answered in the talk, or in its thread
    await work.pane.keyboard.press('Enter');
    await told('pm.send', sent + 1);
    assert.equal((await asked('chat:answer')).length, 0);
-   await request.getByRole('button', { name: 'Allow', exact: true }).click();
+   await request.getByRole('button', { name: 'Run it', exact: true }).click();
    const [chatId, id, answer] = await told('chat:answer');
    assert.deepEqual([chatId, id, answer.decision], ['code-chat', 'run-1', 'allow']);
    await say('ai:chat:record', 'code-chat', { ...REQUEST, state: 'allowed' });
@@ -688,9 +691,12 @@ test('a bot that asks to run a command is answered in the talk, or in its thread
    assert.equal(await request.count(), 0);
    await until('the keyboard stays in the room', () => room().evaluate((node) => node.contains(document.activeElement)));
    // The next one comes while the window looks on. VI: Yêu cầu kế tiếp tới khi cửa sổ đang mở.
-   await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-2', input: { command: 'npm run lint' } });
+   await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-2', input: { command: 'npm run lint' }, lasts: undefined });
    await say('ai:chat:state', 'code-chat', await work.app.evaluate(() => globalThis.pm.chat));
-   await side().locator('[data-bot-card="run-2"]').getByRole('button', { name: 'Deny', exact: true }).click();
+   const next = side().locator('[data-bot-card="run-2"]');
+   await next.waitFor();
+   assert.deepEqual(await next.getByRole('button').allInnerTexts(), ['Run it', 'No']);
+   await next.getByRole('button', { name: 'No', exact: true }).click();
    assert.equal((await told('chat:answer', 2))[2].decision, 'deny');
    await side().getByRole('button', { name: 'Close' }).click();
    await say('ai:chat:record', 'code-chat', { ...REQUEST, id: 'run-2', state: 'denied' });

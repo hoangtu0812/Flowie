@@ -62,10 +62,13 @@ const type = async (words) => {
 };
 // The PM proposes this in its next turn, and nothing in the turns after it. VI: PM đề nghị việc này ở lượt kế, và các lượt sau thì không.
 const propose = async (task, goal) => {
-   await writeFile(wish, `flowie plan propose --task "${task}" --goal "${goal}" --do "Thêm hai ô Từ ngày và Đến ngày" --do "Ghi khoảng ngày vào địa chỉ trang" --mind "Đơn đặt trước 2026 chỉ có ngày, không có giờ." --flow "Đường ngắn" --brief "c1: It is port 8080" --brief "rc: Read them" --brief "dep: Open the pull request"`);
+   await writeFile(wish, `Say Mình làm thế này.\nflowie plan propose --task "${task}" --goal "${goal}" --do "Thêm hai ô Từ ngày và Đến ngày" --do "Ghi khoảng ngày vào địa chỉ trang" --mind "Đơn đặt trước 2026 chỉ có ngày, không có giờ." --flow "Đường ngắn" --brief "c1: It is port 8080" --brief "rc: Read them" --brief "dep: Open the pull request"`);
    await type('Please do it');
    await writeFile(wish, '');
    await plan().waitFor();
+   // What it says of a plan stands above the card, and nothing follows. VI: Lời nó nói về kế hoạch nằm trên thẻ, và sau thẻ không có gì.
+   await until('the PM rests', async () => (await call('pm.rooms')).find(({ desk }) => desk === work.worktreeId).pm.state === 'rest');
+   assert.deepEqual((await call('pm.log', work.worktreeId, 0)).slice(-2).map(({ kind, text }) => [kind, text]), [['said', 'Mình làm thế này.'], ['plan', undefined]]);
 };
 
 // Once agreed to, a plan is one folded line for each job and can be agreed to no more. VI: Đồng ý rồi thì kế hoạch gập lại thành một dòng cho mỗi việc và không đồng ý thêm được nữa.
