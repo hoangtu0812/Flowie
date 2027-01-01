@@ -23,30 +23,32 @@ const phoneJob = ({ flow: _flow, ...job }: Job): PhoneJob => job;
 // What the PM and the bots wrote may quote a file or a command, here as in the lines. VI: Chữ của PM và của các bot có thể trích file hay lệnh, ở đây cũng như trong các dòng.
 export const phoneRooms = (rooms: PmRoom[]): PhoneRoom[] =>
    rooms.map(({ desk, pm: { chatId: _chat, other: _other, ...pm }, most, commands, team, plans, jobs }) =>
-      unplaced(withoutKeys({ desk, pm, most, team, plans: plans.map((plan) => phonePlan(plan, commands)), jobs: jobs.map(phoneJob) }), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+      fit({ desk, pm, most, team, plans: plans.map((plan) => phonePlan(plan, commands)), jobs: jobs.map(phoneJob) }, desk, jobs));
 
 // A phone that opens the room gets its end; what it reads on from there is whole. VI: Điện thoại mở phòng thì nhận phần cuối; phần đọc tiếp từ đó thì trọn vẹn.
 export const phoneLines = (lines: RoomLine[], after: number, desk: string, jobs: Job[] = []): PhoneRoomLine[] =>
-   newest(unplaced(withoutKeys((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line) } : line))), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+   newest(fit((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line) } : line)), desk, jobs));
 
-// What was said in a job. Bots quote output of commands and files there, so what looks like a key is hidden first, and only then is a long text cut, so
-// no half of a key is left at its end. A line never fails for its length: one over the limit ends in "…".
-// VI: Những gì đã nói trong một việc. Bot trích kết quả lệnh và nội dung file ở đó, nên chỗ giống khoá được che trước rồi mới cắt chữ dài, để không còn
-// VI: nửa khoá nào ở cuối. Một dòng không bao giờ hỏng vì dài: dòng quá giới hạn kết thúc bằng "…".
+// What was said in a job. Bots quote output of commands and files there, so what looks like a key is hidden first, then the folders of this computer
+// go, and only then is a long text cut: a cut before that could leave half a key, or half a folder that no longer looks like one. A line never fails
+// for its length: one over the limit ends in "…".
+// VI: Những gì đã nói trong một việc. Bot trích kết quả lệnh và nội dung file ở đó, nên chỗ giống khoá được che trước, rồi bỏ thư mục của máy này, sau
+// VI: đó mới cắt chữ dài: cắt sớm hơn có thể để lại nửa khoá, hoặc nửa thư mục không còn nhận ra được. Một dòng không bao giờ hỏng vì dài: dòng quá giới
+// VI: hạn kết thúc bằng "…".
 const MOST_TEXT = 20_000;
-function withoutKeys<T>(value: T): T {
-   if (typeof value === 'string') {
-      const text = piecesOf(value, [], HIDDEN.en).map((piece) => piece.text).join('');
-      return (text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text) as T;
-   }
-   if (Array.isArray(value)) return value.map(withoutKeys) as T;
-   return value && typeof value === 'object' ? (Object.fromEntries(Object.entries(value).map(([name, item]) => [name, withoutKeys(item)])) as T) : value;
+function eachText<T>(value: T, change: (text: string) => string): T {
+   if (typeof value === 'string') return change(value) as T;
+   if (Array.isArray(value)) return value.map((item) => eachText(item, change)) as T;
+   return value && typeof value === 'object' ? (Object.fromEntries(Object.entries(value).map(([name, item]) => [name, eachText(item, change)])) as T) : value;
 }
+const withoutKeys = (text: string) => piecesOf(text, [], HIDDEN.en).map((piece) => piece.text).join('');
+const cut = (text: string) => (text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text);
+const fit = <T>(value: T, desk: string, jobs: Job[]): T => eachText(unplaced(eachText(value, withoutKeys), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)), cut);
 export const phoneTalk = (lines: FlowEntry[], after: number, desk: string, jobs: Job[] = []): PhoneJobLine[] => {
    const kept = after ? lines : lines.slice(-MOST_LINES);
    // The first line names the bots, without which none of the others can be read. VI: Dòng đầu nêu tên các bot, thiếu nó thì không đọc được dòng nào khác.
    const first = after || kept[0] === lines[0] ? [] : lines.filter(({ kind }) => kind === 'start').slice(0, 1);
-   return newest(unplaced(withoutKeys([...first, ...kept]), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+   return newest(fit([...first, ...kept], desk, jobs));
 };
 
 export type RoomHost = {

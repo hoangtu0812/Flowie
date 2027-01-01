@@ -55,7 +55,9 @@ export function TextInput({ style, prose, ...props }: ComponentProps<typeof Plai
 
 // The size of prose in a chat, by what the person chose. VI: Cỡ chữ phần văn trong chat, theo lựa chọn của người dùng.
 const SIZES = { small: 0.9, medium: 1, large: 1.15 };
+// What stands around the prose may ask for a smaller one, as the talk of a job does. VI: Nơi chứa phần văn có thể xin cỡ nhỏ hơn, như phần trao đổi của một việc.
+export const Smaller = createContext(1);
 export function useReading() {
-   const share = SIZES[useStore((state) => state.settings.chatText)] ?? 1;
+   const share = (SIZES[useStore((state) => state.settings.chatText)] ?? 1) * useContext(Smaller);
    return (size: number) => Math.round(size * share);
 }

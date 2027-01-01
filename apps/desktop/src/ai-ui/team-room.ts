@@ -247,7 +247,7 @@ export function addressed(text: string, bots: { id: string; name: string }[]) {
    const found = bots
       .map((bot) => ({ ...bot, at: words.search(new RegExp(`(?<![\\p{L}\\d])@${bot.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'u')) }))
       .filter(({ at }) => at >= 0)
-      .toSorted((one, other) => one.at - other.at)[0];
+      .sort((one, other) => one.at - other.at)[0];
    if (!found) return { text: text.trim() };
    const rest = text.slice(0, found.at).trim() ? text.trim() : text.slice(found.at + found.name.length + 1).replace(/^[\s,:]+/, '').trim();
    return { id: found.id, text: rest };

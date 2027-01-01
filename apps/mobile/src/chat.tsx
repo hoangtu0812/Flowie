@@ -25,6 +25,7 @@ import { FilesOf, Markdown } from './markdown';
 import { useMentions } from './mentions';
 import type { MovedNote, MoveState } from './chat-move';
 import { movedWords, noteWords, askParts, askTitle, canResend, flowChoice, hasOwnTitle, isCommand, mergeChanges, stepsLabel, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent, DESK } from './places';
+import { isBotOfPm } from './room';
 import { call, changeDraft, EMPTY_DRAFT, getState, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch, type Draft } from './store';
 import { Text, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -716,6 +717,8 @@ export function Chat({
    // VI: Yêu cầu đang được trả lời: nó ở lại màn hình tới khi máy tính nhận câu trả lời, nói kết quả, rồi mới đi.
    const [held, setHeld] = useState<{ ask: NonNullable<typeof pending>; verdict?: Verdict }>();
    const [allowedAt, setAllowedAt] = useState(0);
+   // A bot of a PM is allowed one command at a time from a phone. VI: Từ điện thoại, bot của PM chỉ được cho chạy từng lệnh một.
+   const ofPm = useStore((now) => isBotOfPm(now.homes[hostId], chatId));
    const asks = held?.ask ?? pending;
    // The message box comes back once the card has gone. VI: Ô nhập trở lại khi thẻ đã đi hẳn.
    const [covers, setCovers] = useState(!!asks);
@@ -1148,7 +1151,7 @@ export function Chat({
                         {!side && <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} />}
                         <View style={{ flexDirection: 'row', gap: 8 }}>
                            {side && <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} style={{ flex: 1 }} />}
-                           {!plan && (
+                           {!plan && !ofPm && (
                               <Button wide variant="secondary" label={t('Allow for session')} disabled={off} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
                            )}
                            <Button wide variant="secondary" label={t('Deny')} disabled={off} onPress={() => answer('deny')} style={{ flex: 1 }} />
