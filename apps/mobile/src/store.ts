@@ -565,7 +565,7 @@ export const clearToast = () => set({ toast: undefined });
 
 // ---- Computers. VI: Máy tính.
 
-const links = new Map<string, Link>();
+export const links = new Map<string, Link>();
 const listeners = new Map<string, Set<(channel: string, values: unknown[]) => void>>();
 const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let onNews: (hostId: string, before: HomeView | undefined, after: HomeView) => void = () => {};
