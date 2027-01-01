@@ -3,7 +3,7 @@
 // VI: Những gì trượt trong app: một kiểu chuyển động cho màn hình và bảng, bảng trượt từ dưới lên nền tối và kéo đi được,
 // VI: và dòng thông báo ngắn ở trên cùng.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderHandlers, type ViewProps } from 'react-native';
+import { Animated, AppState, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderHandlers, type ViewProps } from 'react-native';
 import { useSafeAreaInsets, type EdgeInsets } from 'react-native-safe-area-context';
 import { Cover } from './cover';
 import { mayMove, run } from './motion';
@@ -70,14 +70,27 @@ function gone(panel: object) {
    if (up.delete(panel)) for (const look of [...waiting]) look();
 }
 // Before a screen of the system is opened from a panel that was just told to close. VI: Trước khi mở màn hình của hệ thống từ một bảng vừa được bảo đóng.
+// On Android a panel is a window of its own: until the app's own window has the focus again, no keyboard comes for a box in it.
+// VI: Trên Android mỗi bảng là một cửa sổ riêng: khi cửa sổ của app chưa có lại tiêu điểm thì bàn phím không hiện cho ô nhập trong đó.
+let inFront = true;
+if (!ONE_AT_A_TIME) {
+   AppState.addEventListener('blur', () => void (inFront = false));
+   AppState.addEventListener('focus', () => {
+      inFront = true;
+      for (const look of [...waiting]) look();
+   });
+}
 export const panelsGone = () =>
    new Promise<void>((done) => {
-      const look = () => {
-         if (up.size) return;
+      const finish = () => {
          waiting.delete(look);
          done();
       };
+      const look = () => {
+         if (!up.size && inFront) finish();
+      };
       waiting.add(look);
+      if (!ONE_AT_A_TIME) setTimeout(finish, ANSWER_MS);
       look();
    });
 

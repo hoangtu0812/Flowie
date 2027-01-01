@@ -6,6 +6,7 @@ import type { ChatFile, Conversation, Member, Message, PeopleAnswer, PeopleEvent
 import type { PeopleState } from '../src/people-calls';
 
 const PAGE = 50;
+const CHANGES = ['send', 'react', 'edit', 'remove'];
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==';
@@ -85,6 +86,12 @@ export function fakeServer(now = Date.now()) {
    let heard: (event: PeopleEvent) => void = () => {};
    let become: (state: PeopleState) => void = () => {};
    // What was asked for, and how the next sends end: `lost` is taken by the server while its answer never comes. VI: Những gì đã được hỏi, và các lần gửi kế tiếp kết thúc ra sao: `lost` là máy chủ đã nhận nhưng câu trả lời không tới.
+   // A new object each time, as an answer over the network is. VI: Mỗi lần là một đối tượng mới, như câu trả lời qua mạng.
+   const changed = (id: string, change: (message: Message) => Partial<Message>) => {
+      const list = [...messages.values()].find((one) => one.some((message) => message.id === id))!;
+      const at = list.findIndex((message) => message.id === id);
+      return { data: (list[at] = { ...list[at]!, ...change(list[at]!) }) };
+   };
    // Operations that get no answer until taken out. VI: Các hành động không được trả lời cho tới khi bỏ ra.
    const down: string[] = [];
    const calls: [string, ...unknown[]][] = [];
@@ -109,6 +116,14 @@ export function fakeServer(now = Date.now()) {
          return { data: file };
       },
       takeBack: (id) => (files.delete(id), { data: null }),
+      react: (id, emoji) => changed(id, ({ reactions }) => {
+         const there = reactions.find((one) => one.emoji === emoji);
+         const userIds = there?.userIds.includes('me') ? there.userIds.filter((one) => one !== 'me') : [...(there?.userIds ?? []), 'me'];
+         return { reactions: [...reactions.filter((one) => one !== there), ...(userIds.length ? [{ emoji, count: userIds.length, reacted: userIds.includes('me'), userIds }] : [])] };
+      }),
+      edit: (id, { content, mentionIds }) => changed(id, () => ({ content, mentionIds, editedAt: new Date().toISOString() })),
+      remove: (id) => changed(id, () => ({ content: '', reactions: [], attachments: [], deletedAt: new Date().toISOString() })),
+      copyLink: () => ({ data: null }),
       picture: () => ({ data: PICTURE }),
       typing: () => ({ data: null }),
    };
@@ -126,7 +141,7 @@ export function fakeServer(now = Date.now()) {
       do: async <T>(name: string, ...given: unknown[]): Promise<PeopleAnswer<T>> => {
          calls.push([name, ...given]);
          if (down.includes(name)) return { status: 0 };
-         const way = name === 'send' ? next.shift() : undefined;
+         const way = CHANGES.includes(name) ? next.shift() : undefined;
          if (way === 'off') return { status: 0 };
          if (way && way !== 'lost') return way;
          const answer = answers[name] ? answers[name](...given) : { status: 404 };

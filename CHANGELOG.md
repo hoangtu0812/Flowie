@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Phone app: holding a message to or from a colleague opens what can be done with it: react, reply, copy its text or a link to it, and for your own message edit or delete it. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #869)
+  VI: App điện thoại: giữ lâu một tin với đồng nghiệp để thả cảm xúc, trả lời, sao chép nội dung hoặc link tới tin; với tin của bạn thì sửa hoặc xoá. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
 - Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864)
   VI: App điện thoại: tin gửi đồng nghiệp mang được ảnh từ thư viện hoặc camera và tệp trên máy, tối đa 10 tệp, mỗi tệp 10 MB. Ảnh được thu nhỏ và bỏ thông tin nơi chụp. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
 
@@ -28,6 +30,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop, Chat with colleagues: pressing a quote no longer clears the count of new messages on the button at the bottom, and older messages that load afterwards are not counted as new. (DTD-2461, #870)
   VI: Flowie Desktop, Chat với đồng nghiệp: bấm vào một trích dẫn không còn làm mất số tin mới trên nút ở cuối khung chat, và tin cũ tải thêm sau đó không bị tính là tin mới.
+- Phone app, Chat with colleagues (still hidden): the count of new messages is kept when you press a quote, and the keyboard comes up after you choose Reply on Android. (DTD-2336, #869)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): số tin mới vẫn giữ khi bạn bấm vào một trích dẫn, và bàn phím tự bật sau khi chọn Trả lời trên Android.
 - Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336, #868)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): chat đang mở vẫn mở sau khi khoá rồi mở khoá app hoặc đổi ngôn ngữ. Nút tới tin mới nhất chỉ đếm tin tới từ lúc mở chat. Địa chỉ `localhost` được giải thích thay vì mở ra. Danh sách chat cũng báo khi chưa tới được máy chủ, tin dừng ở 10.000 ký tự, và hiện mặt những người đang gõ.
 
