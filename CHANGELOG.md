@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Desktop: the lines of the Workers tile no longer change places under the pointer at the moment the card of a request closes over them, so a press no longer lands on another worker. The card also comes back when its request is scrolled out of sight. (#845)
+  VI: Desktop: các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ đúng lúc thẻ yêu cầu nằm đè lên chúng đóng lại, nên cú bấm không còn rơi vào worker khác. Thẻ cũng hiện lại khi yêu cầu của nó bị cuộn khuất.
+
 ## [0.52.0] — 2027-01-01 13:18 +07
 
 ### Added
