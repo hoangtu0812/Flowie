@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Server and web: a page where you allow the Flowie app on your phone to sign in with the account in the phone's browser, Microsoft and two-step accounts included. The phone is a device of its own in Security & access and can be signed out there. For the next phone app; nothing in today's app opens it. To deploy: rebuild `migrate`, `api` and `web`, and run `migrate` before `api`; it adds one table. `APP_URL` must be the address people open. (DTD-2462)
+  VI: Máy chủ và web: có trang để bạn cho phép app Flowie trên điện thoại đăng nhập bằng tài khoản đang dùng trong trình duyệt của điện thoại, kể cả tài khoản Microsoft và tài khoản hai lớp. Điện thoại là một thiết bị riêng trong Bảo mật và truy cập, và đăng xuất được tại đó. Dành cho bản app điện thoại kế tiếp; app hiện nay chưa mở trang này. Khi triển khai: dựng lại `migrate`, `api` và `web`, chạy `migrate` trước `api`; có thêm một bảng. `APP_URL` phải đúng là địa chỉ mọi người mở.
 - Phone app: holding a message to or from a colleague opens what can be done with it: react, reply, copy its text or a link to it, and for your own message edit or delete it. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #869)
   VI: App điện thoại: giữ lâu một tin với đồng nghiệp để thả cảm xúc, trả lời, sao chép nội dung hoặc link tới tin; với tin của bạn thì sửa hoặc xoá. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
 - Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864)
@@ -28,6 +30,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Web: a Microsoft sign-in that fails, and starting a two-step sign-in again, no longer lose the page you were going to. (DTD-2462)
+  VI: Web: đăng nhập Microsoft bị lỗi, hoặc bắt đầu lại bước xác thực hai lớp, không còn làm mất trang bạn đang muốn tới.
 - Phone app, Chat with colleagues (still hidden): the count of new messages is kept when you press a quote, and the keyboard comes up after you choose Reply on Android. (DTD-2336, #869)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): số tin mới vẫn giữ khi bạn bấm vào một trích dẫn, và bàn phím tự bật sau khi chọn Trả lời trên Android.
 - Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336, #868)
