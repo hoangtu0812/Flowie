@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
@@ -477,4 +477,10 @@ test('a queue of 0.59.0 goes on after the update with one at a time as it had, a
    assert.deepEqual([all.view().most, all.waits()], [1, ['two']]);
    await all.end('r1');
    assert.deepEqual([all.waits(), all.runs.at(-1).task.title], [[], 'two']);
+});
+
+test('why a job could not begin is told without a key and without the home folder (DTD-2457)', () => {
+   const said = rooms.wordsOf(new Error(`fatal: cannot read ${join(homedir(), 'shop')} at https://me:hunter2secret@git.example.com/shop.git`));
+   assert.match(said.en, /^fatal: cannot read ~[\\/]shop at https:\/\/me:\[hidden\]@git\.example\.com/);
+   assert.match(said.vi, /\[đã che\]/);
 });
