@@ -227,7 +227,7 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
    const words = say(countsOf(room));
    const label = say({ vi: 'Xem đội', en: 'See the team' });
    // Five have room: those at work, and of the others the first ones, all in the order of the team. VI: Đủ chỗ cho năm bot: các bot đang làm, rồi những bot đầu trong số còn lại, đều theo thứ tự của đội.
-   const bots = teamOf(team).filter(({ kind }) => kind !== 'in').map((bot) => ({ ...bot, busy: live.some((job) => job.state === 'run' && !job.waits && job.now?.role === bot.id) }));
+   const bots = teamOf(team).filter(({ kind }) => kind !== 'in').map((bot) => ({ ...bot, asks: live.some((job) => job.waits && roleIn(job) === bot.id), busy: live.some((job) => job.state === 'run' && (job.waits ? roleIn(job) : job.now?.role) === bot.id) }));
    const faces = new Set([...bots.filter(({ busy }) => busy), ...bots.filter(({ busy }) => !busy)].slice(0, 5));
    const toggle = (what: 'team' | 'past') => onOpen(open === what ? undefined : what);
    return (
@@ -245,11 +245,11 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
             <div className="flex min-w-0 items-center gap-2 text-[12.5px] leading-[17px] text-muted-foreground"><p role="status" data-pm-counts title={words} className="m-0 max-w-[65%] shrink-0 truncate">{words}</p><Reads room={room} /></div>
          </div>
          <button type="button" data-pm-team title={label} aria-label={label} aria-expanded={open === 'team'} onClick={() => toggle('team')} className="flex h-[50px] shrink-0 items-center rounded-[10px] px-1 hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring aria-expanded:bg-foreground/8">
-            {bots.filter((bot) => faces.has(bot)).map(({ id, busy, ...bot }) => {
+            {bots.filter((bot) => faces.has(bot)).map(({ id, busy, asks, ...bot }) => {
                if (small && !busy) return null;
                return (
                   <span key={id} data-head-bot={id} className="grid min-w-[42px] max-w-[72px] justify-items-center px-1">
-                     <Bot steps={steps} id={id} pose={busy ? 'work' : 'sleep'} className={cn('size-[26px]', !busy && 'opacity-45')} />
+                     <Bot steps={steps} id={id} pose={asks ? 'ask' : busy ? 'work' : 'sleep'} className={cn('size-[26px]', !busy && 'opacity-45')} />
                      <small className={cn('max-w-full truncate text-[11px] leading-[13px]', busy ? 'font-medium' : 'text-muted-foreground')}>{say(shortName(bot))}</small>
                   </span>
                );

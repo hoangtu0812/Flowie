@@ -658,6 +658,7 @@ test('a bot that asks to run a command is answered in the talk, or in its thread
    await jobs().first().getByText(/Code asks to run: npm test -- orders/).waitFor();
    assert.equal(await jobs().first().getAttribute('data-job'), 'job-140', 'it is first');
    assert.equal(await room().locator('[data-pm-counts]').innerText(), '3 jobs, 1 for you');
+   assert.equal(await room().locator('[data-head-bot="code"] [data-bot-picture="ask"]').count(), 1, 'the head does not draw it asleep');
    assert.equal(await work.pane.locator('[data-reply-card]').count(), 0);
    // The talk says it too, with what the bot wrote about it. VI: Cuộc trò chuyện cũng nói, kèm điều bot đã ghi.
    await button('Answer KV-140').click();
@@ -722,21 +723,6 @@ test('the head has the bots at work, also the last of a large team', async () =>
    await put({ ...ROOMS.working, team, jobs: [{ ...job, now: { ...job.now, step: 'dep', role: 'dep' } }] });
    const heads = () => room().locator('[data-head-bot]').evaluateAll((all) => all.map((one) => `${one.dataset.headBot} ${one.innerText.trim()}`));
    await until('Deploy is there', async () => (await heads()).join() === 'ba Analyst,code Code,code-2 Code 2,rc Review,dep Deploy');
-});
-
-test('work a check sent back is told once, with its job and whether it was put right', async () => {
-   const [, job] = ROOMS.working.jobs;
-   const line = { n: 901, at: Date.now(), kind: 'back', job: job.id, task: job.task, by: w('Review code', 'Code review'), why: 'A paid order is flagged twice.', round: 2, of: 3, step: 'c1', to: w('Code', 'Code') };
-   const back = (state) => ({ ...ROOMS.working, jobs: [{ ...job, round: 2, steps: job.steps.map((step) => (step.id === 'c1' ? { ...step, state } : step)) }] });
-   const says = (words) => until(words, async () => (await room().locator('[data-back]').allInnerTexts()).join().trim() === `KV-131: Review sent it back: A paid order is flagged twice. ${words}, round 2 of 3.`);
-   await put(back('run'), [line]);
-   await says('Code is on it');
-   await put(back('done'), [line]);
-   await says('Code fixed it');
-   await put({ ...ROOMS.first, pm: ROOMS.working.pm }, [line]);
-   await says('Sent back to Code');
-   await work.pane.reload();
-   await room().waitFor();
 });
 
 test('a small change is read on the merge card of a small job, a large one behind its button', async () => {
@@ -937,7 +923,7 @@ test('after the daemon started again nothing is sent before the PM is open, and 
 // VI: Hai việc đang chạy, một việc đang gộp, với luồng của nó mở: mọi thứ có thể lặp lại trong phòng đều đang hiện.
 const busy = async () => {
    await put(...onItsWay());
-   await until('two at work', async () => (await room().locator('[data-pm-counts]').innerText()) === '2 jobs, 2 running');
+   await until('two at work', async () => (await room().locator('[data-pm-counts]').innerText()) === '2 jobs');
    if (!(await side().count())) await jobs().first().getByRole('button').first().click();
    await side().locator('[data-pm-now] .team-dots').waitFor();
 };
@@ -1068,8 +1054,8 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
       await work.app.evaluate((_, request) => void (globalThis.pm.request = request), REQUEST);
       await put(bot.at, JOURNAL, bot.more);
-      await jobs().filter({ hasText: 'npm test' }).getByRole('button').last().click();
-      await side().locator('[data-card="run-1"]').waitFor();
+      await jobs().filter({ hasText: 'npm test' }).getByRole('button').first().click();
+      await side().locator('[data-bot-card="run-1"]').waitFor();
       await pane.waitForTimeout(1800);
       await take('8-bot-xin-lenh');
       await pane.keyboard.press('Escape');
@@ -1087,6 +1073,31 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await side().locator('[data-changed-file]').waitFor();
       await take('11-thay-doi');
       await pane.keyboard.press('Escape');
+      // Each begins from an empty room, as its lines are its own. VI: Mỗi cảnh bắt đầu từ phòng trống, vì các dòng là của riêng nó.
+      const began = { ...plan('131', 'Khách huỷ được đơn trước khi giao'), task: { title: 'Khách huỷ được đơn trước khi giao' } };
+      const fix = { ...second, round: 2, steps: second.steps.map((step) => (step.id === 'c1' ? { ...step, state: 'run' } : step)) };
+      const at9 = Date.now();
+      const [small, smallLines, smallMore] = merging('ask', { flow: 'Việc nhỏ' });
+      small.jobs[0].asks = [{ ...small.jobs[0].asks[0], merge: { into: 'main', plus: 3, minus: 1 } }];
+      for (const [name, room_, lines, more] of [
+         ['2-hoi', ROOMS.first, [{ n: 1, at: at9, kind: 'say', text: 'Khách đã huỷ được đơn chưa?' }, { n: 2, at: at9, kind: 'said', text: 'Chưa. Trang đơn hàng chỉ có nút “Liên hệ cửa hàng”.\n\n[orders/detail.tsx:48](orders/detail.tsx:48) [orders/status.ts:12](orders/status.ts:12)' }]],
+         ['3-khong-kiem-duoc', { ...ROOMS.choose, on: 'github', source: { ...ROOMS.choose.source, locked: 'unknown' } }, JOURNAL.slice(0, 3)],
+         ['6-tu-choi-task', { ...ROOMS.working, jobs: [fix] }, [
+            { n: 0.5, at: at9, kind: 'say', text: 'Cho khách tự huỷ đơn trước khi giao nhé' }, { n: 1, at: at9, kind: 'plan', plan: began }, { n: 2, at: at9, kind: 'plan-end', plan: began.id, how: 'agreed' },
+            { n: 3, at: at9, kind: 'task', plan: began.id, job: fix.id, why: w('tài khoản Flowie này không có quyền tạo.', 'this Flowie account may not create tasks.') },
+            { n: 4, at: at9, kind: 'back', job: fix.id, task: fix.task, by: w('Review code', 'Code review'), why: 'Đơn đã trả tiền mà huỷ hai lần thì bị đánh dấu hai lần.', round: 2, of: 3, step: 'c1', to: w('Code', 'Code') },
+         ]],
+         ['8-bot-hoi', bot.at, JOURNAL.slice(0, 2), bot.more],
+         ['9-nho-gop', small, smallLines, { ...smallMore, changes: { text: DIFF } }],
+      ]) {
+         await put(ROOMS.first);
+         await pane.reload();
+         await room().waitFor();
+         await work.theme(scheme, lang);
+         await put(room_, lines, more);
+         await pane.waitForTimeout(600);
+         await take(name);
+      }
    }
 });
 
@@ -1100,7 +1111,7 @@ test('a name given to the PM is shown in the head, the tab, the list, the box, t
    const log = logOf(job).map((line) => (line.kind === 'start' ? { ...line, steps: [{ id: 'in', kind: 'in', name: w('Trưởng nhóm', 'Lead'), icon: 'crown' }, ...line.steps] } : line));
    await put({ ...named('An', { state: 'work' }), jobs: [own] }, JOURNAL.slice(0, 2), { runs: [runOf(job)], logs: { [job.id]: log } });
    await until('the head', async () => (await room().locator('[data-pm-name]').innerText()) === 'An');
-   assert.equal(await room().locator('[data-pm-counts]').innerText(), 'answering, 1 job, 1 running');
+   assert.equal(await room().locator('[data-pm-counts]').innerText(), 'answering, 1 job');
    assert.equal(await input().getAttribute('placeholder'), 'Message An');
    assert.match(await tabRows(work.pane, 'flow').innerText(), /^An/);
    await room().locator('[data-pm-busy]').getByText('An is answering').waitFor({ state: 'attached' });
@@ -1111,7 +1122,7 @@ test('a name given to the PM is shown in the head, the tab, the list, the box, t
    assert.doesNotMatch(await side().innerText(), /\bPM\b/);
    await room().locator('[data-pm-team]').click();
    const lead = side().locator('[data-pm-role]').first();
-   assert.match(await lead.innerText(), /^An\s+Claude · Read only/);
+   assert.match(await lead.innerText(), /^An\s+Talks with you, makes plans\. Only reads code\.$/);
    await shot('ten-pm');
    await side().getByRole('button', { name: 'Close' }).click();
    await put(named('An', { state: 'failed' }), JOURNAL.slice(0, 2));
@@ -1158,4 +1169,19 @@ test('a press on a step that has begun opens its session beside the room', async
    await side().locator('[data-step="c1"]').getByRole('button').click();
    await work.pane.locator('[data-tile][data-tab-kind="agent-session"]:visible').waitFor();
    assert.equal(await room().count(), 1, 'the room stays');
+});
+
+// Last, as its line has the highest number and the window reads only those after it.
+// VI: Đứng cuối, vì dòng của nó có số lớn nhất và cửa sổ chỉ đọc các dòng sau nó.
+test('work a check sent back is told once, with its job and whether it was put right', async () => {
+   const [, job] = ROOMS.working.jobs;
+   const line = { n: 901, at: Date.now(), kind: 'back', job: job.id, task: job.task, by: w('Review code', 'Code review'), why: 'A paid order is flagged twice.', round: 2, of: 3, step: 'c1', to: w('Code', 'Code') };
+   const back = (state) => ({ ...ROOMS.working, jobs: [{ ...job, round: 2, steps: job.steps.map((step) => (step.id === 'c1' ? { ...step, state } : step)) }] });
+   const says = (words) => until(words, async () => (await room().locator('[data-back]').allInnerTexts()).join().trim() === `KV-131: Review sent it back: A paid order is flagged twice. ${words}, round 2 of 3.`);
+   await put(back('run'), [line]);
+   await says('Code is on it');
+   await put(back('done'), [line]);
+   await says('Code fixed it');
+   await put({ ...ROOMS.first, pm: ROOMS.working.pm }, [line]);
+   await says('Sent back to Code');
 });
