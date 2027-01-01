@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop: a file you ticked as “Viewed” keeps its tick when the diff was read at the very moment the file was being written. It was lost at the next look though the text was the same. (DTD-2012, #828)
+  VI: Flowie Desktop: file bạn đã đánh dấu Viewed giữ được dấu khi diff được đọc đúng lúc file đang được ghi. Trước đây dấu mất ở lần đọc kế tiếp dù nội dung vẫn vậy.
+
 ## [0.51.1] — 2027-01-01 07:19 +07
 
 ### Fixed
