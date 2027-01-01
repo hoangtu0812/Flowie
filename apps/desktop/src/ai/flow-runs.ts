@@ -2102,7 +2102,8 @@ export class FlowRuns {
       this.landing.add(run.id);
       void this.host.land(this.host.folderOf(run.worktreeId), { branch: run.branch!, commit, into: merge.into, since, ...(merge.asked && { asked: true }), title: this.nameOfTask(run), body: goal }).then(
          (got) => ({ got, why: undefined }),
-         (cause: unknown) => ({ got: undefined, why: cause instanceof Problem ? { vi: cause.vi, en: cause.en } : same(String((cause as Error)?.message ?? cause).slice(0, 2000)) })
+         // What it says is on the card; the log only tells that it came back, and how far it was. VI: Nội dung lỗi nằm trên thẻ; nhật ký chỉ ghi là lần gộp bị trả về và đã tới đâu.
+         (cause: unknown) => (console.error(`[daemon] flow run: a merge came back, ${merge.asked ? 'ordered' : 'not ordered'}, ${Math.round((Date.now() - since) / 1000)} s after the press`), { got: undefined, why: cause instanceof Problem ? { vi: cause.vi, en: cause.en } : same(String((cause as Error)?.message ?? cause).slice(0, 2000)) })
       ).then((end) => this.alone(run, async () => {
          this.landing.delete(run.id);
          this.looked.set(run.id, Date.now() + 15_000);

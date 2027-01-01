@@ -367,6 +367,20 @@ test('a job’s merge: that very commit is pushed and never into the main branch
    assert.equal((await read()).merged, undefined, 'one that is in is not merged again');
    assert.equal((await read()).created.length, 1);
 
+   // The service merged it and its answer was lost: it is in, and nobody is asked to merge it again (DTD-2453). VI: Dịch vụ đã gộp mà câu trả lời bị mất: nó đã vào, và không ai bị hỏi gộp lại (DTD-2453).
+   await github({ created, lost: 'connection reset by peer' });
+   assert.equal((await land()).state, 'merged');
+   await github({ lost: undefined });
+   // After the order a look that fails is only done again; before it the person is told. VI: Sau khi ra lệnh, lần xem bị lỗi chỉ được xem lại; trước đó thì báo cho người dùng.
+   const whole = await readFile(process.env.FAKE_GH_STATE, 'utf8');
+   await writeFile(process.env.FAKE_GH_STATE, '{');
+   const unread = await land(since, { asked: true });
+   assert.deepEqual([unread.state, unread.asked], ['wait', true]);
+   assert.match(unread.why.en, /could not be read yet/);
+   await assert.rejects(land(), /cannot be read or written/);
+   await writeFile(process.env.FAKE_GH_STATE, whole);
+   assert.equal((await land(since, { asked: true })).state, 'merged');
+
    // Without any check, after the time they take to appear. VI: Không có check nào, sau khoảng thời gian chúng cần để xuất hiện.
    await github({ checks: [], created });
    assert.equal((await land(since + 61_000)).state, 'merged');

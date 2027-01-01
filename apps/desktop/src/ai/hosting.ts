@@ -437,7 +437,12 @@ export async function landBranch(root: string, { branch, commit, into, title, bo
       if (problem) throw new Error(problem);
       return pr;
    };
-   let pr = await read();
+   // Once ordered it may well be in: a look that fails is no failed merge, and is done again (DTD-2453). VI: Đã ra lệnh thì có thể đã gộp xong: một lần xem bị lỗi không phải là gộp lỗi, và sẽ được xem lại (DTD-2453).
+   let pr = await read().catch((cause: unknown) => {
+      if (!asked) throw cause;
+      return 'unread' as const;
+   });
+   if (pr === 'unread') return { state: 'wait', asked: true, why: { vi: 'Đã gửi lệnh gộp. Chưa hỏi lại được kết quả, sẽ thử lại', en: 'The merge is ordered. Its result could not be read yet, it is tried again' } };
    if (pr?.state === 'merged' && pr.head === commit) return { state: 'merged', pull: { number: pr.number, url: pr.url } };
    const open = pr && (pr.state === 'open' || pr.state === 'draft') ? pr : undefined;
    if (asked && pr && !open) throw new Problem(`Pull request #${pr.number} đã bị đóng mà chưa gộp.`, `Pull request #${pr.number} was closed without being merged.`);
@@ -462,7 +467,12 @@ export async function landBranch(root: string, { branch, commit, into, title, bo
    if (pending) return { state: 'wait', pull, why: { vi: `Pull request #${pr.number}: chờ “${pending.name}”`, en: `Pull request #${pr.number}: waits for “${pending.name}”` } };
    if (!pr.checks.length && now - since < CHECKS_COME) return { state: 'wait', pull, why: { vi: `Pull request #${pr.number}: chờ các check xuất hiện`, en: `Pull request #${pr.number}: waits for its checks to appear` } };
    // A merge queue, a rule or a slow service keeps it open after the order. VI: Hàng chờ gộp, một quy tắc hoặc dịch vụ chậm có thể giữ nó mở sau khi đã nhận lệnh.
-   const after = asked ? undefined : await mergePullRequest(root, branch, commit, (await mergeWays(root))[0] ?? 'merge', true);
+   // The answer to the order can be lost after the service took it, so what it did counts, not the error. VI: Câu trả lời cho lệnh có thể bị mất sau khi dịch vụ đã nhận, nên tính theo kết quả thật chứ không theo lỗi.
+   const after = asked ? undefined : await mergePullRequest(root, branch, commit, (await mergeWays(root))[0] ?? 'merge', true).catch(async (cause: unknown) => {
+      const now = await pullRequestOf(root, branch);
+      if (now.pr?.state === 'merged' && now.pr.head === commit) return now;
+      throw cause;
+   });
    if (after?.pr?.state === 'merged') return { state: 'merged', pull };
    const service = (await hostingOf(root)) === 'azure' ? 'Azure DevOps' : 'GitHub';
    return { state: 'wait', asked: true, pull, why: { vi: `Đã gửi lệnh gộp. Chờ ${service} gộp pull request #${pr.number}`, en: `The merge is ordered. Waits for ${service} to merge pull request #${pr.number}` } };

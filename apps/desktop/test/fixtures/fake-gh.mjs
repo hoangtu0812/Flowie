@@ -85,6 +85,11 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
    // With `holds` it takes the order and keeps the pull request open, as a merge queue does. VI: Có `holds` thì nó nhận lệnh mà vẫn để pull request mở, như một hàng chờ gộp.
    if (!state.holds) state.created.find((one) => String(one.number) === args[2]).state = 'MERGED';
    save();
+   // The connection is gone after the order went through. VI: Mất kết nối sau khi lệnh đã được thực hiện.
+   if (state.lost) {
+      console.error(state.lost);
+      process.exit(1);
+   }
 } else if (args[0] === 'workflow' && args[1] === 'list') {
    console.log(JSON.stringify(state.workflows ?? []));
 } else if (args[0] === 'run' && args[1] === 'list') {
