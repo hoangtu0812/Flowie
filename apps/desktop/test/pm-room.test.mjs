@@ -241,6 +241,7 @@ test('beside that choice the card says whether the main branch is protected, and
 test('a plan is read in a few lines, names who does it, and marks what changed since the version before', async () => {
    await put(ROOMS.small);
    const small = card('plan-160');
+   await small.waitFor();
    assert.deepEqual(await small.locator('[data-plan-do] li').allInnerTexts(), ['Đổi chữ trên nút ở trang giỏ hàng']);
    assert.match((await small.locator('[data-plan-who]').innerText()).replace(/\s+/g, ' '), /^Who .+ Quick review, at most 3 rounds You merge$/, 'no deploy in the small flow');
    await small.getByText('A small job has no deploy. Write to me if you want one.', { exact: true }).waitFor();
