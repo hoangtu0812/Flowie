@@ -582,6 +582,12 @@ test('the PM cannot run: a question goes to the person in the bot’s own words 
    await all.it.press(all.id, card, 0, send);
    assert.match(all.told.at(-1)[1], /Yes$/);
    assert.deepEqual([sent.length, all.told.length, all.settled.length, cards().filter(({ options }) => !options.length).length], [1, 3, 3, 1]);
+   // A phone writes in the bot's own chat, where it may write anyway: that answers the card too. VI: Điện thoại viết vào chat của chính bot, nơi nó vốn được viết: cũng là trả lời thẻ đó.
+   all.it.asksPm(code.id, 'Which bank?');
+   await all.it.tick();
+   const open = all.at('c1').question.card;
+   all.it.heard(code.chatId ?? 'chat-w1', 'say', 'Any bank');
+   assert.deepEqual([all.at('c1').question, all.at('c1').state, all.notes.at(-1).text, all.notes.at(-1).card], [undefined, 'run', 'Any bank', open]);
 });
 
 test('branches of bots that wrote at once are merged by Flowie; a conflict goes back to the bot with the merge open in its worktree', async () => {

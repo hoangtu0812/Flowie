@@ -12,7 +12,7 @@ import { build } from 'esbuild';
 
 // What a phone reads of files stands beside calls that need the app; none of them is made here. VI: Phần đọc file cho điện thoại nằm cạnh các lệnh cần app; ở đây không gọi lệnh nào như vậy.
 const noElectron = { name: 'no-electron', setup: (made) => (made.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'none' })), made.onLoad({ filter: /./, namespace: 'none' }, () => ({ contents: 'module.exports = {};' }))) };
-let folder, pm, flow, logs, rooms, MobileServer;
+let folder, pm, flow, logs, rooms, flows, MobileServer;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-phone-room-'));
    const load = async (name) => {
@@ -20,7 +20,7 @@ before(async () => {
       await build({ entryPoints: [`src/${name}.ts`], bundle: true, format: 'esm', platform: 'node', outfile: file, logLevel: 'silent', plugins: [noElectron], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); const __dirname = import.meta.dirname;" } });
       return import(pathToFileURL(file).href);
    };
-   [pm, flow, logs, rooms, { MobileServer }] = await Promise.all(['ai/flow-pm', 'ai/flow', 'ai/flow-log', 'mobile/rooms', 'mobile/server'].map(load));
+   [pm, flow, logs, rooms, { MobileServer }, flows] = await Promise.all(['ai/flow-pm', 'ai/flow', 'ai/flow-log', 'mobile/rooms', 'mobile/server', 'mobile/flows'].map(load));
 });
 after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -311,4 +311,19 @@ test('the phone is told that a job was merged on the computer, and into which br
    const here = { commit: '4f2d0a9e', done: { into: 'main', at: 5 } };
    const [{ jobs: [job] }] = rooms.phoneRooms([{ desk: DESK, most: 2, team: [], ...room.it.part(DESK), jobs: [{ id: 'j', task: { title: 'x' }, flow: 'Short', state: 'done', steps: [], asks: [], here }] }]);
    assert.deepEqual(job.here, here);
+});
+
+test('the phone is told when a step goes on by itself and what a deploy was told to do, without keys and folders (DTD-2473)', async () => {
+   const room = await begin();
+   const secret = `ghp_${'a'.repeat(36)}`;
+   const words = { vi: 'x', en: 'x' };
+   const asks = [{ id: 'q', at: 1, step: 'd', why: 'start', deploy: true, commit: 'abc', brief: `Run C:/work/shop-j/deploy.ps1 with ${secret}`, title: words, text: words, facts: [], options: [] }, { id: 'r', at: 1, step: 's', why: 'limit', until: 9e12, title: words, text: words, facts: [], options: [] }];
+   const job = { id: 'j', task: { title: 'x' }, flow: 'Short', state: 'ask', steps: [], worktreeId: 'repo::C:/work/shop-j', asks };
+   const [sent] = rooms.phoneRooms([{ desk: DESK, most: 2, team: [], ...room.it.part(DESK), jobs: [job] }]);
+   assert.deepEqual(sent.jobs[0].asks.map(({ brief, until }) => [brief, until]), [['Run shop-j/deploy.ps1 with [hidden]', undefined], [undefined, 9e12]]);
+   const [line] = rooms.phoneLines([{ n: 1, at: 1, kind: 'ask', job: 'j', ask: asks[0] }], 0, DESK, [job]);
+   assert.equal(line.ask.brief, 'Run shop-j/deploy.ps1 with [hidden]');
+   // The list of runs hides no keys, so the words of a deploy are not in it. VI: Danh sách lần chạy không che khoá, nên lời giao cho bước deploy không nằm ở đó.
+   const [run] = flows.phoneFlows([{ id: 'j', worktreeId: job.worktreeId, steps: [], asks, startedAt: 1 }]);
+   assert.deepEqual(run.asks.map(({ id, brief, until }) => [id, brief, until]), [['q', undefined, undefined], ['r', undefined, 9e12]]);
 });

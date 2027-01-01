@@ -15,7 +15,7 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { begunWith, botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, resultOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, whereOf, withAnswer, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { askOn, begunWith, botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, resultOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, whereOf, withAnswer, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
 import { AskCard, BotCard, ChoicesCard, Hint, PlanCard, ResultCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread, useNow } from './room-job';
 import type { PhonePlanShown } from './protocol';
@@ -42,7 +42,9 @@ const useFill = (share: number) => {
 /* ---- the jobs ---- VI: các việc */
 function Pips({ job }: { job: JobNow }) {
    const { colors } = useColors();
-   const inks: Partial<Record<JobNow['steps'][number]['state'], string>> = { done: colors.added, run: STATE.working, ask: colors.attention, fail: colors.attention, limit: colors.attention };
+   // A step that goes on by itself is not marked as one for the person. VI: Bước tự đi tiếp thì không mang màu của bước cần người dùng.
+   const stands = needsYou(job) ? colors.attention : colors.muted;
+   const inks: Partial<Record<JobNow['steps'][number]['state'], string>> = { done: colors.added, run: STATE.working, ask: stands, fail: colors.attention, limit: stands };
    return (
       <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ flexDirection: 'row', flexShrink: 0, gap: 3, paddingRight: 6 }}>
          {job.steps.map(({ id, state }) => <View key={id} style={{ width: 10, height: 4, borderRadius: 999, backgroundColor: inks[state] ?? mix(colors.text, colors.subtle, 0.17) }} />)}
@@ -54,9 +56,9 @@ function JobRow({ room, job, here, tall, open, answer }: { room: RoomNow; job: J
    const { colors } = useColors();
    const waits = needsYou(job);
    const card = cardOn(job);
-   const gate = job.asks[0]?.why === 'gate';
+   const gate = askOn(job)?.why === 'gate';
    const need = useFill(0.11);
-   const pose = waits ? 'ask' : job.state === 'run' ? 'work' : 'sleep';
+   const pose = waits ? 'ask' : job.state === 'run' && !job.asks.length ? 'work' : 'sleep';
    const now = useNow();
    const where = whereOf(job, now);
    return (
@@ -315,7 +317,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
             return <Me text={item.line.text} files={item.line.files} by={item.line.by} />;
          case 'pm': {
             const next = shown[index + 1];
-            return <FromPm room={room} asks={!!next && !!cardIn(next)}><Markdown selectable text={linkJobs(item.text, room.jobs)} /></FromPm>;
+            return <FromPm room={room} asks={!!next && !!cardIn(next) && !(next.kind === 'ask' && next.ask.until)}><Markdown selectable text={linkJobs(item.text, room.jobs)} /></FromPm>;
          }
          case 'note':
             return <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 7 }}><Icon name="Clock" size={16} color={colors.muted} /><Text prose style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}>{say(item.words)}</Text></View>;
@@ -333,7 +335,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
          case 'ask':
             return <AskCard hostId={hostId} room={room} project={project} item={item} open={open} later={later.includes(item.ask.id)} setLater={(on) => setLater((had) => (on ? [...had, item.ask.id] : had.filter((one) => one !== item.ask.id)))} />;
          case 'choices':
-            return <ChoicesCard room={room} item={item} off={!online} open={open} choose={(answer) => choose(item.line.options, answer)} />;
+            return <ChoicesCard hostId={hostId} room={room} item={item} off={!online} open={open} choose={(answer) => choose(item.line.options, answer)} />;
          case 'bot': {
             const { approvalId } = item.ask.approval;
             return <BotCard hostId={hostId} room={room} wait={item.ask} open={open} ended={ended.find(({ ask }) => ask.approval.approvalId === approvalId)?.how} end={(how) => setEnded((had) => [...had, { ask: item.ask, how, at: Date.now() }])} />;

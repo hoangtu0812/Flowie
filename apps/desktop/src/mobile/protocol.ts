@@ -404,7 +404,9 @@ export type Both = { vi: string; en: string };
 export type PhoneFlowState = 'idle' | 'run' | 'ask' | 'done' | 'fail' | 'skip' | 'limit';
 export type PhoneFlowStep = { id: string; kind: string; name: Both; icon: string; agent?: string; model?: string; access: string; what: string; state: PhoneFlowState; note?: Both; startedAt?: number; endedAt?: number; chatId?: string; worktreeId?: string; optional?: boolean };
 export type PhoneFlowLink = { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string };
-export type PhoneFlowAsk = { id: string; at: number; step: string; why: string; commit?: string; deploy?: boolean; title: Both; text: Both; facts: { ok: boolean; words: Both }[]; said?: string; options: { id: string; label: Both; main?: boolean }[] };
+// `until`, in Flowie Desktop after 0.68.0: nobody has to answer, as the step goes on by itself then. Its words name that time.
+// VI: `until`, từ Flowie Desktop sau 0.68.0: không ai phải trả lời, vì tới lúc đó bước tự đi tiếp. Lời của nó có ghi giờ.
+export type PhoneFlowAsk = { id: string; at: number; step: string; why: string; commit?: string; deploy?: boolean; until?: number; title: Both; text: Both; facts: { ok: boolean; words: Both }[]; said?: string; options: { id: string; label: Both; main?: boolean }[] };
 export type PhoneFlowRun = {
    id: string;
    flow: { name: string };
@@ -459,7 +461,8 @@ export type PhonePlan = Omit<PhonePlanShown, 'taskShown'> & {
    files?: string[];
    before?: { goal: string; todo?: string[]; mind?: string[] };
 };
-export type PhoneRoomAsk = PhoneFlowAsk & { merge?: { into: string } };
+// `brief`, in Flowie Desktop after 0.68.0: what the bots that a yes lets deploy were told to do. VI: `brief`, từ Flowie Desktop sau 0.68.0: lời đã giao cho các bot sẽ deploy khi được đồng ý.
+export type PhoneRoomAsk = PhoneFlowAsk & { merge?: { into: string }; brief?: string };
 export type PhoneJob = {
    id: string;
    task: PhoneFlowRun['task'];

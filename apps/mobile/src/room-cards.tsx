@@ -5,6 +5,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
 import { Bot, You } from './bot';
+import { useWords } from './crew';
 import { asksAgain, barred, say } from './flows';
 import { MERGE } from './flow.generated';
 import { buzz } from './haptics';
@@ -15,12 +16,12 @@ import { mix } from './palette';
 import { askTitle, isCommand, isCut, isWhole, problemText } from './places';
 import { Pressable } from './press';
 import { CLOSED, type PhonePlan } from './protocol';
-import { UNREVIEWED, against, answersOf, botName, nameOfTask, rightsOf, tookWords, unreviewed, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
+import { UNREVIEWED, against, answersOf, botName, chatOf, nameOfTask, rightsOf, tookWords, unreviewed, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
 import { call, callOnce, newOnce, openPlace, refresh, toast, useStore } from './store';
 import { cellOf, type Member } from './team-room.generated';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, Button, Disclosure, Icon, Sheet, useCalm, type IconName } from './ui';
+import { AGENT_NAMES, AnswerInput, Button, Disclosure, Icon, Sheet, useCalm, type IconName } from './ui';
 import { many, t } from './words';
 
 // Sends what a button asks for. An answer lost on the way is sent again as the same one, so two presses never count twice.
@@ -233,6 +234,8 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
    );
 }
 
+// What was told to the deploy is open when it is short, as on the computer. VI: Lời giao cho bước deploy mở sẵn khi ngắn, như trên máy tính.
+const BRIEF = 400;
 // `later` folds a deploy on this phone only: the question stays open everywhere, and the card says so. VI: `later` chỉ gập thẻ deploy trên điện thoại này: câu hỏi vẫn
 // VI: mở ở mọi nơi, và thẻ nói rõ điều đó.
 export function AskCard({ hostId, room, project, item, open, later, setLater }: { hostId: string; room: RoomNow; project: string; item: Extract<Item, { kind: 'ask' }>; open?: (job: string, changes?: true) => void; later: boolean; setLater: (later: boolean) => void }) {
@@ -244,7 +247,7 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
    const { ask, answer } = item;
    const calm = useCalm(ask.id);
    const job = room.jobs.find(({ id }) => id === item.job);
-   if (!item.open && !answer) return <Hint icon="Undo2">{t('“{0}” no longer holds.', say(ask.title))}</Hint>;
+   if (!item.open && !answer) return ask.until ? <Hint icon="Clock">{t('{0}: over.', say(ask.title))}</Hint> : <Hint icon="Undo2">{t('“{0}” no longer holds.', say(ask.title))}</Hint>;
    const send = (option: string) => act(option, 'mobile.answerFlow', item.job, ask.id, option, ask.commit);
    const yes = ask.options.find(({ id }) => id === 'yes');
    const notHere = barred(ask, 'yes', deploy);
@@ -252,6 +255,7 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
    // Once merged, the commit is no longer only on the branch of the job. VI: Đã gộp thì commit không còn chỉ nằm trên nhánh của việc.
    const on = job?.pull?.state === 'merged' ? undefined : job?.branch;
    const name = job ? nameOfTask(job.task) : '';
+   const brief = <Text prose selectable style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>{ask.brief}</Text>;
    const ended = !!answer && (
       <Hint icon="Check">
          {ask.deploy && yes && answer.label?.en === yes.label.en && answer.by !== 'desktop' ? t('You let it deploy from the phone.') : `${t('You chose')}: ${answer.label ? say(answer.label) : t('answered')}`}
@@ -268,10 +272,12 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
                   {answersOf(ask).map(({ id, label }) => <Option key={id} label={say(label)} disabled={off} busy={busy === id} press={() => (id === 'stop' ? setStopping(true) : void send(id))} />)}
                </View>
                {/* The thread of a job has no box to write in. VI: Luồng của một việc không có ô nhắn. */}
-               {!!open && <Hint icon="MessageCircle">{t('Press one, or answer in the box below.')}</Hint>}
+               {!ask.until && !!open && <Hint icon="MessageCircle">{t('Press one, or answer in the box below.')}</Hint>}
             </>
          );
       }
+      // What may not be pressed here is not drawn. VI: Nút không bấm được ở đây thì không vẽ.
+      if (notHere) return <Hint icon="Monitor">{t('The computer does not allow deploys from a phone. Turn on “Let phones approve a deploy” on the computer.')}</Hint>;
       if (later) {
          return (
             <>
@@ -284,15 +290,14 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
          <>
             {!sure && <Problem text={problem} />}
             <Pair>
-               <Button wide variant="primary" icon={notHere ? 'Lock' : 'Rocket'} label={t('Deploy')} disabled={off || notHere || !yes} onPress={() => setSure(true)} style={FILLS} />
+               <Button wide variant="primary" icon="Rocket" label={t('Deploy')} disabled={off || !yes} onPress={() => setSure(true)} style={FILLS} />
                <Button wide variant="secondary" label={t('Not now')} disabled={off} onPress={() => setLater(true)} style={{ flexGrow: 0 }} />
             </Pair>
-            {notHere && <Hint icon="Monitor">{t('The computer does not allow deploys from a phone. Turn on “Let phones approve a deploy” on the computer.')}</Hint>}
          </>
       );
    };
    return (
-      <Card asks={item.open} label={`${name || t('A job')}: ${t('Waiting for you')}`} calm={calm}>
+      <Card asks={item.open && !ask.until} label={`${name || t('A job')}: ${ask.until ? say(ask.title) : t('Waiting for you')}`} calm={calm}>
          <OfJob job={job} open={open} />
          <Title>{say(ask.title)}</Title>
          {ask.merge || ask.deploy ? (
@@ -309,6 +314,7 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
          {(ask.merge || ask.deploy || ask.step === MERGE) && !!job?.pull && <PullLink pull={job.pull} />}
          {item.open && (ask.merge || ask.deploy) && room.changes && !!open && <SeeChanges press={() => open(item.job, true)} />}
          {item.open && ask.facts.map(({ ok, words }) => <Fact key={words.en} ok={ok}>{say(words)}</Fact>)}
+         {item.open && !!ask.brief && (ask.brief.length > BRIEF ? <Disclosure label={t('What the deploy bot will do')}>{brief}</Disclosure> : <View style={{ gap: 4 }}><Text style={{ color: colors.muted, fontWeight: '600', fontSize: 13 }}>{t('What the deploy bot will do')}</Text>{brief}</View>)}
          {item.open && !!ask.said && <Disclosure label={t('Read what the agent wrote')}><Markdown selectable text={ask.said} /></Disclosure>}
          {body()}
          <Sheet title={t('Deploy {0} to the live site?', name)} open={sure && item.open} close={() => setSure(false)}>
@@ -363,7 +369,7 @@ export function ResultCard({ job, changes, open }: { job: JobNow; changes?: bool
 }
 // A bot's question with the answers the PM suggests. A tap only puts the words into the message box: the person sends them, and they agree to nothing.
 // VI: Câu hỏi của một bot kèm các câu trả lời PM gợi ý. Chạm vào chỉ điền chữ vào ô nhắn: người dùng tự gửi, và chữ đó không đồng ý điều gì.
-export function ChoicesCard({ room, item: { line, open: isOpen, chosen }, off, open, choose }: { room: RoomNow; item: Extract<Item, { kind: 'choices' }>; off: boolean; open: (job: string) => void; choose: (answer: string) => void }) {
+export function ChoicesCard({ hostId, room, item: { line, open: isOpen, chosen }, off, open, choose }: { hostId: string; room: RoomNow; item: Extract<Item, { kind: 'choices' }>; off: boolean; open: (job: string) => void; choose: (answer: string) => void }) {
    const calm = useCalm(line.card);
    const job = room.jobs.find(({ id }) => id === line.job);
    if (!isOpen) return chosen === undefined ? <Hint icon="Undo2">{t('“{0}” is closed, and no answer was pressed.', line.text)}</Hint> : <Hint icon="Check">{`${line.text} ${chosen}`}</Hint>;
@@ -371,12 +377,40 @@ export function ChoicesCard({ room, item: { line, open: isOpen, chosen }, off, o
       <Card asks label={`${nameOfTask(line.task)}: ${t('Waiting for you')}`} calm={calm}>
          <OfJob job={job} open={open} />
          <Title>{line.text}</Title>
-         <Words>{t('{0} asks, as the plan does not say. The job stands still until you answer.', say(line.by))}</Words>
-         <View style={{ gap: 8 }}>
-            {line.options.map((answer) => <Option key={answer} label={answer} hint={t('Puts these words into the message box')} disabled={off} busy={false} press={() => choose(answer)} />)}
-         </View>
-         <Hint icon="MessageCircle">{t('Tap one to put it in the box below, then send it. Or write your own answer.')}</Hint>
+         {line.options.length ? (
+            <>
+               <Words>{t('{0} asks, as the plan does not say. The job stands still until you answer.', say(line.by))}</Words>
+               <View style={{ gap: 8 }}>
+                  {line.options.map((answer) => <Option key={answer} label={answer} hint={t('Puts these words into the message box')} disabled={off} busy={false} press={() => choose(answer)} />)}
+               </View>
+               <Hint icon="MessageCircle">{t('Tap one to put it in the box below, then send it. Or write your own answer.')}</Hint>
+            </>
+         ) : <ToBot hostId={hostId} job={line.job} card={line.card} name={say(line.by)} />}
       </Card>
+   );
+}
+// The bot's own question, as the PM cannot run: what is written here goes straight to the bot and never to the PM. VI: Câu hỏi của chính bot, vì PM không chạy được: điều viết ở đây tới thẳng bot, không tới PM.
+function ToBot({ hostId, job, card, name }: { hostId: string; job: string; card: string; name: string }) {
+   const { colors } = useColors();
+   const online = useStore((state) => state.status[hostId] === 'online');
+   const chatId = useStore((state) => chatOf(state.homes[hostId], job, card));
+   const { text, write, busy, problem, run } = useWords(hostId, () => toast(t('Sent to {0}', name)));
+   const send = (words: string) => {
+      if (!chatId || busy || !online || !words.trim()) return;
+      buzz();
+      void run('chat.message', chatId, words.trim());
+   };
+   return (
+      <>
+         <Words>{t('{0} asks you directly, as the PM could not run then. The job stands still until you answer.', name)}</Words>
+         {chatId ? (
+            <>
+               <AnswerInput prose multiline accessibilityLabel={t('Answer {0}', name)} placeholder={t('{0} gets these very words.', name)} placeholderTextColor={colors.muted} value={text} onChangeText={write} send={send} style={{ minHeight: 46, maxHeight: 140, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 12, borderWidth: 1, borderColor: colors.border, fontSize: 16, lineHeight: 22, color: colors.text, backgroundColor: colors.card }} />
+               <Problem text={problem} />
+               <Button wide variant="primary" label={t('Send to {0}', name)} disabled={busy || !online || !text.trim()} busy={busy} onPress={() => send(text)} />
+            </>
+         ) : <Hint icon="Monitor">{t('Answer it in the room on the computer.')}</Hint>}
+      </>
    );
 }
 // An answer over the whole width, as long as its words need. VI: Một câu trả lời rộng hết thẻ, cao theo chữ của nó.

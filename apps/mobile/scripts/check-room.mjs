@@ -3,7 +3,8 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { against, answersOf, resultOf, begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomNeeds, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
+import { flowNeeds, runsAt } from '../src/flows.ts';
+import { chatOf, against, answersOf, resultOf, begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomNeeds, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -68,6 +69,21 @@ const keyOf = (more) => roomNeeds(view([room({ plans: [plan('p', more)] })]))[0]
 assert.equal(keyOf({ rev: 2, hash: 'i' }), keyOf());
 assert.notEqual(keyOf({ rev: 2, goal: 'another' }), keyOf());
 assert.deepEqual(roomNeeds(view(undefined)), []);
+
+// A step that goes on by itself is in no list, count or bell, and its job has no button that says "Answer" (DTD-2473); the same question without a time still is.
+// VI: Bước tự đi tiếp không nằm trong danh sách, số đếm hay chuông nào, và việc của nó không có nút "Trả lời" (DTD-2473); cũng câu hỏi đó mà không có giờ thì vẫn có.
+const rests = { ...ask, id: 'q-rest', why: 'limit', until: 9e12 };
+const alone = (asks, state) => view([room({ jobs: [job('KV-1', state, { asks })] })], { flows: { runs: [{ id: 'KV-1', task: task('KV-1'), worktreeId: 'r::w', asks, steps: [] }] } });
+const marks = (asks, state) => [flowNeeds(alone(asks, state)).map(({ askId }) => askId), countsOf(roomOf(alone(asks, state), 'r::main')).en, cardOn(job('KV-1', state, { asks }))];
+assert.deepEqual(marks([rests], 'run'), [[], '1 job, 1 running', undefined]);
+assert.deepEqual(marks([rests, ask], 'ask'), [['q'], '1 job, 1 for you', 'q']);
+assert.deepEqual(runsAt([{ id: 'a', worktreeId: 'r::w', asks: [rests], startedAt: 1 }, { id: 'b', worktreeId: 'r::w', asks: [], startedAt: 2 }, { id: 'c', worktreeId: 'r::w', asks: [ask], startedAt: 0 }], 'r::main').map(({ id }) => id), ['c', 'b', 'a']);
+assert.deepEqual(feedOf(roomOf(alone([rests], 'run'), 'r::main'), []).map(({ kind, open }) => [kind, open]), [['ask', true]], 'its card is still there to go on sooner');
+
+// A question with no answers to press is answered in the chat of the very bot that asks; once it is closed, or with a bot that has no chat, there is none.
+// VI: Câu hỏi không có câu trả lời nào để bấm thì trả lời trong chat của đúng bot đang hỏi; đã đóng, hoặc bot không có chat, thì không có.
+const direct = (chats, card = 'c9') => view([room({ jobs: [job('KV-1', 'run'), job('KV-2', 'ask', { steps: [code, { ...code, id: 's2', state: 'ask', card, question: 'Why?' }] })] })], { flows: { runs: [{ id: 'KV-1', steps: [{ id: 's2', chatId: 'other' }] }, { id: 'KV-2', steps: [{ id: 's1', chatId: 'bot' }, { id: 's2', ...chats }] }] } });
+assert.deepEqual([chatOf(direct({ chatId: 'asker' }), 'KV-2', 'c9'), chatOf(direct({}), 'KV-2', 'c9'), chatOf(direct({ chatId: 'asker' }, 'c10'), 'KV-2', 'c9'), chatOf(undefined, 'KV-2', 'c9')], ['asker', undefined, undefined, undefined]);
 
 // Three jobs, then a line; one while the person writes: the one that needs them. VI: Ba việc rồi tới một dòng; khi đang gõ thì một việc: việc cần người dùng.
 const five = { ...now, jobs: [job('1', 'run'), job('2', 'ask', { asks: [ask] }), job('3', 'run'), job('4', 'queue'), job('5', 'queue'), job('6', 'done')] };
