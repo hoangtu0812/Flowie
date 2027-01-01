@@ -24,7 +24,7 @@ const there = (re) => find(re).map(({ box: [, y, , Y] }) => [Math.round(y / DP),
 const numbers = () => nodes().flatMap((one) => { const [, at] = /^Ghi chú số (\d+) của tuần trước\.$/.exec(one.text) ?? []; return at ? [{ at: Number(at), y: one.box[1] / DP }] : []; });
 
 sh('settings', 'put', 'system', 'accelerometer_rotation', '0'); sh('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1'); for (const one of ['transition', 'window']) sh('settings', 'put', 'global', `${one}_animation_scale`, '0');
-sh('wm', 'size', size); sh('wm', 'density', density); sh('pm', 'grant', P, 'android.permission.POST_NOTIFICATIONS'); sh('am', 'start', '-n', `${P}/.MainActivity`);
+sh('wm', 'size', size); sh('wm', 'density', density); sh('pm', 'grant', P, 'android.permission.POST_NOTIFICATIONS'); sh('am', 'force-stop', P); sh('am', 'start', '-n', `${P}/.MainActivity`);
 await until((a) => a.loaded, 'the app begins', 120000);
 
 // The list. VI: Danh sách.
