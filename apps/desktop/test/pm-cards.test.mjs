@@ -116,9 +116,15 @@ test('until the person chose how commands run, neither the button nor words begi
    });
    for (const words of ['làm đi', 'go ahead']) await type(words);
    assert.deepEqual(await runs(), []);
+   // The choice on the card is kept only together with a yes: a question sent with it chooses nothing. VI: Lựa chọn trên thẻ chỉ được lưu cùng lời đồng ý: câu hỏi gửi kèm nó không chọn gì cả.
+   const commands = async () => (await call('pm.rooms')).find(({ desk }) => desk === work.worktreeId).commands;
    await plan().getByRole('radio', { name: 'Run by itself' }).check();
-   await button(GO.en, plan()).click();
+   await type('Có cần đổi trang giỏ hàng không?');
+   assert.deepEqual([await commands(), (await runs()).length], [undefined, 0]);
+   assert.equal(await choice().getAttribute('data-plan-choice'), 'alone', 'it stays on the card');
+   await type('làm đi');
    await until('the job began', async () => (await runs()).length === 1);
+   assert.equal(await commands(), 'alone');
    await folded(1);
 });
 
