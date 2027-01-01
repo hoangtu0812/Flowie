@@ -21,6 +21,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Phone app: a finished job of the PM's room is told by a card with its goal, the pull request or branch, whether it was deployed and how long it took, and a job shows which step and round it is at. A job's own page shows what it waits for you with, so you can answer there. No newer Desktop is needed. (DTD-2469)
+  VI: App điện thoại: việc đã xong trong phòng PM được báo bằng một thẻ có mục tiêu, pull request hoặc nhánh, đã deploy chưa và mất bao lâu, và mỗi việc hiện đang ở bước mấy, vòng mấy. Trang riêng của việc hiện thẻ đang chờ bạn để trả lời ngay tại đó. Không cần Desktop mới hơn.
+
 - Phone app: holding a message to or from a colleague opens what can be done with it: react, reply, copy its text or a link to it, and for your own message edit or delete it. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #869)
   VI: App điện thoại: giữ lâu một tin với đồng nghiệp để thả cảm xúc, trả lời, sao chép nội dung hoặc link tới tin; với tin của bạn thì sửa hoặc xoá. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
 - Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864)
@@ -28,6 +31,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app: "Stop the flow" asks once more before it ends a job for good, and a question on the merge step shows its answers unless it is the merge itself. Cards for a merge or a deploy show the goal and a link to the pull request. No newer Desktop is needed. (DTD-2469)
+  VI: App điện thoại: "Dừng quy trình" hỏi lại một lần trước khi kết thúc hẳn công việc, và câu hỏi ở bước gộp hiện đủ câu trả lời, trừ khi đó chính là việc gộp. Thẻ gộp hoặc deploy hiện mục tiêu và liên kết tới pull request. Không cần Desktop mới hơn.
 - Flowie Desktop: in the PM's room, a merge that GitHub or Azure DevOps has taken but not done says that it waits for them, with a button to open the pull request. After ten minutes it waits for you and no longer holds up the other jobs of the project. The order is given once for each press on Merge. (DTD-2460, #871)
   VI: Flowie Desktop: trong phòng PM, lần gộp mà GitHub hoặc Azure DevOps đã nhận nhưng chưa làm thì ghi rõ là đang chờ họ, kèm nút mở pull request. Sau mười phút, việc đó chuyển thành chờ bạn và không giữ các việc khác của dự án lại nữa. Mỗi lần bấm Gộp chỉ ra lệnh một lần.
 - Flowie Desktop: the room says that the PM is answering as soon as you send, also while the newest code is still being fetched, and what changes in the room shows at once, as reading it no longer runs a command of every agent. The tab of a project no longer shows a tick while a bot there is at work. (DTD-2460, #871)

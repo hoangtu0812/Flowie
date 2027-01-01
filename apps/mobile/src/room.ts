@@ -155,6 +155,16 @@ function asCard({ jobs }: RoomNow, line: PhoneRoomLine): Parameters<typeof items
 // The message box after a tap on a suggested answer: another suggestion gives way, the person's own words stay. VI: Ô nhắn sau khi chạm vào một gợi ý: gợi ý khác thì nhường chỗ, còn chữ người dùng tự gõ thì giữ lại.
 export const withAnswer = (draft: string, options: string[], answer: string) => (!draft.trim() || options.includes(draft.trim()) ? answer : `${draft.trimEnd()} ${answer}`);
 
+// The answers a question takes from a phone: a merge is pressed on the computer. Another question on the same step is answered like any.
+// VI: Các câu trả lời mà điện thoại bấm được cho một câu hỏi: gộp thì bấm trên máy tính. Câu hỏi khác ở cùng bước đó được trả lời như mọi câu.
+export const answersOf = ({ merge, options }: Extract<Item, { kind: 'ask' }>['ask']) => (merge ? [] : options);
+// The job whose end a line tells with a card, by the rule of Desktop's `resultOf` (PmRoom.tsx); every other job line stays one line.
+// VI: Việc mà một dòng báo kết thúc bằng thẻ, theo đúng luật `resultOf` của Desktop (PmRoom.tsx); các dòng việc khác vẫn là một dòng.
+export function resultOf(room: RoomNow, { job: id, what }: Extract<Item, { kind: 'job' }>['line']) {
+   const job = what === 'done' || what === 'stopped' ? room.jobs.find((one) => one.id === id) : undefined;
+   return job && !job.lead && job.goal && job.endedAt && (job.state === 'done' || job.pull?.state === 'merged') ? job : undefined;
+}
+
 // What the room shows from top to bottom: a day before its first line, and the request of each bot as the card it is answered on.
 // VI: Phòng hiện gì từ trên xuống: ngày đứng trước dòng đầu tiên của nó, và yêu cầu của mỗi bot là thẻ để trả lời.
 export type Shown = Item | { key: string; kind: 'day'; at: number } | { key: string; kind: 'bot'; ask: BotAsk };

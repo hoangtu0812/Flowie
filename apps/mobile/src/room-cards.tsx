@@ -9,12 +9,13 @@ import { asksAgain, barred, say } from './flows';
 import { MERGE } from './flow.generated';
 import { buzz } from './haptics';
 import { LostAnswer } from './link';
+import { openLink } from './links';
 import { Markdown } from './markdown';
 import { mix } from './palette';
 import { askTitle, isCommand, isCut, isWhole, problemText } from './places';
 import { Pressable } from './press';
 import { CLOSED, type PhonePlan } from './protocol';
-import { botName, nameOfTask, rightsOf, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
+import { answersOf, botName, nameOfTask, rightsOf, tookWords, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
 import { call, callOnce, newOnce, openPlace, refresh, toast, useStore } from './store';
 import { cellOf, type Member } from './team-room.generated';
 import { Text } from './text';
@@ -79,11 +80,20 @@ export function TaskName({ task: { identifier, title } }: Pick<JobNow, 'task'>) 
       </>
    );
 }
-// The job a card is about; a press opens its thread. VI: Việc mà thẻ nói tới; bấm vào thì mở luồng của nó.
-function OfJob({ job, open }: { job?: JobNow; open: (job: string) => void }) {
+export function PullLink({ pull }: { pull: NonNullable<JobNow['pull']> }) {
    const { colors } = useColors();
    return (
-      !!job && (
+      <Pressable accessibilityRole="link" hitSlop={{ top: 8, bottom: 8 }} onPress={() => openLink(pull.url)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 28 }}>
+         <Icon name="GitPullRequest" size={16} color={colors.link} />
+         <Text style={{ fontSize: 14, lineHeight: 20, color: colors.link }}>{`Pull request #${pull.number}`}</Text>
+      </Pressable>
+   );
+}
+// The job a card is about; a press opens its thread. Inside that thread there is nothing to open. VI: Việc mà thẻ nói tới; bấm vào thì mở luồng của nó. Khi đã ở trong luồng đó thì không có gì để mở.
+function OfJob({ job, open }: { job?: JobNow; open?: (job: string) => void }) {
+   const { colors } = useColors();
+   return (
+      !!job && !!open && (
          <Pressable accessibilityRole="button" accessibilityHint={t('Opens the thread of this job')} hitSlop={{ top: 12, bottom: 8 }} onPress={() => open(job.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
             <Text prose numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}><TaskName task={job.task} /></Text>
             <Icon name="ChevronRight" size={16} color={colors.muted} />
@@ -200,11 +210,12 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
 
 // `later` folds a deploy on this phone only: the question stays open everywhere, and the card says so. VI: `later` chỉ gập thẻ deploy trên điện thoại này: câu hỏi vẫn
 // VI: mở ở mọi nơi, và thẻ nói rõ điều đó.
-export function AskCard({ hostId, room, project, item, open, later, setLater }: { hostId: string; room: RoomNow; project: string; item: Extract<Item, { kind: 'ask' }>; open: (job: string) => void; later: boolean; setLater: (later: boolean) => void }) {
+export function AskCard({ hostId, room, project, item, open, later, setLater }: { hostId: string; room: RoomNow; project: string; item: Extract<Item, { kind: 'ask' }>; open?: (job: string) => void; later: boolean; setLater: (later: boolean) => void }) {
    const { colors } = useColors();
    const { busy, off, problem, act } = useAct(hostId);
    const deploy = useStore((state) => state.homes[hostId]?.flows?.deploy);
    const [sure, setSure] = useState(false);
+   const [stopping, setStopping] = useState(false);
    const { ask, answer } = item;
    const calm = useCalm(ask.id);
    const job = room.jobs.find(({ id }) => id === item.job);
@@ -223,15 +234,16 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
    );
    const body = () => {
       if (!item.open) return ended;
-      if (ask.merge || ask.step === MERGE) return <Hint icon="Monitor">{t('Merge with the button on the computer. The phone only shows this card.')}</Hint>;
+      if (ask.merge) return <Hint icon="Monitor">{t('Merge with the button on the computer. The phone only shows this card.')}</Hint>;
       if (!ask.deploy) {
          return (
             <>
-               <Problem text={problem} />
+               {!stopping && <Problem text={problem} />}
                <View style={{ gap: 8 }}>
-                  {ask.options.map(({ id, label }) => <Option key={id} label={say(label)} disabled={off} busy={busy === id} press={() => void send(id)} />)}
+                  {answersOf(ask).map(({ id, label }) => <Option key={id} label={say(label)} disabled={off} busy={busy === id} press={() => (id === 'stop' ? setStopping(true) : void send(id))} />)}
                </View>
-               <Hint icon="MessageCircle">{t('Press one, or answer in the box below.')}</Hint>
+               {/* The thread of a job has no box to write in. VI: Luồng của một việc không có ô nhắn. */}
+               {!!open && <Hint icon="MessageCircle">{t('Press one, or answer in the box below.')}</Hint>}
             </>
          );
       }
@@ -260,6 +272,7 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
          <Title>{say(ask.title)}</Title>
          {ask.merge || ask.deploy ? (
             <>
+               {!!job?.goal && <Words>{job.goal}</Words>}
                {(!!on || !!commit) && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                      <Icon name="GitBranch" size={16} color={colors.muted} />
@@ -268,6 +281,7 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
                )}
             </>
          ) : !!say(ask.text) && <Words>{say(ask.text)}</Words>}
+         {(ask.merge || ask.deploy || ask.step === MERGE) && !!job?.pull && <PullLink pull={job.pull} />}
          {item.open && ask.facts.map(({ ok, words }) => <Fact key={words.en} ok={ok}>{say(words)}</Fact>)}
          {item.open && !!ask.said && <Disclosure label={t('Read what the agent wrote')}><Markdown selectable text={ask.said} /></Disclosure>}
          {body()}
@@ -283,6 +297,40 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
                </View>
             </View>
          </Sheet>
+         <StopSheet name={name} branch={job?.branch} open={stopping && item.open} close={() => setStopping(false)} off={off} busy={busy === 'stop'} problem={problem} stop={() => void send('stop')} />
+      </Card>
+   );
+}
+// "Stop the flow" ends the job for good, so it is asked once more. VI: "Dừng quy trình" kết thúc hẳn công việc nên được hỏi lại một lần nữa.
+export function StopSheet({ name, branch, open, close, off, busy, problem, stop }: { name: string; branch?: string; open: boolean; close: () => void; off: boolean; busy: boolean; problem: string; stop: () => void }) {
+   return (
+      <Sheet title={t('Stop {0} for good?', name)} open={open} close={close}>
+         <View style={{ gap: 14, paddingHorizontal: 16, paddingBottom: 6 }}>
+            <Words>{t('The bots at work stop and the job ends. It cannot go on later. What was done stays in its branch and its worktree on the computer.')}</Words>
+            {!!branch && <Hint icon="GitBranch">{branch}</Hint>}
+            <Problem text={problem} />
+            <View style={{ gap: 8 }}>
+               <Button wide variant="destructive" label={t('Stop it for good')} disabled={off} busy={busy} onPress={stop} />
+               <Button wide variant="secondary" label={t('Keep it')} onPress={close} />
+            </View>
+         </View>
+      </Sheet>
+   );
+}
+// How a finished job ended: what it was for, where the work is, and whether people already have it. VI: Một việc đã xong kết thúc ra sao: làm để làm gì, phần việc nằm đâu, và người dùng đã có nó chưa.
+export function ResultCard({ job, open }: { job: JobNow; open: () => void }) {
+   const title = t('Done: {0}', [job.task.identifier, job.task.title].filter(Boolean).join(' '));
+   const merged = job.pull?.state === 'merged' ? job.pull : undefined;
+   const out = job.steps.some(({ kind, state }) => kind === 'dep' && state === 'done');
+   const took = job.startedAt ? say(tookWords(job.endedAt! - job.startedAt)) : '';
+   return (
+      <Card label={title}>
+         <Title>{title}</Title>
+         <Words>{job.goal}</Words>
+         {merged ? <PullLink pull={merged} /> : !!job.branch && <Hint icon="GitBranch">{job.branch}</Hint>}
+         {(out || !!merged) && <Hint icon={out ? 'Rocket' : 'Info'}>{out ? t('Deployed, as the Deploy bot reports') : t('Not deployed yet. What people use has not changed.')}</Hint>}
+         {!!took && <Hint icon="Clock">{(job.round ?? 1) > 1 ? t('Took {0}, {1} rounds of review', took, job.round!) : t('Took {0}', took)}</Hint>}
+         <Button wide variant="secondary" label={t('See the thread')} onPress={open} />
       </Card>
    );
 }
@@ -326,7 +374,7 @@ function Fact({ ok, children }: { ok: boolean; children: ReactNode }) {
 // A bot that stands still in its own chat. Only a command that is seen whole is allowed here; a question, a plan or a longer one opens the chat.
 // VI: Bot đang đứng yên trong chat của nó. Chỉ lệnh nhìn thấy trọn vẹn mới cho chạy ở đây; câu hỏi, kế hoạch hay lệnh dài hơn thì mở chat.
 export type Ended = 'allow' | 'deny';
-export function BotCard({ hostId, room, wait, open, ended, end }: { hostId: string; room: RoomNow; wait: BotAsk; open: (job: string) => void; ended?: Ended; end: (how: Ended) => void }) {
+export function BotCard({ hostId, room, wait, open, ended, end }: { hostId: string; room: RoomNow; wait: BotAsk; open?: (job: string) => void; ended?: Ended; end: (how: Ended) => void }) {
    const { colors } = useColors();
    const { busy, off, problem, act } = useAct(hostId);
    const { approval } = wait;
