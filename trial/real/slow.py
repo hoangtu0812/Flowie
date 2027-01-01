@@ -9,7 +9,7 @@ from app.modules.chat import api, queries
 
 
 async def main() -> None:
-    factory, engine = create_session_factory(Settings.from_env())
+    factory, engine = create_session_factory(Settings.from_environment())
     async with factory() as db:
         me = (await db.execute(text("SELECT id FROM users WHERE email='giang@example.test'"))).scalar()
         match = {"pattern": "%cuoc 321%", "accents": api.VIETNAMESE, "normalized": api.NORMALIZED}
