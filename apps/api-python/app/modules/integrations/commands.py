@@ -75,11 +75,14 @@ STAGE_OUTGOING_WEBHOOK_DELIVERY = text(
 )
 
 
+# A delivery asked for by id goes now: its time is stored in milliseconds, rounded up at times, and the clock may step back.
+# VI: Delivery được gọi đích danh thì đi ngay: giờ của nó lưu theo mili giây, có lúc làm tròn lên, và đồng hồ có thể lùi lại.
 LEASE_OUTGOING_WEBHOOK_DELIVERY = text(
     '''UPDATE outgoing_webhook_deliveries SET lease_until = :lease, lease_token = :token, attempts = attempts + 1
                WHERE id = (SELECT d.id FROM outgoing_webhook_deliveries d
                    JOIN outgoing_webhooks w ON w.id = d.webhook_id
-                   WHERE d.delivered_at IS NULL AND d.failed_at IS NULL AND d.available_at <= :now
+                   WHERE d.delivered_at IS NULL AND d.failed_at IS NULL
+                     AND (d.available_at <= :now OR CAST(:target AS text) IS NOT NULL)
                      AND (d.lease_until IS NULL OR d.lease_until < :now)
                      AND (w.enabled OR d.event = 'ping')
                      AND (CAST(:target AS text) IS NULL OR d.id = CAST(:target AS text))

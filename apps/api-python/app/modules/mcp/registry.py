@@ -529,7 +529,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "get_intake_submission",
-        "Read one portal request by id or code (YC-12) with everything needed to decide it: text, pictures (up to 6, 5 MB together; read the rest with read_attachment_image), conversation, earlier results, the portal's projects, likely repeats and version.",
+        "Read one portal request by id or code (YC-12) with everything needed to decide it: text, pictures (up to 6, 5 MB together; read the rest with read_attachment_image), conversation, earlier results, the portal's projects, likely repeats, version and, while something is undecided, bugTemplate (no need for get_bug_template).",
         intake.IntakeSubmissionInput,
         "intake:read",
         "intake_submission",

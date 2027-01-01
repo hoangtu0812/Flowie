@@ -104,3 +104,22 @@ test('no or invalid URL parameters keep the default view and a short URL', async
    const display = await openDisplay(page);
    await expect(display.getByRole('combobox').nth(0)).toHaveText('Status');
 });
+
+test('the buttons of the list stay where they are while it loads', async ({ page }) => {
+   await page.addInitScript(() => {
+      const edges: number[] = [];
+      Object.assign(window, { edges });
+      const look = () => {
+         const button = document.querySelector('button[aria-label="Display"]');
+         const edge = button && Math.round(button.getBoundingClientRect().right);
+         if (edge && edge !== edges.at(-1)) edges.push(edge);
+         requestAnimationFrame(look);
+      };
+      look();
+   });
+   await page.goto(`/${fixture.slug}/team/GEN/all`);
+   await expect(page.getByRole('button', { name: 'Issue actions' })).toBeEnabled();
+   expect(await page.evaluate(() => (window as unknown as { edges: number[] }).edges)).toHaveLength(
+      1
+   );
+});

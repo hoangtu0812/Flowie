@@ -7,6 +7,7 @@ VI: đổi, gửi có chữ ký, thử lại khi 5xx, dừng khi 4xx và tự t�
 import asyncio
 import json
 import os
+from datetime import timedelta
 from hashlib import sha256
 from hmac import new as new_hmac
 from types import SimpleNamespace
@@ -176,6 +177,7 @@ async def verify_outgoing_webhooks(monkeypatch):
             row = await state(retried)
             assert row['response_status'] == 503 and row['failed_at'] is None and row['available_at'] > utcnow()
             assert row['consecutive_failures'] == 1
+            assert not await outgoing_webhooks.deliver_one(factory)
             await db.execute(text('UPDATE outgoing_webhook_deliveries SET available_at = :now WHERE id = :id'), {'id': retried, 'now': utcnow()})
             await db.commit()
             assert await outgoing_webhooks.deliver_one(factory, retried)
@@ -217,7 +219,13 @@ async def verify_outgoing_webhooks(monkeypatch):
             assert on['enabled'] and on['consecutiveFailures'] == 0 and on['disabledReason'] is None
             rotated = (await rotate_secret(created['id'], workspace, owner, db))['data']['secret']
             assert rotated != secret
-            await ping_webhook(created['id'], request, workspace, owner, db)
+            # The ping goes at once even when the clock reads earlier than the time stored with it.
+            # VI: Ping đi ngay kể cả khi đồng hồ chỉ sớm hơn giờ đã lưu cùng nó.
+            before = len(received)
+            with monkeypatch.context() as clock:
+                clock.setattr(outgoing_webhooks, 'utcnow', lambda: utcnow() - timedelta(seconds=1))
+                await ping_webhook(created['id'], request, workspace, owner, db)
+            assert len(received) == before + 1
             assert received[-1].headers['x-flowie-signature'] == outgoing_webhooks.signature(rotated, received[-1].content)
 
             await expect_error(403, update_webhook(created['id'], body(), cuid(), owner, db))

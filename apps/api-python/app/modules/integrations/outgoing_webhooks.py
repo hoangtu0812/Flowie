@@ -185,12 +185,12 @@ async def _post(url: str, secret: str, delivery_id: str, event: str, payload: di
 
 
 async def deliver_one(factory: Any, delivery_id: str | None = None) -> bool:
-    """Lease and send one due delivery, or `delivery_id` when given; False when none was due.
+    """Lease and send one due delivery, or `delivery_id` at once when given; False when there was none.
 
     A `ping` (the Send test button) is tried once, is sent even while the webhook is off, and
     never changes the failure count, so a test cannot turn a webhook off or back on.
-    VI: Lease và gửi một delivery đến hạn, hoặc đúng `delivery_id` nếu có; trả False khi không có
-    VI: delivery nào đến hạn. `ping` (nút Gửi thử) chỉ thử một lần, vẫn gửi khi webhook đang tắt
+    VI: Lease và gửi một delivery đến hạn, hoặc gửi ngay đúng `delivery_id` nếu có; trả False khi không có
+    VI: delivery nào. `ping` (nút Gửi thử) chỉ thử một lần, vẫn gửi khi webhook đang tắt
     VI: và không đổi bộ đếm lỗi, nên một lần thử không thể làm tắt hay bật lại webhook.
     """
     token, now = cuid(), utcnow()

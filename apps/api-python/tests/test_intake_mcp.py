@@ -17,6 +17,7 @@ from app.modules.mcp.connections import authenticate, create
 from app.modules.mcp.contracts import ConnectionInput
 from app.modules.mcp.domain import ALL_SCOPES, READ_SCOPES
 from app.modules.mcp.registry import visible_tools
+from app.modules.work_items.bug_template import BUG_TEMPLATE
 from tests.test_intake_portal import PNG, Storage, needs_database, run
 from tests.test_intake_triage import decide, new, requests
 from tests.test_service_desk_asks import add_project
@@ -85,6 +86,7 @@ def test_an_agent_reads_decides_and_leaves_the_closing_to_a_person(monkeypatch):
         read = await ai("get_intake_submission", submissionId="yc-2")
         assert [base64.b64decode(item["imageBase64"]) for item in read["images"]] == [PNG] and read["imagesNotShown"] == []
         assert ([item["id"] for item in read["projects"]], read["related"][0]["identifier"], read["related"][0]["item"]["code"]) == ([world.project], made["parts"][0]["issue"], "CV-1")
+        assert read["bugTemplate"] == BUG_TEMPLATE and "bugTemplate" in " ".join(waiting["guide"])
         assert "images" not in await ai("get_intake_submission", submissionId=second, includeImages=False)
         assert (await ai("read_attachment_text", attachmentId=read["files"][1]["id"]))["text"] == "loi"
         found = await ai("search_intake_related", portalId=portal["id"], phrases=["loi FONT excel", "không liên quan gì"])
@@ -95,6 +97,8 @@ def test_an_agent_reads_decides_and_leaves_the_closing_to_a_person(monkeypatch):
         parts = [{"part": "Lỗi font", "action": "duplicate", "issueId": known, "note": "Thêm ảnh"}, close()]
         done = await ai.write("triage_intake_submission", submissionId=second, expectedVersion=read["version"], results=parts)
         assert [(item["status"], item["needsApproval"]) for item in done["parts"]] == [("accepted", False), ("reviewing", True)]
+        # Every part has its result, so the bug template is left out. VI: Mọi việc đã có kết quả nên không kèm mẫu báo lỗi nữa.
+        assert "bugTemplate" not in await ai("get_intake_submission", submissionId=second)
         # The same key gives the same answer and no second comment. VI: Cùng khoá thì cùng kết quả, không có bình luận thứ hai.
         again = await ai("triage_intake_submission", idempotencyKey=KEY.format(ai.used), submissionId=second, expectedVersion=read["version"], results=parts)
         assert again["data"] == done
