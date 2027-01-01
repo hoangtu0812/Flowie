@@ -252,6 +252,10 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
       want.current = id;
       setMost((had) => Math.max(had, feed.length - index + 5));
    };
+   // A card to lead to may be older than the lines drawn. VI: Thẻ cần đưa tới có thể cũ hơn những dòng đang được vẽ.
+   useEffect(() => {
+      if (want.current && !spots.has(want.current)) toCard.current?.(want.current);
+   }, [feed]);
    const inSight = (id: string) => {
       const spot = spots.get(id);
       const middle = spot && spot.y + spot.height / 2;
