@@ -25,7 +25,7 @@ import { projectsOf, type Project } from './project-desks';
 import { addProject, ProjectMenu, SharedMenu } from './Sidebar';
 import { deskFor, isAway, tabsByDesk } from './desk-of';
 import { AGENT_NAMES, closeDrawer, keepDrawer, openActivity, placeOf, SLIM, toggleFolded, togglePin, useApp, useSay, worktreeById } from './store';
-import { PmPicture, RENAME, RenameBox, TabIcon, tabTitle, useTabName } from './Tile';
+import { PmPicture, pmTitle, RENAME, RenameBox, TabIcon, tabTitle, useTabName } from './Tile';
 import { takesTasks, useTabTasks } from './task-hands';
 import { useTasks } from './tasks';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
@@ -384,7 +384,7 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
             </span>
          </div>
          {project?.repos.map(({ repo, error, errorVi }) => error && <p key={repo.id} className="m-0 px-2.5 pb-1 text-xs [overflow-wrap:anywhere] text-destructive select-text">{say({ vi: errorVi ?? error, en: error })}</p>)}
-         {!shut && !facts.hits && !room && <PmRow id={id} />}
+         {!shut && !facts.hits && !room && project?.repos.some(({ repo }) => repo.kind !== 'folder') && <PmRow id={id} />}
          {!shut && now.map(row)}
          {!shut && !!old.length && (
             <button type="button" data-finished={old.length} aria-expanded={showDone} onClick={() => setShowDone(!showDone)} className={SUB}>
@@ -405,16 +405,17 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
    );
 });
 
-// The PM of a project whose room is not open yet: a press opens it. A folder without Git has none. VI: PM của dự án chưa mở phòng: bấm là mở. Thư mục không có Git thì không có PM.
+// The PM of a project whose room is not open yet: a press opens it. A folder without Git has none. It is there before the daemon told of its rooms, which only bring
+// the count: a line that came later would push the list down under the pointer. VI: PM của dự án chưa mở phòng: bấm là mở. Thư mục không có Git thì không có PM. Dòng này có mặt
+// VI: trước cả khi daemon cho biết các phòng, vì phòng chỉ mang thêm con số: nếu hiện trễ, nó sẽ đẩy danh sách xuống ngay dưới con trỏ.
 function PmRow({ id }: { id: string }) {
    const say = useSay();
    const pms = useBots(usePmRooms({ contentType: 'flow', worktreeId: id }));
-   if (!pms.length) return null;
    const jobs = tallyOf(pms);
    return (
       <button type="button" data-pm-row={id} onClick={() => (closeDrawer(), openFlow(id))} className={cn(ROW, 'pr-2 text-foreground/80 hover:bg-foreground/5 hover:text-foreground')}>
          <PmPicture pose={jobs.wait ? 'ask' : 'wait'} className="mr-1 -ml-1 size-[22px]" />
-         <span className="min-w-0 flex-1 truncate">PM<span className="sr-only"> {say(countsOf(...pms))}</span></span>
+         <span className="min-w-0 flex-1 truncate">{pmTitle(pms) ?? 'PM'}<span className="sr-only"> {say(countsOf(...pms))}</span></span>
          <PmEnd jobs={jobs} />
       </button>
    );

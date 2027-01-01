@@ -1024,6 +1024,16 @@ test('a project shows its PM in the list before its room is open, and the room o
    await closed.locator('[data-pm-waits]').getByText('1 for you', { exact: true }).waitFor();
    assert.equal(await pane.locator('[data-pm-row]').count(), 1, 'the shared desk has none');
    const top = (await closed.boundingBox()).y;
+   // Before the daemon told of the rooms the line is there too: one that came later would move the list under a press. VI: Trước khi daemon cho biết các phòng, dòng này cũng đã có: nếu hiện trễ, nó làm danh sách nhảy ngay lúc bấm.
+   await work.app.evaluate(() => void (globalThis.pm.room = undefined));
+   await say('flow:changed');
+   await closed.locator('[data-pm-waits]').waitFor({ state: 'detached' });
+   assert.equal((await closed.boundingBox()).y, top);
+   const named = structuredClone(ROOMS.approve);
+   await put({ ...named, pm: { ...named.pm, name: { vi: 'An', en: 'An' } } }, JOURNAL);
+   await closed.getByText(/^An\b/).first().waitFor();
+   await put(ROOMS.approve, JOURNAL);
+   await closed.getByText(/^PM\b/).first().waitFor();
    await shot('pm-row-closed');
    await closed.click();
    await room().waitFor();

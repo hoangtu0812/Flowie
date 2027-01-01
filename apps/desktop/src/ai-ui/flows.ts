@@ -75,7 +75,8 @@ export function listenToFlows() {
    // A task given by words in a chat opens the room too; without a run it waits there. VI: Task giao bằng lời trong chat cũng mở phòng; không có lần chạy thì nó đang chờ ở đó.
    api.app.on('ai:flow:given', ({ desk, runId }) => void refreshFlows().then(() => openFlow(String(desk), runId ? String(runId) : undefined)));
    api.flows.onSaved(() => useFlows.setState(({ saved }) => ({ saved: saved + 1 })));
-   // A project that was just added has a room too, and the daemon only tells of changes in the rooms. VI: Dự án vừa thêm cũng có phòng, mà daemon chỉ báo khi trong phòng có thay đổi.
+   // A project that was just added has a room too, and the daemon only tells of changes in the rooms. Without this its tile would show no PM. VI: Dự án vừa thêm cũng có
+   // VI: phòng, mà daemon chỉ báo khi trong phòng có thay đổi. Thiếu bước này, ô của dự án đó sẽ không có PM.
    useApp.subscribe((now, was) => now.deskOfRepo !== was.deskOfRepo && void refreshRooms());
    void refreshFlows();
 }
