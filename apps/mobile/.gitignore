@@ -15,3 +15,5 @@ src/flow-words.generated.ts
 src/flow-setup.generated.ts
 src/pm-items.generated.ts
 src/team-room.generated.ts
+src/people.generated.ts
+src/people-text.generated.ts

@@ -13,6 +13,8 @@ import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedList } from './needs';
 import { OverKeyboard } from './overlay';
+import { usePeople } from './people.generated';
+import { Unread } from './people-face';
 import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
 import { moveCaret, settled } from './keyboard';
@@ -41,6 +43,20 @@ export function useSteps(hostId: string, on: boolean) {
       const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
       return () => clearInterval(timer);
    }, [on, hostId]);
+}
+
+// The way to the chat between people, with what is not read of it. VI: Lối sang chat giữa người với người, kèm số tin chưa đọc.
+function ChatButton() {
+   const unread = usePeople((state) => state.unread);
+   // Shown to everyone once there is a way to sign in. VI: Hiện cho mọi người khi đã có cách đăng nhập.
+   const off = usePeople(({ state }) => state.stage === 'off');
+   if (off) return null;
+   return (
+      <View>
+         <IconButton name="MessagesSquare" label={unread ? t('Chat with people, {0} unread', unread) : t('Chat with people')} onPress={() => navigate({ name: 'people' })} />
+         <View pointerEvents="none" style={{ position: 'absolute', top: -2, right: -2 }}><Unread count={unread} /></View>
+      </View>
+   );
 }
 
 // `press` opens the page of what it names. VI: `press` mở trang của thứ mà nó nêu tên.
@@ -545,6 +561,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
             </Pressable>
             {side && filters && <View style={{ maxWidth: '45%' }}>{filters}</View>}
             {side && seek}
+            <ChatButton />
             <NeedsButton />
          </View>
          {(!!seasonal?.lights || !!seasonal?.sleigh) && <Lights seasonal={seasonal} />}
