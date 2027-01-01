@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import {
    Bell,
    BellOff,
@@ -64,7 +64,6 @@ export function Details({
 }) {
    const tx = useMessages(messages);
    const router = useRouter();
-   const { orgId } = useParams<{ orgId: string }>();
    const { me, setConversation, loadList } = useChatStore.getState();
    const [renaming, setRenaming] = useState(false);
    const [adding, setAdding] = useState(false);
@@ -140,7 +139,7 @@ export function Details({
                           members: conversation.memberCount,
                           name: shortName(conversation.createdBy.name),
                        })
-                     : other && <Job userId={other.id} />}
+                     : other && <Job userId={other.id} workspaceId={conversation.workspaceId} />}
                </p>
                <div className="mt-2 flex gap-5">
                   <Round
@@ -158,7 +157,7 @@ export function Details({
                   ) : (
                      other && (
                         <Link
-                           href={`/${orgId}/profiles/${other.id}`}
+                           href={`/${conversation.workspaceSlug}/profiles/${other.id}`}
                            {...outsideLink()}
                            className={ROUND}
                         >
@@ -209,7 +208,7 @@ export function Details({
                </Section>
             )}
             <SharedFiles key={`files-${id}`} id={id} />
-            <LinkedTasks key={`tasks-${id}`} id={id} orgId={orgId} />
+            <LinkedTasks key={`tasks-${id}`} id={id} />
             {group ? (
                <div className="border-t px-4 py-3">
                   <button
@@ -285,8 +284,8 @@ function Section({
 }
 
 /** Job title and teams, as the profile shows them. VI: Chức danh và nhóm, như trang hồ sơ hiển thị. */
-function Job({ userId }: { userId: string }) {
-   const { member } = useLiveMember(userId);
+function Job({ userId, workspaceId }: { userId: string; workspaceId: string }) {
+   const { member } = useLiveMember(userId, workspaceId);
    return [member?.title, ...(member?.teams.map(({ identifier }) => identifier) ?? [])]
       .filter(Boolean)
       .join(' · ');
@@ -369,7 +368,7 @@ function SharedFiles({ id }: { id: string }) {
    );
 }
 
-function LinkedTasks({ id, orgId }: { id: string; orgId: string }) {
+function LinkedTasks({ id }: { id: string }) {
    const tx = useMessages(messages);
    const count = useCount(id, 'issues');
    const [issues, setIssues] = useState<IssueCard[]>();
@@ -378,7 +377,11 @@ function LinkedTasks({ id, orgId }: { id: string; orgId: string }) {
       listIssues(id).then(
          (found) =>
             current &&
-            setIssues([...new Map(found.map((issue) => [issue.identifier, issue])).values()]),
+            setIssues([
+               ...new Map(
+                  found.map((issue) => [issue.accessible ? issue.id : issue.identifier, issue])
+               ).values(),
+            ]),
          () => current && setIssues((before) => before ?? [])
       );
       return () => {
@@ -399,8 +402,8 @@ function LinkedTasks({ id, orgId }: { id: string; orgId: string }) {
             const { icon: StatusIcon } = presentationFor(issue.status.name, issue.status.category);
             return (
                <Link
-                  key={issue.identifier}
-                  href={issueHref(orgId, issue.identifier)}
+                  key={issue.id}
+                  href={issueHref(issue.workspaceSlug, issue.identifier)}
                   {...outsideLink()}
                   className={cn(LINE, 'hover:bg-accent')}
                >

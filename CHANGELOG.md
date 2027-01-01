@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Chat shows all your conversations whichever workspace is open: the list, the unread count, search, groups in common and new messages now cover every workspace you are an active member of. Writing to someone you already have a direct chat with in another workspace opens that chat instead of a second one. Who may read a chat has not changed: only the people in it, administrators not included; a task of another workspace shows its content only to members of that workspace. Flowie Desktop 0.60 keeps working and gets the full list too. To deploy: rebuild `api` and `web`; there is no migration. Direct chats two people already have twice stay separate for now. (DTD-2434, #831)
+  VI: Chat hiện mọi cuộc trò chuyện của bạn dù đang mở workspace nào: danh sách, số chưa đọc, tìm kiếm, nhóm chung và tin mới nay gồm mọi workspace mà bạn là thành viên đang hoạt động. Nhắn cho người đã có chat riêng với bạn ở workspace khác thì mở đúng cuộc đó, không tạo cuộc thứ hai. Quyền đọc không đổi: chỉ người tham gia, kể cả admin cũng không đọc được; task của workspace khác chỉ hiện nội dung cho thành viên của workspace đó. Flowie Desktop 0.60 vẫn dùng được và cũng có danh sách đầy đủ. Khi triển khai: dựng lại `api` và `web`; không có migration. Các cuộc chat riêng mà hai người đã lỡ có hai cuộc thì tạm thời vẫn tách riêng.
+
 ### Fixed
 
 - Flowie Desktop: merged branches no longer miss their merged mark when main has moved. Each branch of a project ran its own fetch at the same moment, git refused some of them, and those branches went unmarked, and were left out of “Tidy merged branches”, for about five minutes. They now share one fetch, a fetch that gave nothing is not kept for the next check, and the kind of failure, without folders or branch names, goes to the errors kept on this computer. Deleting still fetches for itself, after any fetch under way, and a branch that cannot be checked is not deleted. (DTD-1792, #829)

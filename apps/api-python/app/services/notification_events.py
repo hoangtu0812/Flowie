@@ -120,6 +120,14 @@ class NotificationHub:
                 except Exception:  # pragma: no cover - depends on a disconnected peer
                     self.disconnect(workspace_id, user_id, socket)
 
+    async def send_everywhere(self, user_ids: Iterable[str], payload: dict[str, Any]) -> None:
+        """Sends `payload` to every open socket of these people, whichever workspace they have open.
+        VI: Gửi `payload` tới mọi socket đang mở của những người này, dù họ đang mở workspace nào.
+        """
+        people = set(user_ids)
+        for workspace in {workspace for workspace, user_id in self._connections if user_id in people}:
+            await self.send(workspace, people, payload)
+
     async def broadcast(self, workspace_id: str, payload: dict[str, Any]) -> None:
         """Sends `payload` to every open socket of the workspace; carries ids only, never content.
         VI: Gửi `payload` tới mọi socket đang mở của workspace; chỉ mang id, không mang nội dung.
