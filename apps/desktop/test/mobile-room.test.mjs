@@ -69,6 +69,16 @@ test('a phone writes to the PM, agrees to its plan once the computer chose, and 
    assert.equal(lines.find(({ how }) => how === 'agreed').consent.by, 'phone: Test phone');
    assert.deepEqual(await phone.call('mobile.room', desk, lines.at(-1).n), (await phone.call('mobile.room', desk, 0)).filter(({ n }) => n > lines.at(-1).n));
 
+   // A step the flow leaves out is written between the two. VI: Bước mà quy trình bỏ qua được ghi ở giữa hai dòng này.
+   const talk = await until('what the bot was asked reaches the phone', async () => {
+      const lines = await phone.call('mobile.job', desk, job.id, 0);
+      return lines.some(({ kind }) => kind === 'brief') && lines;
+   }, 30_000);
+   assert.equal(talk[0].kind, 'start');
+   assert.match(talk.find(({ kind }) => kind === 'brief').text, /Write them/);
+   assert.ok(!JSON.stringify(talk).replaceAll('\\\\', '/').includes(work.folder.replaceAll('\\', '/')), 'no folder of this computer');
+   await assert.rejects(phone.call('mobile.job', desk, 'not-a-job', 0), /no such job|Không có việc/);
+
    const run = (await home()).flows.runs.find(({ id }) => id === job.id);
    const { chatId } = await until('the bot has its chat', async () => (await home()).flows.runs.find(({ id }) => id === run.id).steps.find(({ state, chatId }) => state === 'run' && chatId), 30_000);
    await assert.rejects(phone.call('chat.configure', chatId, { permissionMode: 'bypassPermissions' }), /only on the computer/);

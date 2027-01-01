@@ -2,6 +2,7 @@
 // message is an entry of the log, and what a bot is doing is the state of its step.
 // VI: Phòng của đội ở một bàn nói gì (DTD-2329), lấy từ nhật ký các lần chạy và từ trạng thái hiện tại của chúng. Ở đây không đoán gì cả: mỗi
 // VI: tin nhắn là một mục của nhật ký, và bot đang làm gì là trạng thái của bước nó giữ.
+// The app on the phone is built with a copy of this file (apps/mobile/scripts/build-engines.mjs). VI: App điện thoại được dựng kèm một bản chép của file này (apps/mobile/scripts/build-engines.mjs).
 import { KINDS, type StepKind, type Words } from '../ai/flow';
 import type { Changed, FlowEntry } from '../ai/flow-log';
 import type { Ask, RunView } from '../ai/flow-runs';
@@ -34,11 +35,12 @@ export const teamOf = <T extends Member>(steps: T[]) => steps.filter(({ kind }) 
 const ROWS: Partial<Record<StepKind, number>> = { in: 0, ba: 1, rc: 4, rs: 5, dep: 6 };
 const POSES = ['sleep', 'wait', 'work', 'talk', 'ask', 'back', 'done', 'bad'] as const;
 export type Pose = (typeof POSES)[number];
-export function pictureAt(steps: Member[], id: string, pose: Pose) {
+export function cellOf(steps: Member[], id: string, pose: Pose): [column: number, row: number] {
    const step = steps.find((one) => one.id === id);
    const row = step?.kind === 'code' ? (steps.find(({ kind }) => kind === 'code') === step ? 2 : 3) : ((step && ROWS[step.kind]) ?? 7);
-   return `${((POSES.indexOf(pose) / 7) * 100).toFixed(3)}% ${((row / 7) * 100).toFixed(3)}%`;
+   return [POSES.indexOf(pose), row];
 }
+export const pictureAt = (steps: Member[], id: string, pose: Pose) => cellOf(steps, id, pose).map((at) => `${((at / 7) * 100).toFixed(3)}%`).join(' ');
 
 export type Tone = '' | 'run' | 'ask' | 'ok' | 'bad';
 export type Now = { words: Words; tone: Tone; pose: Pose };
