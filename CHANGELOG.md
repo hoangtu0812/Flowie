@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Tests of Flowie Desktop only: two tests that sometimes failed on a busy machine hold. One lets the app be gone before the press on Discard is confirmed, and proves the press by the answer the app took; the other picks a line only once the stage before it is over. No limit is wider. (DTD-2417, DTD-2012, #PRNUM)
+  VI: Chỉ test của Flowie Desktop: hai bài thử thỉnh thoảng hỏng trên máy bận nay chạy ổn định. Một bài chấp nhận app đã đóng trước khi lần bấm Bỏ tin được xác nhận, và chứng minh lần bấm bằng câu trả lời app nhận được; bài kia chỉ chọn dòng khi lần stage trước đã xong. Không giới hạn nào được nới.
+
 ## [0.51.0] — 2027-01-01 05:30 +07
 
 ### Changed
