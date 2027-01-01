@@ -11,6 +11,7 @@
 import type { RunView } from './flow-runs';
 import { appendFileSync } from 'node:fs';
 import { needKey, type NeedItem, type ResultItem } from '../mobile/protocol';
+import { isShell } from './shell-tool';
 import type { NoticeSettings } from './types';
 
 // Quiet hours are "HH:MM" both, or empty for none; they may pass midnight.
@@ -72,7 +73,7 @@ export class Notices {
                     kind: 'needs',
                     title: `${agentName(need.agent)} cần bạn · ${need.worktree}`,
                     body:
-                       need.tool === 'Bash'
+                       isShell(need.tool)
                           ? `Chạy lệnh? ${need.detail}`
                           : need.tool === 'ExitPlanMode'
                             ? 'Kế hoạch chờ duyệt.'

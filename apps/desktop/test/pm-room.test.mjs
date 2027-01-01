@@ -383,11 +383,13 @@ test('a deploy is let go by its button only, with the commit that was shown', as
 test('with two deploys waiting, each button lets go only the job of its own card', async () => {
    const [first, plain] = ROOMS.approve.jobs;
    const [one] = first.asks;
-   const second = { ...first, id: plain.id, task: plain.task, asks: [{ ...one, id: 'ask-2', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', title: w('Cho deploy KV-140?', 'Deploy KV-140?') }] };
+   // The second is asked by the deploy step itself. VI: Câu thứ hai do chính bước deploy hỏi.
+   const second = { ...first, id: plain.id, task: plain.task, asks: [{ ...one, id: 'ask-2', why: 'start', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', title: w('Cho deploy KV-140?', 'Deploy KV-140?') }] };
    let count = (await asked('flow.answer')).length;
    const press = async (job, inside) => {
       const [{ id, commit, title }] = job.asks;
       await inside.getByText(title.en, { exact: true }).waitFor();
+      await inside.getByText('Only you can press this', { exact: true }).waitFor();
       await button('Deploy', inside).click();
       assert.deepEqual(await told('flow.answer', ++count), [job.id, id, 'yes', commit, null]);
    };
@@ -652,6 +654,22 @@ const asking = () => {
    return { at: { ...ROOMS.working, jobs: [rest[0], job, rest[1]] }, more: { runs: [runOf(waits)], logs: { [job.id]: logOf(job).slice(0, 2) } } };
 };
 const say = (channel, ...values) => work.app.evaluate(({ webContents }, [name, rest]) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send(name, ...rest), [channel, values]);
+
+// Claude Code runs commands with PowerShell on Windows. VI: Trên Windows, Claude Code chạy lệnh bằng PowerShell.
+const POWERSHELL = { ...REQUEST, toolName: 'PowerShell', input: { command: 'Remove-Item -Recurse test', description: 'Removes the old results' }, lasts: undefined };
+test('a command of PowerShell has the same card, and a yes that reaches further than its words is not offered', async () => {
+   const { at, more } = asking();
+   const kept = await work.app.evaluate((_, request) => { const was = globalThis.pm.request; globalThis.pm.request = request; return was; }, POWERSHELL);
+   await put(at, JOURNAL.slice(0, 2), more);
+   await jobs().first().getByText(/Code asks to run: Remove-Item -Recurse test/).waitFor();
+   const request = room().locator('[data-pm-feed] [data-card="run-1"]');
+   assert.equal(await request.getByRole('heading').innerText(), 'Let Code run this command?');
+   assert.deepEqual(await request.getByRole('button').allInnerTexts(), ['Run it', 'No']);
+   assert.equal(await room().locator('[data-line="bot"] [data-ask-job="job-140"]').innerText(), 'KV-140: Code needs to run a command.');
+   await work.app.evaluate((_, request) => void (globalThis.pm.request = request), kept);
+   await say('ai:chat:record', 'code-chat', REQUEST);
+   await jobs().first().getByText(/Code asks to run: npm test -- orders/).waitFor();
+});
 
 test('a bot that asks to run a command is answered in the talk, or in its thread', async () => {
    const { at, more } = asking();
@@ -1050,6 +1068,8 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await take('5-hep');
       await contentSize(work.app, pane, 1440, 900);
       await take('7-chot-duyet');
+      await put({ ...ROOMS.approve, jobs: [{ ...first, asks: [{ ...first.asks[0], why: 'start' }] }, ...ROOMS.approve.jobs.slice(1)] }, JOURNAL, run(first));
+      await take('7-deploy');
       await put(ROOMS.quiet, JOURNAL.slice(0, 2), run(ROOMS.quiet.jobs[0]));
       await jobs().first().getByRole('button').first().click();
       await take('5-im-lang-luong');
@@ -1071,6 +1091,10 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await side().locator('[data-bot-card="run-1"]').waitFor();
       await pane.waitForTimeout(1800);
       await take('8-bot-xin-lenh');
+      await say('ai:chat:record', 'code-chat', POWERSHELL);
+      await side().locator('[data-bot-card="run-1"]').getByText('Remove-Item -Recurse test').first().waitFor();
+      await take('8-bot-powershell');
+      await say('ai:chat:record', 'code-chat', REQUEST);
       await pane.keyboard.press('Escape');
       // Last, as its lines stay in the talk: the window reads only numbers it has not seen. VI: Đứng cuối vì các dòng của nó ở lại trong cuộc trò chuyện: cửa sổ chỉ đọc số chưa thấy.
       const [at, , more] = onItsWay();
