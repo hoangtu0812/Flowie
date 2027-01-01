@@ -67,7 +67,7 @@ await tell({ next: [{ status: 403, message: 'Bạn không còn trong nhóm.' }] 
 
 // The quote leads to what it quotes. VI: Trích dẫn dẫn tới tin gốc.
 await keyboardDown();
-for (let i = 0; i < 8 && !find(/^Đỗ Hoài An\n?|xem ảnh nhé\.$/).some((one) => one.press); i++) await drag(0.35, 0.55); shot('trich-dan-anh-task');
+for (let i = 0; i < 12 && !find(/Nút Tải thêm bị lệch/).some((one) => one.press); i++) await drag(0.35, 0.55); shot('trich-dan-anh-task');
 const quote = find(/Nút Tải thêm bị lệch/).find((one) => one.press); if (quote) { tap((quote.box[0] + quote.box[2]) / 2, (quote.box[1] + quote.box[3]) / 2); await sleep(900); shot('toi-tin-goc'); const at = there(/^Nút Tải thêm bị lệch trên máy tính bảng, xem ảnh nhé\.$/); check('the quote leads there', at.length > 0, JSON.stringify(at)); } else check('a quote to press', false, nodes().map((one) => one.text || one.what).filter(Boolean).join(' / ').slice(0, 600));
 
 // The others, then search, dark and large. VI: Các cuộc khác, rồi tìm kiếm, nền tối và chữ lớn.

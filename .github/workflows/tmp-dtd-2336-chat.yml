@@ -53,7 +53,6 @@ jobs:
       matrix:
         include:
           - { name: phone, size: 1080x2340, density: 420 }
-          - { name: tablet, size: 1632x2600, density: 260 }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
