@@ -61,7 +61,7 @@ function run(it, store, browser = async () => new Promise(() => {})) {
    const given = {
       'expo-crypto': { CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digest: (how, bytes) => webcrypto.subtle.digest(how, bytes) },
       'expo-file-system': { Paths: { cache: '/' }, File: class {}, Directory: class { exists = false; } },
-      'expo-secure-store': { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async (key, { keychainAccessible }) => (assert.equal(keychainAccessible, 1), store.get(key) ?? null), setItemAsync: async (key, value, { keychainAccessible }) => { assert.equal(keychainAccessible, 1); assert.ok(Buffer.byteLength(value) <= 2048, `${key} is too long for the store`); store.set(key, value); }, deleteItemAsync: async (key) => void store.delete(key) },
+      'expo-secure-store': { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1, getItemAsync: async (key, { keychainAccessible }) => (assert.equal(keychainAccessible, 1), store.get(key) ?? null), setItemAsync: async (key, given, { keychainAccessible }) => { const value = Buffer.from(given).toString(); /* as Android's store keeps it */ assert.equal(keychainAccessible, 1); assert.ok(Buffer.byteLength(value) <= 2048, `${key} is too long for the store`); store.set(key, value); }, deleteItemAsync: async (key) => void store.delete(key) },
       'expo-web-browser': { openAuthSessionAsync: (url, back) => (assert.equal(back, 'flowie://signed-in'), told.opened.push(url), browser(url)) },
       'expo/fetch': { fetch: it.fetch },
       'react-native': { Platform: { OS: 'android' }, AppState: { currentState: 'active', addEventListener: (_name, on) => ((heard.app ??= []).push(on), { remove() {} }) } },
@@ -227,7 +227,7 @@ const line = /boundary=(\S+)$/.exec(headers['content-type'])[1];
 assert.equal(Buffer.from(body).toString('latin1'), Buffer.from(`--${line}\r\nContent-Disposition: form-data; name="file"; filename="kế %22hoạch%22.pdf"\r\nContent-Type: application/pdf\r\n\r\n`).toString('latin1') + '\0\u00ff\r\n' + `\r\n--${line}--\r\n`);
 
 // What was written outlives the app, in pieces the store takes, and comes back for the same account only. VI: Những gì đã viết còn lại sau khi app tắt, thành các phần kho nhận được, và chỉ trở lại cho đúng tài khoản.
-const long = 'Chào bạn, mình gửi lại bản mới 🎉. '.repeat(280);
+const long = `${'Chào bạn, mình gửi lại bản mới 🎉. '.repeat(140)}${'🎉'.repeat(700)}a${'🎉'.repeat(700)}`;
 phone.words.setState({ outgoing: [{ clientKey: 'k+/1', conversationId: 'an', content: 'Chờ gửi', mentionIds: [], files: [], createdAt: '' }], drafts: { an: { text: long, picked: [], files: [{ key: 'a', file: { name: 'x.jpg', type: 'image/jpeg', size: 3, uri: 'file://gone' } }, { key: 'b', file: { name: 'y.jpg', type: 'image/jpeg', size: 3, uri: 'file://gone' }, done: { id: 'f' } }] } } });
 await phone.wait();
 phone.ends();
@@ -245,6 +245,16 @@ assert.deepEqual(await phone.server.do('unread'), { status: -1 });
 await phone.wait();
 assert.deepEqual([phone.stage(), phone.state().ended], ['off', true]);
 assert.equal(JSON.parse(store.get('flowie.people')).session, undefined);
+assert.ok([...store.keys()].some((key) => key.startsWith('flowie.people.written')));
+// A wrong address keeps them, and so does leaving the page before the server answers, which opens no browser either.
+// VI: Gõ sai địa chỉ thì chúng vẫn còn, và rời trang trước khi máy chủ trả lời cũng vậy; khi đó trình duyệt cũng không mở.
+it.down = true;
+await assert.rejects(phone.connect('https://other.example'), /cannot be reached/);
+it.down = false;
+const opened = phone.told.opened.length;
+await phone.connect(ADDRESS, () => false);
+assert.equal(phone.told.opened.length, opened);
+assert.equal(phone.words.getState().drafts.an.text, long);
 assert.ok([...store.keys()].some((key) => key.startsWith('flowie.people.written')));
 // Given up half way, it is still an ended session, not a sign-out. VI: Bỏ cuộc giữa chừng thì vẫn là phiên đã hết, không phải đăng xuất.
 await phone.connect(ADDRESS);

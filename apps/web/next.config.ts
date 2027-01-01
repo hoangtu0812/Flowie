@@ -159,6 +159,19 @@ const nextConfig: NextConfig = {
    basePath,
    devIndicators: false,
    transpilePackages: ['thinking-orbs', '@flowie/themes'],
+   // The page that lets the phone app sign in: no other site may frame its button, and its form must
+   // still name this origin, which `no-referrer` would turn into `Origin: null` (DTD-2462).
+   // VI: Trang cho phép app điện thoại đăng nhập: không site nào khác được lồng nút của nó vào khung, và
+   // form của nó vẫn phải nêu origin này, thứ mà `no-referrer` sẽ biến thành `Origin: null` (DTD-2462).
+   headers: async () => [
+      {
+         source: '/auth/app',
+         headers: [
+            { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+            { key: 'Referrer-Policy', value: 'strict-origin' },
+         ],
+      },
+   ],
    env: {
       NEXT_PUBLIC_BASE_PATH: basePath,
       NEXT_PUBLIC_APP_VERSION: process.env.NEXT_PUBLIC_APP_VERSION ?? release.version,

@@ -317,18 +317,21 @@ let dropped: string | undefined;
 let connecting = false;
 const INTERRUPTED = { vi: 'Lần đăng nhập vừa rồi bị ngắt vì điện thoại đã đóng app. Hãy đăng nhập lại.', en: 'The last sign-in was cut off because the phone closed the app. Sign in again.' };
 
-// Asks the server who it is before the browser opens, so a wrong address is told where it was typed. VI: Hỏi máy chủ là ai trước khi mở trình duyệt, để địa chỉ sai được báo ngay chỗ vừa gõ.
-export async function connect(typed: string) {
-   if (connecting) return;
+// Asks the server who it is before the browser opens, so a wrong address is told where it was typed. What was written before stays: people-kept.ts gives it to
+// nobody but the account it belongs to. `still`: whether the person is still on the page; the browser does not open over another one.
+// VI: Hỏi máy chủ là ai trước khi mở trình duyệt, để địa chỉ sai được báo ngay chỗ vừa gõ. Những gì đã viết trước đó vẫn giữ: people-kept.ts chỉ trả nó cho
+// VI: đúng tài khoản. `still`: người dùng còn ở trang này không; trình duyệt không mở đè lên trang khác.
+export async function connect(typed: string, still = () => true) {
+   if (connecting || life) return;
    connecting = true;
    try {
       const address = flowieAddress(typed);
-      if (life || saved.address !== address) void leave();
       await leaving;
       const found = await reach(address);
       if (found === 'lost') throw new Problem('Không kết nối được máy chủ này.', 'This server cannot be reached.');
       if (found === 'other') throw new Problem('Địa chỉ này không phải máy chủ Flowie.', 'This address is not a Flowie server.');
       if (found === 'old') throw new Problem('Máy chủ này cần được cập nhật thì điện thoại mới đăng nhập được.', 'This server has to be updated before a phone can sign in.');
+      if (!still()) return;
       await save({ address });
       const verifier = urlSafe(randomBytes(32));
       const mine = (pending = { address, verifier, state: urlSafe(randomBytes(32)) });

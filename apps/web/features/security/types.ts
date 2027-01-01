@@ -43,10 +43,14 @@ export function deviceLabel(agent: string | null, locale = 'en') {
           ? 'Chrome'
           : value.includes('Safari/')
             ? 'Safari'
-            : locale === 'vi'
-              ? 'Trình duyệt chưa xác định'
-              : 'Unknown browser';
-   const platform = /iPhone|iPad|iPod/i.test(value)
+            : value.startsWith('Flowie AI,') // The phone app (DTD-2462). VI: App điện thoại (DTD-2462).
+              ? locale === 'vi'
+                 ? 'App Flowie'
+                 : 'Flowie app'
+              : locale === 'vi'
+                ? 'Trình duyệt chưa xác định'
+                : 'Unknown browser';
+   const platform = /iPhone|iPad|iPod|\biOS\b/i.test(value)
       ? 'iOS'
       : /Android/i.test(value)
         ? 'Android'

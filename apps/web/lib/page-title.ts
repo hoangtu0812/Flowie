@@ -121,6 +121,7 @@ const PUBLIC_PAGES: Record<string, string> = {
    'auth/forgot-password': 'Forgot password',
    'auth/reset-password': 'Reset password',
    'auth/mfa': 'Multi-factor authentication',
+   'auth/app': 'Sign in to the app',
    'invitations': 'Workspace invitations',
    'servicedesk': 'Service Desk',
    'admin': 'Admin',

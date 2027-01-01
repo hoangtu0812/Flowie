@@ -23,6 +23,7 @@ export const USAGE = `flowie — Flowie orchestration
   flowie run start --task "<DTD-123 or what is to be done>" [--flow "<name>"]   (when the user asks in this chat to run the project's flow for a task)
   flowie run show | skip <step> --why "<reason>" | done <step> --summary "<what you decided>" | open <gate>   (from a chat that leads a flow; its steps start with: flowie worker start --step <step> --task "<brief>")
   flowie room show   (from the PM of a project's room)
+  flowie task list [--status "<one status>"] [--overdue]   (from the PM of a project's room: the open tasks of its Flowie project)
   flowie plan propose --task "<id or words>" --goal "<what the person gets>" --do "<one thing that will be done>"... --brief "<step>: <what it does>"... | drop <plan>   (from the PM of a project's room, which Flowie tells how)
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]
@@ -57,7 +58,7 @@ export function parse(argv: string[]) {
             ? value
             : [...(Array.isArray(before) ? before : [before]), value];
    };
-   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'join', 'no-mcp']);
+   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'join', 'no-mcp', 'overdue']);
    for (let at = 0; at < argv.length; at += 1) {
       const word = argv[at];
       if (!word.startsWith('--')) {
@@ -100,7 +101,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
          },
       };
    }
-   if ((first === 'room' || first === 'plan' || first === 'job') && second) return { command: `${first}.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
+   if ((first === 'room' || first === 'task' || first === 'plan' || first === 'job') && second) return { command: `${first}.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    if (first === 'run' && second) return { command: `run.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
       return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
