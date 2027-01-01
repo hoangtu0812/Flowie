@@ -937,6 +937,14 @@ test('a job that could not begin keeps the task that was made for it', async () 
    assert.deepEqual([room.plans()[0].task, room.plans()[0].newTask], [{ identifier: 'KV-900', title: 'Fix the cancel button' }, undefined]);
 });
 
+test('the chat of the PM opens in its copy, so the first message goes to the chat the window and the phone were told of', async () => {
+   const room = begin({ source: { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() } });
+   const { chatId } = await room.it.open(DESK);
+   assert.equal(room.chats.get(chatId).folder, 'C:/home/pm-source/1');
+   await room.says('hello');
+   assert.equal(room.chat(), chatId);
+});
+
 test('the PM reads the copy of the newest main, is told which commit, and gets a new chat when the folder changes', async () => {
    const source = { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() };
    const room = begin({ source });

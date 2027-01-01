@@ -42,6 +42,8 @@ const MOST_WAITING = 50;
 // Lines of a plan for the person, and how long its job waits for the task made on their yes. VI: Số dòng của kế hoạch dành cho người dùng, và việc chờ bao lâu để có task được tạo khi họ đồng ý.
 const MOST_DO = 4;
 const TASK_WAIT = 20_000;
+// How long the first opening waits for the code the PM reads. VI: Lần mở đầu tiên chờ code mà PM đọc bao lâu.
+const SOURCE_WAIT = 10_000;
 export const PM_AGENTS: readonly AgentId[] = ['claude', 'codex'];
 
 /* ---- the person's yes ---- */
@@ -365,6 +367,9 @@ export class FlowPm implements PmSide {
    async open(desk: string) {
       const book = await this.ensure(desk);
       await this.settle(desk, book);
+      // A chat keeps the folder it began in, so the copy comes first: otherwise the next turn needs another chat, and a phone that holds this one is refused.
+      // VI: Chat giữ thư mục lúc nó bắt đầu, nên bản chép phải có trước: nếu không, lượt sau cần chat khác, và điện thoại đang giữ chat này sẽ bị từ chối.
+      if (!this.sources.has(desk)) await Promise.race([this.look(desk), delay(SOURCE_WAIT, undefined, { ref: false })]);
       const live = this.live.get(desk);
       const { chatId } = live && this.host.isOpen(live.chatId) ? live : this.renew(desk, book);
       this.apart(this.look(desk).then(() => this.wakeUp(desk)));
