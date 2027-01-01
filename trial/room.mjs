@@ -19,7 +19,7 @@ const press = async (re) => { for (let i = 0; i < 4; i++) { const one = find(re)
 const answers = () => now.calls.filter(([name]) => name === 'mobile.answerFlow').map(([, job, , option]) => `${job} ${option}`).join(', ');
 const top = () => now.stack.at(-1);
 const shape = (name, size, density, font = '1.0') => { look = name; sh('wm', 'size', size); sh('wm', 'density', density); sh('settings', 'put', 'system', 'font_scale', font); };
-const begin = async () => { sh('am', 'force-stop', P); want = ''; id = 0; now = {}; sh('am', 'start', '-n', `${P}/.MainActivity`); await until((a) => a.loaded, 'the app begins', 120000); await sleep(1500); };
+const begin = async () => { sh('pm', 'clear', P); sh('pm', 'grant', P, 'android.permission.POST_NOTIFICATIONS'); want = ''; id = 0; now = {}; sh('am', 'start', '-n', `${P}/.MainActivity`); await until((a) => a.loaded, 'the app begins', 120000); await sleep(1500); };
 const thread = (job) => ({ name: 'room', desk: 'shop::C:/mau/shop', job });
 
 sh('settings', 'put', 'system', 'accelerometer_rotation', '0'); for (const one of ['transition', 'window']) sh('settings', 'put', 'global', `${one}_animation_scale`, '0');
