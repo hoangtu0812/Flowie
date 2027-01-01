@@ -63,7 +63,7 @@ const Top = ({ title, onClose, children, under }: { title: ReactNode; onClose: (
 };
 const Code = ({ children }: { children?: string }) => (children ? <code className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{children}</code> : null);
 
-const VIEWS = { log: { vi: 'Trao đổi', en: 'Messages' }, chart: { vi: 'Các bước', en: 'Steps' }, diff: { vi: 'Thay đổi', en: 'Changes' } };
+const VIEWS = { log: { vi: 'Trao đổi', en: 'Messages' }, chart: { vi: 'Sơ đồ', en: 'Chart' }, diff: { vi: 'Thay đổi', en: 'Changes' } };
 function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose }: Props & { job: string; at: { view?: 'diff' } }) {
    const say = useSay();
    const job = room.jobs.find((one) => one.id === id);
@@ -126,7 +126,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
             {!over && (lead || waits || job.state === 'paused' || job.state === 'broken') && <Press small disabled={busy} onClick={() => (waits ? go(api.flows.unqueue(room.desk, id)) : setGiving(true))}>{lead && !waits ? say({ vi: 'Dừng', en: 'Stop' }) : say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>}
          </Top>
          {view === 'chart' && (run ? <PmChart tab={tab} run={run} job={job} steps={members} /> : (
-            <p className="m-auto px-6 text-center text-muted-foreground">{over ? say({ vi: 'Việc đã qua chỉ còn phần trao đổi.', en: 'Of a job that is over only the messages are kept.' }) : say({ vi: 'Việc chưa bắt đầu nên chưa có bước nào.', en: 'It has not begun, so there are no steps yet.' })}</p>
+            <p className="m-auto px-6 text-center text-muted-foreground">{over ? say({ vi: 'Việc đã qua chỉ còn phần trao đổi.', en: 'Of a job that is over only the messages are kept.' }) : say({ vi: 'Việc chưa bắt đầu nên chưa có sơ đồ.', en: 'It has not begun, so there is no chart yet.' })}</p>
          ))}
          {view === 'diff' && <PmChanges job={id} commit={run?.commit} />}
          <div ref={box} hidden={view !== 'log'} onScroll={onScroll} tabIndex={0} role="log" aria-label={say({ vi: `Trao đổi về ${name}`, en: `Messages about ${name}` })} data-pm-thread={id} className="min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-4 text-[13.5px] leading-[1.55] outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">

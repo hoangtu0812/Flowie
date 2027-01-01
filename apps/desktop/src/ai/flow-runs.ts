@@ -1113,7 +1113,7 @@ export class FlowRuns {
       const known = await this.host.resets?.(agent);
       const resets = known && known > Date.now() ? known : undefined;
       const time = resets && new Date(resets).toTimeString().slice(0, 5);
-      run.steps[step.id] = { ...at, state: 'limit', endedAt: Date.now(), resetsAt: resets, note: time ? { vi: `Hết hạn mức tới ${time}`, en: `Out of usage until ${time}` } : { vi: 'Hết hạn mức', en: 'Out of usage' } };
+      run.steps[step.id] = { ...at, state: 'limit', endedAt: Date.now(), resetsAt: resets, note: time ? { vi: `Hết lượt dùng tới ${time}`, en: `Out of usage until ${time}` } : { vi: 'Hết lượt dùng', en: 'Out of usage' } };
       run.asks = [
          ...run.asks.filter((one) => one.step !== step.id),
          {
@@ -1121,7 +1121,7 @@ export class FlowRuns {
             at: Date.now(),
             step: step.id,
             why: 'limit',
-            title: { vi: `${name.vi} hết hạn mức. Ai làm tiếp?`, en: `${name.en} is out of usage. Who goes on?` },
+            title: { vi: `${name.vi} hết lượt dùng. Ai làm tiếp?`, en: `${name.en} is out of usage. Who goes on?` },
             text: { vi: 'Phần đã làm còn nguyên trong worktree.', en: 'What was done is still in the worktree.' },
             facts: [],
             options: [

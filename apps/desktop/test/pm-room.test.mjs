@@ -152,6 +152,9 @@ test('the head and the strip say what really runs, with the jobs in the order of
 test('a plan is agreed to by its button, or by words written while its card is in sight', async () => {
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
    await card('plan-152').waitFor();
+   // The desk, its room in the list, the head and the words above the card all show that it waits. VI: Bàn, dòng phòng ở danh sách, đầu phòng và lời phía trên thẻ đều cho thấy kế hoạch đang chờ.
+   assert.equal(await room().locator('[data-line="pm"] [data-bot-picture="ask"]').count(), 1);
+   await work.pane.locator('[data-worktree-tab] [data-waiting]').waitFor();
    await card('plan-152').locator('[data-plan-briefs] summary').click();
    assert.match(await card('plan-152').innerText(), /Edit files/, 'it says what each bot may do');
    await input().fill('');
@@ -489,7 +492,7 @@ test('light and dark, wide and narrow, in Vietnamese and English: only a press o
          await contentSize(work.app, work.pane, wide, 900);
          const [go, merges] = lang === 'vi' ? ['Làm đi', 'Gộp'] : ['Go ahead', 'Merge'];
          const before = await count();
-         await put(ROOMS.plan);
+         await put(ROOMS.plan, JOURNAL.slice(0, 3));
          const yes = button(go, card('plan-152'));
          await yes.waitFor();
          await yes.scrollIntoViewIfNeeded();
@@ -500,6 +503,10 @@ test('light and dark, wide and narrow, in Vietnamese and English: only a press o
          await yes.scrollIntoViewIfNeeded();
          await yes.click();
          assert.deepEqual(await told('pm.agree', before[0] + 1), [work.worktreeId, { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, null]);
+         // Agreed to: folded, with nothing left to press a second time. VI: Đã đồng ý: thẻ gấp lại, không còn gì để bấm lần hai.
+         await put(ROOMS.working, JOURNAL.slice(0, 6));
+         await room().getByText(lang === 'vi' ? /^Bạn đã đồng ý/ : /^You agreed/).waitFor();
+         assert.equal(await room().getByRole('button', { name: lang === 'vi' ? /^(Làm đi|Thôi)$/ : /^(Go ahead|Drop it)$/ }).count(), 0);
          await put(at, [], of);
          const press = button(merges, card(merge.id));
          await press.scrollIntoViewIfNeeded();
@@ -544,7 +551,7 @@ test('while it merges the room says what is waited for, and the thread has the p
    await link.click();
    assert.deepEqual(await told('opened'), [PULL.url]);
    await side().locator('[data-pm-now]').getByText('merging · pull request #12: waits for “build”').waitFor();
-   await side().getByRole('tab', { name: 'Steps' }).click();
+   await side().getByRole('tab', { name: 'Chart' }).click();
    await side().locator('[data-step="flowie:merge"][data-state="run"]').getByText('pull request #12: waits for “build”').waitFor();
    const [at, , more] = merging('done', { ...own, pull: { ...PULL, state: 'merged' } });
    await put(at, journal, more);
@@ -562,7 +569,7 @@ test('the thread has what the bots said and the chart, and Escape gives the keyb
    await side().getByText('Đã thêm nút Huỷ đơn và 6 test.').waitFor();
    await side().locator('[data-pm-now]').getByText(/Code review: reading the cancelling again/).waitFor();
    assert.equal(await side().getByText('Coder', { exact: true }).count(), 0, 'the bots go by the same names as in the strip');
-   await side().getByRole('tab', { name: 'Steps' }).click();
+   await side().getByRole('tab', { name: 'Chart' }).click();
    await side().locator('[data-step="rc"][data-state="run"]').getByText('reading the cancelling again').waitFor();
    assert.deepEqual(await side().locator('[data-step]').evaluateAll((all) => all.map(({ dataset }) => `${dataset.step} ${dataset.state}`)), ['c1 done', 'rc run', 'g1 idle', 'dep idle']);
    await side().getByRole('tab', { name: 'Messages' }).click();
@@ -594,7 +601,7 @@ test('the chart tells steps side by side, whom a step waits for and work that wa
    await put(...branching());
    await until('the only job', async () => (await jobs().count()) === 1);
    await jobs().first().getByRole('button').first().click();
-   await side().getByRole('tab', { name: 'Steps' }).click();
+   await side().getByRole('tab', { name: 'Chart' }).click();
    const step = (id) => side().locator(`[data-step="${id}"]`);
    await step('rc').getByText('sent back', { exact: true }).waitFor();
    assert.deepEqual(await side().locator('[data-step]').evaluateAll((all) => all.map(({ dataset }) => `${dataset.step} ${'beside' in dataset}`)), ['ba false', 'c1 true', 'c2 true', 'rc true', 'test true', 'g1 false']);
@@ -970,6 +977,10 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       await take('5-hep');
       await contentSize(work.app, pane, 1440, 900);
       await take('7-chot-duyet');
+      await put(ROOMS.quiet, JOURNAL.slice(0, 2), run(ROOMS.quiet.jobs[0]));
+      await jobs().first().getByRole('button').first().click();
+      await take('5-im-lang-luong');
+      await pane.keyboard.press('Escape');
       // The merge: asked, refused, narrow, and on its way. VI: Lúc gộp: đang hỏi, bị từ chối, cửa sổ hẹp, và đang gộp.
       await put(...merging('ask', overlapping()));
       await take('7-gop');

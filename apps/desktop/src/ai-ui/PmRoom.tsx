@@ -363,10 +363,13 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: PmRoom; st
                const before = items[index - 1];
                const next = item.at && dayOf(item.at) !== day ? (day = dayOf(item.at)) : 0;
                const goes = !!before && before.kind !== 'me' && !next;
+               // The PM is drawn at the first of its lines, so there it shows that the plan below waits. VI: PM được vẽ ở dòng đầu của nó, nên ở đó nó báo kế hoạch bên dưới đang chờ.
+               const end = items.findIndex(({ kind }, at) => at > index && kind === 'me');
+               const waits = !goes && items.slice(index, end < 0 ? undefined : end).some((one) => one.kind === 'plan' && one.open);
                return (
                   <div key={item.key} className={item.at && item.at > born.current ? 'team-new' : undefined}>
                      {!!next && <div className="flex justify-center pt-2 text-xs text-muted-foreground">{dayWords(next, lang)}</div>}
-                     <Row item={item} room={room} steps={steps} goes={goes} onOpen={onOpen} />
+                     <Row item={item} room={room} steps={steps} goes={goes} waits={waits} onOpen={onOpen} />
                   </div>
                );
             })}
@@ -385,12 +388,12 @@ const JOB_WORDS: Record<Extract<RoomLine, { kind: 'job' }>['what'], Words> = {
 };
 // Which job a question is about and why it stands still, over its card; once it is closed only which job. VI: Câu hỏi thuộc việc nào và vì sao việc đứng lại, nằm ngay trên thẻ; câu đã đóng thì chỉ ghi việc nào.
 const WAITS: Record<Extract<Item, { kind: 'ask' }>['ask']['why'], Words> = {
-   limit: { vi: 'tạm đứng vì hết hạn mức.', en: 'stands still: no usage left.' },
+   limit: { vi: 'tạm đứng vì hết lượt dùng.', en: 'stands still: no usage left.' },
    gate: { vi: 'chờ bạn duyệt.', en: 'waits for your approval.' }, start: { vi: 'chờ bạn duyệt.', en: 'waits for your approval.' },
    rounds: { vi: 'cần bạn quyết.', en: 'needs a decision from you.' }, stuck: { vi: 'cần bạn quyết.', en: 'needs a decision from you.' },
 };
 const MERGES: Words = { vi: 'chờ bạn cho gộp.', en: 'waits for your merge.' };
-function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; steps: Member[]; goes: boolean; onOpen: OpenThread }) {
+function Row({ item, room, steps, goes, waits, onOpen }: { item: Item; room: PmRoom; steps: Member[]; goes: boolean; waits: boolean; onOpen: OpenThread }) {
    const say = useSay();
    const time = !!item.at && <time dateTime={new Date(item.at).toISOString()} className="self-end text-[11.5px] text-muted-foreground tabular-nums opacity-0 group-hover:opacity-100">{timeOf(item.at)}</time>;
    if (item.kind === 'me') {
@@ -419,7 +422,7 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
    const result = item.kind === 'job' ? resultOf(room, item.line) : undefined;
    return (
       <article data-line={item.kind} className={cn('group flex items-start gap-[17px]', hides ? 'mt-3' : 'mt-5')}>
-         <span className={cn((hides || result) && 'invisible')}><Bot steps={steps} id={leadOf(steps)} pose={asks ? 'ask' : done ? 'done' : 'wait'} /></span>
+         <span className={cn((hides || result) && 'invisible')}><Bot steps={steps} id={leadOf(steps)} pose={asks || waits ? 'ask' : done ? 'done' : 'wait'} /></span>
          <div className="flex min-w-0 flex-1 flex-col items-start gap-[9px] pt-px">
             {item.kind === 'pm' ? <div className="max-w-full"><Markdown text={linkJobs(item.text, room.jobs)} /></div>
                : item.kind === 'plan' ? <PlanCard item={item} room={room} steps={steps} onOpen={onOpen} />
@@ -593,7 +596,7 @@ function Choice({ plan, room, picked, need, box }: { plan: Plan; room: PmRoom; p
    const codexAsks = plan.steps.some(({ kind, agent, access, skip }) => !skip && (kind === 'code' || kind === 'test') && agent === 'codex' && access === 'ask');
    return (
       <fieldset ref={box} data-plan-choice={picked ?? 'none'} className={cn('m-0 grid min-w-0 gap-[7px] border-0 border-t border-border p-0 pt-2.5', need && !picked && 'rounded-[11px] outline-3 outline-offset-3 outline-agent-question/45')}>
-         <legend className="float-left w-full p-0 font-semibold">{say({ vi: 'Khi bot cần chạy lệnh trên máy này thì sao?', en: 'When a bot needs to run a command on this computer?' })} {!picked && <span className={cn('text-xs font-medium whitespace-nowrap', WARNS)}>{say({ vi: 'cần chọn', en: 'choose one' })}</span>}</legend>
+         <legend className="float-left w-full p-0 font-semibold">{say({ vi: 'Khi bot cần chạy lệnh trên máy này thì sao?', en: 'When a bot needs to run a command on this computer?' })} {!picked && <span className="text-xs font-medium whitespace-nowrap text-agent-working">{say({ vi: 'cần chọn', en: 'choose one' })}</span>}</legend>
          <span className="clear-both text-[13px] text-muted-foreground">{say({ vi: 'Ví dụ chạy bài thử. Chọn một lần cho dự án, đổi lại được ở bảng Đội.', en: 'Such as running the tests. Chosen once for the project; the team panel changes it.' })}</span>
          <div className="grid grid-cols-2 gap-2">
             {RUNS.map(([one, head, words]) => (
@@ -797,7 +800,7 @@ function PmBar({ room: { desk, pm } }: { room: PmRoom }) {
          <TriangleAlert aria-hidden className="size-[15px] shrink-0 text-agent-question" />
          <span className="min-w-0 flex-1">{missing ? (other
             ? say({ vi: `${who} đang dùng ${name}, nhưng máy này chưa cài hoặc đã tắt nó.`, en: `${who} runs on ${name}, which is not installed here or is turned off.` })
-            : say({ vi: `${who} cần Claude Code hoặc Codex. Hãy cài hoặc bật một trong hai. Các việc đang có vẫn xem, trả lời và dừng được.`, en: `${who} needs Claude Code or Codex. Install or turn on one of them. Jobs already here can still be read, answered and stopped.` })) : pm.state === 'limit' ? say({ vi: `${who} hết hạn mức ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục, tin bạn gửi sẽ chờ.`, en: `${who} has no ${name} usage left${till && ` till ${till}`}. Running jobs go on, and what you write waits.` }) : say({ vi: `Lượt vừa rồi của ${who} bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để ${who} thử lại.`, en: `${who}’s last turn failed. Running jobs go on. Write again to have it try once more.` })}</span>
+            : say({ vi: `${who} cần Claude Code hoặc Codex. Hãy cài hoặc bật một trong hai. Các việc đang có vẫn xem, trả lời và dừng được.`, en: `${who} needs Claude Code or Codex. Install or turn on one of them. Jobs already here can still be read, answered and stopped.` })) : pm.state === 'limit' ? say({ vi: `${who} hết lượt dùng ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục, tin bạn gửi sẽ chờ.`, en: `${who} has no ${name} usage left${till && ` till ${till}`}. Running jobs go on, and what you write waits.` }) : say({ vi: `Lượt vừa rồi của ${who} bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để ${who} thử lại.`, en: `${who}’s last turn failed. Running jobs go on. Write again to have it try once more.` })}</span>
          {other && <Press look="main" small disabled={busy} onClick={() => run(opened(desk).then(() => api.pm.choose(desk, other)))}>{say({ vi: `Đổi ${who} sang ${agentWord(other)}`, en: `Run ${inWords(pmName({ pm })).en} on ${agentWord(other)}` })}</Press>}
          {missing && !other && <Press small onClick={() => openSettings('agents')}>{say({ vi: 'Mở Cài đặt', en: 'Open Settings' })}</Press>}
       </div>

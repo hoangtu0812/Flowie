@@ -34,7 +34,7 @@ export const merge: Ask = {
    options: [{ id: 'back', label: w('Trả lại Code', 'Back to Code') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }],
 };
 const limit: Ask = {
-   id: 'ask-2', at: ago(8), step: 'c1', why: 'limit', title: w('Code hết hạn mức. Ai làm tiếp?', 'Code is out of usage. Who goes on?'), text: w('Phần đã làm còn nguyên trong worktree.', 'What was done is still in the worktree.'), facts: [],
+   id: 'ask-2', at: ago(8), step: 'c1', why: 'limit', title: w('Code hết lượt dùng. Ai làm tiếp?', 'Code is out of usage. Who goes on?'), text: w('Phần đã làm còn nguyên trong worktree.', 'What was done is still in the worktree.'), facts: [],
    options: [{ id: 'agent:codex', main: true, label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'wait', label: w('Chờ tới 14:00', 'Wait until 14:00') }],
 };
 const rounds: Ask = {

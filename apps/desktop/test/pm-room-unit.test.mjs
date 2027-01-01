@@ -40,7 +40,7 @@ test('the line under the name tells what the PM itself does, then its jobs', () 
    const at = (state, of) => countsOf({ ...ROOMS[of], pm: { ...ROOMS[of].pm, state } });
    assert.deepEqual(at('work', 'first'), { vi: 'đang trả lời', en: 'answering' });
    assert.equal(at('work', 'working').vi, 'đang trả lời, 3 việc, 2 đang chạy');
-   assert.deepEqual(at('limit', 'first'), { vi: 'hết hạn mức', en: 'out of usage' });
+   assert.deepEqual(at('limit', 'first'), { vi: 'hết lượt dùng', en: 'out of usage' });
    assert.equal(countsOf(ROOMS.pmLimit).en, 'out of usage, 3 jobs, 2 running');
    assert.equal(at('failed', 'approve').vi, 'lượt vừa rồi bị lỗi, 2 việc, 1 đang chạy, 1 chờ bạn');
    assert.equal(at('rest', 'first').vi, 'đang rảnh');
@@ -71,7 +71,7 @@ test('where each job stands', () => {
    const at = (more) => room.standingOf({ ...job, ...more }, ROOMS.working).vi;
    assert.equal(at({ state: 'ask', asks: [merge] }), 'chờ bạn cho gộp');
    assert.equal(at({ now: { step: 'flowie:merge', role: 'gate', words: { vi: 'Đang đẩy nhánh và mở pull request', en: '' }, since: 1 } }), 'đang gộp · đang đẩy nhánh và mở pull request', 'the app merges, not the PM');
-   assert.equal(words('trouble')[0], 'Code hết hạn mức. Ai làm tiếp?');
+   assert.equal(words('trouble')[0], 'Code hết lượt dùng. Ai làm tiếp?');
    assert.equal(at({ state: 'queue', now: undefined, starting: true }), 'đang chuẩn bị nhánh');
    assert.equal(at({ now: { step: 'c1', role: 'code', words: { vi: 'PM chưa trả lời', en: '' }, since: 1 } }), 'Code PM chưa trả lời', 'a name in capitals is not cut to “pM”');
 });

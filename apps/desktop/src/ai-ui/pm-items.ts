@@ -41,7 +41,7 @@ export const inWords = ({ vi, en }: Words): Words => ({ vi, en: en === 'PM' ? 't
 // What the PM itself does comes first, or else the plan that waits for a yes, then its jobs; what is zero is left out. "Free" is a PM with none of these.
 // VI: Chính PM đang làm gì đứng trước, không thì tới kế hoạch đang chờ đồng ý, rồi tới các việc; phần nào bằng không thì bỏ. "Đang rảnh" là PM không có gì trong số đó.
 const DOES: [PmRoom['pm']['state'], Words][] = [
-   ['limit', { vi: 'hết hạn mức', en: 'out of usage' }], ['failed', { vi: 'lượt vừa rồi bị lỗi', en: 'the last turn failed' }], ['work', { vi: 'đang trả lời', en: 'answering' }],
+   ['limit', { vi: 'hết lượt dùng', en: 'out of usage' }], ['failed', { vi: 'lượt vừa rồi bị lỗi', en: 'the last turn failed' }], ['work', { vi: 'đang trả lời', en: 'answering' }],
 ];
 export function countsOf(...rooms: RoomNow[]): Words {
    const { all, run, wait } = tallyOf(rooms);
