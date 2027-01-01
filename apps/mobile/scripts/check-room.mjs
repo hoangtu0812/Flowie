@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
+import { begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -115,6 +115,10 @@ const makes = plan('p', { rev: 2, hash: 'i', newTask: 'Shop' });
 const yeses = [yesTo(makes), typedYes(roomOf(view([room({ plans: [makes] })]), 'r::main'), begun, sees)];
 assert.deepEqual(yeses, [{ ...begun, taskShown: true }, { ...begun, taskShown: true }]);
 assert.deepEqual([yesTo(plan('p', { rev: 2, hash: 'i' })), typedYes(open, begun, sees), typedYes(open, begun, () => false)], [begun, begun, undefined]);
+// "Go ahead" tapped on the card of a bot's question is no yes to the plan in sight, and neither is it once edited. The person's own words in an emptied box are.
+// VI: "Làm đi" chạm trên thẻ câu hỏi của bot không phải đồng ý kế hoạch đang hiện, và sửa rồi gửi cũng không. Chữ người dùng tự gõ vào ô đã xoá hết thì có.
+const inBox = (...texts) => texts.reduce(([had, from], text) => [text, begunWith(had, text, from, () => cardInSight(open, sees))], [withAnswer('', choices.options, 'Go ahead'), undefined])[1];
+assert.deepEqual([inBox(), inBox('Go ahead!'), inBox('Go ahead!', 'Go', 'go ahead'), inBox('', 'g', 'go ahead')].map((from) => typedYes(open, from, sees)), [undefined, undefined, undefined, begun]);
 
 // What a bot may do is said only once the project has chosen it. VI: Bot được làm gì chỉ được nói khi dự án đã chọn.
 const step = plan('p').steps[0];

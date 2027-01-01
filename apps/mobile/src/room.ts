@@ -21,6 +21,9 @@ export const countsOf = (...rooms: RoomNow[]) => countsIn(rooms, true);
 // so a plan with the same hash has the same card. VI: Điều mà lời đồng ý nêu. `taskShown` cho máy tính tạo task, nên chỉ được gửi cùng kế hoạch mà thẻ có nói điều đó
 // VI: (PlanCard); `newTask` nằm trong `hash`, nên kế hoạch cùng hash thì thẻ cũng như nhau.
 export const yesTo = ({ id, rev, hash, newTask }: Pick<PhonePlan, 'id' | 'rev' | 'hash' | 'newTask'>): PhonePlanShown => ({ id, rev, hash, ...(newTask && { taskShown: true }) });
+// The plan a message began with: the one in sight at its first letter. Words put there by a tap on a suggested answer began with none, and editing them gives none.
+// VI: Kế hoạch mà một tin nhắn bắt đầu cùng: kế hoạch đang hiện lúc gõ chữ đầu. Chữ do chạm vào gợi ý thì bắt đầu không kèm kế hoạch nào, và sửa chữ đó cũng không thêm vào.
+export const begunWith = (had: string, text: string, begun: PhonePlanShown | undefined, card: () => PhonePlanShown | undefined) => (!text ? undefined : had ? begun : card());
 export function typedYes(room: RoomNow, begun: PhonePlanShown | undefined, inSight: (id: string) => boolean) {
    const shown = shownFor(room, begun, inSight);
    const plan = shown && room.plans.find(({ id }) => id === shown.id);

@@ -15,7 +15,7 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, withAnswer, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { begunWith, botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, withAnswer, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
 import { AskCard, BotCard, ChoicesCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread } from './room-job';
 import type { PhonePlanShown } from './protocol';
@@ -273,8 +273,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
 
    const begun = useRef<PhonePlanShown>(undefined);
    const write = (text: string) => {
-      if (!text) begun.current = undefined;
-      else if (!draft.text) begun.current = cardInSight(room, inSight);
+      begun.current = begunWith(draft.text, text, begun.current, () => cardInSight(room, inSight));
       changeDraft(hostId, box, () => ({ text }));
    };
    // Words from a card are an answer to its question. With `begun` gone they name no plan, even when they say "go ahead"; only words typed into an emptied box may again.
