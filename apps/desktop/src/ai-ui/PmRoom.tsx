@@ -4,9 +4,9 @@
 // VI: Phòng PM của một dự án (DTD-2429): một cuộc trò chuyện, các việc đang làm nằm phía trên, và luồng của một việc, đội hoặc các việc cũ ở bên
 // VI: phải (PmSide.tsx). Những gì hiện ra lấy từ dữ liệu của daemon (pm-room.ts). Gộp và deploy chỉ cho phép bằng nút; tin gõ mang theo thẻ kế
 // VI: hoạch đang nằm trong tầm mắt, và daemon quyết định đó có phải lời đồng ý không.
-import { ArrowUp, Check, ChevronRight, CircleCheck, Clock, GitBranch, GitMerge, History, Info, Lock, MessageCircle, Paperclip, Pause, Rocket, ShieldCheck, TriangleAlert, Undo2, UserRound } from 'lucide-react';
+import { ArrowUp, Check, ChevronRight, CircleCheck, Clock, GitBranch, GitMerge, GitPullRequest, History, Info, Lock, MessageCircle, Paperclip, Pause, Rocket, ShieldCheck, SquareTerminal, TriangleAlert, Undo2, UserRound } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { KINDS, SMALL, type StepKind, type Words } from '../ai/flow';
+import { KINDS, MERGE, SMALL, type StepKind, type Words } from '../ai/flow';
 import { needsChoice, roleOf, type Commands, type Job, type Plan, type PlanStep, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import { isShell, runsTests } from '../ai/shell-tool';
 import type { AgentId, Tab } from '../ai/types';
@@ -23,7 +23,7 @@ import { useBots } from './pm-bots';
 import { OneFile, useChanges } from './PmChanges';
 import { PmSide, type Open } from './PmSide';
 import { cardInSight, choosing, countsOf, enter, inView, inWords, itemsOf, linkJobs, liveIn, low, meetsOf, nameOfTask, needsYou, opened, pmName, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, tookWords, usePm, whereOf, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
-import { agentWord, openSettings, showProblem, useApp, useSay, useUsableAgents, worktreeById } from './store';
+import { agentWord, newTab, openSettings, showProblem, useApp, useSay, useUsableAgents, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
 import { dayOf, dayWords, timeOf } from './TeamRoom';
@@ -356,6 +356,8 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: RoomNow; s
    // The card of the result says the merge too. VI: Thẻ kết quả đã nói luôn việc gộp.
    const items = useMemo(() => (all ? itemsOf(room, all.slice(-most)).filter((item, _, every) => !(item.kind === 'job' && item.line.what === 'merged' && every.some((one) => one.kind === 'job' && one.line.job === item.line.job && !!resultOf(room, one.line)))) : []), [room, all, most]);
    const now = useClock();
+   // With its link, as only the service can say why it keeps one open. VI: Kèm liên kết, vì chỉ dịch vụ mới nói được vì sao nó còn để mở.
+   const merging = room.jobs.filter((job) => job.state === 'run' && job.now?.step === MERGE && job.pull?.state === 'open');
    const quiet = room.jobs.filter((job) => job.state === 'run' && !needsYou(job) && job.now?.quiet);
    const { box, inner, stuck, onScroll } = useTail();
    useEffect(() => void (outer.current = box.current));
@@ -394,6 +396,7 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: RoomNow; s
                );
             })}
             {room.jobs.flatMap((job) => (job.waits ?? []).map((ask) => <BotAsks key={ask.approval.id} job={job} ask={ask} room={room} steps={steps} onOpen={onOpen} />))}
+            {merging.map(({ id, task, now, pull }) => <div key={`merging ${id}`} data-merging={id} className="mt-3 pl-[53px]"><Hint icon={<GitMerge aria-hidden />}><span><button type="button" onClick={() => onOpen(id)} className="rounded-sm font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(task)}</button>: {low(say(now!.words))} · <button type="button" title={pull!.url} onClick={() => void api.app.openLink(pull!.url)} className="rounded-sm font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{say({ vi: `Mở pull request #${pull!.number}`, en: `Open pull request #${pull!.number}` })}</button></span></Hint></div>)}
             {quiet.map((job) => <div key={`quiet ${job.id}`} data-quiet={job.id} className="mt-3 pl-[53px]"><Hint icon={<Clock aria-hidden />}><span><button type="button" onClick={() => onOpen(job.id)} className="rounded-sm font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(job.task)}</button>: {say({ vi: `đã ${tookWords(now - job.now!.quiet!).vi} chưa có gì mới. Có thể nó đang chạy một lệnh lâu, có thể nó kẹt.`, en: `nothing new for ${tookWords(now - job.now!.quiet!).en}. It may be running something slow, or be stuck.` })}</span></Hint></div>)}
             {room.source?.why && ['offline', 'signin', 'denied', 'failed'].includes(room.source.why) && <div data-stale className="mt-3 pl-[53px]"><Hint icon={<TriangleAlert aria-hidden className="text-agent-question" />}><span className={WARNS}>{say({ vi: `Không lấy được ${room.source.branch} mới nhất. Việc mới sẽ bắt đầu từ bản đang có; trước khi gộp, Flowie kiểm lại với bản mới nhất.`, en: `The newest ${room.source.branch} could not be fetched. New jobs begin from the one that is here; before a merge Flowie checks against the newest again.` })}</span></Hint></div>}
             {room.pm.state === 'work' && <div data-pm-busy className="mt-5 flex items-center gap-[17px]"><Bot steps={steps} id={leadOf(steps)} pose="talk" /><Dots /><span className="sr-only">{say({ vi: `${pm.vi} đang trả lời`, en: room.pm.name ? `${pm.en} is answering` : 'The PM is answering' })}</span></div>}
@@ -820,6 +823,9 @@ export function AskCard({ desk, item: { ask, job, open, answer }, job: at, mark 
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
             {ask.merge && <Press disabled={busy} look="ask" onClick={merge}><GitMerge aria-hidden />{say({ vi: 'Gộp', en: 'Merge' })}</Press>}
             {ask.merge && onOpen && !here && <Press data-see-changes onClick={() => onOpen('diff')}>{say({ vi: 'Xem thay đổi', en: 'See the changes' })}{ask.merge.plus !== undefined && <> <span className="text-added tabular-nums">+{ask.merge.plus}</span><span className="text-removed tabular-nums">−{ask.merge.minus}</span></>}</Press>}
+            {/* The place the question speaks of is a press away. VI: Nơi câu hỏi nói tới chỉ cách một lần bấm. */}
+            {ask.step === MERGE && !ask.merge && at?.pull && <Press look="main" onClick={() => void api.app.openLink(at.pull!.url)}><GitPullRequest aria-hidden />{say({ vi: `Mở pull request #${at.pull.number}`, en: `Open pull request #${at.pull.number}` })}</Press>}
+            {at?.worktreeId && ask.options.some(({ id }) => id === 'ready') && <Press data-open-worktree onClick={() => void newTab(at.worktreeId!).catch(showProblem)}><SquareTerminal aria-hidden />{say({ vi: 'Mở terminal ở worktree', en: 'Open a terminal in the worktree' })}</Press>}
             {/* A merge has no end of the job beside it: its thread has that. VI: Cạnh nút gộp không có nút kết thúc việc: luồng việc có nút đó. */}
             {ask.why !== 'limit' && ask.options.filter(({ id }) => !(ask.merge && id === 'stop')).map((one) => <Press key={one.id} disabled={busy} aria-expanded={one.id === 'back' && gate ? why !== undefined : undefined} look={one.main ? (gate ? 'ask' : 'main') : 'usual'} onClick={() => (one.id === 'back' && gate ? setWhy(why === undefined ? '' : undefined) : run(api.flows.answer(job, ask.id, one.id, ask.commit)))}>{one.main && ask.deploy && <Rocket aria-hidden />}{say(wordOf(one))}</Press>)}
             {gate && <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Lock aria-hidden className="size-[13px]" />{say({ vi: 'Chỉ bạn bấm được', en: 'Only you can press this' })}</span>}

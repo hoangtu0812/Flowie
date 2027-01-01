@@ -35,7 +35,7 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-flow-pm-'));
    [log, wish, hold] = ['claude.log', 'wish', 'hold'].map((name) => join(bin, name));
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_FLOW_HOLD: hold, FAKE_CLAUDE_LOG: log, FLOWIE_FLOW_TICK_MS: '1000' },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_FLOW_HOLD: hold, FAKE_CLAUDE_LOG: log, FLOWIE_FLOW_TICK_MS: '1000', FAKE_CLAUDE_ASKED: join(bin, 'asked') },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -47,6 +47,16 @@ before(async () => {
 after(async () => {
    await work?.end();
    await rm(bin, { recursive: true, force: true });
+});
+
+// The window reads the room with every change, so what it shows would come late. VI: Cửa sổ đọc phòng sau mỗi thay đổi, nên những gì nó hiện sẽ tới muộn.
+test('reading the room runs no agent', async () => {
+   const times = async () => (await readFile(join(bin, 'asked'), 'utf8')).length;
+   await call('pm.rooms');
+   const before_ = await times();
+   for (let turn = 0; turn < 6; turn += 1) await call('pm.rooms');
+   // One look behind it may fall in between. VI: Có thể xen vào một lần xem lại ở phía sau.
+   assert.ok((await times()) - before_ <= 1, `${(await times()) - before_} times`);
 });
 
 test('the PM answers from the state Flowie gives it, runs only its own commands, and writes nothing', async () => {

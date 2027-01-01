@@ -120,6 +120,8 @@ if (argv.join(' ') === 'update') {
    process.exit(0);
 }
 if (argv.includes('--version')) {
+   // One mark for each time it was asked. VI: Một dấu cho mỗi lần bị hỏi.
+   if (process.env.FAKE_CLAUDE_ASKED) appendFileSync(process.env.FAKE_CLAUDE_ASKED, '.');
    process.stdout.write(`${versionFile && existsSync(versionFile) ? readFileSync(versionFile, 'utf8') : '9.9.9'} (Claude Code, fake)\n`);
    process.exit(0);
 }

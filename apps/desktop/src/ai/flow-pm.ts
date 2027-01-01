@@ -16,7 +16,7 @@ import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
 import { wordsOf } from './flow-rooms';
 import { accessFor, asksStill, asWords, needsChoice, oneLine, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSource, type PmSide, type PmState, type RoomLine, type Commands, type Team, UNHOSTED } from './flow-plan';
-import { LIMIT, type Answering } from './flow-runs';
+import { GONE, LIMIT, WENT, type Answering } from './flow-runs';
 import type { Source } from './pm-source';
 import type { SavedFlows } from './flow-saved';
 import { Problem } from './git';
@@ -356,7 +356,7 @@ export class FlowPm implements PmSide {
       const book = this.key ? this.bookOf(desk) : undefined;
       if (!book) return { pm: { agent: 'claude', state: 'new' }, plans: [] };
       const live = this.live.get(desk);
-      const state: PmState['state'] = live?.busy ? 'work' : this.limited(book) ? 'limit' : book.failed ? 'failed' : 'rest';
+      const state: PmState['state'] = live?.busy || this.waking.has(desk) ? 'work' : this.limited(book) ? 'limit' : book.failed ? 'failed' : 'rest';
       return {
          pm: { ...(book.chatId && { chatId: book.chatId }), agent: book.agent, ...(book.model && { model: book.model }), state, ...(state === 'limit' && { ...(book.limit?.resetsAt && { resetsAt: book.limit.resetsAt }), other: PM_AGENTS.find((one) => one !== book.agent) }) },
          plans: this.opened(book).map(({ plan }) => plan),
@@ -848,6 +848,8 @@ export class FlowPm implements PmSide {
       const book = this.bookOf(desk);
       if (!book?.waiting.length || this.live.get(desk)?.busy || this.waking.has(desk) || this.limited(book) || book.failed) return;
       this.waking.add(desk);
+      // Seen at once: a slow remote is waited for below. VI: Thấy được ngay: bên dưới còn phải chờ remote chậm.
+      this.host.changed();
       try {
          const ids = [...new Set(book.waiting.filter(({ why }) => !why).flatMap(({ text }) => text.match(IDS) ?? []).map((one) => one.toUpperCase()))].slice(-3);
          const [, flows, facts, tasks] = await Promise.all([
@@ -867,11 +869,11 @@ export class FlowPm implements PmSide {
          Object.assign(live, { busy: true, began: true, spoken: '', sent: items, upTo: lines.at(-1)?.n ?? 0 });
          delete book.limit;
          await this.host.send(live.chatId, card, text, files);
-         this.host.changed();
       } catch (cause) {
          this.broke(desk, book, wordsOf(cause));
       } finally {
          this.waking.delete(desk);
+         this.host.changed();
       }
    }
    private turn(desk: string, facts: Partial<Facts>, book: Book, live: Live, start: string | undefined, items: Waiting[], lines: RoomLine[], tasks: { id: string; facts?: TaskFacts }[]) {
@@ -920,7 +922,7 @@ export class FlowPm implements PmSide {
       Object.assign(live, { lastAt: Date.now(), context: context ?? live.context });
       if (failed && !stopped) {
          const { agent } = book;
-         if (!LIMIT.test(error ?? '')) return this.broke(desk, book, (SIGNED_OUT.test(error ?? '') && SIGN_IN[agent]) || wordsOf(new Error(error?.split('\n')[0] || 'The agent stopped.')));
+         if (!LIMIT.test(error ?? '')) return this.broke(desk, book, (SIGNED_OUT.test(error ?? '') && SIGN_IN[agent]) || (GONE.test(error ?? '') && WENT) || wordsOf(new Error(error?.split('\n')[0] || 'The agent stopped.')));
          live.stale = true;
          const limit: NonNullable<Book['limit']> = (book.limit = {});
          this.save();
