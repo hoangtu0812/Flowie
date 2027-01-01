@@ -2,7 +2,7 @@
 // what the computer takes from a phone: merging and the way bots run commands stay with the computer, and it lets a deploy go only where it says so.
 // VI: Các thẻ trong phòng PM trên điện thoại (DTD-2431): kế hoạch, câu hỏi, lệnh của bot, gộp và deploy. Những gì bấm được ở đây cũng đúng là những gì máy
 // VI: tính nhận từ điện thoại: gộp và cách bot chạy lệnh vẫn ở máy tính, và deploy chỉ đi khi máy tính cho phép.
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
 import { Bot, You } from './bot';
 import { useWords } from './crew';
@@ -369,7 +369,7 @@ export function ResultCard({ job, changes, open }: { job: JobNow; changes?: bool
 }
 // A bot's question with the answers the PM suggests. A tap only puts the words into the message box: the person sends them, and they agree to nothing.
 // VI: Câu hỏi của một bot kèm các câu trả lời PM gợi ý. Chạm vào chỉ điền chữ vào ô nhắn: người dùng tự gửi, và chữ đó không đồng ý điều gì.
-export function ChoicesCard({ hostId, room, item: { line, open: isOpen, chosen }, off, open, choose }: { hostId: string; room: RoomNow; item: Extract<Item, { kind: 'choices' }>; off: boolean; open: (job: string) => void; choose: (answer: string) => void }) {
+export function ChoicesCard({ hostId, room, item: { line, open: isOpen, chosen }, off, open, choose, answering }: { hostId: string; room: RoomNow; item: Extract<Item, { kind: 'choices' }>; off: boolean; open: (job: string) => void; choose: (answer: string) => void; answering: (on: boolean) => void }) {
    const calm = useCalm(line.card);
    const job = room.jobs.find(({ id }) => id === line.job);
    if (!isOpen) return chosen === undefined ? <Hint icon="Undo2">{t('“{0}” is closed, and no answer was pressed.', line.text)}</Hint> : <Hint icon="Check">{`${line.text} ${chosen}`}</Hint>;
@@ -385,16 +385,19 @@ export function ChoicesCard({ hostId, room, item: { line, open: isOpen, chosen }
                </View>
                <Hint icon="MessageCircle">{t('Tap one to put it in the box below, then send it. Or write your own answer.')}</Hint>
             </>
-         ) : <ToBot hostId={hostId} job={line.job} card={line.card} name={say(line.by)} />}
+         ) : <ToBot hostId={hostId} job={line.job} card={line.card} name={say(line.by)} answering={answering} />}
       </Card>
    );
 }
 // The bot's own question, as the PM cannot run: what is written here goes straight to the bot and never to the PM. VI: Câu hỏi của chính bot, vì PM không chạy được: điều viết ở đây tới thẳng bot, không tới PM.
-function ToBot({ hostId, job, card, name }: { hostId: string; job: string; card: string; name: string }) {
+// `answering`: its box is being typed in. VI: `answering`: ô của nó đang được gõ.
+function ToBot({ hostId, job, card, name, answering }: { hostId: string; job: string; card: string; name: string; answering: (on: boolean) => void }) {
    const { colors } = useColors();
    const online = useStore((state) => state.status[hostId] === 'online');
    const chatId = useStore((state) => chatOf(state.homes[hostId], job, card));
    const { text, write, busy, problem, run } = useWords(hostId, () => toast(t('Sent to {0}', name)));
+   // A card that closes while it is typed in tells of no blur. VI: Thẻ đóng lại trong lúc đang gõ thì không báo là đã rời ô.
+   useEffect(() => () => answering(false), []);
    const send = (words: string) => {
       if (!chatId || busy || !online || !words.trim()) return;
       buzz();
@@ -405,7 +408,7 @@ function ToBot({ hostId, job, card, name }: { hostId: string; job: string; card:
          <Words>{t('{0} asks you directly, as the PM could not run then. The job stands still until you answer.', name)}</Words>
          {chatId ? (
             <>
-               <AnswerInput prose multiline accessibilityLabel={t('Answer {0}', name)} placeholder={t('{0} gets these very words.', name)} placeholderTextColor={colors.muted} value={text} onChangeText={write} send={send} style={{ minHeight: 46, maxHeight: 140, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 12, borderWidth: 1, borderColor: colors.border, fontSize: 16, lineHeight: 22, color: colors.text, backgroundColor: colors.card }} />
+               <AnswerInput prose multiline accessibilityLabel={t('Answer {0}', name)} placeholder={t('{0} gets these very words.', name)} placeholderTextColor={colors.muted} value={text} onChangeText={write} onFocus={() => answering(true)} onBlur={() => answering(false)} send={send} style={{ minHeight: 46, maxHeight: 140, paddingHorizontal: 14, paddingVertical: 11, borderRadius: 12, borderWidth: 1, borderColor: colors.border, fontSize: 16, lineHeight: 22, color: colors.text, backgroundColor: colors.card }} />
                <Problem text={problem} />
                <Button wide variant="primary" label={t('Send to {0}', name)} disabled={busy || !online || !text.trim()} busy={busy} onPress={() => send(text)} />
             </>

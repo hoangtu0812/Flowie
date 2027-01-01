@@ -209,6 +209,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
    const typing = useTyping();
    const [all, setAll] = useState(false);
    const [team, setTeam] = useState(false);
+   const [answering, setAnswering] = useState(false);
    const [later, setLater] = useState<string[]>([]);
    const [ended, setEnded] = useState<{ ask: BotAsk; how: Ended; at: number }[]>([]);
    const [most, setMost] = useState(LINES);
@@ -335,7 +336,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
          case 'ask':
             return <AskCard hostId={hostId} room={room} project={project} item={item} open={open} later={later.includes(item.ask.id)} setLater={(on) => setLater((had) => (on ? [...had, item.ask.id] : had.filter((one) => one !== item.ask.id)))} />;
          case 'choices':
-            return <ChoicesCard hostId={hostId} room={room} item={item} off={!online} open={open} choose={(answer) => choose(item.line.options, answer)} />;
+            return <ChoicesCard hostId={hostId} room={room} item={item} off={!online} open={open} choose={(answer) => choose(item.line.options, answer)} answering={setAnswering} />;
          case 'bot': {
             const { approvalId } = item.ask.approval;
             return <BotCard hostId={hostId} room={room} wait={item.ask} open={open} ended={ended.find(({ ask }) => ask.approval.approvalId === approvalId)?.how} end={(how) => setEnded((had) => [...had, { ask: item.ask, how, at: Date.now() }])} />;
@@ -349,7 +350,8 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
          lead={<Bot cell={botIn(room, undefined, poseOf(room, !online))} />}
          subtitle={say(countsOf(room))}
          right={<IconButton name="Users" size={22} label={t('Team')} onPress={() => setTeam(true)} />}
-         footer={
+         // A phone on its side has room for one box over its keyboard: the one typed in. VI: Điện thoại nằm ngang chỉ đủ chỗ cho một ô phía trên bàn phím: ô đang gõ.
+         footer={!(low && answering) &&
             <View style={{ paddingHorizontal: 12, paddingBottom: low ? 4 : 8 }}>
                {!online && !!said?.at && <Bar icon="WifiOff">{t('“{0}” is not reached. This is how it was at {1}. The app connects again by itself.', hostName(host), timeOf(said.at))}</Bar>}
                {online && pm.state === 'limit' && <Bar icon="Clock">{pm.resetsAt ? t('The PM is out of usage until {0}, then answers by itself. The other bots go on. To give the PM another agent, use the computer.', timeOf(pm.resetsAt)) : t('The PM is out of usage. The other bots go on. To give the PM another agent, use the computer.')}</Bar>}

@@ -78,6 +78,7 @@ export const VI: Record<string, string> = {
    'for you': 'chờ bạn',
    'not yet': 'chưa tới',
    'left out': 'bỏ qua',
+   'goes on by itself': 'tự đi tiếp',
    'It has not begun, so there is no chart yet.': 'Việc chưa bắt đầu nên chưa có sơ đồ.',
    'You press Merge on the computer': 'Bạn bấm gộp trên máy tính',
    Pause: 'Tạm dừng',
