@@ -60,10 +60,13 @@ if (argv.includes('--settings') && !argv.includes('--input-format')) {
    const fire = (event, fields = {}) => {
       for (const group of hooks[event] ?? []) {
          for (const one of group.hooks) {
-            execSync(one.command, {
+            const said = execSync(one.command, {
                input: JSON.stringify({ hook_event_name: event, session_id: sessionId, transcript_path: transcript, cwd: process.cwd(), ...fields }),
-               stdio: ['pipe', 'ignore', 'inherit'],
+               stdio: ['pipe', 'pipe', 'inherit'],
+               encoding: 'utf8',
             });
+            // What a hook prints as a session starts is part of the conversation. VI: Những gì hook in ra lúc phiên bắt đầu là một phần của cuộc trò chuyện.
+            if (event === 'SessionStart' && process.env.FAKE_CLAUDE_LOG) appendFileSync(process.env.FAKE_CLAUDE_LOG, `started ${JSON.stringify({ sessionId, said: said.trim(), argv })}\n`);
          }
       }
    };
