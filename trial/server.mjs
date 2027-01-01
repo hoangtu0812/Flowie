@@ -70,7 +70,9 @@ export async function fakePeople() {
       const url = new URL(request.url, 'http://x');
       const path = url.pathname.replace(/^\/flowie/, '');
       const chunks = [];
-      for await (const chunk of request) chunks.push(chunk);
+      // `cut`: a file on its way is broken off ('drop') or stands still ('stall') part of the way. VI: `cut`: tệp đang gửi bị đứt ('drop') hoặc đứng yên ('stall') giữa đường.
+      if (request.method === 'POST' && /\/files$/.test(path)) { site.uploads = (site.uploads ?? 0) + 1; site.part = 0; }
+      try { for await (const chunk of request) { chunks.push(chunk); if (site.cut && /\/files$/.test(path) && (site.part += chunk.length) > 300_000) { if (site.cut === 'stall') { request.pause(); await new Promise((go) => (site.go = go)); } return request.socket.destroy(); } } } catch { return; }
       const raw = Buffer.concat(chunks);
       const body = raw.toString();
       const line = `${request.method} ${path}`;
@@ -225,6 +227,8 @@ export async function fakePeople() {
             if (site.refuse) return wrong(400, site.refuse);
             const made = { id: `f${files.size + 1}`, filename: sent.name.replace(/[^a-zA-Z0-9._-]/g, '_'), mimeType: sent.type || 'application/octet-stream', size: sent.size };
             files.set(made.id, { ...made, bytes: Buffer.from(await sent.arrayBuffer()) });
+            if (site.loseFile) return request.socket.destroy();
+            await site.hold;
             return json(made);
          }
          const { content, clientKey, mentionIds: mentions, replyToId, attachmentIds } = JSON.parse(body);
