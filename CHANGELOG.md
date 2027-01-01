@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- The PM room of the Desktop says more of what happens: the quit dialog tells that a PM's job stops after the step its bot is at, a plan says at once when `gh` or `az` is missing or not signed in, "Give up" is there for every job that is not over, the first fetch of the code is shown, and the card of a deploy has what its bot was told. Needs a new Desktop. (DTD-2473, #0)
+  VI: Phòng PM trên Desktop nói rõ hơn điều đang diễn ra: hộp thoát báo việc của PM sẽ dừng sau bước bot đang làm, kế hoạch báo ngay khi thiếu `gh` hoặc `az` hay chưa đăng nhập, việc nào chưa xong cũng có nút "Bỏ việc", lần đầu lấy code có hiện ra, và thẻ deploy có lời đã giao cho bot. Cần bản Desktop mới.
+
 ### Added
 
 - Phone app, the PM's room: the card of a finished job says that you merged it on the computer and into which branch, instead of only naming the job's branch. It needs Flowie Desktop 0.67.0; with an older one the card is as before. (DTD-2460, #890)

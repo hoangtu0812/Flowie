@@ -375,7 +375,7 @@ export class FlowPm implements PmSide {
    private opened = (book: Book) => book.plans.filter(({ plan }) => plan.state === 'open');
 
    /* ---- what others read and tell ---- */
-   part(desk: string): Pick<PmRoom, 'pm' | 'plans' | 'source'> {
+   part(desk: string): Pick<PmRoom, 'pm' | 'plans' | 'source' | 'fetching'> {
       const book = this.key ? this.bookOf(desk) : undefined;
       if (!book) return { pm: { agent: 'claude', state: 'new' }, plans: [] };
       const live = this.live.get(desk);
@@ -386,9 +386,9 @@ export class FlowPm implements PmSide {
          ...this.reads(desk),
       };
    }
-   private reads(desk: string): { source?: PmSource } {
+   private reads(desk: string): Pick<PmRoom, 'source' | 'fetching'> {
       const source = this.sources.get(desk);
-      if (!source) return {};
+      if (!source) return this.fetching.has(desk) ? { fetching: true } : {};
       const { folder: _, ...shown } = source;
       return { source: shown };
    }
@@ -437,10 +437,17 @@ export class FlowPm implements PmSide {
    // Files change under it, so never while the PM is in a turn. VI: File sẽ đổi ngay dưới nó, nên không bao giờ làm khi PM đang trong lượt.
    // `waking`: a turn is about to begin, and has looked itself. VI: `waking`: một lượt sắp bắt đầu, và nó đã tự xem rồi.
    look = (desk: string, again = false): Promise<Source | undefined> => (this.waking.has(desk) || this.live.get(desk)?.busy ? Promise.resolve(this.sources.get(desk)) : this.fetched(desk, again));
+   private readonly fetching = new Set<string>();
    private folderOf = (desk: string) => this.sources.get(desk)?.folder ?? this.host.copy?.(desk);
    private async fetched(desk: string, again = false): Promise<Source | undefined> {
       if (!this.host.source) return undefined;
+      // Told at once, as the person waits for it. VI: Báo ngay, vì người dùng đang chờ.
+      if (!this.folderOf(desk)) {
+         this.fetching.add(desk);
+         this.host.changed();
+      }
       const source = await this.host.source(desk, again).catch((cause: unknown) => void console.error('[daemon] flow pm:', cause));
+      if (this.fetching.delete(desk) && !source) this.host.changed();
       if (!source) return this.sources.get(desk);
       const was = this.sources.get(desk);
       this.sources.set(desk, source);

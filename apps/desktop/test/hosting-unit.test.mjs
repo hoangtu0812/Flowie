@@ -260,7 +260,8 @@ test('a phone merges only what it showed, once every check passed, on GitHub and
 });
 
 test('whether the main branch is closed to a direct push: yes, no, or not known, and never no when it could not be read', async () => {
-   const { protectionOf } = require('../dist/ai/hosting.js');
+   const guard = require('../dist/ai/hosting.js').protectionOf;
+   const protectionOf = async (...at) => (await guard(...at)).locked;
    const work = join(home, 'work');
    process.env.FLOWIE_GIT_HOSTING = 'github';
    process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
@@ -287,6 +288,29 @@ test('whether the main branch is closed to a direct push: yes, no, or not known,
    assert.equal(await azure({ isEnabled: true, isBlocking: false }, { isEnabled: false, isBlocking: true }), 'no');
    await writeFile(process.env.FAKE_AZ_STATE, '{}');
    assert.equal(await protectionOf(work, 'main'), 'unknown');
+
+   // What the person has to do first is told, and only that: a service that is away or refuses is no matter of this computer.
+   // VI: Nói điều người dùng phải làm trước, và chỉ điều đó: dịch vụ không tới được hay từ chối thì không phải chuyện của máy này.
+   const unready = async (answer) => {
+      await writeFile(process.env[process.env.FLOWIE_GIT_HOSTING === 'github' ? 'FAKE_GH_STATE' : 'FAKE_AZ_STATE'], JSON.stringify(answer));
+      const { locked, unready } = await guard(work, 'main');
+      assert.equal(locked, 'unknown');
+      return unready?.en;
+   };
+   assert.match(await unready({ refuses: "Please run 'az login' to setup account." }), /az\) is not signed in\. Run `az login`/);
+   assert.match(await unready({ refuses: "The command requires the extension azure-devops. Unable to prompt for extension install confirmation as no tty available.\nRun 'az extension add --name azure-devops' to install it." }), /lacks its Azure DevOps extension/);
+   assert.equal(await unready({ refuses: 'TF401019: The Git repository does not exist or you do not have permissions.' }), undefined);
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   assert.match(await unready({ signedOut: true }), /gh\) is not signed in\. Run `gh auth login`/);
+   assert.equal(await unready({ created: [] }), undefined);
+   const [gh, path] = [process.env.FLOWIE_GH_PATH, process.env.PATH];
+   Object.assign(process.env, { FLOWIE_GH_PATH: '', PATH: '' });
+   try {
+      assert.match((await guard(work, 'main')).unready?.en ?? '', /gh\) is not installed\. Install it/);
+   } finally {
+      Object.assign(process.env, { FLOWIE_GH_PATH: gh, PATH: path });
+   }
+
    git(work, 'remote', 'set-url', 'origin', origin);
    process.env.FLOWIE_GIT_HOSTING = 'none';
    assert.equal(await protectionOf(work, 'main'), 'unknown');

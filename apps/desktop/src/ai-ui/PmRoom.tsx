@@ -276,11 +276,11 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
 }
 
 // Which code the PM reads and how old that is; a press fetches it again. VI: PM đọc code nào và code đó cũ bao lâu; bấm thì lấy lại.
-function Reads({ room: { desk, source } }: { room: PmRoom }) {
+function Reads({ room: { desk, source, fetching } }: { room: PmRoom }) {
    const say = useSay();
    const now = useClock();
    const { busy, run } = useBusy();
-   if (!source) return null;
+   if (!source) return fetching ? <span role="status" data-pm-reads="first" className="inline-flex min-w-0 items-center gap-[5px]"><GitBranch aria-hidden className="size-3 shrink-0" /><span className="truncate">{say({ vi: 'Đang lấy code lần đầu…', en: 'Fetching the code for the first time…' })}</span><Dots /></span> : null;
    const { branch, at, why, behind } = source;
    const old = at ? tookWords(now - at) : undefined;
    const words: Words = why === 'folder' ? (behind ? { vi: `đọc thư mục của bạn, cũ hơn ${branch} ít nhất ${behind} commit`, en: `reads your folder, at least ${behind} ${behind === 1 ? 'commit' : 'commits'} behind ${branch}` } : { vi: 'đọc thẳng thư mục của bạn', en: 'reads your own folder' })
@@ -626,7 +626,6 @@ const HOW_TO_LOCK = { github: 'https://docs.github.com/repositories/configuring-
 // VI: Bot có tự đẩy lên nhánh chính được không, nói ngay chỗ người dùng quyết cách chạy lệnh. Chưa biết thì nói là chưa biết.
 function LockLine({ room: { desk, source, on } }: { room: PmRoom }) {
    const say = useSay();
-   const { busy, run } = useBusy();
    if (!source?.branch || source.why === 'local' || !on) return null;
    const { branch, locked } = source;
    const place = { github: 'GitHub', azure: 'Azure DevOps' }[on];
@@ -635,9 +634,13 @@ function LockLine({ room: { desk, source, on } }: { room: PmRoom }) {
       <div data-lock={locked ?? 'looking'}>
          {locked === 'yes' ? <Hint icon={<ShieldCheck aria-hidden />}>{say({ vi: `Nhánh ${branch} trên ${place} đã khoá: không bot nào đẩy thẳng lên được.`, en: `The branch ${branch} on ${place} is protected: no bot can push to it directly.` })}</Hint>
             : locked === 'no' ? <Hint icon={<TriangleAlert aria-hidden className="text-agent-question" />}><span className={WARNS}>{say({ vi: `Nhánh ${branch} trên ${place} chưa khoá: một lệnh sai có thể đẩy thẳng lên đó.`, en: `The branch ${branch} on ${place} is not protected: a wrong command could push to it.` })}</span> <button type="button" className={link} onClick={() => api.app.openLink(HOW_TO_LOCK[on])}>{say({ vi: 'Cách khoá', en: 'How to protect it' })}</button></Hint>
-            : <Hint icon={<TriangleAlert aria-hidden className="text-agent-question" />}><span className={WARNS}>{say({ vi: `Không kiểm được nhánh ${branch} đã khoá chưa. Hãy coi như chưa khoá.`, en: `Could not check whether ${branch} is protected. Take it that it is not.` })}</span> <button type="button" aria-disabled={busy} className={link} onClick={() => !busy && run(opened(desk).then(() => api.pm.source(desk)))}>{say({ vi: 'Kiểm lại', en: 'Check again' })}</button></Hint>}
+            : <Hint icon={<TriangleAlert aria-hidden className="text-agent-question" />}><span className={WARNS}>{say({ vi: `Không kiểm được nhánh ${branch} đã khoá chưa. Hãy coi như chưa khoá.`, en: `Could not check whether ${branch} is protected. Take it that it is not.` })}</span>{!source.unready && <> <CheckAgain desk={desk} /></>}</Hint>}
       </div>
    );
+}
+function CheckAgain({ desk }: { desk: string }) {
+   const { busy, run } = useBusy();
+   return <button type="button" aria-disabled={busy} className="rounded-sm text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={() => !busy && run(opened(desk).then(() => api.pm.source(desk)))}>{useSay()({ vi: 'Kiểm lại', en: 'Check again' })}</button>;
 }
 const RUNS: [Commands, Words, Words][] = [
    ['alone', { vi: 'Tự chạy', en: 'Run by itself' }, { vi: 'Không phải ngồi chờ. Lệnh sai có thể động tới file khác trên máy.', en: 'No waiting. A wrong command could touch other files on this computer.' }],
@@ -722,6 +725,8 @@ function PlanCard({ item: { plan, open, how, job, made }, room, steps, onOpen }:
       <div data-card={plan.id} data-rev={plan.rev} role="group" tabIndex={-1} aria-label={say({ vi: `Kế hoạch cho ${name}`, en: `The plan for ${name}` })} className={cn(CARD, QUIET, 'pb-0')}>
          <PlanBody plan={plan} room={room} steps={steps} marks choose={choose} />
          {choose && <Choice plan={plan} room={room} picked={picked} box={box} />}
+         {/* Said before the bots begin, not at the merge. VI: Nói trước khi các bot bắt đầu, không đợi tới lúc gộp. */}
+         {room.source?.unready && whoOf(plan, !!room.on).some(({ id }) => id === 'merge') && <Hint icon={<TriangleAlert aria-hidden className="text-agent-question" />}><span data-plan-unready className={WARNS}>{say({ vi: `Máy này chưa gộp được: ${room.source.unready.vi} Bot vẫn làm được tới bước gộp.`, en: `This computer cannot merge yet: ${room.source.unready.en} The bots can still work up to the merge.` })}</span> <CheckAgain desk={room.desk} /></Hint>}
          {/* Stays in sight while a long card is read, so the press is there without scrolling. VI: Luôn trong tầm mắt khi đọc thẻ dài, để bấm được mà không cần cuộn. */}
          <div data-plan-act className="sticky -bottom-3.5 z-[1] -mx-3.5 flex flex-wrap items-center gap-[7px] rounded-b-[13px] bg-card px-3.5 pt-2 pb-3">
             <Press look="main" disabled={busy} aria-disabled={choose && !picked} onClick={yes}>{say({ vi: 'Làm đi', en: 'Go ahead' })}</Press>
@@ -835,6 +840,9 @@ export function AskCard({ desk, item: { ask, job, open, answer }, job: at, mark 
             <h3 className="m-0 text-[15px] leading-[1.45] font-semibold [overflow-wrap:anywhere]">{say(title)}</h3>
             {(ask.merge || ask.deploy) && at?.goal && <p className="m-0 [overflow-wrap:anywhere] select-text">{at.goal}</p>}
          </div>
+         {ask.brief && (ask.brief.length <= BRIEF
+            ? <div data-deploy-brief className="grid gap-0.5"><b className="text-[13px] font-semibold">{say(DEPLOYS)}</b><Said text={ask.brief} /></div>
+            : <details data-deploy-brief><summary className="w-max max-w-full cursor-pointer text-[13px] font-semibold">{say(DEPLOYS)}</summary><Said text={ask.brief} /></details>)}
          {facts.map(({ ok, words }) => <div key={words} data-fact={ok ? 'ok' : 'note'} className="flex items-start gap-2">{ok ? <CircleCheck aria-hidden className="mt-[3px] size-[15px] shrink-0 text-agent-done" /> : <TriangleAlert aria-hidden className="mt-[3px] size-[15px] shrink-0 text-agent-question" />}<span className="min-w-0 [overflow-wrap:anywhere]">{words}</span></div>)}
          {tech.length ? (
             <details data-tech><summary className="w-max max-w-full cursor-pointer text-[13px] text-muted-foreground hover:text-foreground">{say({ vi: 'Kỹ thuật', en: 'Technical' })}: {tech.map(({ words }) => low(say(words))).join(', ')}</summary><div className="mt-1 grid gap-1 text-muted-foreground"><span className="[overflow-wrap:anywhere]">{say(ask.text)}</span>{ask.said && <Said text={ask.said} />}</div></details>
@@ -874,6 +882,9 @@ export function AskCard({ desk, item: { ask, job, open, answer }, job: at, mark 
       </div>
    );
 }
+// A brief up to this long is read without a press. VI: Lời giao không dài hơn mức này thì đọc được ngay, không phải bấm.
+const BRIEF = 400;
+const DEPLOYS: Words = { vi: 'Bot deploy sẽ làm', en: 'What the deploy bot will do' };
 const Said = ({ text }: { text: string }) => <div className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere] [scrollbar-width:thin]">{text}</div>;
 
 // A bot's question with the answers the PM suggests. A press sends that answer to the PM as the person's words and agrees to nothing; they can write their own too.
@@ -996,6 +1007,7 @@ function Box({ room, input, inSight }: { room: PmRoom; input: React.RefObject<HT
    return (
       <form onSubmit={(event) => (event.preventDefault(), void send())} className="mx-auto mb-3.5 w-[calc(100%-32px)] max-w-[752px] shrink-0 rounded-[18px] border border-border bg-card px-2.5 pt-2 pb-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)] focus-within:border-ring/60 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--ring)_12%,transparent)] @max-[767px]/tile:mb-2.5 @max-[767px]/tile:w-[calc(100%-20px)]">
          {!!attached.length && <div className="flex flex-wrap gap-1.5 pb-1">{attached.map(({ file, preview }) => <AttachmentChip key={file.path} file={file} preview={preview} onRemove={() => setAttached((before) => before.filter((one) => one.file !== file))} />)}</div>}
+         {busy && room.fetching && <p role="status" data-pm-holds className="m-0 px-1 pb-1 text-[12.5px] text-muted-foreground">{say({ vi: 'Lấy code xong thì tin này được gửi.', en: 'This is sent once the code is here.' })}</p>}
          <div className="flex items-end gap-2">
             <input ref={picker} type="file" multiple hidden onChange={({ target }) => (target.files && files(target.files), (target.value = ''))} />
             <button type="button" disabled={!pm.chatId} aria-label={adds} title={adds} onClick={() => picker.current?.click()} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-foreground/7 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-45"><Paperclip className="size-4" /></button>

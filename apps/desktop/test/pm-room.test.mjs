@@ -684,6 +684,85 @@ test('a paused job goes on, or is given up after a question', async () => {
    await side().getByRole('button', { name: 'Close' }).click();
 });
 
+test('a job at work, and one that waits for its merge, can be given up too, away from the merge and after a question', async () => {
+   const stops = (await asked('flow.stop')).length;
+   const question = work.pane.getByRole('alertdialog');
+   for (const [at, [state, job]] of [[ROOMS.working, 'job-140'], [merging('ask'), 'job-140']].entries()) {
+      await put(...[state].flat());
+      await room().locator(`[data-job="${job}"]`).getByRole('button').first().click();
+      const give = button('Give up', side());
+      await give.waitFor();
+      assert.equal(await side().locator('[data-ask-card]').getByRole('button', { name: 'Give up' }).count(), 0, 'not beside the merge');
+      await shot(`give-up-${at}`);
+      await give.click();
+      await question.getByText('Give up KV-140?').waitFor();
+      assert.equal((await asked('flow.stop')).length, stops + at, 'nothing before the yes');
+      await button('Give up', question).click();
+      assert.deepEqual(await told('flow.stop', stops + at + 1), [job]);
+      await side().getByRole('button', { name: 'Close' }).click();
+   }
+});
+
+test('a plan says at once what keeps this computer from merging, also when nothing else is asked, and a press looks again', async () => {
+   const sources = (await asked('pm.source')).length;
+   const unready = w('GitHub CLI (gh) chưa đăng nhập. Chạy `gh auth login` trong terminal.', 'The GitHub CLI (gh) is not signed in. Run `gh auth login` in a terminal.');
+   const at = (sample) => ({ ...sample, source: { ...sample.source, locked: 'unknown', unready } });
+   await put(at(ROOMS.plan), JOURNAL.slice(0, 3));
+   const line = card('plan-152').locator('[data-plan-unready]');
+   await line.getByText('This computer cannot merge yet: The GitHub CLI (gh) is not signed in. Run `gh auth login` in a terminal. The bots can still work up to the merge.', { exact: true }).waitFor();
+   await shot('unready');
+   await button('Check again', card('plan-152')).click();
+   assert.deepEqual(await told('pm.source', sources + 1), [work.worktreeId]);
+   // With the choice of commands on the card it is said once, with one button. VI: Khi thẻ có cả phần chọn cách chạy lệnh thì vẫn nói một lần, với một nút.
+   await put(at(ROOMS.choose), JOURNAL.slice(0, 3));
+   await card('plan-152').locator('[data-lock="unknown"]').waitFor();
+   assert.deepEqual([await line.count(), await button('Check again', card('plan-152')).count()], [1, 1]);
+   await put(ROOMS.plan, JOURNAL.slice(0, 3));
+   await line.waitFor({ state: 'detached' });
+});
+
+test('the first time the code is fetched the room says so, and what becomes of a message sent meanwhile', async () => {
+   const { source: _, ...first } = ROOMS.first;
+   await put({ ...first, fetching: true });
+   await room().getByText('Fetching the code for the first time…', { exact: true }).waitFor();
+   assert.equal(await room().locator('[data-pm-holds]').count(), 0);
+   const [opens, sent] = [(await asked('pm.open')).length, (await asked('pm.send')).length];
+   await work.app.evaluate(() => void (globalThis.pm.hold = true));
+   await say('ai:resync', true);
+   await told('pm.open', opens + 1);
+   await input().click();
+   await work.pane.keyboard.type('hello');
+   await work.pane.keyboard.press('Enter');
+   await room().getByText('This is sent once the code is here.', { exact: true }).waitFor();
+   await shot('first-fetch');
+   assert.equal((await asked('pm.send')).length, sent);
+   await work.app.evaluate(() => {
+      globalThis.pm.hold = false;
+      globalThis.pm.release();
+   });
+   assert.equal((await told('pm.send', sent + 1))[1], 'hello');
+   await put(ROOMS.working);
+   await room().locator('[data-pm-reads="first"]').waitFor({ state: 'detached' });
+   assert.equal(await room().locator('[data-pm-holds]').count(), 0);
+});
+
+test('the card of a deploy says what its bot will do: short words at once, long ones behind a press', async () => {
+   const [job, ...others] = ROOMS.approve.jobs;
+   const told = (brief) => put({ ...ROOMS.approve, jobs: [{ ...job, asks: [{ ...job.asks[0], brief }] }, ...others] }, JOURNAL);
+   await told('Run `deploy.ps1 staging`, then open the home page and look for errors.');
+   const words = card('ask-1').locator('[data-deploy-brief]');
+   await words.getByText('What the deploy bot will do', { exact: true }).waitFor();
+   await words.getByText('Run `deploy.ps1 staging`, then open the home page and look for errors.', { exact: true }).waitFor();
+   await shot('deploy-short');
+   const long = 'Copy the files to the server. '.repeat(20).trim();
+   await told(long);
+   await until('it is folded', () => words.evaluate((node) => node.tagName === 'DETAILS' && !node.open));
+   await words.locator('summary').click();
+   await words.getByText(long, { exact: true }).waitFor();
+   await told(undefined);
+   await words.waitFor({ state: 'detached' });
+});
+
 test('a job that stopped by an error is run again from its thread', async () => {
    const [job] = ROOMS.working.jobs;
    await put({ ...ROOMS.working, jobs: [{ ...job, state: 'broken', now: undefined, steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'fail' })) }] });

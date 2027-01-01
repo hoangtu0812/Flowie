@@ -35,6 +35,8 @@ export type DaemonState = {
    inTerminals?: number;
    // Those there that wait for the person's answer in the middle of a turn. VI: Các agent ở đó đang chờ người dùng trả lời giữa lượt.
    askingInTerminals?: number;
+   // Jobs of a PM that go from step to step only while the app is open; absent from an older daemon. VI: Các việc của PM chỉ đi từ bước này sang bước khác khi app đang mở; daemon cũ không có.
+   jobs?: number;
    // Its automations stand on their own, and it opens the chats of versions before 0.42.0; absent from a daemon of those (old-bots.ts).
    // VI: Automation của nó tự đứng được, và nó mở được chat của các bản trước 0.42.0; daemon của các bản đó không có (old-bots.ts).
    ownAutomations?: true;
