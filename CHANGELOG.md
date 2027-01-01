@@ -55,6 +55,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: tên bạn đặt cho PM của dự án hiện ở mọi chỗ trong phòng, ở danh sách bên trái và ở ô nhập tin, ngay khi lưu; tên dài thì cắt bớt. Dòng bên dưới cho biết PM đang trả lời, hết hạn mức, lượt vừa rồi bị lỗi, hay có kế hoạch chờ bạn, không còn ghi "đang rảnh" vào những lúc đó. Khi để PM theo cài đặt của agent, trang Thiết lập ghi model đang chạy, sau khi chat của PM đã báo.
 - Flowie Desktop: in the list on the left, the branch and task of an agent in a terminal no longer lie over the time and the state. Such a row has two lines, as a chat has, and what does not fit in a row is cut, a long branch before the task. (DTD-2439, #839)
   VI: Flowie Desktop: trong danh sách bên trái, nhánh và mã task của agent trong terminal không còn đè lên thời gian và trạng thái. Dòng này nay có hai hàng như chat, và phần nào không đủ chỗ thì cắt bớt, nhánh dài bị cắt trước mã task.
+- Issue lists: Filter, Insights and Display no longer jump to the left while the list loads, so a press right after opening a list, My issues, a cycle or a profile reaches the button you meant. The Save as view and More buttons now come first in the row. (DTD-2442, #844)
+  VI: Danh sách issue: các nút Filter, Insights và Display không còn nhảy sang trái khi danh sách đang tải, nên bấm ngay sau khi mở danh sách, My issues, chu kỳ hoặc hồ sơ vẫn trúng đúng nút. Nút Save as view và nút ba chấm nay đứng đầu hàng.
 
 ## [0.51.2] — 2027-01-01 09:45 +07
 
