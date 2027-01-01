@@ -28,7 +28,11 @@ function dayAt(ahead: number) {
 }
 
 export function TaskFromPage({ messageId }: { messageId: string }) {
-   const message = usePeople(({ threads, chosen }) => (chosen ? threads[chosen]?.messages.find(({ id }) => id === messageId) : undefined));
+   // As it was when the page opened: what is written here stays when the message is deleted or the session ends meanwhile. VI: Như lúc mở trang: những gì đang viết ở đây vẫn còn khi tin bị xoá hoặc phiên hết giữa chừng.
+   const [message] = useState(() => {
+      const { threads, chosen } = usePeople.getState();
+      return chosen ? threads[chosen]?.messages.find(({ id }) => id === messageId) : undefined;
+   });
    if (!message || message.deletedAt) return <Screen><Empty title={t('This message is no longer there.')} /></Screen>;
    return <TaskFrom message={message} />;
 }
