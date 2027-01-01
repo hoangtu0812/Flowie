@@ -487,7 +487,8 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
 // Git beyond a commit (DTD-2168), through the real app: its switch, the remote, and a worktree of its own. VI: Git ngoài việc commit (DTD-2168), qua app thật: công tắc của nó, remote, và một worktree riêng.
 test('the phone pushes while the computer lets it, and makes a worktree with an agent in it', async () => {
    const push = async () => (await paired.call('mobile.home')).git.push;
-   const { branch, head } = await paired.call('mobile.changes', paired.worktree, true);
+   const { branch, head, writer } = await paired.call('mobile.changes', paired.worktree, true);
+   assert.equal(writer, 'claude');
    assert.equal(await push(), true);
    await pane.getByRole('button', { name: 'Mobile', exact: true }).click();
    const allow = pane.locator('[data-mobile-page]').getByRole('switch', { name: 'Let phones push and merge' });
