@@ -249,9 +249,11 @@ test('stopping a worker asks about those it gave work to', async () => {
    }
 });
 
-test('a request out of sight has its card, and is first in the tile once the pointer is away', async () => {
+test('a request out of sight has its card, and is first in the tile once the pointer is away', async (t) => {
    const { coordinator } = (await saved()).workers[0];
    await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 420));
+   // Also when this fails: the tests of the terminals read the rows in sight. VI: Cả khi bài này hỏng: các bài về terminal đọc những dòng đang thấy.
+   t.after(() => work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 800)));
    // Later the pointer would be left outside the lower window, and off the list. VI: Nếu không chờ, con trỏ sẽ nằm ngoài cửa sổ đã thấp đi, và ngoài danh sách.
    await until('the low window', () => pane.evaluate(() => innerHeight === 420));
    // The one that asked before has its answer. VI: Worker đã hỏi trước đó được trả lời.
@@ -262,16 +264,25 @@ test('a request out of sight has its card, and is first in the tile once the poi
    await list.evaluate((one) => void (one.scrollTop = 0));
    await start({ task: 'hold for approval', name: 'far-down', worktree: 'current' }, coordinator);
    await card().getByText('far-down').waitFor();
-   assert.equal(await workers().locator('[data-worker]').first().innerText().then((text) => text.includes('far-down')), false, 'nothing moves under the pointer');
+   const atRest = async () => assert.equal((await workers().locator('[data-worker]').first().innerText()).includes('far-down'), false, 'nothing moves under the pointer');
+   await atRest();
+   // The card lies over the pointer. A line opened in the same breath as the card goes draws the list before the browser says what the pointer is on now.
+   // VI: Thẻ nằm đè lên con trỏ. Một dòng được mở đúng lúc thẻ mất khiến danh sách vẽ lại trước khi trình duyệt cho biết con trỏ đang ở trên gì.
+   await until('the pointer on the card', () => card().evaluate((one) => one.matches(':hover')));
+   await line('far-down').locator('[data-worker-head]').evaluate((head) => new MutationObserver((_, watch) => {
+      if (document.querySelector('[data-reply-card]')) return;
+      watch.disconnect();
+      head.click();
+   }).observe(document.body, { childList: true, subtree: true }));
    await line('far-down').getByRole('button', { name: 'Allow', exact: true }).evaluate((one) => one.scrollIntoView({ block: 'center' }));
    await card().waitFor({ state: 'detached' });
+   await atRest();
    await list.evaluate((one) => void (one.scrollTop = 0));
    await card().waitFor();
    await pane.locator('[data-title-bar]').hover({ position: { x: 500, y: 5 } });
    await until('it is first', async () => /^far-down/.test((await workers().locator('[data-worker]').first().innerText()).trim()));
    await card().waitFor({ state: 'detached' });
    await line('far-down').getByRole('button', { name: 'Deny', exact: true }).click();
-   await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 800));
 });
 
 const shell = () => pane.locator('[data-tile][data-front]:visible .xterm-rows');
