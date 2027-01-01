@@ -41,7 +41,7 @@ async function merge(folder: string, main: string, commit: string, message: stri
    if (!(await within(before, work))) {
       const clash = await clashesOf(folder, before, work);
       if (!clash) throw no(`${main} đã có commit khác, và git trên máy này không xem trước được xung đột. Hãy cập nhật Git lên 2.38 trở lên.`, `${main} has other commits since, and the git of this computer cannot look for conflicts beforehand. Update Git to 2.38 or later.`);
-      if (clash.length) throw no(`${main} đã đổi cùng chỗ với việc này ở ${some(clash)}. Hãy nhờ PM làm lại trên ${main} mới nhất, hoặc tự gộp nhánh.`, `${main} changed the same lines as this job in ${some(clash)}. Ask the PM to do it again on the newest ${main}, or merge the branch yourself.`);
+      if (clash.length) throw Object.assign(no(`${main} đã đổi cùng chỗ với việc này ở ${some(clash)}. Hãy nhờ PM làm lại trên ${main} mới nhất, hoặc tự gộp nhánh.`, `${main} changed the same lines as this job in ${some(clash)}. Ask the PM to do it again on the newest ${main}, or merge the branch yourself.`), { clash });
       tree = await read('merge-tree', '--write-tree', before, work);
    }
    // shortcut: the commit is not signed and runs no commit hook, as the work went through those on its own branch; use `git commit` when a project asks for it.

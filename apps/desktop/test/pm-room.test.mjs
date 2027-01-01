@@ -110,8 +110,8 @@ after(async () => {
 
 test('the room opens with the PM and its box at once, and a suggestion is sent', async () => {
    await put(ROOMS.first);
-   await openMenu(work.pane, 'Team');
-   await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(work.pane, 'PM');
+   await work.pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
    await room().getByRole('heading', { name: /^Hello, I am the PM of Checkout$/ }).waitFor();
    await zoomTile(room());
    assert.equal(await room().locator('[data-pm-counts]').innerText(), 'free');
@@ -1035,6 +1035,13 @@ test('a project shows its PM in the list before its room is open, and the room o
    await put(ROOMS.approve, JOURNAL);
    await closed.getByText(/^PM\b/).first().waitFor();
    await shot('pm-row-closed');
+   // Folded, the project itself says what waits. VI: Thu gọn thì chính dòng dự án cho biết có gì đang chờ.
+   const head = pane.locator(`[data-go-desk="${work.worktreeId}"]`);
+   assert.equal(await head.locator('[data-pm-waits]').count(), 0);
+   await pane.locator(`[data-fold="${work.worktreeId}"]`).click();
+   await head.locator('[data-pm-waits]').getByText('1 for you', { exact: true }).waitFor();
+   await shot('pm-row-folded');
+   await pane.locator(`[data-fold="${work.worktreeId}"]`).click();
    await closed.click();
    await room().waitFor();
    assert.equal(await closed.count(), 0);
@@ -1326,6 +1333,13 @@ test('a job on no service is merged on this computer by the button of its result
    await shot('merge-here-refused');
    await go.click();
    assert.deepEqual(await told('pm.mergeHere', 2), [work.worktreeId, 'job-210', commit]);
+   // After a conflict the bot can settle it, by a press of its own. VI: Sau khi gặp xung đột thì có nút riêng để bot giải quyết.
+   await put(...at({ commit, clash: ['src/fees.ts'] }));
+   await result.getByText('main changed the same lines as this job in src/fees.ts. Given back, a bot settles it in the worktree of this job, and then you press Merge.').waitFor();
+   await shot('merge-here-clash');
+   await button('Ask the PM to redo it on the newest main', result).click();
+   assert.deepEqual(await told('pm.redoHere', 1), [work.worktreeId, 'job-210', commit]);
+   assert.equal((await asked('pm.mergeHere')).length, 2);
    await put(...at({ commit, done: { into: 'main', at: Date.now() } }));
    await result.getByText(/^Into main on this computer at \d\d:\d\d\. It was pushed nowhere\.$/).waitFor();
    assert.deepEqual([await go.count(), await result.getByRole('alert').count()], [0, 0]);

@@ -74,8 +74,8 @@ before(async () => {
    await dialog.getByRole('radio', { name: /Shop/ }).check();
    await dialog.getByRole('button', { name: 'Link', exact: true }).click();
    await dialog.waitFor({ state: 'detached' });
-   await openMenu(work.pane, 'Team');
-   await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(work.pane, 'PM');
+   await work.pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
 });
 after(async () => {
    phone?.socket.close();

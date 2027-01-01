@@ -48,8 +48,8 @@ after(async () => {
 
 test('a conversation opens beside the room, each under its own name', async () => {
    const { pane } = work;
-   await openMenu(pane, 'Team');
-   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(pane, 'PM');
+   await pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
    await room().waitFor();
    await chatButton().click();
    await pane.locator('[data-people]').getByRole('button', { name: 'Sign in', exact: true }).click();
