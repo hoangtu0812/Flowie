@@ -79,7 +79,7 @@ before(async () => {
          if (method === 'pm.log') return { value: lines.filter(({ n }) => n > args[1]) };
          if (method === 'flow.runs') return { value: runs };
          if (method === 'flow.log') return { value: (logs[args[0]] ?? []).filter(({ n }) => n > args[1]) };
-         if (method.startsWith('pm.') || ['flow.answer', 'flow.changes', 'flow.running', 'flow.unstick', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
+         if (method.startsWith('pm.') || ['flow.answer', 'flow.tell', 'flow.changes', 'flow.running', 'flow.unstick', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
             globalThis.pm.asked.push([method, ...args]);
             if (method === 'pm.open' && globalThis.pm.hold) await new Promise((go) => void (globalThis.pm.release = go));
             if (globalThis.pm.fail === method) return { error: { vi: 'Không gửi được.', en: 'It could not be sent.' } };
@@ -1526,4 +1526,30 @@ test('the first words of the PM promise a deploy only where the project has a se
    await hello.getByText(/Merging and deploying always wait for your press\.$/).waitFor();
    await visit({ on: undefined });
    await hello.getByText(/Merging always waits for your press\.$/).waitFor();
+});
+
+test('what goes on by itself calls nobody, and a PM that cannot run leaves its bot’s question to the person (DTD-2473)', async () => {
+   await contentSize(work.app, work.pane, 1440, 900);
+   await put(ROOMS.alone);
+   await until('it is not for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job');
+   assert.equal(await button('Answer KV-140').count(), 0);
+   assert.equal(await room().locator('[data-ask-job="job-140"]').innerText(), 'KV-140 goes on by itself.');
+   await card('ask-4').getByText('Code is out of usage and goes on by itself at 14:00').waitFor();
+   await shot('tu-di-tiep');
+   const answers = (await asked('flow.answer')).length;
+   await button('Stop the flow', card('ask-4')).click();
+   assert.deepEqual((await told('flow.answer', answers + 1)).slice(0, 3), ['job-140', 'ask-4', 'stop']);
+
+   await put(ROOMS.asksYou, [{ n: 901, at: Date.now(), kind: 'choices', job: 'job-140', task: ROOMS.asksYou.jobs[0].task, by: { vi: 'Code', en: 'Code' }, card: 'card-9', text: 'Phí giao ra đảo tính thế nào?\nTheo cân hay theo đơn?', options: [] }]);
+   const bar = room().locator('[data-pm-bar="failed"]');
+   await bar.getByText('Codex is not signed in, so the PM cannot answer. Sign in, then press Try again.').waitFor();
+   const box = card('card-9').getByRole('textbox', { name: 'Answer Code' });
+   await box.fill('Theo cân');
+   await shot('bot-hoi-thang');
+   await box.press('Enter');
+   assert.deepEqual(await told('flow.tell'), ['job-140', 'c1', 'Theo cân']);
+   const chosen = (await asked('pm.choose')).length;
+   await button('Try again', bar).click();
+   assert.deepEqual((await told('pm.choose', chosen + 1)).slice(0, 2), [work.worktreeId, 'codex']);
+   await button('Open a terminal', bar).waitFor();
 });

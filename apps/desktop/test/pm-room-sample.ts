@@ -79,6 +79,10 @@ export const ROOMS = {
    approve: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'ask', steps: steps('done', 'done', 'ask'), asks: [deploy], branch: 'kv-131-cancel' }), working[0]!] }),
    trouble: room({ jobs: [job('140', 'Bảng phí giao hàng theo vùng', { state: 'ask', steps: steps('limit'), asks: [limit] }), job('147', 'Trang đơn hàng mở chậm', { state: 'ask', steps: steps('ask', 'fail'), asks: [rounds] })] }),
    pmLimit: room({ pm: { chatId: 'pm-chat', agent: 'claude', state: 'limit', resetsAt: NOW + 3_600_000, other: 'codex' }, jobs: working }),
+   // It goes on by itself: nobody is asked. VI: Nó tự đi tiếp: không hỏi ai.
+   alone: room({ jobs: [job('140', 'Bảng phí giao hàng theo vùng', { steps: steps('limit'), asks: [{ ...limit, id: 'ask-4', until: NOW + 3_600_000, title: w('Code hết lượt dùng, tự làm tiếp lúc 14:00', 'Code is out of usage and goes on by itself at 14:00'), options: [limit.options[0]!, { id: 'again', label: w('Thử lại ngay', 'Try again now') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }] }] })] }),
+   // The PM cannot run, so its bot asks the person. VI: PM không chạy được nên bot của nó hỏi người dùng.
+   asksYou: room({ pm: { chatId: 'pm-chat', agent: 'codex', state: 'failed', signedOut: true }, jobs: [job('140', 'Bảng phí giao hàng theo vùng', { state: 'ask', steps: steps('ask').map((one, at) => (at ? one : { ...one, card: 'card-9', question: 'Phí giao ra đảo tính thế nào?' })) })] }),
    paused: room({ jobs: [job('152', 'Lọc đơn theo ngày', { now: doing('c1', 'code', 'Đang thêm bộ lọc', 'Adding the filter', 2) }), job('147', 'Trang đơn hàng mở chậm', { state: 'paused', paused: 'room' }), job('131', 'Khách huỷ được đơn trước khi giao', { state: 'paused', paused: 'person', steps: steps('done', 'idle') })] }),
    // Two jobs that meet, one that begins after another, and one led by its own chat as before the PM.
    // VI: Hai việc đụng nhau, một việc bắt đầu sau việc khác, và một việc do chat riêng dẫn như trước khi có PM.
