@@ -357,6 +357,19 @@ test('Flowie closed in the middle: the bot at work goes on in its session, nothi
    assert.match((await all.bot('rc', 2)).brief, /Another agent began this/);
 });
 
+test('a bot whose program went away is told in words, and its number only in what the agent wrote', async () => {
+   const all = await begin(small());
+   const gone = 'Claude Code process exited with code 4294967295';
+   all.it.broke((await all.bot('c1')).id, gone);
+   const again = await all.bot('c1', 2);
+   assert.equal(all.notes.at(-1).words.en, 'Code goes again: The program of the agent was shut down in the middle');
+   assert.match(again.brief, /exited with code 4294967295/);
+   all.it.broke(again.id, gone);
+   await until(() => all.ask(), 'the question');
+   assert.equal(all.ask().text.vi, 'Chương trình của agent bị tắt giữa chừng. Phần đã làm còn nguyên trong worktree.');
+   assert.equal(all.ask().said, gone);
+});
+
 test('a bot that stops is started again once, then the person is asked; a closed session asks at once', async () => {
    const all = await begin(small());
    const code = await all.bot('c1');
@@ -937,6 +950,63 @@ test('a service that is slow with the merge: the step says what it waits for, no
    await all.it.tick();
    await until(() => all.view().state === 'done', 'it is merged without another press');
    assert.equal(all.landings.length, 2);
+});
+
+test('a service that takes the order and keeps the pull request open: said so, then it waits for the person and for nobody else', async (t) => {
+   const one = await begin(plain(), { hosted: true });
+   const two = await begin(plain(), { hosted: true, beside: one });
+   await work(one, 'a.ts');
+   await work(two, 'b.ts');
+   const first = await card(one);
+   const second = await card(two);
+   const why = { vi: 'Chờ GitHub gộp pull request #7', en: 'Waits for GitHub to merge pull request #7' };
+   one.lands = async ({ branch }) => (branch === one.view().branch ? { state: 'wait', asked: true, why, pull: { number: 7, url: 'https://github.com/acme/web/pull/7' } } : undefined);
+   let now = Date.now();
+   t.mock.method(Date, 'now', () => now);
+   const later = async (ms) => {
+      const before_ = one.landings.length;
+      now += ms;
+      await one.it.tick();
+      await until(() => one.landings.length > before_, 'it is looked at again');
+      await one.it.tick();
+   };
+   await press(one);
+   await until(() => one.at(M).note?.en === why.en, 'it says what it waits for');
+   await later(16_000);
+   assert.deepEqual([one.at(M).state, one.view().asks.length, one.view().pull.state], ['run', 0, 'open']);
+   assert.deepEqual(one.landings.map(({ asked }) => asked), [undefined, true], 'the order is given once');
+   await refused(one.it.merge(two.id, second.id, second.commit), /one job at a time/);
+
+   await later(10 * 60_000);
+   await until(() => one.ask(), 'it waits for the person');
+   assert.deepEqual([one.ask().why, one.ask().options.map(({ id }) => id), one.view().rests], ['stuck', ['again', 'stop'], true]);
+   assert.match(one.ask().title.en, /#7 is still not merged/);
+   await later(16_000);
+   assert.equal(one.view().asks.length, 1, 'asked once');
+   // The next job is not held up. VI: Việc kế không bị giữ lại.
+   await two.it.merge(two.id, second.id, second.commit);
+   await two.it.tick();
+   await until(() => two.view().state === 'done', 'the second is in');
+   assert.equal(one.at(M).state, 'ask', 'the first still waits');
+
+   // The answer merges nothing: only the card comes back. VI: Câu trả lời không gộp gì: chỉ thẻ hiện lại.
+   const orders = one.landings.length;
+   await one.it.answer(one.id, one.ask().id, 'again');
+   await one.it.tick();
+   await until(() => one.ask()?.merge, 'the merge card again');
+   assert.notEqual(one.ask().id, first.id);
+   assert.equal(one.landings.length, orders);
+   await press(one);
+   await until(() => one.at(M).note?.en === why.en && one.landings.length > orders, 'ordered again by the person');
+   assert.equal(one.landings.at(-1).asked, undefined);
+   await later(16_000);
+   await later(10 * 60_000);
+   await until(() => one.ask(), 'it waits for the person again');
+   // Merged on the page of the service: Flowie sees it and goes on. VI: Được gộp trên trang của dịch vụ: Flowie nhận ra và đi tiếp.
+   one.lands = undefined;
+   await later(16_000);
+   await until(() => one.view().state === 'done', 'it goes on by itself');
+   assert.equal(one.view().pull.state, 'merged');
 });
 
 test('stopped while it was being merged: what went in is written down as merged, and the other job is brought up to date', async () => {

@@ -23,7 +23,7 @@ import { plainTitle, TabIcon, useTabName } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
 import { cn, Leave, StatusGlyph } from './ui';
 import { useUpgrade } from './upgrade';
-import { waitsUnder, workerState } from './worker-tree';
+import { loudest, waitsUnder, workerState } from './worker-tree';
 import { showTab, useNest, useWorkers } from './workers';
 
 type State = 'waiting' | 'failed' | 'done' | 'working';
@@ -80,10 +80,9 @@ export function useDeskStates() {
    const open = useApp(tabsByDesk);
    const { nested, under } = useNest();
    return (place: string) =>
-      (open[place] ?? NO_TABS)
+      loudest((open[place] ?? NO_TABS)
          .filter(({ id }) => !nested.has(id))
-         .map((tab) => (waitsUnder(tab.id, under, ofAgent) ? 'waiting' : ofAgent(tab)))
-         .toSorted((one, other) => rank(one) - rank(other))[0];
+         .map((tab) => (waitsUnder(tab.id, under, ofAgent) ? 'waiting' : ofAgent(tab))));
 }
 
 // The desks with a place in the bar, the Dock and the overview: the shared one, then each project that is in sight or has something open.
