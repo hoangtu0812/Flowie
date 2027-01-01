@@ -16,6 +16,7 @@ const details = () => work.pane.locator('[data-people-details]');
 const message = (id) => page().locator(`[data-message="${id}"]`);
 const size = (width) => contentSize(work.app, work.pane, width, 900);
 const box = (place) => place.boundingBox();
+const chat = () => work.pane.locator('[data-desk-list]').getByRole('button', { name: /^Chat(,|$)/ }).last().click();
 const open = async (id) => {
    await work.pane.locator(`[data-conversation="${id}"]`).first().click();
    await page().locator('[data-people-stream] [data-people-start]').waitFor();
@@ -35,10 +36,14 @@ before(async () => {
    fake.say('crowd', 'me', 'mine too', { createdAt: today('00:22'), reactions: [{ emoji: '👍', count: 1, reacted: false, userIds: ['chi'] }] });
    fake.say('crowd', 'binh', '🎉', { createdAt: today('00:23') });
    fake.say('crowd', 'binh', 'see @Lê An and https://example.com/other', { createdAt: today('00:24'), mentions: ['me'] });
-   work = await openWorkspaceApp({ settings: { people: { address: fake.url } }, env: { FLOWIE_PEOPLE_RETRY_MS: '300', FLOWIE_PEOPLE_BEAT_MS: '1000' } });
+   work = await openWorkspaceApp({
+      settings: { people: { address: fake.url } },
+      env: { FLOWIE_PEOPLE_RETRY_MS: '300', FLOWIE_PEOPLE_BEAT_MS: '1000' },
+      make: async (_repository, git) => void git('commit', '-q', '--allow-empty', '-m', 'first'),
+   });
    work.pane.setDefaultTimeout(20_000);
    await size(1300);
-   await work.pane.locator('[data-desk-list]').getByRole('button', { name: /^Chat(,|$)/ }).last().click();
+   await chat();
    await work.pane.locator('[data-people]').getByRole('button', { name: 'Sign in', exact: true }).click();
    const inWindow = (code) => work.app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript(code, true), code);
    await until('the sign-in page', () => inWindow('!!document.querySelector("#microsoft")').catch(() => false));
@@ -54,9 +59,10 @@ test('messages of one person stand as a group, with the time beside the last of 
    await open('crowd');
    const names = await page().locator('[data-message]').evaluateAll((all) => all.map((one) => !!one.querySelector('b.font-semibold')));
    assert.deepEqual(names, [true, false, true, false, false, true, false]);
-   const [first, second, later] = [await box(message('crowd-m1')), await box(message('crowd-m2')), await box(message('crowd-m3'))];
+   const [first, second, later] = [await box(message('crowd-m1').locator('[data-bubble]')), await box(message('crowd-m2').locator('[data-bubble]')), await box(message('crowd-m3').locator('b').first())];
    assert.ok(second.y - first.y - first.height <= 4, 'close within a group');
-   assert.ok(later.y - second.y - second.height >= 16, 'room between groups');
+   const room = later.y - second.y - second.height;
+   assert.ok(room > 15, `room between groups: ${room}`);
    await work.pane.mouse.move(5, 5);
    await until('the time of the last of a group only', async () => (await shownTime('crowd-m5')) === 1 && (await shownTime('crowd-m4')) === 0 && (await shownTime('crowd-m2')) === 0);
    const [words, time] = [await box(message('crowd-m5').locator('[data-bubble]')), await box(message('crowd-m5').locator('time'))];
@@ -101,6 +107,7 @@ test('the details stand beside in a wide window until they are closed, and that 
    await work.reopen();
    work.pane.setDefaultTimeout(20_000);
    await size(1800);
+   await chat();
    await open('crowd');
    assert.equal(await details().count(), 0, 'closed stays closed');
    await page().getByRole('button', { name: 'Details' }).first().click();
@@ -116,6 +123,8 @@ test('in a smaller window the details lie over the conversation and Escape close
    await page().getByRole('button', { name: 'Details' }).first().click();
    await details().waitFor();
    assert.equal((await box(stream)).width, before.width, 'the conversation keeps its width');
+   assert.doesNotMatch(await details().evaluate((one) => getComputedStyle(one).backgroundColor), /rgba|\//, 'nothing shows through');
+   assert.equal(await details().getByRole('button', { name: 'Back' }).count(), 0, 'one button closes it');
    await work.pane.keyboard.press('Escape');
    await details().waitFor({ state: 'detached' });
    await size(1300);

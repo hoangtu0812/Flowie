@@ -326,7 +326,7 @@ function Stream({ conversation, seen, bare }: { conversation: Conversation; seen
       >
          <div className="relative flex min-h-0 flex-1 flex-col">
             {/* The box keeps its own place when older messages come in above. VI: Khung tự giữ vị trí khi tin cũ được thêm phía trên. */}
-            <div ref={box} data-people-stream onScroll={onScroll} tabIndex={0} className={cn('flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain outline-offset-[-2px] [overflow-anchor:none] [scrollbar-width:thin]', ROOM)}>
+            <div ref={box} data-people-stream onScroll={onScroll} tabIndex={0} className={cn('flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain outline-offset-[-2px] [overflow-anchor:none] [scrollbar-width:thin] @min-[470px]/tile:[scrollbar-gutter:stable_both-edges]', ROOM)}>
                <div ref={content} role="log" aria-label={say({ vi: 'Tin nhắn', en: 'Messages' })} className={cn('mx-auto flex w-full flex-col text-[14px] leading-[1.6] @min-[1000px]/tile:text-[15px]', WIDTH)}>
                   {!thread.hasOlder && <Start conversation={conversation} me={me} empty={!messages.length && !waiting.length} bare={bare} />}
                   {thread.hasOlder && <More failed={asked.failed === 'older'} onRetry={() => load('older')} />}

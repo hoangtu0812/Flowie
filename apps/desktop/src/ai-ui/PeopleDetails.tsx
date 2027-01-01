@@ -145,11 +145,11 @@ export function PeopleDetails({ id, narrow, over, apart }: { id: string; narrow:
       jumpTo(id, messageId);
    };
    return (
-      <aside data-people-details aria-label={say({ vi: 'Thông tin', en: 'Details' })} className={cn('flex shrink-0 flex-col border-border', slides && 'people-slide', apart ? 'surface overflow-hidden rounded-xl border' : 'border-l', over ? 'w-full @max-[740px]/people:absolute @max-[740px]/people:inset-0 @min-[740px]/people:w-[320px]' : 'w-[320px] min-[1760px]:w-[372px] @max-[740px]/people:absolute @max-[740px]/people:inset-y-0 @max-[740px]/people:right-0 @max-[740px]/people:shadow-2xl', '@max-[740px]/people:z-10 @max-[740px]/people:[background:var(--background)]')}>
+      <aside data-people-details aria-label={say({ vi: 'Thông tin', en: 'Details' })} className={cn('flex shrink-0 flex-col border-border', slides && 'people-slide', apart ? 'surface overflow-hidden rounded-xl border' : 'border-l', over ? 'w-full @max-[740px]/people:absolute @max-[740px]/people:inset-0 @min-[740px]/people:w-[320px]' : 'w-[320px] min-[1760px]:w-[372px] @max-[740px]/people:absolute @max-[740px]/people:inset-y-0 @max-[740px]/people:right-0 @max-[740px]/people:shadow-2xl', '@max-[740px]/people:z-10 @max-[740px]/people:[background:var(--background)]!')}>
          <div className="flex h-[52px] shrink-0 items-center gap-1 border-b border-border pr-2 pl-3.5">
-            <IconButton label={say({ vi: 'Quay lại', en: 'Back' })} className={cn('-ml-2', over ? '@min-[740px]/people:hidden' : 'hidden')} onClick={close}><ArrowLeft /></IconButton>
+            <IconButton label={say({ vi: 'Quay lại', en: 'Back' })} className={cn('-ml-2', over ? '@min-[740px]/people:hidden!' : 'hidden!')} onClick={close}><ArrowLeft /></IconButton>
             <b className="flex-1 text-[14px] font-semibold">{group ? say({ vi: 'Thông tin nhóm', en: 'Group details' }) : say({ vi: 'Thông tin', en: 'Details' })}</b>
-            <IconButton label={say({ vi: 'Đóng', en: 'Close' })} className={cn(over && '@max-[740px]/people:hidden')} onClick={close}><X /></IconButton>
+            <IconButton label={say({ vi: 'Đóng', en: 'Close' })} className={cn(over && '@max-[740px]/people:hidden!')} onClick={close}><X /></IconButton>
          </div>
          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 [scrollbar-width:thin]">
             <div className="flex flex-col items-center gap-1.5 px-2 pt-6 pb-3 text-center text-[13px]">
@@ -165,14 +165,14 @@ export function PeopleDetails({ id, narrow, over, apart }: { id: string; narrow:
             </div>
             {group && (
                <>
-                  <Head><span className="flex-1">{say({ vi: 'Thành viên', en: 'Members' })} · {members.length}</span><button type="button" onClick={() => setAsking('add')} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-foreground hover:bg-foreground/8"><UserPlus aria-hidden className="size-3.5" />{say({ vi: 'Thêm', en: 'Add' })}</button></Head>
+                  <Head><span className="flex-1">{say({ vi: 'Thành viên', en: 'Members' })} · {members.length}</span><button type="button" onClick={() => setAsking('add')} className="flex h-6 items-center gap-[5px] rounded-[7px] bg-foreground/8 px-2 text-xs font-medium text-foreground hover:bg-foreground/13"><UserPlus aria-hidden className="size-3.5" />{say({ vi: 'Thêm', en: 'Add' })}</button></Head>
                   {(everyone ? people : people.slice(0, FEW)).map(({ id: person, name, isOnline, active }) => (
-                     <div key={person} data-member={person} className={cn(LINE, 'group hover:bg-foreground/5')}>
+                     <div key={person} data-member={person} className={cn(LINE, 'group relative hover:bg-foreground/5')}>
                         <Face name={name} online={isOnline} gone={!active} />
                         <span className="min-w-0 flex-1"><span className="block truncate">{name}{person === me && <span className="text-muted-foreground"> ({say({ vi: 'bạn', en: 'you' })})</span>}</span><small className="block text-xs text-muted-foreground">{!active ? say({ vi: 'Đã rời workspace', en: 'Left the workspace' }) : isOnline ? 'Online' : 'Offline'}</small></span>
-                        {person === ownerId && <span className="text-xs text-muted-foreground">{say({ vi: 'Chủ nhóm', en: 'Owner' })}</span>}
+                        {person === ownerId && <span className={cn('text-xs text-muted-foreground', person !== me && 'group-focus-within:opacity-0 group-hover:opacity-0')}>{say({ vi: 'Chủ nhóm', en: 'Owner' })}</span>}
                         {person !== me && (
-                           <span className="flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                           <span className="absolute right-1.5 flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                               {active && <IconButton label={say({ vi: `Nhắn ${name}`, en: `Message ${name}` })} className="size-6 [&_svg]:size-3.5" onClick={() => void writeTo(person, conversation.workspaceId)}><MessageSquare /></IconButton>}
                               {ownerId === me && <IconButton label={say({ vi: `Đưa ${name} ra khỏi nhóm`, en: `Remove ${name} from the group` })} className="size-6 [&_svg]:size-3.5" onClick={() => act('takeOut', person)}><UserMinus /></IconButton>}
                            </span>

@@ -141,10 +141,11 @@ export const clock = (value: string) => instant(value).toLocaleTimeString('en-GB
 const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 const daysAgo = (value: string, now: Date) => Math.round((midnight(now) - midnight(instant(value))) / 86_400_000);
 const ago = (days: number, lang: 'vi' | 'en') => (days === 0 ? { vi: 'Hôm nay', en: 'Today' } : { vi: 'Hôm qua', en: 'Yesterday' })[lang];
-const day = (value: string, lang: 'vi' | 'en', more: Intl.DateTimeFormatOptions) => instant(value).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-GB', more);
+const day = (value: string, lang: 'vi' | 'en', more: Intl.DateTimeFormatOptions) => instant(value).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-GB', more).replaceAll('-', '/');
+// The weekday helps within a week; before it the year does. VI: Trong vòng một tuần thì có thứ; cũ hơn thì có năm.
 export function dayLabel(value: string, lang: 'vi' | 'en', now = new Date()) {
    const days = daysAgo(value, now);
-   return days === 0 || days === 1 ? ago(days, lang) : day(value, lang, { day: '2-digit', month: '2-digit', year: 'numeric' });
+   return days === 0 || days === 1 ? ago(days, lang) : day(value, lang, { day: '2-digit', month: '2-digit', ...(days > 1 && days < 7 ? { weekday: 'long' } : { year: 'numeric' }) });
 }
 // As short as a list allows: the hour today, then "Yesterday", the weekday within a week, and the date. VI: Ngắn vừa cho danh sách: giờ nếu là hôm nay, rồi "Hôm qua", thứ trong tuần, và ngày.
 export function listTime(value: string, lang: 'vi' | 'en', now = new Date()) {

@@ -77,6 +77,8 @@ test('names, titles and times read as on the web', () => {
    const day = (n) => new Date(2026, 11, n, 8, 5).toISOString();
    assert.deepEqual([31, 30, 29, 1].map((n) => listTime(day(n), 'en', now)), ['08:05', 'Yesterday', 'Tue', '01/12']);
    assert.deepEqual([31, 30, 1].map((n) => dayLabel(day(n), 'en', now)), ['Today', 'Yesterday', '01/12/2026']);
+   assert.equal(dayLabel(day(28), 'vi', now), 'Thứ Hai, 28/12');
+   assert.equal(listTime(day(1), 'vi', now), '01/12');
    assert.equal(clock(day(31).replace('Z', '')), clock(day(31)), 'the server leaves the mark of UTC out');
    assert.equal(oneLine('**a**\n`b`  c'), 'a b c');
 });

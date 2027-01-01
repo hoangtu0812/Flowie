@@ -3,7 +3,7 @@
 // VI: Một tin nhắn giữa người với người (DTD-2419, DTD-2420), theo bản mẫu đã duyệt (DTD-2418), và những gì làm được với nó. Chữ trong tin chỉ được vẽ
 // VI: như chữ: không gì trong đó thành HTML, và liên kết mở bằng trình duyệt.
 import { ArrowRight, Bot, CircleAlert, Clock, Copy, Download, Ellipsis, File, FileText, Link, Pencil, RefreshCw, Reply, SmilePlus, SquareKanban, Trash2 } from 'lucide-react';
-import { memo, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { clock, dayMonth, fileSize, onlyEmoji, partsOf, PICTURE, quoteOf, type ChatFile, type IssueCard, type Message } from '../ai/people-text';
 import { api } from './api';
 import { briefOf, copyLink, dropMessage, editMessage, jumpTo, openTask, react, readPicture, readWords, type Refused, removeMessage, retryMessage, saveFile, setDraft, usePeople, type Outgoing } from './people';
@@ -38,17 +38,23 @@ export function useWrong() {
 }
 
 // `names`: who it was told to, one to a line; only they have a colour. VI: `names`: tin được báo cho ai, mỗi dòng một tên; chỉ các tên đó có màu.
-function Words({ content, names, called, own, edited }: { content: string; names: string; called?: string; own: boolean; edited?: boolean }) {
+// `issues`: the tasks it names; those the person may open are links. VI: `issues`: các task được nhắc tới; task nào người dùng mở được thì là liên kết.
+function Words({ content, names, called, own, edited, issues = [] }: { content: string; names: string; called?: string; own: boolean; edited?: boolean; issues?: IssueCard[] }) {
    const say = useSay();
-   const hot = own ? 'text-[color-mix(in_srgb,var(--hot)_38%,var(--foreground))]' : 'text-[color-mix(in_srgb,var(--hot)_62%,var(--foreground))]';
+   const deep = 'text-[color-mix(in_srgb,var(--hot)_38%,var(--foreground))]';
+   const hot = own ? deep : 'text-[color-mix(in_srgb,var(--hot)_62%,var(--foreground))]';
+   const link = cn(hot, 'underline decoration-hot/45 underline-offset-2');
+   const tasks = issues.filter(({ accessible, identifier }) => accessible && /^[\w-]+$/.test(identifier));
+   const codes = tasks.length ? new RegExp(`(?<![\\w-])(${tasks.map(({ identifier }) => identifier).join('|')})(?![\\w-])`) : undefined;
+   const linked = (text: string) => (codes ? text.split(codes).map((one, at) => (at % 2 ? <button key={at} type="button" className={cn(link, 'select-text')} onClick={() => openTask(tasks.find(({ identifier }) => identifier === one)!)}>{one}</button> : one)) : text);
    return (
       <p data-words className="m-0 [overflow-wrap:anywhere] whitespace-pre-wrap select-text">
          {partsOf(content, names.split('\n')).map(({ kind, text }, at) =>
-            kind === 'text' ? text
+            kind === 'text' ? <Fragment key={at}>{linked(text)}</Fragment>
             : kind === 'bold' ? <strong key={at} className="font-semibold">{text}</strong>
             : kind === 'code' ? <code key={at} className="rounded-[5px] bg-foreground/9 px-[5px] py-px font-mono text-[12.5px]">{text}</code>
-            : kind === 'mention' ? <span key={at} data-mention className={cn('font-medium', hot, text === called && 'rounded-[5px] bg-hot/16 px-1')}>{text}</span>
-            : <a key={at} href={text} title={text} onClick={(event) => (event.preventDefault(), api.app.openLink(text))} onAuxClick={(event) => event.preventDefault()} className={cn(hot, 'underline decoration-hot/45 underline-offset-2')}>{text}</a>
+            : kind === 'mention' ? <span key={at} data-mention className={cn('font-medium', text === called ? [deep, 'rounded-[5px] bg-hot/16 px-1'] : hot)}>{text}</span>
+            : <a key={at} href={text} title={text} onClick={(event) => (event.preventDefault(), api.app.openLink(text))} onAuxClick={(event) => event.preventDefault()} className={link}>{text}</a>
          )}
          {edited && <span className="ml-1.5 text-[11.5px] leading-4 text-muted-foreground">{say({ vi: 'đã sửa', en: 'edited' })}</span>}
       </p>
@@ -101,7 +107,7 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, e
    const parts = deletedAt ? [<p key="gone" className={cn('m-0 border border-dashed border-border px-3.5 py-2 text-muted-foreground italic', round(mine, first, end))}>{say({ vi: 'Tin nhắn đã bị xoá.', en: 'Message deleted.' })}</p>] : [
       ...(content || replyTo ? [
          <Say key="words" own={mine} first={first} end={end} low={reacted && !attachments.length && !issues.length} content={content} quote={replyTo && <QuoteLine who={replyTo.authorId === me ? say({ vi: 'Bạn', en: 'You' }) : replyTo.authorName} brief={briefOf(replyTo, say)} onClick={() => jumpTo(conversationId, replyTo.id)} />}>
-            {content && <Words content={content} names={names} called={called} own={mine} edited={!!editedAt} />}
+            {content && <Words content={content} names={names} called={called} own={mine} edited={!!editedAt} issues={issues} />}
          </Say>,
       ] : []),
       ...(pictures.length ? [
