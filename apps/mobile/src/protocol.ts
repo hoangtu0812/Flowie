@@ -479,9 +479,9 @@ export type PhoneRoomLine = { n: number; at: number } & (
    | { kind: 'note'; words: Both; job?: string }
 );
 
-// One line of what was said in a job: `mobile.job(desk, job, after)`, in Flowie Desktop after 0.60.1, returns those after that number, the newest 200
+// One line of what was said in a job: `mobile.job(desk, job, after)`, in Flowie Desktop 0.60.2 and newer, returns those after that number, the newest 200
 // for 0, always with the first one, which names the bots. It only reads; what looks like a key stands there as "[hidden]".
-// VI: Một dòng trong phần trao đổi của một việc: `mobile.job(desk, job, after)`, có ở Flowie Desktop sau 0.60.1, trả các dòng sau số đó, với 0 là 200 dòng mới
+// VI: Một dòng trong phần trao đổi của một việc: `mobile.job(desk, job, after)`, có ở Flowie Desktop từ 0.60.2, trả các dòng sau số đó, với 0 là 200 dòng mới
 // VI: nhất, luôn kèm dòng đầu là dòng nêu tên các bot. Lệnh này chỉ đọc; chỗ giống khoá được thay bằng "[hidden]".
 export type PhoneJobLine = { n: number; at: number } & (
    | { kind: 'start'; flow: string; task: PhoneFlowRun['task']; steps: { id: string; kind: string; name: Both; icon: string; agent?: string }[]; agent?: string }

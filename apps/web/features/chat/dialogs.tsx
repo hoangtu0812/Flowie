@@ -126,7 +126,7 @@ export function PeopleDialog({
    const tx = useMessages(messages);
    const router = useRouter();
    const { workspaceId, me, setConversation, loadList } = useChatStore.getState();
-   const { members, loading, error: loadError } = useLiveMembers();
+   const { members, loading, error: loadError } = useLiveMembers(group?.workspaceId);
    const [query, setQuery] = useState('');
    const [picked, setPicked] = useState<string[]>([]);
    const [name, setName] = useState('');

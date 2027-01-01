@@ -5,11 +5,15 @@ VI: Các câu SQL đọc của package này, gom một chỗ để rà khi schem
 
 from sqlalchemy import TextClause, text
 
-# The rule every issue list uses: an issue without a team is open to the workspace, any other needs
-# membership of its team. Needs aliases `i` (issues) and `t` (its team, LEFT JOIN), and `:user`.
-# VI: Đúng quy tắc của mọi danh sách issue: issue không thuộc team thì cả workspace xem được, còn lại phải
-# VI: là thành viên team. Cần alias `i` (issues), `t` (team của nó, LEFT JOIN) và `:user`.
-READABLE_ISSUE = """(i.archived_at IS NULL AND t.archived_at IS NULL AND (i.team_id IS NULL
+# The rule every issue list uses: an issue without a team is open to its workspace, any other needs
+# membership of its team. A conversation may carry issues of another workspace, so being active in the
+# workspace of the issue is checked here too. Needs aliases `i` (issues) and `t` (its team, LEFT JOIN), and `:user`.
+# VI: Đúng quy tắc của mọi danh sách issue: issue không thuộc team thì cả workspace của nó xem được, còn lại
+# VI: phải là thành viên team. Cuộc trò chuyện có thể mang issue của workspace khác, nên ở đây còn kiểm tra
+# VI: người xem đang hoạt động trong workspace của issue. Cần alias `i` (issues), `t` (team của nó, LEFT JOIN) và `:user`.
+READABLE_ISSUE = """(i.archived_at IS NULL AND t.archived_at IS NULL
+    AND EXISTS(SELECT 1 FROM workspace_members iwm WHERE iwm.workspace_id=i.workspace_id AND iwm.user_id=:user AND iwm.status='ACTIVE')
+    AND (i.team_id IS NULL
     OR EXISTS(SELECT 1 FROM team_members tm WHERE tm.team_id=i.team_id AND tm.user_id=:user)))"""
 
 
@@ -26,7 +30,14 @@ ACCESS_SELECT_CHAT_CONVERSATIONS = text("""SELECT c.*, m.muted, m.last_read_seq 
     WHERE c.id=:id""")
 
 
-DIRECT_SELECT_CHAT_CONVERSATIONS = text("SELECT id FROM chat_conversations WHERE workspace_id=:workspace AND direct_key=:direct_key")
+# The direct chat two people share, whichever workspace it was opened in, as long as both can still read
+# it. Older data may hold several: the one written in last wins, the same for both people.
+# VI: Chat riêng của hai người, dù được mở ở workspace nào, miễn cả hai còn đọc được. Dữ liệu cũ có thể có
+# VI: nhiều cuộc: lấy cuộc có tin gần nhất, giống nhau với cả hai người.
+DIRECT_SELECT_CHAT_CONVERSATIONS = text("""SELECT c.id FROM chat_conversations c WHERE c.direct_key=:direct_key
+    AND (SELECT count(*) FROM workspace_members wm JOIN users u ON u.id=wm.user_id AND u.status='ACTIVE'
+        WHERE wm.workspace_id=c.workspace_id AND wm.status='ACTIVE' AND wm.user_id=ANY(CAST(:users AS text[])))=2
+    ORDER BY (c.last_seq>0) DESC, c.last_message_at DESC, c.id LIMIT 1""")
 
 
 MESSAGE_SELECT_CHAT_MESSAGES = text("SELECT * FROM chat_messages WHERE id=:id")
@@ -68,7 +79,7 @@ def conversations_select_chat_conversations_sql(clause: str) -> TextClause:
     # Counting stops at 100 so a long absence does not make the list slow; apps show "99+".
     # VI: Gửi tin là đánh dấu đã đọc tới tin đó, nên tin của chính mình không bao giờ bị đếm.
     # VI: Đếm dừng ở 100 để vắng lâu không làm danh sách chậm; app hiện "99+".
-    return text(f"""SELECT c.*, creator.name AS creator_name, m.muted, m.last_read_seq,
+    return text(f"""SELECT c.*, w.slug AS workspace_slug, creator.name AS creator_name, m.muted, m.last_read_seq,
             last.id AS last_id, last.content AS last_content, last.author_id AS last_author_id, author.name AS last_author_name,
             last.deleted_at AS last_deleted_at, last.created_at AS last_created_at,
             (SELECT a.filename FROM attachments a WHERE a.workspace_id=c.workspace_id AND a.entity_type='chat-message'
@@ -79,10 +90,11 @@ def conversations_select_chat_conversations_sql(clause: str) -> TextClause:
                 AND x.deleted_at IS NULL AND x.mention_ids @> to_jsonb(CAST(:user AS text))) AS mentioned
         FROM chat_members m JOIN chat_conversations c ON c.id=m.conversation_id
         JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
+        JOIN workspaces w ON w.id=c.workspace_id
         JOIN users creator ON creator.id=c.created_by
         LEFT JOIN chat_messages last ON last.conversation_id=c.id AND last.seq=c.last_seq
         LEFT JOIN users author ON author.id=last.author_id
-        WHERE m.user_id=:user AND c.workspace_id=:workspace {clause}
+        WHERE m.user_id=:user {clause}
         ORDER BY c.last_message_at DESC, c.id""")
 
 
@@ -92,7 +104,7 @@ UNREAD_SELECT_CHAT_MESSAGES = text("""SELECT count(*) AS messages, count(DISTINC
     FROM chat_members m JOIN chat_conversations c ON c.id=m.conversation_id
     JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
     JOIN chat_messages x ON x.conversation_id=c.id AND x.seq>m.last_read_seq AND x.deleted_at IS NULL
-    WHERE m.user_id=:user AND c.workspace_id=:workspace
+    WHERE m.user_id=:user
     AND (NOT m.muted OR x.mention_ids @> to_jsonb(CAST(:user AS text)))""")
 
 
@@ -118,7 +130,7 @@ ONE_SELECT_CHAT_MESSAGES = text(f"SELECT {MESSAGE_COLUMNS} FROM chat_messages x 
 SEARCH_SELECT_CHAT_MESSAGES = text(f"""SELECT {MESSAGE_COLUMNS}, c.kind AS conversation_kind, c.name AS conversation_name
     FROM chat_members m JOIN chat_messages x ON x.conversation_id=m.conversation_id {MESSAGE_JOINS}
     JOIN workspace_members wm ON wm.workspace_id=c.workspace_id AND wm.user_id=m.user_id AND wm.status='ACTIVE'
-    WHERE m.user_id=:user AND c.workspace_id=:workspace AND x.deleted_at IS NULL
+    WHERE m.user_id=:user AND x.deleted_at IS NULL
     AND (CAST(:conversation AS text) IS NULL OR c.id=CAST(:conversation AS text))
     AND translate(lower(x.content),:accents,:normalized) ILIKE :pattern ESCAPE '\\'
     ORDER BY x.created_at DESC, x.id DESC LIMIT :limit""")
@@ -133,8 +145,10 @@ REACTIONS_SELECT_CHAT_REACTIONS = text("""SELECT message_id, emoji, array_agg(us
     FROM chat_reactions WHERE message_id=ANY(CAST(:ids AS text[])) GROUP BY message_id, emoji ORDER BY MIN(created_at), emoji""")
 
 
-MESSAGE_FILES_SELECT_ATTACHMENTS = text("""SELECT id, entity_id, filename, mime_type, size FROM attachments
-    WHERE workspace_id=:workspace AND entity_type='chat-message' AND entity_id=ANY(CAST(:ids AS text[])) ORDER BY created_at, id""")
+MESSAGE_FILES_SELECT_ATTACHMENTS = text("""SELECT a.id, a.entity_id, a.filename, a.mime_type, a.size
+    FROM chat_messages x JOIN chat_conversations c ON c.id=x.conversation_id
+    JOIN attachments a ON a.workspace_id=c.workspace_id AND a.entity_type='chat-message' AND a.entity_id=x.id
+    WHERE x.id=ANY(CAST(:ids AS text[])) ORDER BY a.created_at, a.id""")
 
 
 FILES_SELECT_ATTACHMENTS = text("""SELECT a.id, a.filename, a.mime_type, a.size, a.created_at, x.id AS message_id, x.seq, u.id AS user_id, u.name AS user_name
@@ -145,9 +159,9 @@ FILES_SELECT_ATTACHMENTS = text("""SELECT a.id, a.filename, a.mime_type, a.size,
     ORDER BY a.created_at DESC, a.id DESC LIMIT :limit""")
 
 
-ISSUE_COLUMNS = f"""i.id, i.identifier, i.title, i.due_date, s.name AS status_name, s.category AS status_category, s.color AS status_color,
+ISSUE_COLUMNS = f"""i.id, w.slug AS workspace_slug, i.identifier, i.title, i.due_date, s.name AS status_name, s.category AS status_category, s.color AS status_color,
     a.id AS assignee_id, a.name AS assignee_name, a.avatar_url AS assignee_avatar_url, {READABLE_ISSUE} AS readable"""
-ISSUE_JOINS = """JOIN issues i ON i.id=link.issue_id JOIN issue_statuses s ON s.id=i.status_id
+ISSUE_JOINS = """JOIN issues i ON i.id=link.issue_id JOIN workspaces w ON w.id=i.workspace_id JOIN issue_statuses s ON s.id=i.status_id
     LEFT JOIN teams t ON t.id=i.team_id LEFT JOIN users a ON a.id=i.assignee_id"""
 
 

@@ -25,7 +25,7 @@ export function TaskFrom({ message, onClose }: { message: Message; onClose: () =
    // The task that is there already and only wants its link: made here, or found by its title after an answer was lost (`sure` is false then).
    // VI: Task đã có và chỉ còn thiếu liên kết: vừa tạo ở đây, hoặc tìm thấy theo tiêu đề sau khi mất câu trả lời (khi đó `sure` là false).
    const [made, setMade] = useState<{ id: string; identifier: string; sure: boolean }>();
-   useEffect(() => void taskPlaces().then(setPlaces, setWrong), []);
+   useEffect(() => void taskPlaces(message.conversationId).then(setPlaces, setWrong), []);
    const project = places?.find(({ id }) => id === projectId);
    const link = async (task: { id: string }) => {
       await linkTask(message, task.id);
@@ -45,11 +45,11 @@ export function TaskFrom({ message, onClose }: { message: Message; onClose: () =
    const create = async () => {
       let task;
       try {
-         task = await createTask({ projectId, teamId: project!.teamId, title: title.trim(), description, assigneeId, dueDate });
+         task = await createTask(message.conversationId, { projectId, teamId: project!.teamId, title: title.trim(), description, assigneeId, dueDate });
       } catch (cause) {
          // The task may be there all the same: look before anyone makes it twice. VI: Task vẫn có thể đã được tạo: tìm trước khi có ai tạo lần nữa.
          if ((cause as Refused).status === 0) {
-            const same = (await findTasks(title.trim()).catch(() => [])).find((one) => one.title === title.trim());
+            const same = (await findTasks(title.trim(), message.conversationId).catch(() => [])).find((one) => one.title === title.trim());
             if (same) return setMade({ ...same, sure: false });
             throw new Refused(0, say({ vi: 'Máy chủ không trả lời, nên chưa rõ task đã được tạo chưa. Tìm task này trước khi tạo lại.', en: 'The server did not answer, so the task may or may not be there. Look for it before you create it again.' }));
          }

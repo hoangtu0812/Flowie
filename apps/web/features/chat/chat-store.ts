@@ -362,8 +362,6 @@ export const useChatStore = create<ChatState>((set, get) => {
                   messageId ? chat.getMessage(messageId).catch(() => undefined) : undefined,
                ])
             );
-            // A link of one workspace must not show a chat of another. VI: Link của workspace này không được hiện chat của workspace khác.
-            if (conversation.workspaceId !== get().workspaceId) return missing(id);
             const around =
                target?.conversationId === id
                   ? target.seq

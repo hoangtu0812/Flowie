@@ -66,7 +66,7 @@ export const VI: Record<string, string> = {
    Jobs: 'Việc',
    'Show less': 'Thu gọn',
    'Show all': 'Xem đủ',
-   'What was said in a job needs a newer Flowie Desktop on this computer. Everything else here works.': 'Xem trao đổi trong một việc cần Flowie Desktop mới hơn trên máy tính này. Mọi phần khác vẫn dùng được.',
+   'What was said in a job needs Flowie Desktop 0.60.2 or newer on this computer. Everything else here works.': 'Xem trao đổi trong một việc cần Flowie Desktop 0.60.2 trở lên trên máy tính này. Mọi phần khác vẫn dùng được.',
    'Not read yet. It comes when the computer is reached.': 'Chưa đọc được. Nội dung sẽ hiện khi nối lại được máy tính.',
    'Nobody has worked on this yet.': 'Chưa ai làm việc này.',
    You: 'Bạn',

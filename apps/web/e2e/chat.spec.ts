@@ -9,6 +9,7 @@ const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    email: string;
    deskRequesterEmail: string;
    chatMemberEmail: string;
+   chatMemberSlug: string;
    password: string;
    issues: { identifier: string; title: string }[];
 };
@@ -223,6 +224,50 @@ test('a group carries mentions, files and tasks, and sends waiting messages once
       await expect(requester.getByText(`Group ${stamp}`)).toHaveCount(0);
    } finally {
       await Promise.all([owner, requester, member].map((page) => page.context().close()));
+   }
+});
+
+test('a chat of one workspace is read and answered from another', async ({ browser }) => {
+   const stamp = Date.now();
+   const [owner, requester, lan] = await Promise.all([
+      person(browser, fixture.email),
+      person(browser, fixture.deskRequesterEmail),
+      person(browser, fixture.chatMemberEmail),
+   ]);
+   try {
+      const people = await Promise.all([me(requester), me(lan)]);
+      const id = await conversation(
+         owner,
+         people.map((one) => one.id),
+         `Across ${stamp}`
+      );
+      await lan.goto(`/${fixture.chatMemberSlug}/chat`);
+      const row = lan.locator(`[data-conversation="${id}"]`);
+      await expect(row).toContainText(`Across ${stamp}`);
+      // The socket is the one of the other workspace. VI: Socket là của workspace kia.
+      await say(owner, id, `Live ${stamp}`);
+      await expect(row).toContainText(`Live ${stamp}`);
+      await row.click();
+      await expect(lan).toHaveURL(new RegExp(`/${fixture.chatMemberSlug}/chat/${id}$`));
+      await write(lan, `From afar ${stamp}`);
+      await owner.goto(`/${fixture.slug}/chat/${id}`);
+      await expect(bubble(owner, `From afar ${stamp}`)).toBeVisible();
+      // People to add are those of the group's workspace; Lan's own has nobody else.
+      // VI: Người để thêm là của workspace chứa nhóm; workspace của Lan không có ai khác.
+      const removed = await owner.request.delete(
+         `${api}/chat/conversations/${id}/members/${people[0].id}`
+      );
+      expect(removed.ok()).toBeTruthy();
+      const details = lan.getByRole('complementary', { name: 'Group details' });
+      if (!(await details.isVisible())) await lan.getByRole('button', { name: 'Details' }).click();
+      await details.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(
+         lan
+            .getByRole('dialog', { name: 'Add people' })
+            .getByRole('checkbox', { name: 'Regression Requester' })
+      ).toBeVisible();
+   } finally {
+      await Promise.all([owner, requester, lan].map((page) => page.context().close()));
    }
 });
 

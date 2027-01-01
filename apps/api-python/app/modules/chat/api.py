@@ -1,6 +1,11 @@
-"""Chat between people of a workspace: one-to-one and group conversations (DTD-2333).
+"""Chat between people: one-to-one and group conversations (DTD-2333).
 
-VI: Chat giữa người với người trong workspace: riêng và nhóm (DTD-2333).
+A conversation belongs to one workspace, but a person sees theirs of every workspace at once: the lists
+take `workspaceId`, the one that is open, only to check access to it (DTD-2434).
+VI: Chat giữa người với người: riêng và nhóm (DTD-2333).
+
+VI: Một cuộc trò chuyện thuộc một workspace, nhưng mỗi người thấy cuộc của mình ở mọi workspace cùng lúc:
+VI: các danh sách nhận `workspaceId`, là workspace đang mở, chỉ để kiểm tra quyền vào nó (DTD-2434).
 """
 
 from __future__ import annotations
@@ -124,7 +129,7 @@ async def list_conversations(
     # shortcut: every conversation in one answer, add pages when people have several hundred.
     # VI: shortcut: trả mọi cuộc trò chuyện một lần, thêm phân trang khi có người có vài trăm cuộc.
     await workspace_access(db, workspaceId, user["id"])
-    return {"data": await conversations(db, workspaceId, user["id"], SHARED if withUserId else LISTED, params={"other": withUserId} if withUserId else None)}
+    return {"data": await conversations(db, user["id"], SHARED if withUserId else LISTED, params={"other": withUserId} if withUserId else None)}
 
 
 @router.post("/conversations")
@@ -143,7 +148,7 @@ async def open_conversation(payload: CreateInput, user: Any = Depends(current_us
 @router.get("/unread")
 async def unread(workspaceId: str = Query(min_length=1), user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     await workspace_access(db, workspaceId, user["id"])
-    row = (await db.execute(UNREAD_SELECT_CHAT_MESSAGES, {"workspace": workspaceId, "user": user["id"]})).mappings().one()
+    row = (await db.execute(UNREAD_SELECT_CHAT_MESSAGES, {"user": user["id"]})).mappings().one()
     return {"data": dict(row)}
 
 
@@ -161,10 +166,10 @@ async def search_chat(
         return {"data": {"conversations": [], "messages": []}, "meta": {"hasMore": False}}
     match = {"pattern": literal_search(query), "accents": VIETNAMESE, "normalized": NORMALIZED}
     rows = (await db.execute(SEARCH_SELECT_CHAT_MESSAGES, {
-        "workspace": workspaceId, "user": user["id"], "conversation": conversationId, "limit": limit + 1, **match,
+        "user": user["id"], "conversation": conversationId, "limit": limit + 1, **match,
     })).mappings().all()
-    messages = await present_messages(db, workspaceId, list(rows[:limit]), user["id"])
-    found = [] if conversationId else await conversations(db, workspaceId, user["id"], MATCHING, params=match)
+    messages = await present_messages(db, list(rows[:limit]), user["id"])
+    found = [] if conversationId else await conversations(db, user["id"], MATCHING, params=match)
     return {"data": {"conversations": found, "messages": messages}, "meta": {"hasMore": len(rows) > limit}}
 
 
@@ -264,7 +269,7 @@ async def list_messages(
         older, has_older = await page(limit, newest_first=True, high=LAST_SEQ if before is None else before)
         has_newer = before is not None and before <= conversation["last_seq"]
     rows = older[::-1] + newer
-    return {"data": await present_messages(db, conversation["workspace_id"], rows, user["id"]), "meta": {"hasOlder": has_older, "hasNewer": has_newer}}
+    return {"data": await present_messages(db, rows, user["id"]), "meta": {"hasOlder": has_older, "hasNewer": has_newer}}
 
 
 @router.post("/conversations/{conversation_id}/messages")
@@ -352,12 +357,12 @@ async def list_linked_issues(conversation_id: str, user: Any = Depends(current_u
 
 @router.get("/messages/{message_id}")
 async def get_message(message_id: str, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    _, conversation = await message_for(db, message_id, user["id"])
-    return {"data": await message_detail(db, conversation["workspace_id"], message_id, user["id"])}
+    await message_for(db, message_id, user["id"])
+    return {"data": await message_detail(db, message_id, user["id"])}
 
 
 async def _message_updated(db: AsyncSession, conversation: Any, message_id: str, user_id: str) -> dict[str, Any]:
-    data = await message_detail(db, conversation["workspace_id"], message_id, user_id)
+    data = await message_detail(db, message_id, user_id)
     people = await audience(db, conversation["id"])
     await db.commit()
     await emit(conversation["workspace_id"], people, "chat.message.updated", conversationId=conversation["id"], messageId=message_id, seq=data["seq"])
@@ -404,7 +409,7 @@ async def link_issue(message_id: str, payload: IssueInput, user: Any = Depends(c
     if message["deleted_at"]:
         raise ApiError(400, "This message was deleted.", "Bad Request")
     linked = await db.execute(LINK_INSERT_CHAT_MESSAGE_ISSUES, {
-        "message": message_id, "workspace": conversation["workspace_id"], "issue": payload.issueId, "user": user["id"], "now": utcnow(),
+        "message": message_id, "issue": payload.issueId, "user": user["id"], "now": utcnow(),
     })
     if linked.first() is None:
         raise ApiError(404, "Issue not found or inaccessible.", "Not Found")

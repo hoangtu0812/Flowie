@@ -1,7 +1,7 @@
 // The thread of one job in a PM's room (DTD-2431): what the bots said to each other, where the job stands step by step, and the button that holds it or
-// lets it go on. What was said comes from Flowie Desktop after 0.60.1; with an older one the chart and the button are still here.
+// lets it go on. What was said comes from Flowie Desktop 0.60.2 and newer; with an older one the chart and the button are still here.
 // VI: Luồng của một việc trong phòng PM (DTD-2431): các bot đã nói gì với nhau, việc đang ở bước nào, và nút tạm dừng hoặc cho chạy tiếp. Phần đã nói cần
-// VI: Flowie Desktop sau 0.60.1; với bản cũ hơn thì sơ đồ và nút vẫn có.
+// VI: Flowie Desktop từ 0.60.2; với bản cũ hơn thì sơ đồ và nút vẫn có.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, ScrollView, View } from 'react-native';
 import { Bot, You } from './bot';
@@ -64,7 +64,7 @@ function TalkTab({ hostId, room, job }: { hostId: string; room: RoomNow; job: Jo
    const { colors } = useColors();
    const said = useStore((state) => state.threads[saidKey(hostId, room.desk, job.id)]);
    const online = useStore((state) => state.status[hostId] === 'online');
-   if (said?.problem === 'old') return <Hint icon="Monitor">{t('What was said in a job needs a newer Flowie Desktop on this computer. Everything else here works.')}</Hint>;
+   if (said?.problem === 'old') return <Hint icon="Monitor">{t('What was said in a job needs Flowie Desktop 0.60.2 or newer on this computer. Everything else here works.')}</Hint>;
    if (!said) return online ? <Skeleton rows={3} /> : <Hint icon="WifiOff">{t('Not read yet. It comes when the computer is reached.')}</Hint>;
    // The kinds of the steps are Desktop's own, which the protocol keeps as plain words. VI: Loại bước là của chính Desktop, giao thức giữ dưới dạng chữ thường.
    const lines = said.lines as Parameters<typeof talksOf>[0];
