@@ -8,6 +8,7 @@ import { ArrowUp, Check, ChevronRight, CircleCheck, Clock, GitBranch, GitMerge, 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { KINDS, SMALL, type StepKind, type Words } from '../ai/flow';
 import { needsChoice, roleOf, type Commands, type Job, type Plan, type PlanStep, type PmRoom, type RoomLine } from '../ai/flow-plan';
+import { isShell, runsTests } from '../ai/shell-tool';
 import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard } from './chat/Approval';
@@ -284,6 +285,8 @@ function Reads({ room: { desk, source } }: { room: PmRoom }) {
 }
 
 const PIPS: Partial<Record<Job['steps'][number]['state'], string>> = { done: 'bg-agent-done', run: 'bg-agent-working', ask: 'bg-agent-question', limit: 'bg-agent-question', fail: 'bg-agent-question' };
+// What only a press of the person lets go: a gate, and a deploy also when it is its step that asks to begin. VI: Thứ chỉ người dùng bấm mới được đi tiếp: chốt duyệt, và deploy kể cả khi chính bước đó xin bắt đầu.
+const waitsPress = ({ why, deploy }: Job['asks'][number]) => why === 'gate' || !!deploy;
 // One line for each job, in the daemon's order: those that need the person first. VI: Mỗi việc một dòng, theo thứ tự của daemon: việc cần người dùng đứng đầu.
 function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: RoomNow; steps: Member[]; small: boolean; open?: Open; onOpen: OpenThread; onAnswer: (job: JobNow) => void }) {
    const say = useSay();
@@ -298,7 +301,7 @@ function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: RoomNow; 
             const where = whereOf(job, now);
             const quiet = !asks && job.state === 'run' && !!job.now?.quiet;
             const name = nameOfTask(job.task);
-            const gate = job.asks[0] ? job.asks[0].why === 'gate' : !job.waits;
+            const gate = job.asks[0] ? waitsPress(job.asks[0]) : !job.waits;
             const meets = meetsOf(job).map(say).join(', ');
             return (
                <li key={job.id} data-job={job.id} data-state={job.state} className={cn('flex min-h-[38px] min-w-0 items-center gap-2.5 rounded-[9px] pr-1.5 pl-2', asks ? 'bg-agent-question/10 hover:bg-agent-question/15' : typeof open === 'object' && open.job === job.id ? 'bg-foreground/8' : 'hover:bg-foreground/5')}>
@@ -465,15 +468,13 @@ function SentBack({ line, room, onOpen }: { line: Extract<RoomLine, { kind: 'bac
    );
 }
 
-// A command that runs tests, by the words in it. VI: Một lệnh chạy bài thử, xét theo chữ trong lệnh.
-const TESTS = /(?:^|[\s:/])(?:tests?|vitest|jest|pytest|playwright)(?=$|[\s:])/i;
 // What a bot waits for in its own chat, told in the talk as well, with its card. VI: Điều một bot đang chờ trong chat riêng của nó, nói cả trong cuộc trò chuyện, kèm thẻ.
 function BotAsks({ job, ask, room, steps, onOpen }: { job: JobNow; ask: BotAsk; room: RoomNow; steps: Member[]; onOpen: OpenThread }) {
    const say = useSay();
    const { toolName, input } = ask.approval;
    const role = room.team.find(({ id }) => id === job.steps.find((step) => step.id === ask.step)?.role);
    const name = role ? say(role.name) : agentWord(ask.agent);
-   const wants = toolName === 'Bash' ? (TESTS.test(String(input.command ?? '')) ? { vi: 'cần chạy bài thử', en: 'needs to run the tests' } : { vi: 'cần chạy một lệnh', en: 'needs to run a command' })
+   const wants = isShell(toolName) ? (runsTests(String(input.command ?? '')) ? { vi: 'cần chạy bài thử', en: 'needs to run the tests' } : { vi: 'cần chạy một lệnh', en: 'needs to run a command' })
       : toolName === 'AskUserQuestion' ? { vi: 'hỏi bạn một câu', en: 'has a question for you' } : { vi: 'cần bạn cho phép', en: 'needs your permission' };
    return (
       <article data-line="bot" className="group mt-5 flex items-start gap-[17px]">
@@ -752,7 +753,7 @@ export function AskCard({ desk, item: { ask, job, open, answer }, job: at, mark 
    const say = useSay();
    const { busy, run } = useBusy();
    const [refused, setRefused] = useState<Words>();
-   const gate = ask.why === 'gate';
+   const gate = waitsPress(ask);
    // What must change, while it is being written. VI: Cần sửa gì, trong lúc đang viết.
    const [why, setWhy] = useState<string>();
    const after = !!ask.deploy && at?.pull?.state === 'merged';
@@ -825,7 +826,7 @@ const Said = ({ text }: { text: string }) => <div className="mt-1 max-h-48 overf
 export function BotCard({ ask: { chatId, approval, root, agent }, steps, role, name, mark = true }: { ask: BotAsk; steps: Member[]; role?: string; name: string; mark?: boolean }) {
    const say = useSay();
    // The bot's own words for the command: Claude puts them in the request, Codex in its reason. VI: Lời của chính bot về lệnh: Claude ghi trong yêu cầu, Codex ghi ở lý do.
-   const runs = approval.toolName === 'Bash';
+   const runs = isShell(approval.toolName);
    const why = runs ? String(approval.input.description || (agent === 'codex' && approval.description) || '').trim() : '';
    return (
       <div data-card={mark ? approval.id : undefined} data-bot-card={approval.id} role="group" tabIndex={-1} aria-label={say({ vi: `${name} chờ bạn`, en: `${name} waits for you` })} className={cn(CARD, ASKS)}>

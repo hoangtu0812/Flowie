@@ -24,6 +24,7 @@ import { patchText } from './diff';
 import { Problem } from './git';
 import { nodeOn } from './node-path';
 import { refused } from './read-only';
+import { isShell } from './shell-tool';
 import { inWorktree, tokensOf, type ChatAnswer, type ChatModel, type ChatRecord, type TokenUse } from './types';
 
 const MOST_RESULT = 20_000;
@@ -121,11 +122,16 @@ type Pending = {
    resolve: (result: PermissionResult) => void;
 };
 
-// How far the rules reach that `answer` keeps for the session. VI: Các quy tắc mà `answer` giữ cho cả phiên rộng tới đâu.
-export function lastsOf(command: unknown, suggestions: PermissionUpdate[] = []): 'same' | 'like' | 'any' {
-   const rules = suggestions.flatMap((one) => (one.type === 'addRules' && one.behavior === 'allow' ? one.rules.map(({ ruleContent }) => ruleContent) : [undefined]));
-   if (!rules.length || rules.some((rule) => !rule)) return 'any';
-   return rules.every((rule) => rule === command) ? 'same' : 'like';
+// How far the rules reach that `answer` keeps for the session; undefined when they let through more than commands of this tool, such as another mode or
+// folder, as no words of the button say that. Without any suggestion `answer` allows the whole tool. A `*` in a rule stands for anything.
+// VI: Các quy tắc mà `answer` giữ cho cả phiên rộng tới đâu; undefined khi chúng cho phép nhiều hơn các lệnh của công cụ này, như chế độ hay thư mục khác, vì
+// VI: không chữ nào trên nút nói điều đó. Không có gợi ý nào thì `answer` cho phép cả công cụ. Dấu `*` trong quy tắc nghĩa là gì cũng được.
+export function lastsOf(tool: string, command: unknown, suggestions: PermissionUpdate[] = []): 'same' | 'like' | 'any' | undefined {
+   if (!suggestions.length) return 'any';
+   const rules = suggestions.flatMap((one) => (one.type === 'addRules' && one.behavior === 'allow' ? one.rules : [undefined]));
+   if (!rules.length || rules.some((rule) => rule?.toolName !== tool)) return undefined;
+   if (rules.some((rule) => !rule?.ruleContent)) return 'any';
+   return rules.every((rule) => rule?.ruleContent === command) && !String(command).includes('*') ? 'same' : 'like';
 }
 
 const textOf = (content: unknown): string =>
@@ -293,7 +299,7 @@ export class ClaudeEngine implements Engine {
                      title: options.title,
                      description: options.description ?? options.decisionReason,
                      state: 'pending',
-                     ...(toolName === 'Bash' && { lasts: lastsOf(input.command, options.suggestions) }),
+                     ...(isShell(toolName) && { lasts: lastsOf(toolName, input.command, options.suggestions) }),
                   });
                   room.status('waiting');
                   options.signal.addEventListener('abort', () => {

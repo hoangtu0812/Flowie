@@ -96,9 +96,23 @@ test('a request says how far a yes for the session reaches, and nothing when tha
    assert.deepEqual([command(), command({ networkApprovalContext: { host: 'example.com' } }), command({ command: null })], ['same', undefined, undefined]);
    const { lastsOf } = require('../dist/ai/chat-claude.js');
    const rule = (...contents) => ({ type: 'addRules', behavior: 'allow', destination: 'localSettings', rules: contents.map((ruleContent) => ({ toolName: 'Bash', ruleContent })) });
-   const mode = { type: 'setMode', mode: 'acceptEdits', destination: 'session' };
    assert.deepEqual(
-      [[rule('npm test')], [rule('npm test:*')], [rule('npm test', 'npm run *')], [], undefined, [rule(undefined)], [rule('npm test'), mode]].map((suggestions) => lastsOf('npm test', suggestions)),
-      ['same', 'like', 'like', 'any', 'any', 'any', 'any']
+      [[rule('npm test')], [rule('npm test:*')], [rule('npm test', 'npm run *')], [], undefined, [rule(undefined)]].map((suggestions) => lastsOf('Bash', 'npm test', suggestions)),
+      ['same', 'like', 'like', 'any', 'any', 'any']
    );
+   // What lets through more than commands of this tool has no words on the button, so it is not offered. VI: Thứ cho phép nhiều hơn lệnh của công cụ này thì nút không nói được, nên không mời chọn.
+   const other = { ...rule('npm test'), rules: [{ toolName: 'Edit' }] };
+   for (const more of [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }, { type: 'addDirectories', directories: ['/y'], destination: 'session' }, { ...rule('npm test'), behavior: 'deny' }, other])
+      assert.deepEqual([lastsOf('Bash', 'npm test', [more]), lastsOf('Bash', 'npm test', [rule('npm test'), more])], [undefined, undefined]);
+   assert.equal(lastsOf('PowerShell', 'npm test', [rule('npm test')]), undefined, 'a rule of another shell');
+   assert.equal(lastsOf('PowerShell', 'npm test', [{ ...rule(), rules: [{ toolName: 'PowerShell', ruleContent: 'npm test' }] }]), 'same');
+   // The star of a command is a wildcard once it stands in a rule. VI: Dấu sao của lệnh thành ký tự đại diện khi nằm trong quy tắc.
+   assert.equal(lastsOf('Bash', 'rm build/*', [rule('rm build/*')]), 'like');
+});
+
+test('a command is said to run tests only when it does that and nothing else', () => {
+   const { isShell, runsTests } = require('../dist/ai/shell-tool.js');
+   assert.deepEqual(['Bash', 'PowerShell', 'Edit'].map(isShell), [true, true, false]);
+   for (const command of ['npm test', 'npm test -- orders', 'pnpm run test', 'yarn test', 'npx vitest run a.test.ts', 'pnpm exec jest', 'npx playwright test', 'pytest -q', 'node --test', ' npm test ']) assert.ok(runsTests(command), command);
+   for (const command of ['rm -rf test', 'git push origin test', 'cat test', 'npm testify', 'npx playwright install', 'npm test && git push', 'npm test; rm a', 'npm test | tee a', 'npm test\nrm a', 'npm test $(rm a)', 'npm test `rm a`', 'npm test > a', '']) assert.ok(!runsTests(command), command);
 });
