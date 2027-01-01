@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'; import { execFileSync as run } from 'nod
 const common = readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
 const head = common.slice(common.indexOf("const [name, size"), common.indexOf('// The list.'));
 const body = async () => {
-   const names = () => nodes().map((one) => one.text || one.what).filter(Boolean).join(' / ').slice(0, 1200);
+   const names = () => nodes().map((one) => one.text || one.what).filter(Boolean).join(' / ').slice(-1200);
    run('adb', ['push', 'apps/mobile/assets/icon.png', '/sdcard/Pictures/anh-thu.png']); sh('sh', '-c', "'echo noi dung > \"/sdcard/Download/ke hoach tuan.pdf\"; dd if=/dev/zero of=/sdcard/Download/qua-lon.bin bs=1048576 count=11 2>/dev/null; content call --method scan_volume --uri content://media --arg external_primary'"); await sleep(4000);
    await tell({ settings: { language: 'vi', theme: 'light' }, people: true }); await press(/^Đỗ Hoài An, /); await sleep(1500);
    const plus = find(/^Đính kèm tệp hoặc ảnh$/)[0], words = box(), go = find(/^Gửi$/)[0]; check('the plus stands left of the words, and sending right of them', !!plus && plus.box[2] <= words.box[0] && go.box[0] >= words.box[2], JSON.stringify([plus?.box, words.box, go?.box]));
@@ -15,7 +15,7 @@ const body = async () => {
    const photo = async () => { await press(/^Đính kèm tệp hoặc ảnh$/); await sleep(800); await press(/^Thư viện ảnh$/); await sleep(5000); shot('bo-chon-anh'); await press(/^(Photo taken|Photo|Ảnh|Media item|Image)/); await press(/^(Add|Done|Select|Thêm)\b/); await sleep(4000); };
    await photo(); shot('anh-dang-cho'); check('the photo waits as a JPEG', find(/^Bỏ .*\.jpg$/).length === 1, names());
    await press(/^Bỏ .*\.jpg$/); check('and can be taken out', !find(/^Bỏ /).length);
-   await photo(); await typed('anh day'); shot('anh-va-chu'); await press(/^Gửi$/); await until((a) => !a.outgoing.length && a.sends === 2, 'the photo is sent with words'); await sleep(1500); shot('anh-da-gui'); check('words and photo stand in the chat', find(/^anh day$/i).length === 1 && find(/\.jpg$/).length >= 1, names());
+   await photo(); await typed('anh day'); shot('anh-va-chu'); await press(/^Gửi$/); await until((a) => !a.outgoing.length && a.sends === 2, 'the photo is sent with words'); await sleep(1500); shot('anh-da-gui'); console.log('ok   seen', JSON.stringify(nodes().filter((n) => /anh day|\.jpg/i.test(n.text + n.what)).map((n) => [n.text, n.what, n.cls, n.press, n.box]))); check('words and photo stand in the chat', find(/^anh day$/i).length === 1 && find(/\.jpg$/).length >= 1, names());
    check('the app never closed by itself', !/FATAL/.test(run('adb', ['logcat', '-d', '-s', 'AndroidRuntime:E']).toString()));
    console.log(`${bad} failed`); process.exit(bad ? 1 : 0);
 };
