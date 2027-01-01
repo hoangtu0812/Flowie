@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Someone who turned on two-factor verification can sign in again when Flowie runs under a sub-path such as `/flowie`, with a password or with Microsoft. Every code used to be refused there; Flowie at the host root was not affected. Rebuild `api`; no migration. (DTD-2456, #PR)
+  VI: Người đã bật xác thực hai lớp đăng nhập lại được khi Flowie chạy dưới đường dẫn con như `/flowie`, bằng mật khẩu hoặc bằng Microsoft. Trước đây mọi mã đều bị từ chối ở đó; Flowie chạy ở gốc tên miền thì không bị. Cần build lại `api`; không có migration.
+
 ### Changed
 
 - Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)
