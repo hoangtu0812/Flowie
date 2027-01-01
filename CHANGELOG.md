@@ -39,8 +39,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- On a Mac where Flowie is opened for the first time, the PM's room, the flows and the phone connection work at once; before, one of them could stay on hold until Flowie was opened again. (DTD-2448)
-  VI: Trên máy Mac mở Flowie lần đầu, phòng PM, quy trình và kết nối điện thoại dùng được ngay; trước đây có lúc một phần bị tạm dừng tới khi mở lại Flowie. (DTD-2448)
+- On a Mac where Flowie is opened for the first time, the PM's room, the flows and the phone connection work at once; before, one of them could stay on hold until Flowie was opened again. (DTD-2448, #849)
+  VI: Trên máy Mac mở Flowie lần đầu, phòng PM, quy trình và kết nối điện thoại dùng được ngay; trước đây có lúc một phần bị tạm dừng tới khi mở lại Flowie. (DTD-2448, #849)
 - Phone app: on a tablet or an unfolded phone with a real keyboard attached, the app no longer behaves as if the keyboard on the screen were open, which folded the header and hid all but one job in the PM's room; the message box keeps its place too. An off button's words can be read on Android. (DTD-2431, #834)
   VI: App điện thoại: trên máy tính bảng hoặc máy gập đang mở có gắn bàn phím rời, app không còn cư xử như đang mở bàn phím trên màn hình, khiến đầu trang bị gập và phòng PM chỉ còn hiện một việc; ô nhắn cũng giữ nguyên chỗ. Chữ trên nút đang tắt đọc được trên Android.
 - Phone app: the app no longer closes by itself while a bot waits for you to allow a command. The order of the jobs used a function the phone's engine does not have; no released version had this, and the app's checks now refuse such functions. (DTD-2431, #834)
