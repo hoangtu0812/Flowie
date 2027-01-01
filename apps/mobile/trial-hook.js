@@ -11,6 +11,9 @@ async function turn() {
    const want = JSON.parse(text);
    if (want.id === did) return;
    if (want.settings) await store.setSettings(want.settings);
+   // As after pairing: a computer is there, and its page is shown. VI: Như sau khi ghép đôi: đã có một máy tính, và trang của nó hiện ra.
+   if (want.computer) { const key = 'A'.repeat(43) + '='; Object.assign(store.getState(), { hosts: [{ id: 'h1', name: 'May thu', endpoints: ['ws://127.0.0.1:9'], desktopKey: key, secret: key, public: key, pairedAt: Date.now() }] }); store.showHost('h1'); }
+   if (want.pair) store.navigate({ name: 'pair' });
    if (want.people) { while (store.getState().stack.length > 1) store.back(); await new Promise((r) => setTimeout(r, 300)); store.navigate({ name: 'people' }); }
    // As if it came from the picker. VI: Như thể được chọn từ hộp chọn tệp.
    if (want.attach) { const { name, type, size } = want.attach; attachFiles(chosen, [{ name, type, size, arrayBuffer: async () => new Uint8Array(size).fill(65).buffer }]); }
