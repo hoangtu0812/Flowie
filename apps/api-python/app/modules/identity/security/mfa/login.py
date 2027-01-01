@@ -2,6 +2,7 @@ from datetime import timedelta
 from secrets import token_urlsafe
 
 from .....core.clock import utcnow
+from .....core.cookies import endpoint_cookie_path
 from .....core.errors import ApiError
 from .....core.identifiers import cuid, hash_token
 from ..events import record_event
@@ -20,7 +21,12 @@ from .queries import (
 from .repository import factor
 
 COOKIE = "flowie_mfa_challenge"
-COOKIE_PATH = "/api/v1/auth/mfa"
+
+
+def challenge_cookie_path(settings):
+    # The web's sign-in page calls the API at this public address, whichever way the person signed in.
+    # VI: Trang đăng nhập của web gọi API ở địa chỉ công khai này, dù người dùng đăng nhập bằng cách nào.
+    return endpoint_cookie_path(f"{settings.api_public_url}/auth/mfa/verify")
 
 
 def challenge_cookie(response, token, settings):
@@ -32,14 +38,14 @@ def challenge_cookie(response, token, settings):
         httponly=True,
         secure=settings.auth_cookie_secure,
         samesite="lax",
-        path=COOKIE_PATH,
+        path=challenge_cookie_path(settings),
     )
 
 
 def clear_challenge(response, settings):
     response.delete_cookie(
         COOKIE,
-        path=COOKIE_PATH,
+        path=challenge_cookie_path(settings),
         httponly=True,
         secure=settings.auth_cookie_secure,
         samesite="lax",
