@@ -94,8 +94,10 @@ def test_microsoft_explicit_reauthentication_requests_auth_time_validation():
     )
     asyncio.run(client.initiate_flow())
     asyncio.run(client.initiate_flow(reauthenticate=True))
+    asyncio.run(client.initiate_flow(select_account=True))
     assert "max_age" not in captured[0]
     assert captured[1]["max_age"] == 0 and captured[1]["prompt"] == "login"
+    assert captured[2]["prompt"] == "select_account" and "max_age" not in captured[2]
 
 
 @pytest.mark.skipif(

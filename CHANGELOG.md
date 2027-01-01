@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Server and web: a page where you allow the Flowie app on your phone to sign in with the account in the phone's browser, Microsoft and two-step accounts included. The phone is a device of its own in Security & access and can be signed out there. For the next phone app; nothing in today's app opens it. To deploy: rebuild `migrate`, `api` and `web`, and run `migrate` before `api`; it adds one table. `APP_URL` must be the address people open. (DTD-2462, #873)
+  VI: Máy chủ và web: có trang để bạn cho phép app Flowie trên điện thoại đăng nhập bằng tài khoản đang dùng trong trình duyệt của điện thoại, kể cả tài khoản Microsoft và tài khoản hai lớp. Điện thoại là một thiết bị riêng trong Bảo mật và truy cập, và đăng xuất được tại đó. Dành cho bản app điện thoại kế tiếp; app hiện nay chưa mở trang này. Khi triển khai: dựng lại `migrate`, `api` và `web`, chạy `migrate` trước `api`; có thêm một bảng. `APP_URL` phải đúng là địa chỉ mọi người mở.
 - Desktop: the PM of a project answers how many tasks are open, which are late and what to do first. It reads the open tasks of the linked Flowie project itself, with the connection of the person on that computer, and can change none of them. Without a link, a valid token or a network it says which of these is missing instead of guessing. Asked from a phone, it no longer asks for a picture the phone cannot send. Works with the server as it is. (DTD-2463, #874)
   VI: Desktop: PM của dự án trả lời được còn bao nhiêu task chưa làm, task nào quá hạn và nên làm việc nào trước. PM tự đọc các task chưa xong của dự án Flowie đã liên kết, bằng kết nối của người dùng trên máy đó, và không sửa được task nào. Chưa liên kết, token hết hạn hay mất mạng thì PM nói đúng lý do, không đoán số. Khi được hỏi từ điện thoại, PM không còn xin ảnh mà điện thoại không gửi được. Không cần cập nhật server.
 - Phone app: start a chat with one person or a group from the list of chats, and open a chat's details to mute it, search in it, see its members, files and linked tasks, rename or leave a group, and add people or take them out. Typing @ in a message offers the names of the chat, and a button beside the box offers emoji. Leaving a page while the server is still answering no longer moves you elsewhere, and a refusal is still told. Not for use yet, as with the rest of Chat: a phone cannot sign in to Flowie for it. (DTD-2336, #872)
@@ -28,6 +30,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Web: a Microsoft sign-in that fails, and starting a two-step sign-in again, no longer lose the page you were going to. (DTD-2462, #873)
+  VI: Web: đăng nhập Microsoft bị lỗi, hoặc bắt đầu lại bước xác thực hai lớp, không còn làm mất trang bạn đang muốn tới.
 - Desktop: when the Flowie window on the computer is closed, a phone that asks for tasks or worktrees is told so, instead of a message about worktrees only. (DTD-2463, #874)
   VI: Desktop: khi cửa sổ Flowie trên máy tính đang đóng, điện thoại hỏi task hay worktree được báo đúng điều đó, thay vì một câu chỉ nói về worktree.
 - Phone app, Chat with colleagues (still hidden): a file chosen from an Android phone is no longer refused now and then as one that could not be read. (DTD-2336, #872)

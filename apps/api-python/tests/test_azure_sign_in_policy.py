@@ -45,6 +45,7 @@ def test_azure_configuration_blocks_every_password_entry_point():
             assert (await client.get("/api/v1/auth/providers")).json()["data"] == {
                 "microsoft": {"enabled": True},
                 "password": {"enabled": False},
+                "app": {"enabled": True},
             }
             for path, payload in [
                 (
@@ -77,6 +78,7 @@ def test_azure_configuration_blocks_every_password_entry_point():
             assert (await client.get("/api/v1/auth/providers")).json()["data"] == {
                 "microsoft": {"enabled": False},
                 "password": {"enabled": True},
+                "app": {"enabled": True},
             }
 
     asyncio.run(run())
