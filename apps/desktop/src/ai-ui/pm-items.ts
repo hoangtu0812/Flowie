@@ -23,7 +23,7 @@ export function withBots(room: PmRoom, asks: BotAsk[]): RoomNow {
       return waits.length ? { ...job, waits, steps: job.steps.map((step) => (waits.some((one) => one.step === step.id) ? { ...step, state: 'ask' } : step)) } : job;
    });
    // What needs the person stays first. VI: Việc cần người dùng vẫn đứng đầu.
-   return { ...room, jobs: [...jobs].sort((one, other) => Number(needsYou(other)) - Number(needsYou(one))) };
+   return { ...room, jobs: jobs.toSorted((one, other) => Number(needsYou(other)) - Number(needsYou(one))) };
 }
 
 export const liveIn = ({ jobs }: RoomNow) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');

@@ -49,8 +49,6 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie for phones: lists of jobs and bots no longer use functions that the phone's JavaScript engine does not have, and its build refuses them from now on. (DTD-2444, #843)
-  VI: Flowie trên điện thoại: danh sách việc và bot không còn dùng các hàm mà bộ chạy JavaScript của điện thoại không có, và từ nay bản build từ chối chúng.
 - Flowie Desktop: no messages are missing in the middle of a chat when a new message arrives just as you open an older place in it. A message that comes under a still mouse has its buttons. (DTD-2433, #837)
   VI: Flowie Desktop: không còn thiếu tin ở giữa cuộc trò chuyện khi có tin mới đúng lúc bạn mở một chỗ cũ hơn trong đó. Tin mới tới đúng chỗ chuột đang đứng yên vẫn hiện các nút thao tác.
 - Chat on the web brings every older message. Loading stopped when the messages did not fill the window yet, a page that failed was passed over in silence, and messages were missing in the middle when a search result was opened while others were on their way. It now goes on by itself, says when it is loading, and offers Try again when it fails. Deploy: rebuild `web`; no migration. (DTD-2433, #835)

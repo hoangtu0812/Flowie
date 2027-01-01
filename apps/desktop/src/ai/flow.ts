@@ -137,7 +137,7 @@ export const FLOW_TOOL = 'FlowieRun';
 // What the person calls the lead: the first name it was given, in the flow used most first. Nothing while it has none.
 // VI: Người dùng gọi trưởng nhóm là gì: tên đầu tiên được đặt, xét quy trình mặc định trước. Không có gì khi chưa đặt tên.
 export function leadName(flows: Pick<Flow, 'main' | 'steps'>[]): Words | undefined {
-   const named = [...flows].sort((one, other) => Number(!!other.main) - Number(!!one.main)).flatMap(({ steps }) => steps).find(({ kind, name }) => kind === 'in' && name);
+   const named = flows.toSorted((one, other) => Number(!!other.main) - Number(!!one.main)).flatMap(({ steps }) => steps).find(({ kind, name }) => kind === 'in' && name);
    return named && { vi: named.name, en: named.name };
 }
 
@@ -232,7 +232,7 @@ export function withMerge(flow: Flow): Flow {
    const at = Math.min(...flow.steps.map(({ id }, index) => (later.has(id) ? index : flow.steps.length)));
    return {
       ...flow,
-      steps: [...flow.steps.slice(0, at), { ...step('gate', MERGE, 'vi'), name: MERGE_NAME.vi, icon: 'git-merge' }, ...flow.steps.slice(at)],
+      steps: flow.steps.toSpliced(at, 0, { ...step('gate', MERGE, 'vi'), name: MERGE_NAME.vi, icon: 'git-merge' }),
       links: [...flow.links.filter((one) => !moved.includes(one)), ...incoming, ...heads.map((id) => link(MERGE, id))],
    };
 }
