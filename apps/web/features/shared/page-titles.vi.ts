@@ -34,6 +34,7 @@ export const messages: Readonly<Record<string, string>> = {
    'Forgot password': 'Quên mật khẩu',
    'Reset password': 'Đặt lại mật khẩu',
    'Multi-factor authentication': 'Xác thực nhiều bước',
+   'Sign in to the app': 'Đăng nhập app',
    'Workspace invitations': 'Lời mời vào workspace',
    'Admin': 'Quản trị',
    'External requests': 'Yêu cầu bên ngoài',

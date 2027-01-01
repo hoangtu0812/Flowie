@@ -66,6 +66,28 @@ for known accounts and applies hourly limits: `AUTH_LOGIN_ACCOUNT_LIMIT=20`,
 The isolated loopback UI harness raises its own synthetic-test limits; production
 does not inherit that override. Use secure cookies and HTTPS on CT107.
 
+## Signing in to the phone app
+
+The phone app never sees a password or a browser cookie (DTD-2462). It opens
+`/auth/app` in the phone's own browser; that page names the signed-in account and
+always asks. "Allow" posts a form to `/api/v1/auth/app/codes`, which redirects to
+the fixed address `flowie://signed-in` with a code. The app exchanges the code at
+`/api/v1/auth/app/token` for a row of its own in `sessions`.
+
+- A code lives 60 seconds, works once and is stored as a hash in
+  `app_sign_in_codes`. It is spent before anything else is checked, so a wrong
+  PKCE verifier ends it too. It also dies with the browser session that allowed
+  it, and with a locked account or a changed `auth_version`.
+- The form is refused unless its `Origin` is the origin of `APP_URL`, so that
+  variable must be the address people open.
+- The new session copies how and when the browser session was proven, including
+  the second factor. Afterwards the two are independent: each can be signed out
+  or revoked alone.
+- `/auth/refresh` and `/auth/logout` take `{"refreshToken"}` in the body for the
+  app; the answer then carries the tokens in its body and never touches cookies.
+- PKCE stops another app that catches the code. It cannot tell which app opened
+  the page, which is why the page always asks.
+
 ## Addresses behind a reverse proxy
 
 Behind a proxy, every request reaches the API from the proxy, so the API records

@@ -344,8 +344,8 @@ Work in other agents (read \`flowie skills get orchestration\` first):
   \`worker done\` is what a worker itself runs at the end.
 - \`run start\`: begins the project's flow for a task the user asked for in this chat, which then leads it. Flowie checks what the user
   wrote and asks them when that is not plain; it may wait in the queue of the desk. End your turn after it.
-- \`room show\`, \`plan propose\`, \`plan drop\`: only for the PM of a project's room: how its jobs stand, and the plan the user sees as a
-  card. Nothing runs until the user agrees to that card; no command does it for them.
+- \`room show\`, \`task list\`, \`plan propose\`, \`plan drop\`: only for the PM of a project's room: how its jobs stand, the open tasks of its
+  Flowie project, and the plan the user sees as a card. Nothing runs until the user agrees to that card; no command does it for them.
 - \`run show\`, \`run skip\`, \`run done\`, \`run open\`: only for a chat that leads a flow, a task Flowie takes from step to step:
   where it stands, leaving out an optional step, ending your own step, and asking the person at a gate that has a condition.
   Its steps start with \`worker start --step\`. Only the person approves a gate or a deploy, in the app.
