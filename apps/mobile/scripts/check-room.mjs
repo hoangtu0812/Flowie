@@ -1,0 +1,98 @@
+// Checks src/room.ts with Node's TypeScript stripping (Node 22.18+): what a phone shows of the room of a project's PM, which card is open and
+// which plan a message goes with, what it does with a computer that has no rooms, and that the page of the flow is still found by a search.
+// VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
+// VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
+import assert from 'node:assert/strict';
+import { cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf } from '../src/room.ts';
+import { commandsFor } from '../src/places.ts';
+import { setLanguage } from '../src/words.ts';
+
+setLanguage('en');
+const both = (words) => ({ vi: words, en: words });
+const task = (identifier) => ({ identifier, title: `do ${identifier}` });
+const code = { id: 's1', role: 'code', kind: 'code', name: both('Code'), state: 'run' };
+const job = (id, state, more) => ({ id, task: task(id), state, steps: [code], asks: [], ...more });
+const plan = (id, more) => ({ id, rev: 1, hash: 'h', at: 1, task: task('KV-9'), goal: 'a goal', flow: 'F', steps: [{ id: 'c', kind: 'code', name: both('Code'), agent: 'claude', access: 'auto', brief: 'does it' }], ...more });
+const ask = { id: 'q', at: 5, step: 's1', why: 'rounds', title: both('Free?'), text: both(''), facts: [], options: [{ id: 'yes', label: both('Yes') }] };
+const room = (more) => ({ desk: 'r::main', pm: { agent: 'claude', state: 'rest' }, most: 2, team: [{ id: 'code', kind: 'code', name: both('Code'), icon: '', what: '', access: 'auto', jobs: [] }], plans: [], jobs: [], ...more });
+const need = { kind: 'approval', chatId: 'bot', worktreeId: 'r::w', worktree: 'w', agent: 'claude', approvalId: 'a1', tool: 'Bash', detail: 'pnpm test\n--all', at: 1 };
+const view = (rooms, more) => ({ rooms, needs: [], worktrees: [{ id: 'r::main', name: 'main', repo: 'Shop', tabs: [] }], flows: { runs: [{ id: 'KV-2', steps: [{ id: 's1', chatId: 'bot' }] }] }, ...more });
+
+// A computer from before the rooms sends none, which is no fault; the runs of its flows stay as they are. VI: Máy tính trước khi có phòng thì không gửi, và đó không phải lỗi; các lần chạy quy trình của nó giữ nguyên.
+assert.deepEqual(roomsOf(undefined), []);
+assert.deepEqual(roomsOf(view(undefined)), []);
+assert.equal(roomOf(view(undefined), 'r::main'), undefined);
+assert.equal(cardOf(view(undefined), need), undefined);
+// The page of the flow is reached by the search, with a room or without, as the first screen has the PM in its place. VI: Trang Quy trình vào được bằng ô tìm, có phòng hay không, vì màn đầu đã đặt PM vào chỗ của nó.
+for (const words of ['quy trinh', 'quy trình', 'flow']) {
+   for (const rooms of [undefined, [room()]]) assert.equal(commandsFor(words, 'h', view(rooms)).filter(({ go }) => go.name === 'flow' && go.worktreeId === 'r::main').length, 1, words);
+}
+
+// A desk finds its room by any of its repositories, and no other's. VI: Bàn tìm được phòng theo bất kỳ repository nào của nó, và không lấy phòng của bàn khác.
+const projects = [{ id: 'q::main', name: 'Shop', repos: [{ id: 'q' }, { id: 'r' }], tabs: [], tiles: [] }];
+const one = view([room()], { projects });
+assert.equal(roomOf(one, 'q::main').desk, 'r::main');
+assert.equal(roomOf(one, 'x::main'), undefined);
+assert.equal(roomsOf(one), roomsOf(one), 'made once for each answer, so what shows it is not drawn for nothing');
+assert.deepEqual([isUsed(room()), isUsed(room({ pm: { agent: 'claude', state: 'new' } })), isUsed(room({ pm: { agent: 'claude', state: 'new' }, plans: [plan('p')] }))], [true, false, true]);
+
+// A bot that asks to run a command makes its job wait for the person and come first, and the request has a card. VI: Bot xin chạy lệnh làm việc của nó thành đang chờ người dùng và đứng đầu, và yêu cầu có một thẻ.
+const busy = view([room({ jobs: [job('KV-1', 'run'), job('KV-2', 'run', { now: { step: 's1', role: 'code', words: both('Reads'), since: 1 } }), job('KV-3', 'queue', { place: 1 })] })], { needs: [need, { ...need, approvalId: 'a2', chatId: 'another' }] });
+const now = roomOf(busy, 'r::main');
+assert.deepEqual(now.jobs.map(({ id }) => id), ['KV-2', 'KV-1', 'KV-3']);
+assert.equal(standingOf(now.jobs[0], now).en, 'Code asks to run: pnpm test');
+assert.equal(countsOf(now).en, '3 jobs, 1 running, 1 for you');
+assert.deepEqual(cardOf(busy, need), { desk: 'r::main', job: 'KV-2', card: 'a1' });
+assert.equal(cardOf(busy, busy.needs[1]), undefined, 'a chat that is no bot of the PM keeps its own way');
+assert.equal(cardOn(now.jobs[0]), 'a1');
+assert.deepEqual(feedOf(now, []).map(({ kind }) => kind), ['bot']);
+
+// A question of a job has its card in the room; one of a run led by a chat of its own has not. VI: Câu hỏi của một việc có thẻ trong phòng; câu hỏi của lần chạy do chat riêng dẫn thì không.
+const asked = { kind: 'flow', runId: 'KV-1', askId: 'q', worktreeId: 'r::w', worktree: 'w', task: '', detail: both(''), at: 1 };
+const waits = (more) => view([room({ jobs: [job('KV-1', 'ask', { asks: [ask], ...more })] })]);
+assert.equal(cardOf(waits(), asked).card, 'q');
+assert.equal(cardOf(waits({ lead: 'own' }), asked), undefined);
+
+// Three jobs, then a line; one while the person writes: the one that needs them. VI: Ba việc rồi tới một dòng; khi đang gõ thì một việc: việc cần người dùng.
+const five = { ...now, jobs: [job('1', 'run'), job('2', 'ask', { asks: [ask] }), job('3', 'run'), job('4', 'queue'), job('5', 'queue'), job('6', 'done')] };
+const ids = ({ jobs, rest }) => [jobs, rest].map((list) => list.map(({ id }) => id).join('')).join(' ');
+assert.deepEqual([ids(stripOf(five, false, false)), ids(stripOf(five, true, false)), ids(stripOf(five, false, true)), ids(stripOf(room(), false, true))], ['123 45', '12345 ', '2 ', ' ']);
+
+// Lines are read on from the last one; the same answer twice adds nothing and changes nothing. VI: Các dòng được đọc tiếp từ dòng cuối; cùng một câu trả lời tới hai lần thì không thêm và không đổi gì.
+const had = [{ n: 1 }, { n: 2 }];
+assert.deepEqual(readOn(undefined, had), had);
+assert.deepEqual(readOn([], []), []);
+assert.equal(readOn(had, [{ n: 2 }]), had);
+assert.deepEqual(readOn(had, [{ n: 2 }, { n: 3 }]), [{ n: 1 }, { n: 2 }, { n: 3 }]);
+
+// A plan keeps its buttons only while the computer has that very plan open. VI: Kế hoạch chỉ còn nút khi máy tính vẫn mở đúng kế hoạch đó.
+const day = 86_400_000;
+const noon = new Date(2027, 0, 2, 12).getTime();
+const lines = [
+   { n: 1, at: noon - day, kind: 'say', text: 'go on' },
+   { n: 2, at: noon - day, kind: 'plan', plan: plan('p') },
+   { n: 3, at: noon, kind: 'plan', plan: plan('p', { rev: 2, hash: 'i' }) },
+   { n: 4, at: noon, kind: 'plan', plan: plan('old') },
+   { n: 5, at: noon, kind: 'plan-end', plan: 'old', how: 'dropped' },
+];
+const open = roomOf(view([room({ plans: [plan('p', { rev: 2, hash: 'i' })] })]), 'r::main');
+const feed = feedOf(open, lines);
+assert.deepEqual(feed.map(({ kind, open: isOpen, how }) => [kind, isOpen, how].filter((part) => part !== undefined).join(' ')), ['day', 'me', 'plan false changed', 'day', 'plan true', 'plan false dropped']);
+assert.deepEqual(feed.map(cardIn), [undefined, undefined, undefined, undefined, 'p', undefined]);
+assert.deepEqual([dayWords(noon, noon), dayWords(noon - day, noon)], ['Today', 'Yesterday']);
+
+// A message goes with a plan only when its card was in sight as it was begun and as it was sent, unchanged, and no other is open. VI: Tin nhắn chỉ đi kèm một kế hoạch khi thẻ của nó nằm trong tầm mắt cả lúc bắt đầu gõ
+// VI: lẫn lúc gửi, không đổi, và không còn kế hoạch nào khác đang mở.
+const sees = () => true;
+const begun = cardInSight(open, sees);
+assert.deepEqual(begun, { id: 'p', rev: 2, hash: 'i' });
+assert.deepEqual(shownFor(open, begun, sees), begun);
+assert.equal(shownFor(open, begun, () => false), undefined);
+assert.equal(shownFor(open, undefined, sees), undefined);
+assert.equal(shownFor(open, { ...begun, rev: 1 }, sees), undefined);
+assert.equal(shownFor(roomOf(view([room({ plans: [plan('p', { rev: 2, hash: 'i' }), plan('other')] })]), 'r::main'), begun, sees), undefined);
+
+// What a bot may do is said only once the project has chosen it. VI: Bot được làm gì chỉ được nói khi dự án đã chọn.
+const step = plan('p').steps[0];
+assert.deepEqual([rightsOf(step), rightsOf(step, true), rightsOf({ ...step, agent: 'codex', access: 'edit' }), rightsOf({ ...step, access: 'ask' }), rightsOf({ ...step, kind: 'rc', access: 'read' }, true)], ['runs commands by itself in its own branch', '', 'runs commands by itself in its own branch', 'ask first', 'read only']);
+console.log('ok: room');

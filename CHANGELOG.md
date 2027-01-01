@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie Desktop and the phone app: groundwork for the PM's room on a phone. A paired phone can read what was said in one job of a project's PM, read-only: the newest 200 lines, without folders of the computer, with anything that looks like a key hidden, and only for jobs of the project it asked about. The screens that show it come in the next change; they need the Flowie Desktop released after 0.60.1 for these messages and 0.60.0 for the room itself. A test with a paired phone in the real app covers reading a job in which the flow leaves a step out. (DTD-2431, #830)
+  VI: Flowie Desktop và app điện thoại: phần nền cho phòng PM trên điện thoại. Điện thoại đã ghép đọc được trao đổi trong một việc của PM dự án, chỉ đọc: 200 dòng mới nhất, không kèm thư mục của máy tính, chỗ giống khoá được che, và chỉ với việc thuộc đúng dự án đã hỏi. Màn hình hiện các trao đổi này nằm ở thay đổi kế tiếp; phần trao đổi cần Flowie Desktop phát hành sau 0.60.1, còn phòng PM cần từ 0.60.0. Một bài thử trong app thật với điện thoại đã ghép kiểm việc đọc một việc có bước bị quy trình bỏ qua.
+
 ### Fixed
 
 - Chat with colleagues in Flowie Desktop brings every older message. It went quiet when the messages loaded so far did not fill the tile, and when a page failed while you were at the top; it now goes on by itself, says when it is loading, and offers Try again when it fails. Messages are no longer missing in the middle when a search result is opened while older ones are on their way. (DTD-2433, #XXX)

@@ -929,7 +929,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return { desk, ...pm.part(desk), ...facts };
       }));
    };
-   const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob });
+   const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
    const gitRepos = () => (savedWorkspace().repos ?? []).filter(({ kind }) => kind !== 'folder');
    const flowAsk = new FlowAsk({
       chat: (chatId) => {
