@@ -51,6 +51,8 @@ pull request and commit references, which are for us.
   VI: Bài thử Desktop: phòng PM có đứng yên khi bị khuất hay không được xét theo nhịp đếm ngay trong trang, nên máy bận không còn làm bài thử hỏng. Không cần build lại gì.
 - `docs/browser-session-security.md`: closing the API's port to everyone but the proxy is now a step of its own, before `FORWARDED_ALLOW_IPS` is set. (DTD-2455, #863)
   VI: `docs/browser-session-security.md`: chỉ để proxy vào được cổng API nay là một bước riêng, làm trước khi đặt `FORWARDED_ALLOW_IPS`.
+- Desktop tests: a question to the played GitHub no longer writes into its state, so one that runs during a merge cannot take the new pull request away. Nothing to rebuild. (DTD-2453, #867)
+  VI: Bài thử Desktop: câu hỏi gửi GitHub giả không còn ghi vào trạng thái của nó, nên câu hỏi chạy cùng lúc gộp không thể làm mất pull request vừa tạo. Không cần build lại gì.
 - Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)
   VI: Bài thử Desktop: GitHub giả ghi trọn file trạng thái và báo rõ lý do khi không đọc được, thay vì chạy tiếp như thể file rỗng; trường hợp dịch vụ chậm lúc gộp có bài thử riêng. Không cần build lại gì.
 ## [0.54.1] — 2027-01-01 18:33 +07
