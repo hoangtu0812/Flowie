@@ -11,7 +11,7 @@ import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, mar
 import { api } from './people-calls';
 import { ConversationFace, Face, Offline } from './people-face';
 import { AttachSheet, DraftFiles } from './people-files';
-import { EmojiSheet, useNames } from './people-group';
+import { EmojiSheet, LONGEST, useNames } from './people-group';
 import { Held, HOLD_MS, MessageSheet, Replying, useHeld } from './people-hold';
 import { clock, dayLabel, dayMonth, fileSize, onlyEmoji, othersIn, partsOf, PICTURE, shortName, titleOf, together, type ChatFile, type Conversation, type IssueCard, type Message, type Quote } from './people-text.generated';
 import { Pressable } from './press';
@@ -86,12 +86,13 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const settled = useRef(0);
    const [lit, setLit] = useState<string>();
    if (placed.current !== opened) {
+      const isFirst = !placed.current;
       placed.current = opened;
       want.current = target ?? firstNew;
       now.current.atEnd = !want.current;
       settled.current = messages.at(-1)?.seq ?? 0;
-      // Only what comes from now on is counted. VI: Chỉ đếm những tin tới từ lúc này.
-      setLeft(settled.current);
+      // Only what comes from now on is counted, and it stays counted when a quote leads elsewhere. VI: Chỉ đếm những tin tới từ lúc này, và vẫn đếm tiếp khi một trích dẫn đưa đi chỗ khác.
+      if (isFirst) setLeft(settled.current);
    }
 
    const read = () => {
@@ -156,8 +157,8 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const newest = messages.at(-1);
    const seenBy = newest?.author.id === me && !hasNewer && !waiting.length ? members.filter((member) => member.id !== me && member.lastReadSeq >= newest!.seq) : [];
    const fresh = away ? messages.filter(({ seq, author }) => seq > left && author.id !== me).length : 0;
-   const writers = typing.flatMap((person) => members.find((member) => member.id === person)?.name ?? []);
-   const typists = writers.map(shortName);
+   const writers = typing.flatMap((person) => members.find((member) => member.id === person) ?? []);
+   const typists = writers.map(({ name }) => shortName(name));
    const gone = readOnly || (conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false);
    const title = titleOf(conversation, me);
    const { names, insert, ...carets } = useNames(id, draft.text, (text, person) => setDraft(id, { text, picked: person ? [...draft.picked, person] : draft.picked }));
@@ -252,9 +253,9 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
          </View>
          <View style={{ width: '100%', maxWidth: COLUMN + 24, alignSelf: 'center', paddingHorizontal: 12, paddingBottom: side ? 4 : 8 }}>
             {/* Always there, so the talk does not move as somebody begins to type. VI: Luôn có chỗ sẵn, để cuộc trò chuyện không xê dịch khi có người bắt đầu gõ. */}
-            {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 20, paddingHorizontal: 8 }}>{writers.slice(0, 3).map((name) => <Face key={name} name={name} size={18} />)}<Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { flex: 1, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text></View>}
+            {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 20, paddingHorizontal: 8 }}>{writers.slice(0, 3).map((member) => <Face key={member.id} name={member.name} size={18} />)}<Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { flex: 1, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text></View>}
             {gone ? <Text prose style={[SMALL, { paddingVertical: 10, textAlign: 'center', color: colors.muted }]}>{readOnly ? t('You can only read this chat: the two of you no longer share a workspace.') : t('This person has left the workspace. You can still read the chat.')}</Text>
-            : <Composer row most={10_000} attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} {...carets} tools={<IconButton quiet name="Smile" label={t('Emoji')} onPress={() => setSmiling(true)} />} above={names || (draft.replyTo && <Replying to={draft.replyTo} me={me} />)} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
+            : <Composer row most={LONGEST} attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} {...carets} tools={<IconButton quiet name="Smile" label={t('Emoji')} onPress={() => setSmiling(true)} />} above={names || (draft.replyTo && <Replying to={draft.replyTo} me={me} />)} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
                if (!ready) return;
                sendMessage(id);
                toEnd();
