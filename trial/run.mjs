@@ -5,8 +5,8 @@ const [name, size, density] = process.argv.slice(2), OUT = `${process.env.RUNNER
 const [W, H] = size.split('x').map(Number), DP = Number(density) / 160, tablet = name === 'tablet';
 const sh = (...a) => run('adb', ['shell', ...a], { maxBuffer: 1 << 26 }).toString();
 let n = 0; const shot = (what) => writeFileSync(`${OUT}${name}-${String(++n).padStart(2, '0')}-${what}.png`, run('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }));
-let want = '', now = {}, id = 0, bad = 0;
-createServer((req, res) => { now = JSON.parse(new URL(req.url, 'http://x').searchParams.get('now')); res.end(want); }).listen(18316);
+const toasts = []; let want = '', now = {}, id = 0, bad = 0;
+createServer((req, res) => { now = JSON.parse(new URL(req.url, 'http://x').searchParams.get('now')); if (now.toast && toasts.at(-1) !== now.toast) toasts.push(now.toast); res.end(want); }).listen(18316);
 const until = async (ok, what, ms = 20000) => { const end = Date.now() + ms; while (!ok(now)) { if (Date.now() > end) { bad++; console.log(`FAIL ${what}: ${JSON.stringify(now)}`); return false; } await sleep(200); } return true; };
 const tell = async (order) => { want = JSON.stringify({ id: ++id, ...order }); await until((a) => a.did === id, `order ${JSON.stringify(order)}`, 60000); await sleep(1200); };
 const check = (what, ok, more = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what} ${more}`); };

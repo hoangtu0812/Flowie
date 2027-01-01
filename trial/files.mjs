@@ -11,7 +11,7 @@ const body = async () => {
    const files = async (file) => { await press(/^Đính kèm tệp hoặc ảnh$/); await sleep(800); await press(/^Tệp trên điện thoại/); await sleep(4000); if (!find(file).length) { await press(/^Show roots$/); await sleep(1000); await press(/^Downloads$/); await sleep(2500); } shot('bo-chon-tep'); await press(file); await sleep(2500); };
    await files(/^ke hoach tuan\.pdf$/); shot('tep-dang-cho'); check('the file waits under its own name', find(/^ke hoach tuan\.pdf$/).length === 1 && find(/^Bỏ ke hoach tuan\.pdf$/).length === 1, names());
    await press(/^Gửi$/); await until((a) => !a.outgoing.length && a.sends === 1, 'the file is sent without words'); await sleep(1000); check('it stands in the chat', find(/^ke hoach tuan\.pdf$/).length === 1 && !find(/^Bỏ ke hoach/).length, names());
-   await files(/^qua-lon\.bin$/); check('too large is said', /lớn hơn 10 MB/.test(now.toast ?? '') || find(/lớn hơn 10 MB/).length > 0, `${now.toast}`); check('and it does not wait', !find(/^Bỏ /).length);
+   await files(/^qua-lon\.bin$/); check('too large is said', toasts.some((one) => /lớn hơn 10 MB/.test(one)), JSON.stringify(toasts)); check('and it does not wait', !find(/^Bỏ /).length);
    const photo = async () => { await press(/^Đính kèm tệp hoặc ảnh$/); await sleep(800); await press(/^Thư viện ảnh$/); await sleep(5000); shot('bo-chon-anh'); await press(/^(Photo taken|Photo|Ảnh|Media item|Image)/); await press(/^(Add|Done|Select|Thêm)\b/); await sleep(4000); };
    await photo(); shot('anh-dang-cho'); check('the photo waits as a JPEG', find(/^Bỏ .*\.jpg$/).length === 1, names());
    await press(/^Bỏ .*\.jpg$/); check('and can be taken out', !find(/^Bỏ /).length);

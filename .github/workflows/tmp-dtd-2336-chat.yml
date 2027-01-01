@@ -79,6 +79,9 @@ jobs:
           sleep 10
           adb install -r "$RUNNER_TEMP/apk/app-release.apk"
       - name: Try it
+        run: node trial/files.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
+      - name: Hold a message
+        if: ${{ !cancelled() }}
         run: node trial/hold.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
       - if: ${{ failure() }}
         run: adb logcat -d -s ReactNativeJS:V AndroidRuntime:E | tail -n 80
