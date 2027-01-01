@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app, Chat with colleagues (still hidden): a screen reader says which messages are yours. (DTD-2336, #898)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): trình đọc màn hình nói tin nào là của bạn.
 - Flowie Desktop: a project whose folder has no Git now shows its PM in the list, marked needs Git. Pressing it says why, opens a terminal there, and checks again once you made the Git project and its first commit. You need not add the folder again. (DTD-2473, #896)
   VI: Flowie Desktop: dự án có thư mục không có Git nay vẫn hiện PM trong danh sách, kèm chữ cần Git. Bấm vào thì có lý do, nút mở Terminal ở thư mục đó, và nút kiểm tra lại sau khi bạn tạo dự án Git cùng commit đầu tiên. Bạn không phải thêm lại thư mục. (DTD-2473, #896)
 - Documentation: the nginx configuration for serving Flowie under a path now lets the WebSocket of notifications and Chat through, and says how to check it. Followed as it was, new messages came late. A proxy that already passes WebSockets needs no change. (DTD-2336, #895)
