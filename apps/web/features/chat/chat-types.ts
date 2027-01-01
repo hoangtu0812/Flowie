@@ -6,7 +6,9 @@ export type ChatMember = Person & {
 };
 export type Conversation = {
    id: string;
+   /** The workspace it belongs to, which may not be the one that is open. VI: Workspace chứa nó, có thể khác workspace đang mở. */
    workspaceId: string;
+   workspaceSlug: string;
    kind: 'direct' | 'group';
    name: string | null;
    createdBy: Person;
@@ -42,6 +44,7 @@ export type IssueCard =
    | { identifier: string; accessible: false }
    | {
         id: string;
+        workspaceSlug: string;
         identifier: string;
         accessible: true;
         title: string;

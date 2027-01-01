@@ -34,7 +34,8 @@ async function currentWorkspaceId() {
    return (await loadCurrentWorkspace()).id;
 }
 
-export function useLiveMembers() {
+/** Members of `workspace`, or of the one that is open. VI: Thành viên của `workspace`, hoặc của workspace đang mở. */
+export function useLiveMembers(workspace?: string) {
    const [members, setMembers] = useState<LiveMember[]>([]);
    const [loading, setLoading] = useState(true);
    const [error, setError] = useState<string>();
@@ -45,7 +46,7 @@ export function useLiveMembers() {
          setLoading(true);
          setError(undefined);
          try {
-            const workspaceId = await currentWorkspaceId();
+            const workspaceId = workspace ?? (await currentWorkspaceId());
             const response = await fetch(`${api}/users?workspaceId=${workspaceId}`, {
                credentials: 'include',
             });
@@ -61,12 +62,12 @@ export function useLiveMembers() {
       return () => {
          current = false;
       };
-   }, []);
+   }, [workspace]);
 
    return { members, loading, error };
 }
 
-export function useLiveMember(memberId: string) {
+export function useLiveMember(memberId: string, workspace?: string) {
    const [member, setMember] = useState<LiveMember>();
    const [loading, setLoading] = useState(true);
    const [error, setError] = useState<string>();
@@ -77,7 +78,7 @@ export function useLiveMember(memberId: string) {
          setLoading(true);
          setError(undefined);
          try {
-            const workspaceId = await currentWorkspaceId();
+            const workspaceId = workspace ?? (await currentWorkspaceId());
             const response = await fetch(`${api}/users/${memberId}?workspaceId=${workspaceId}`, {
                credentials: 'include',
             });
@@ -95,7 +96,7 @@ export function useLiveMember(memberId: string) {
       return () => {
          current = false;
       };
-   }, [memberId]);
+   }, [memberId, workspace]);
 
    return { member, loading, error };
 }

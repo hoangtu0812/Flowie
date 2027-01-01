@@ -65,6 +65,10 @@ async def main():
                 await db.execute(text("""INSERT INTO workspace_members(id,workspace_id,user_id,status,role,created_at,updated_at)
                     VALUES (:id,:workspace,:user,'ACTIVE','MEMBER',:now,:now)"""), {'id': cuid(), 'workspace': seed['workspace_id'], 'user': member['id'], 'now': now})
                 platform_users[key] = member['email']
+            # The last of them, Lan, has a workspace of her own, to read a chat of this one from there (DTD-2434).
+            # VI: Người sau cùng, Lan, có workspace riêng, để đọc từ đó một cuộc trò chuyện của workspace này (DTD-2434).
+            other = await create_workspace_bootstrap(db, user_id=member['id'], organization_name='Regression Lan', workspace_name='UI Regression Lan ' + cuid(), now=now)
+            platform_users['chatMemberSlug'] = other['slug']
             # Company accounts outside the workspace, and a request portal they reach only by its link.
             # VI: Tài khoản công ty ngoài workspace, và một cổng nhận yêu cầu họ chỉ vào được bằng link.
             for key, name in [('intakeSenderEmail', 'Regression Sender'), ('intakeColleagueEmail', 'Regression Colleague')]:

@@ -7,9 +7,13 @@ from sqlalchemy import text
 
 from .queries import READABLE_ISSUE
 
+# One at a time per pair of people, so opening a chat from two workspaces at once gives one chat.
+# VI: Mỗi cặp người một lần, để hai người cùng mở chat từ hai workspace chỉ ra một cuộc.
+DIRECT_LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended('chat-direct:' || :direct_key, 0))")
+
+
 CREATE_INSERT_CHAT_CONVERSATIONS = text("""INSERT INTO chat_conversations(id, workspace_id, kind, name, direct_key, last_message_at, created_by, created_at)
-    VALUES (:id, :workspace, :kind, :name, :direct_key, :now, :user, :now)
-    ON CONFLICT (workspace_id, direct_key) DO NOTHING RETURNING id""")
+    VALUES (:id, :workspace, :kind, :name, :direct_key, :now, :user, :now)""")
 
 
 # Whoever joins later starts with nothing unread but may read everything before.
@@ -53,16 +57,19 @@ ATTACH_UPDATE_ATTACHMENTS = text("""UPDATE attachments SET entity_type='chat-mes
 
 
 # Only issues the writer can open become cards, so typing codes does not reveal which ones exist.
-# VI: Chỉ issue mà người viết mở được mới thành thẻ, nên gõ mã không làm lộ mã nào có thật.
+# Two workspaces may use the same code: the one of the conversation wins.
+# VI: Chỉ issue mà người viết mở được mới thành thẻ, nên gõ mã không làm lộ mã nào có thật. Hai workspace
+# VI: có thể trùng mã: lấy issue thuộc workspace của cuộc trò chuyện.
 LINK_TEXT_INSERT_CHAT_MESSAGE_ISSUES = text(f"""INSERT INTO chat_message_issues(message_id, issue_id, from_text, created_at)
-    SELECT :message, i.id, true, :now FROM issues i LEFT JOIN teams t ON t.id=i.team_id
-    WHERE i.workspace_id=:workspace AND i.identifier=ANY(CAST(:identifiers AS text[])) AND {READABLE_ISSUE}
+    SELECT DISTINCT ON (i.identifier) CAST(:message AS text), i.id, true, CAST(:now AS timestamp) FROM issues i LEFT JOIN teams t ON t.id=i.team_id
+    WHERE i.identifier=ANY(CAST(:identifiers AS text[])) AND {READABLE_ISSUE}
+    ORDER BY i.identifier, (i.workspace_id=:workspace) DESC, i.id
     ON CONFLICT (message_id, issue_id) DO NOTHING""")
 
 
 LINK_INSERT_CHAT_MESSAGE_ISSUES = text(f"""INSERT INTO chat_message_issues(message_id, issue_id, from_text, created_at)
     SELECT :message, i.id, false, :now FROM issues i LEFT JOIN teams t ON t.id=i.team_id
-    WHERE i.workspace_id=:workspace AND i.id=:issue AND {READABLE_ISSUE}
+    WHERE i.id=:issue AND {READABLE_ISSUE}
     ON CONFLICT (message_id, issue_id) DO UPDATE SET from_text=false RETURNING issue_id""")
 
 

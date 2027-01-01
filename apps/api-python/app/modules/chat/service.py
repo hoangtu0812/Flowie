@@ -25,6 +25,7 @@ from .commands import (
     ADD_INSERT_CHAT_MEMBERS,
     ATTACH_UPDATE_ATTACHMENTS,
     CREATE_INSERT_CHAT_CONVERSATIONS,
+    DIRECT_LOCK,
     EDIT_UPDATE_CHAT_MESSAGES,
     LINK_TEXT_INSERT_CHAT_MESSAGE_ISSUES,
     NEXT_UPDATE_CHAT_CONVERSATIONS,
@@ -61,7 +62,7 @@ async def emit(workspace_id: str, users: Any, event: str, **data: Any) -> None:
     VI: Gửi sự kiện tới các app đang mở của `users`, phải lấy từ `audience`. Sự kiện chỉ mang id, không
     VI: bao giờ mang nội dung: app đọc thay đổi qua API, nơi quyền được kiểm tra lại.
     """
-    await notification_hub.send(workspace_id, users, {"type": event, "workspaceId": workspace_id, **data})
+    await notification_hub.send_everywhere(users, {"type": event, "workspaceId": workspace_id, **data})
 
 
 def _person(identifier: str, name: str, avatar: str | None = None) -> dict[str, Any]:
@@ -81,11 +82,11 @@ def _member(row: Any) -> dict[str, Any]:
     }
 
 
-async def conversations(db: AsyncSession, workspace_id: str, user_id: str, clause: str, *, all_members: bool = False, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Conversations of one person, newest first; `all_members` lists everyone instead of a few faces.
-    VI: Các cuộc trò chuyện của một người, mới nhất trước; `all_members` trả đủ mọi người thay vì vài gương mặt.
+async def conversations(db: AsyncSession, user_id: str, clause: str, *, all_members: bool = False, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Conversations of one person in all their workspaces, newest first; `all_members` lists everyone instead of a few faces.
+    VI: Các cuộc trò chuyện của một người ở mọi workspace của họ, mới nhất trước; `all_members` trả đủ mọi người thay vì vài gương mặt.
     """
-    rows = (await db.execute(conversations_select_chat_conversations_sql(clause), {"user": user_id, "workspace": workspace_id, **(params or {})})).mappings().all()
+    rows = (await db.execute(conversations_select_chat_conversations_sql(clause), {"user": user_id, **(params or {})})).mappings().all()
     members: dict[str, list[dict[str, Any]]] = {row["id"]: [] for row in rows}
     for member in (await db.execute(MEMBERS_SELECT_CHAT_MEMBERS, {"ids": list(members)})).mappings():
         members[member["conversation_id"]].append(_member(member))
@@ -98,6 +99,7 @@ async def conversations(db: AsyncSession, workspace_id: str, user_id: str, claus
         result.append({
             "id": row["id"],
             "workspaceId": row["workspace_id"],
+            "workspaceSlug": row["workspace_slug"],
             "kind": row["kind"],
             "name": row["name"],
             "createdBy": {"id": row["created_by"], "name": row["creator_name"]},
@@ -126,7 +128,7 @@ async def conversations(db: AsyncSession, workspace_id: str, user_id: str, claus
 
 
 async def conversation_detail(db: AsyncSession, conversation: Any, user_id: str) -> dict[str, Any]:
-    return (await conversations(db, conversation["workspace_id"], user_id, ONE, all_members=True, params={"id": conversation["id"]}))[0]
+    return (await conversations(db, user_id, ONE, all_members=True, params={"id": conversation["id"]}))[0]
 
 
 def present_issue(row: Any) -> dict[str, Any]:
@@ -137,6 +139,7 @@ def present_issue(row: Any) -> dict[str, Any]:
         return {"identifier": row["identifier"], "accessible": False}
     return {
         "id": row["id"],
+        "workspaceSlug": row["workspace_slug"],
         "identifier": row["identifier"],
         "accessible": True,
         "title": row["title"],
@@ -146,7 +149,7 @@ def present_issue(row: Any) -> dict[str, Any]:
     }
 
 
-async def present_messages(db: AsyncSession, workspace_id: str, rows: list[Any], user_id: str) -> list[dict[str, Any]]:
+async def present_messages(db: AsyncSession, rows: list[Any], user_id: str) -> list[dict[str, Any]]:
     ids = [row["id"] for row in rows]
     reactions: dict[str, list[dict[str, Any]]] = {key: [] for key in ids}
     files: dict[str, list[dict[str, Any]]] = {key: [] for key in ids}
@@ -155,7 +158,7 @@ async def present_messages(db: AsyncSession, workspace_id: str, rows: list[Any],
         for item in (await db.execute(REACTIONS_SELECT_CHAT_REACTIONS, {"ids": ids})).mappings():
             users = list(item["user_ids"])
             reactions[item["message_id"]].append({"emoji": item["emoji"], "count": len(users), "reacted": user_id in users, "userIds": users})
-        for item in (await db.execute(MESSAGE_FILES_SELECT_ATTACHMENTS, {"workspace": workspace_id, "ids": ids})).mappings():
+        for item in (await db.execute(MESSAGE_FILES_SELECT_ATTACHMENTS, {"ids": ids})).mappings():
             files[item["entity_id"]].append({"id": item["id"], "filename": item["filename"], "mimeType": item["mime_type"], "size": item["size"]})
         for item in (await db.execute(MESSAGE_ISSUES_SELECT_CHAT_MESSAGE_ISSUES, {"ids": ids, "user": user_id})).mappings():
             issues[item["message_id"]].append(present_issue(item))
@@ -190,9 +193,9 @@ async def present_messages(db: AsyncSession, workspace_id: str, rows: list[Any],
     ]
 
 
-async def message_detail(db: AsyncSession, workspace_id: str, message_id: str, user_id: str) -> dict[str, Any]:
+async def message_detail(db: AsyncSession, message_id: str, user_id: str) -> dict[str, Any]:
     row = (await db.execute(ONE_SELECT_CHAT_MESSAGES, {"id": message_id})).mappings().one()
-    return (await present_messages(db, workspace_id, [row], user_id))[0]
+    return (await present_messages(db, [row], user_id))[0]
 
 
 async def workspace_people(db: AsyncSession, workspace_id: str, user_ids: list[str]) -> list[str]:
@@ -207,20 +210,22 @@ async def workspace_people(db: AsyncSession, workspace_id: str, user_ids: list[s
 
 
 async def create_conversation(db: AsyncSession, workspace_id: str, user_id: str, user_ids: list[str], name: str | None) -> tuple[str, bool]:
-    """One other person gives the direct chat the two already share, or a new one; more give a new group.
-    VI: Một người khác thì trả chat riêng hai người đang có, hoặc tạo mới; nhiều người thì tạo nhóm mới.
+    """One other person gives the direct chat the two already share in any workspace, or a new one here; more give a new group.
+    VI: Một người khác thì trả chat riêng hai người đang có ở bất kỳ workspace nào, hoặc tạo mới ở đây; nhiều người thì tạo nhóm mới.
     """
     others = [person for person in await workspace_people(db, workspace_id, user_ids) if person != user_id]
     if not others:
         raise ApiError(400, "Choose at least one other person.", "Bad Request")
     direct_key = ":".join(sorted((user_id, others[0]))) if len(others) == 1 else None
-    now = utcnow()
-    created = (await db.execute(CREATE_INSERT_CHAT_CONVERSATIONS, {
-        "id": cuid(), "workspace": workspace_id, "kind": "direct" if direct_key else "group", "name": None if direct_key else name,
+    if direct_key:
+        await db.execute(DIRECT_LOCK, {"direct_key": direct_key})
+        if existing := (await db.execute(DIRECT_SELECT_CHAT_CONVERSATIONS, {"direct_key": direct_key, "users": [user_id, *others]})).scalar_one_or_none():
+            return existing, False
+    now, created = utcnow(), cuid()
+    await db.execute(CREATE_INSERT_CHAT_CONVERSATIONS, {
+        "id": created, "workspace": workspace_id, "kind": "direct" if direct_key else "group", "name": None if direct_key else name,
         "direct_key": direct_key, "user": user_id, "now": now,
-    })).scalar_one_or_none()
-    if created is None:
-        return (await db.execute(DIRECT_SELECT_CHAT_CONVERSATIONS, {"workspace": workspace_id, "direct_key": direct_key})).scalar_one(), False
+    })
     # The creator joins one millisecond before the others, which makes them the owner.
     # VI: Người tạo vào trước những người khác một mili giây, nhờ vậy là chủ nhóm.
     await db.execute(ADD_INSERT_CHAT_MEMBERS, {"id": created, "users": [user_id], "joined_at": now})
@@ -259,7 +264,7 @@ async def send_message(db: AsyncSession, conversation_id: str, user: Any, payloa
     if payload.clientKey:
         sent = (await db.execute(BY_CLIENT_KEY_SELECT_CHAT_MESSAGES, {"conversation": conversation_id, "user": user["id"], "key": payload.clientKey})).scalar_one_or_none()
         if sent:
-            return await message_detail(db, workspace_id, sent, user["id"]), None
+            return await message_detail(db, sent, user["id"]), None
     content = payload.content.strip()
     if not content and not payload.attachmentIds:
         raise ApiError(400, "Write a message or attach a file.", "Bad Request")
@@ -286,7 +291,7 @@ async def send_message(db: AsyncSession, conversation_id: str, user: Any, payloa
     await _link_codes(db, conversation, message_id, content, user["id"])
     await db.execute(READ_UPDATE_CHAT_MEMBERS, {"id": conversation_id, "user": user["id"], "seq": seq, "now": now})
     await _notify_mentions(db, conversation, message_id, user, set(mentions))
-    return await message_detail(db, workspace_id, message_id, user["id"]), people
+    return await message_detail(db, message_id, user["id"]), people
 
 
 async def own_message(db: AsyncSession, message_id: str, user_id: str) -> tuple[Any, Any]:
@@ -299,7 +304,7 @@ async def own_message(db: AsyncSession, message_id: str, user_id: str) -> tuple[
 async def edit_message(db: AsyncSession, message_id: str, user: Any, payload: Any) -> Any:
     message, conversation = await own_message(db, message_id, user["id"])
     content = payload.content.strip()
-    current = await message_detail(db, conversation["workspace_id"], message_id, user["id"])
+    current = await message_detail(db, message_id, user["id"])
     if message["deleted_at"] or not (content or current["attachments"]):
         raise ApiError(400, "This message cannot be edited like that.", "Bad Request")
     before = set(message["mention_ids"])
