@@ -69,6 +69,11 @@ test('a phone writes to the PM, agrees to its plan once the computer chose, and 
    assert.equal(lines.find(({ how }) => how === 'agreed').consent.by, 'phone: Test phone');
    assert.deepEqual(await phone.call('mobile.room', desk, lines.at(-1).n), (await phone.call('mobile.room', desk, 0)).filter(({ n }) => n > lines.at(-1).n));
 
+   const talk = await phone.call('mobile.job', desk, job.id, 0);
+   assert.deepEqual(talk.slice(0, 2).map(({ kind, text }) => [kind, kind === 'brief' && /Write them/.test(text)]), [['start', false], ['brief', true]]);
+   assert.ok(!JSON.stringify(talk).replaceAll('\\\\', '/').includes(work.folder.replaceAll('\\', '/')), 'no folder of this computer');
+   await assert.rejects(phone.call('mobile.job', desk, 'not-a-job', 0), /no such job|Không có việc/);
+
    const run = (await home()).flows.runs.find(({ id }) => id === job.id);
    const { chatId } = await until('the bot has its chat', async () => (await home()).flows.runs.find(({ id }) => id === run.id).steps.find(({ state, chatId }) => state === 'run' && chatId), 30_000);
    await assert.rejects(phone.call('chat.configure', chatId, { permissionMode: 'bypassPermissions' }), /only on the computer/);
