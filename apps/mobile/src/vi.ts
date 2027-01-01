@@ -24,6 +24,11 @@ export const VI: Record<string, string> = {
    '{0}d {1}h': '{0} ngày {1} giờ',
    '{0} of {1}': '{0}/{1}',
 
+   // The room of a project's PM. VI: Phòng PM của một dự án.
+   Today: 'Hôm nay',
+   Yesterday: 'Hôm qua',
+   'runs commands by itself in its own branch': 'tự chạy lệnh trong nhánh riêng',
+
    // States. VI: Trạng thái.
    Idle: 'Đang nghỉ',
    Thinking: 'Đang nghĩ',

@@ -479,6 +479,24 @@ export type PhoneRoomLine = { n: number; at: number } & (
    | { kind: 'note'; words: Both; job?: string }
 );
 
+// One line of what was said in a job: `mobile.job(desk, job, after)`, in Flowie Desktop after 0.60.1, returns those after that number, the newest 200
+// for 0, always with the first one, which names the bots. It only reads; what looks like a key stands there as "[hidden]".
+// VI: Một dòng trong phần trao đổi của một việc: `mobile.job(desk, job, after)`, có ở Flowie Desktop sau 0.60.1, trả các dòng sau số đó, với 0 là 200 dòng mới
+// VI: nhất, luôn kèm dòng đầu là dòng nêu tên các bot. Lệnh này chỉ đọc; chỗ giống khoá được thay bằng "[hidden]".
+export type PhoneJobLine = { n: number; at: number } & (
+   | { kind: 'start'; flow: string; task: PhoneFlowRun['task']; steps: { id: string; kind: string; name: Both; icon: string; agent?: string }[]; agent?: string }
+   | { kind: 'brief'; step: string; text: string; round: number; agent?: string }
+   | { kind: 'report'; step: string; text?: string; verdict?: 'pass' | 'fail'; commit?: string; changed?: { files: { path: string; plus: number; minus: number }[]; more?: number } }
+   | { kind: 'broke' | 'limit' | 'skip' | 'redo' | 'again'; step: string; note?: Both }
+   | { kind: 'back'; from: string[]; to: string[]; round: number }
+   | { kind: 'ask'; ask: PhoneRoomAsk }
+   | { kind: 'answer'; ask: string; step: string; option: string; label?: Both; commit?: string; by: string }
+   | { kind: 'gone'; ask: string }
+   | { kind: 'say' | 'said'; step?: string; text: string }
+   | { kind: 'unsent'; step: string; text: string }
+   | { kind: 'end'; how: 'done' | 'stopped' }
+);
+
 export type HomeView = {
    // For a phone that asked with `{ flows: true }`: the runs that go on and the newest of those that ended. A computer without flows sends none.
    // VI: Dành cho điện thoại đã hỏi kèm `{ flows: true }`: các lần chạy còn đang đi và những lần kết thúc gần nhất. Máy tính chưa có quy trình thì không gửi.

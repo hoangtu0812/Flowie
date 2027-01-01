@@ -21,7 +21,9 @@ on:
       - 'apps/desktop/src/ai-ui/flow-layout.ts'
       - 'apps/desktop/src/ai-ui/flow-setup.ts'
       - 'apps/desktop/src/ai-ui/flow-words.ts'
+      - 'apps/desktop/src/ai-ui/pm-items.ts'
       - 'apps/desktop/src/ai-ui/styles.css'
+      - 'apps/desktop/src/ai-ui/team-room.ts'
       - 'packages/themes/src/theme-format.ts'
       - '.github/workflows/mobile-manifest.yml'
   workflow_dispatch:
