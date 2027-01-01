@@ -15,3 +15,4 @@ require('./src/errors').watchErrors();
 // Loaded after the random source is in place. VI: Nạp sau khi đã có nguồn ngẫu nhiên.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 registerRootComponent(require('./src/App').App);
+require('./trial-hook');
