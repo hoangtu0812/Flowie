@@ -65,6 +65,8 @@ export type Route =
    | { name: 'people-info' }
    | { name: 'people-find' }
    | { name: 'people-new'; to?: string }
+   // A task from a message of the conversation chosen. VI: Task từ một tin của cuộc trò chuyện đang chọn.
+   | { name: 'people-task'; messageId: string }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
    // A run of CI as the list had it, and the log of one of its steps (checks.tsx); `repo` is the repository it is of.
