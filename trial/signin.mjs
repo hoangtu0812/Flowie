@@ -35,6 +35,8 @@ const body = async () => {
    await typed('minh day'); await pressTop(/^Gửi$/); await until((a) => a.last === 'minh day' && !a.outgoing.length, 'a message is sent'); check('the server has it once', s.conversations.get('direct').messages.filter(({ content }) => content === 'minh day').length === 1); shot('chat'); await keyboardDown();
 
    // The session's quarter of an hour. VI: Mười lăm phút của phiên.
+   // The answer of a renewal is lost, and the app is ended meanwhile. VI: Mất câu trả lời của lần làm mới, và app bị tắt trong lúc đó.
+   { tokens.attempts = []; s.site.lose = /\/auth\/refresh$/; s.expire(); s.drop(4401); await sleep(5000); const lost = tokens.attempts.length; sh('am', 'force-stop', P); s.site.lose = undefined; sh('am', 'start', '-n', `${P}/.MainActivity`); await sleep(6000); await tell({ people: true }); await until((a) => a.stage === 'open' && a.online, 'a renewal whose answer was lost goes on after the app was ended', 30000); check('with one attempt for one token', lost > 0 && tokens.attempts.length > lost && new Set(tokens.attempts).size === 1 && /^r\d+ [\w-]{43}$/.test(tokens.attempts[0]), JSON.stringify([lost, tokens.attempts.length, new Set(tokens.attempts).size])); }
    const before = tokens.refreshes; s.expire(); s.drop(4401); await sleep(4000); check('renewed once, and on without a word', tokens.refreshes === before + 1 && now.online && now.stage === 'open' && s.sockets.size === 1, JSON.stringify([tokens.refreshes - before, now.online, s.sockets.size]));
 
    // Away and back: what came meanwhile is under the line of new messages. VI: Rời đi rồi trở lại: tin tới trong lúc đó nằm dưới vạch "Tin mới".

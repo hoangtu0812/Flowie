@@ -87,11 +87,19 @@ export async function fakePeople() {
       if (line === 'POST /api/v1/auth/app/codes') { const given = new URLSearchParams(body), code = 'c'.repeat(42) + (codes.size % 10); codes.set(code, given.get('challenge')); return answer.writeHead(303, { location: `flowie://signed-in?${new URLSearchParams({ code, state: given.get('state') })}`, 'cache-control': 'no-store' }).end(); }
       if (line === 'POST /api/v1/auth/app/token') { const { code, verifier } = JSON.parse(body), challenge = codes.get(code); codes.delete(code); return challenge && createHash('sha256').update(verifier).digest('base64url') === challenge ? json(pair(site.account)) : wrong(400); }
       if (line === 'POST /api/v1/auth/refresh') {
-         const old = JSON.parse(body).refreshToken; tokens.refreshes++;
+         const { refreshToken: old, attempt } = JSON.parse(body); tokens.refreshes++; (tokens.attempts ??= []).push(`${old} ${attempt}`);
+         // The same pair again gets the same token, as in #881. VI: Gửi lại đúng cặp thì nhận đúng token đó, như ở #881.
+         if (attempt && site.was?.pair === `${old} ${attempt}` && refresh.has(site.was.next)) {
+            if (site.lose?.test(path)) return request.socket.destroy();
+            const jar = cookiesFor(site.was.who), spare = jar[1].split(/[=;]/)[1];
+            refresh.delete(spare);
+            return json({ accessToken: jar[0].split(/[=;]/)[1], refreshToken: site.was.next, user: PEOPLE[site.was.who], workspace: null });
+         }
          const who = refresh.get(old);
          refresh.delete(old);
          if (!who) return wrong(401);
          const jar = cookiesFor(who);
+         site.was = { pair: `${old} ${attempt}`, next: jar[1].split(/[=;]/)[1], who };
          if (site.gate?.test(path)) await site.gate.open;
          if (site.lose?.test(path)) return request.socket.destroy();
          return json({ accessToken: jar[0].split(/[=;]/)[1], refreshToken: jar[1].split(/[=;]/)[1], user: PEOPLE[who], workspace: null });
