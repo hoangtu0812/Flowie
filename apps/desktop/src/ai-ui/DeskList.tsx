@@ -384,7 +384,7 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
             </span>
          </div>
          {project?.repos.map(({ repo, error, errorVi }) => error && <p key={repo.id} className="m-0 px-2.5 pb-1 text-xs [overflow-wrap:anywhere] text-destructive select-text">{say({ vi: errorVi ?? error, en: error })}</p>)}
-         {!shut && !facts.hits && !room && project?.repos.some(({ repo }) => repo.kind !== 'folder') && <PmRow id={id} />}
+         {!shut && !facts.hits && !room && project && <PmRow id={id} git={project.repos.some(({ repo }) => repo.kind !== 'folder')} />}
          {!shut && now.map(row)}
          {!shut && !!old.length && (
             <button type="button" data-finished={old.length} aria-expanded={showDone} onClick={() => setShowDone(!showDone)} className={SUB}>
@@ -405,18 +405,18 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
    );
 });
 
-// The PM of a project whose room is not open yet: a press opens it. A folder without Git has none. It is there before the daemon told of its rooms, which only bring
-// the count: a line that came later would push the list down under the pointer. VI: PM của dự án chưa mở phòng: bấm là mở. Thư mục không có Git thì không có PM. Dòng này có mặt
+// The PM of a project whose room is not open yet: a press opens it. For a folder without Git it opens what the PM needs (FlowView.tsx). It is there before the daemon told of its rooms, which only bring
+// the count: a line that came later would push the list down under the pointer. VI: PM của dự án chưa mở phòng: bấm là mở. Với thư mục không có Git thì nó mở ra điều PM cần (FlowView.tsx). Dòng này có mặt
 // VI: trước cả khi daemon cho biết các phòng, vì phòng chỉ mang thêm con số: nếu hiện trễ, nó sẽ đẩy danh sách xuống ngay dưới con trỏ.
-function PmRow({ id }: { id: string }) {
+function PmRow({ id, git }: { id: string; git: boolean }) {
    const say = useSay();
    const pms = useBots(usePmRooms({ contentType: 'flow', worktreeId: id }));
    const jobs = tallyOf(pms);
    return (
       <button type="button" data-pm-row={id} onClick={() => (closeDrawer(), openFlow(id))} className={cn(ROW, 'pr-2 text-foreground/80 hover:bg-foreground/5 hover:text-foreground')}>
          <PmPicture pose={jobs.wait ? 'ask' : 'wait'} className="mr-1 -ml-1 size-[22px]" />
-         <span className="min-w-0 flex-1 truncate">{pmTitle(pms) ?? 'PM'}<span className="sr-only"> {say(countsOf(...pms))}</span></span>
-         <PmEnd jobs={jobs} />
+         <span className="min-w-0 flex-1 truncate">{pmTitle(pms) ?? 'PM'}{git && <span className="sr-only"> {say(countsOf(...pms))}</span>}</span>
+         {git ? <PmEnd jobs={jobs} /> : <span className="shrink-0 text-xs text-muted-foreground">{say({ vi: 'cần Git', en: 'needs Git' })}</span>}
       </button>
    );
 }
