@@ -41,6 +41,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Server: a phone that loses its connection just as it renews its sign-in is no longer signed out of Chat; it asks for the same answer again, however long it was away. A copied sign-in that is used ends the whole session of that phone. Web and Desktop sign-ins work as before. To deploy: rebuild `migrate` and `api`, and run `migrate` before `api`; it adds two columns. (DTD-2471, #881)
+  VI: Máy chủ: điện thoại mất mạng đúng lúc làm mới đăng nhập không còn bị đăng xuất khỏi Chat; nó hỏi lại đúng câu trả lời đó, dù mất mạng bao lâu. Bản sao đăng nhập bị đem dùng thì cả phiên của điện thoại đó kết thúc. Đăng nhập trên web và Desktop giữ nguyên. Khi triển khai: dựng lại `migrate` và `api`, chạy `migrate` trước `api`; có thêm hai cột.
 - Phone app: "Stop the flow" asks once more before it ends a job for good, and a question on the merge step shows its answers unless it is the merge itself. Cards for a merge or a deploy show the goal and a link to the pull request. No newer Desktop is needed. (DTD-2469, #879)
   VI: App điện thoại: "Dừng quy trình" hỏi lại một lần trước khi kết thúc hẳn công việc, và câu hỏi ở bước gộp hiện đủ câu trả lời, trừ khi đó chính là việc gộp. Thẻ gộp hoặc deploy hiện mục tiêu và liên kết tới pull request. Không cần Desktop mới hơn.
 - Flowie Desktop: the words you write with "Send back" stand in the room and reach the bot and the PM. Enter sends them and Shift+Enter begins a new line. (DTD-2460, #875)
