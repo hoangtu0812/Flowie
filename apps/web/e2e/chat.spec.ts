@@ -273,9 +273,9 @@ test('a chat of one workspace is read and answered from another', async ({ brows
 
 /**
  * A group with `count` messages, `line 0` the oldest, served in pages of `size`: short pages stand for a
- * tall window. `steer` decides about each request for messages before it goes on.
+ * tall window. With more than 40 unread the chat would open at the first of them. `steer` decides about each request for messages before it goes on.
  * VI: Nhóm có `count` tin, `line 0` cũ nhất, trả theo trang `size` tin: trang ngắn thay cho cửa sổ cao.
- * VI: `steer` quyết định với từng lần xin tin trước khi cho đi tiếp.
+ * VI: Quá 40 tin chưa đọc thì chat mở ở tin chưa đọc đầu tiên. `steer` quyết định với từng lần xin tin trước khi cho đi tiếp.
  */
 async function longChat(
    page: Page,
@@ -367,14 +367,14 @@ for (const late of ['older', 'new'] as const)
          const gate = new Promise<void>((done) => (go = done));
          let held = 0;
          let hold = late === 'older';
-         const long = await longChat(owner, lan, { count: 60, size: 10 }, async (query) => {
+         const long = await longChat(owner, lan, { count: 40, size: 10 }, async (query) => {
             if (!hold || !query.has(late === 'older' ? 'before' : 'after')) return;
             held++;
             await gate;
          });
          await owner.goto(long.url);
-         await expect(bubble(owner, 'line 59 of')).toBeVisible();
-         let last = 59;
+         await expect(bubble(owner, 'line 39 of')).toBeVisible();
+         let last = 39;
          if (late === 'new') {
             await owner.waitForLoadState('networkidle');
             hold = true;
@@ -387,7 +387,7 @@ for (const late of ['older', 'new'] as const)
             .getByRole('link', { name: /line 5 of needle/ })
             .click();
          await expect(bubble(owner, 'line 5 of')).toBeVisible();
-         await expect.poll(long.lines).not.toContain(59);
+         await expect.poll(long.lines).not.toContain(39);
          hold = false;
          const arrived = owner.waitForResponse((answer) =>
             new RegExp(late === 'older' ? 'before=' : 'after=').test(answer.url())
