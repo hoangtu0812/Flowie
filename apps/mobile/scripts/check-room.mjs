@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, yesTo } from '../src/room.ts';
+import { botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, yesTo } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -91,6 +91,10 @@ assert.equal(shownFor(open, begun, () => false), undefined);
 assert.equal(shownFor(open, undefined, sees), undefined);
 assert.equal(shownFor(open, { ...begun, rev: 1 }, sees), undefined);
 assert.equal(shownFor(roomOf(view([room({ plans: [plan('p', { rev: 2, hash: 'i' }), plan('other')] })]), 'r::main'), begun, sees), undefined);
+// A card taller than the list is in sight when it fills half of it, at its end too; one of which less than half is seen is not.
+// VI: Thẻ cao hơn danh sách vẫn là đang hiện khi chiếm nửa danh sách, kể cả ở phần cuối thẻ; thẻ thấy chưa tới nửa thì không.
+const sized = (y, height, top, tall) => inView({ y, height }, { top, tall });
+assert.deepEqual([sized(100, 700, 466, 348), sized(100, 700, 0, 800), sized(100, 300, 0, 260), sized(100, 300, 300, 600), sized(0, 700, 560, 348), sized(0, 100, 0, 0)], [true, true, true, false, false, false]);
 // A yes tells of the task only when the plan makes one, by the button as by a message. VI: Lời đồng ý chỉ nói tới task khi kế hoạch có tạo task, bằng nút cũng như bằng tin nhắn.
 const makes = plan('p', { rev: 2, hash: 'i', newTask: 'Shop' });
 const yeses = [yesTo(makes), typedYes(roomOf(view([room({ plans: [makes] })]), 'r::main'), begun, sees)];

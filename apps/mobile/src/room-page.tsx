@@ -15,7 +15,7 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
 import { AskCard, BotCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread } from './room-job';
 import type { PhonePlanShown } from './protocol';
@@ -226,13 +226,24 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
    // Where the list is and what of it is seen. It stays at its end until the person scrolls up. VI: Danh sách đang ở đâu và đang thấy phần nào. Nó ở cuối cho tới khi người dùng cuộn lên.
    const list = useRef<ComponentRef<typeof ScrollView>>(null);
    const [spots] = useState(() => new Map<string, Spot>());
-   const now = useRef({ top: 0, tall: 0, atEnd: true });
+   const now = useRef({ top: 0, tall: 0, full: 0, atEnd: true });
+   const [away, setAway] = useState(false);
+   const frame = useRef(0);
    const want = useRef(card);
-   const toEnd = () => now.current.atEnd && !want.current && list.current?.scrollToEnd({ animated: false });
+   // The native view leaves the call out while its lines are not laid out yet, so it is asked again until it reports the end, as in a chat.
+   // VI: Khung cuộn gốc bỏ qua lệnh khi các dòng chưa dàn xong, nên gọi lại tới khi nó báo đã ở cuối, như trong chat.
+   const toEnd = (tries = 30) => {
+      cancelAnimationFrame(frame.current);
+      const { top, tall, full, atEnd } = now.current;
+      if (!atEnd || want.current) return;
+      list.current?.scrollToEnd({ animated: false });
+      if (tries && full - top - tall > 1) frame.current = requestAnimationFrame(() => toEnd(tries - 1));
+   };
    const lead = (id: string) => {
       const spot = spots.get(id);
       if (!spot || !now.current.tall) return;
       now.current.atEnd = false;
+      setAway(true);
       list.current?.scrollTo({ y: Math.max(0, spot.y + spot.height / 2 - now.current.tall / 2), animated: mayMove() && !!want.current === false });
       setLit(id);
    };
@@ -257,8 +268,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
    }, [feed]);
    const inSight = (id: string) => {
       const spot = spots.get(id);
-      const middle = spot && spot.y + spot.height / 2;
-      return middle !== undefined && middle >= now.current.top && middle <= now.current.top + now.current.tall;
+      return !!spot && inView(spot, now.current);
    };
 
    const begun = useRef<PhonePlanShown>(undefined);
@@ -358,19 +368,24 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
                ref={list}
                accessibilityLabel={t('The talk with the PM')}
                keyboardShouldPersistTaps="handled"
-               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+               maintainVisibleContentPosition={away ? { minIndexForVisible: 0 } : undefined}
                scrollEventThrottle={32}
                onLayout={({ nativeEvent }) => {
                   now.current.tall = nativeEvent.layout.height;
                   toEnd();
                }}
-               onContentSizeChange={toEnd}
+               onContentSizeChange={(_across, height) => {
+                  now.current.full = height;
+                  toEnd();
+               }}
+               onScrollBeginDrag={() => cancelAnimationFrame(frame.current)}
                onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
                   // Only moving up leaves the end, as in a chat: a card that grows, or the keyboard, must not. VI: Chỉ khi cuộn lên mới rời cuối, như trong chat: thẻ dài thêm hay bàn phím mở thì không.
                   const up = contentOffset.y < now.current.top;
-                  now.current.top = contentOffset.y;
+                  Object.assign(now.current, { top: contentOffset.y, tall: layoutMeasurement.height, full: contentSize.height });
                   if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 40) now.current.atEnd = true;
                   else if (up) now.current.atEnd = false;
+                  setAway(!now.current.atEnd);
                   if (contentOffset.y < 200 && feed.length > most) setMost(most + LINES);
                }}
                style={{ flex: 1 }}
