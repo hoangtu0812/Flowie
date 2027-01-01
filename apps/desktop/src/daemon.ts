@@ -52,7 +52,8 @@ import type { Agreed, JobSide, Protection, RoomLine } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
-import { Memory } from './ai/memory';
+import { Memory, type MemoryBook } from './ai/memory';
+import { Suggestions } from './ai/memory-suggestions';
 import { mergeHere } from './ai/merge-here';
 import { PmSources } from './ai/pm-source';
 import { Orchestration, type Caller } from './ai/orchestration';
@@ -62,6 +63,7 @@ import { endProcess, listProcesses, type Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { claudeIn } from './ai/claude-running';
 import { asksPerson, resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
+import { TerminalNotes } from './ai/terminal-notes';
 import type { Setup } from './ai/prepare';
 import { DESK, inWorktree, type AgentId, type ChatState, type ProcessList, type Settings, type WorkspaceSession } from './ai/types';
 import type {
@@ -382,6 +384,7 @@ function serve(home: string, appKey: string, pipe: string) {
             const asked = agent === 'codex' ? asksPerson(command) : command;
             return agentsSettings().hooks ? withHooks(asked, hookFiles) : asked;
          },
+         envFor: (agent, worktreeId) => (agent === 'opencode' ? notes.openCode(worktreeId) : {}),
          resume: resumeCommand,
       },
       join(home, 'terminal-history')
@@ -391,6 +394,17 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: ở đây, cho `tabsOf`. Chat chỉ chuyển chỗ khi đang mở ở đây, nên journal của nó được đọc một lần, và chỉ đọc lại sau khi chat đã được mở.
    const resting: Record<string, string> = {};
    const memory = new Memory(join(home, 'memory'));
+   const notes = new TerminalNotes(memory, join(home, 'terminal-notes'), (place) => bookOf(place));
+   const noted = (book: MemoryBook) => (notes.changed(), book);
+   // Kept for good, the bots of a job too, also once they are done. VI: Được giữ mãi, kể cả bot của một việc, và cả khi chúng đã xong.
+   const isWorker = (chatId: string) => orchestration.workers().some((worker) => worker.chatId === chatId);
+   // A worker tells its coordinator; only a chat the person writes in and the PM suggest. VI: Worker thì báo cho agent điều phối; chỉ chat mà người dùng viết ở đó và PM được đề nghị.
+   const suggestions = new Suggestions(memory, join(home, 'memory', 'suggestions.json'), {
+      chat: (chatId) => {
+         const state = chats.stateOf(chatId);
+         return state && { project: bookOf(state.worktreeId), may: !!pm.deskOf(chatId) || (chats.isPersons(chatId) && !isWorker(chatId)) };
+      },
+   });
    const chats: Chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
@@ -1116,6 +1130,12 @@ function serve(home: string, appKey: string, pipe: string) {
       room: (place) => rooms.views().find((room) => room.desk === deskAt(place)),
    });
 
+   // Every way the person's own words reach a chat. VI: Mọi đường mà lời của chính người dùng tới một chat.
+   const personSent = (chatId: string, text: string, files: boolean, task?: string) => {
+      flowAsk.sent(chatId, text, files, task);
+      if (!isWorker(chatId)) chats.wrote(chatId);
+   };
+
    // The browser tab, for agents (DTD-2016). VI: Tab trình duyệt, cho agent (DTD-2016).
    const attached = new Attachments(join(home, 'ai-attachments'));
    const shots = new Set<string>();
@@ -1294,7 +1314,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const room = pm.roomOf(String(chatId));
          if (room) return pm.send(room, String(text ?? ''), Array.isArray(attachments) ? attachments : []);
          notRemoving(chats.stateOf(String(chatId))?.worktreeId);
-         flowAsk.sent(String(chatId), String(text ?? ''), Array.isArray(attachments) && attachments.length > 0, task ? String(task) : undefined);
+         personSent(String(chatId), String(text ?? ''), Array.isArray(attachments) && attachments.length > 0, task ? String(task) : undefined);
          return chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], now === true, task ? String(task) : undefined);
       },
       // A chat goes on in another worktree (chat-move.ts). VI: Chat làm tiếp ở worktree khác (chat-move.ts).
@@ -1345,7 +1365,9 @@ function serve(home: string, appKey: string, pipe: string) {
          if (command === 'hook') {
             const heard = agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
             if (caller.ptyId) orchestration.tellTerminal(caller.ptyId);
-            return heard;
+            // What it prints for the agent, if anything. VI: Những gì nó in ra cho agent, nếu có.
+            const place = options?.agent === 'claude' ? agents.placeOf(caller.ptyId, 'claude') : undefined;
+            return (place && notes.claude(place, options.payload ?? {}, options.askedAt)) || heard;
          }
          // The PM plans and tells; whatever starts, sends or allows something is not its to run. VI: PM lập kế hoạch và báo lại; lệnh nào bắt đầu, gửi đi hay cho phép điều gì thì không phải của nó.
          if (pm.deskOf(caller.chatId) && !/^(room|task|plan|job|skills)\./.test(String(command))) throw new Problem('PM không dùng được lệnh này.', 'The PM of a room cannot run this command. Propose a plan instead: flowie plan propose.');
@@ -1416,9 +1438,12 @@ function serve(home: string, appKey: string, pipe: string) {
       // VI: Sổ nhớ của người dùng (memory.ts). Chỉ cửa sổ app gọi được: `flowie` chỉ có `orch.run` (xem `call`), còn điện thoại có danh sách riêng
       // VI: (mobile/server.ts). `book`: 'soul', hoặc một worktree của dự án.
       'memory.read': (book) => memory.book(bookAsked(book)),
-      'memory.add': (book, text, chat) => memory.add(bookAsked(book), String(text ?? ''), typeof chat === 'string' ? chat : undefined),
-      'memory.edit': (book, id, text) => memory.edit(bookAsked(book), String(id), String(text ?? '')),
-      'memory.remove': (book, id) => memory.remove(bookAsked(book), String(id)),
+      'memory.add': (book, text, chat) => noted(memory.add(bookAsked(book), String(text ?? ''), typeof chat === 'string' ? chat : undefined)),
+      'memory.edit': (book, id, text) => noted(memory.edit(bookAsked(book), String(id), String(text ?? ''))),
+      'memory.remove': (book, id) => noted(memory.remove(bookAsked(book), String(id))),
+      'memory.suggestions': () => suggestions.list(),
+      'memory.accept': (id, given) => noted(suggestions.accept(String(id), given ?? {})),
+      'memory.dismiss': (id) => suggestions.dismiss(String(id)),
       'flow.saved': async (place, lang) => shelf.of(projectOf(place), lang === 'en' ? 'en' : 'vi', await flowAgents()),
       'flow.save': (place, given, rev, pm) => saveFlows(place, given, rev, pm),
       'flow.build': (id, place, given) => buildFlow(String(id), place, (given ?? {}) as Record<string, unknown>),
@@ -2372,7 +2397,7 @@ function serve(home: string, appKey: string, pipe: string) {
                   while ((orchestration.setupOf(id)?.state ?? setup) === 'running' && watchers().length) await new Promise((resolve) => setTimeout(resolve, 300));
                };
                const message = (chatId: string, text: string) => {
-                  flowAsk.sent(chatId, text, false, taskIdIn(text));
+                  personSent(chatId, text, false, taskIdIn(text));
                   const failed = orchestration.setupOf(chats.stateOf(chatId)?.worktreeId ?? '');
                   return chats.message(chatId, failed?.state === 'failed' ? `${text}\n\n(This worktree may not be ready to work in. ${failed.why ?? ''})` : text, [], false, taskIdIn(text));
                };
@@ -2459,7 +2484,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'chat.message') browser.messaged(String(args[0]));
          const room = method === 'chat.message' && pm.roomOf(String(args[0]));
          if (room) return pm.send(room, String(args[1] ?? ''), images.take(args[0], args[2]), undefined, undefined, by);
-         if (method === 'chat.message') flowAsk.sent(String(args[0]), String(args[1] ?? ''), Array.isArray(args[2]) && args[2].length > 0, taskIdIn(String(args[3] ?? '')));
+         if (method === 'chat.message') personSent(String(args[0]), String(args[1] ?? ''), Array.isArray(args[2]) && args[2].length > 0, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]), false, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
          if (method === 'pty.attach') return terminalImages.add(args[0], args[1], args[2], args[3]);
