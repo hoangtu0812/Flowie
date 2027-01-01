@@ -170,10 +170,10 @@ assert.notEqual(botIn(room(), undefined, 'sleep')[1], botIn(room(), 'code', 'sle
 assert.deepEqual(answersOf({ ...ask, step: 'merge', merge: true }), []);
 assert.deepEqual(answersOf({ ...ask, step: 'merge' }), ask.options);
 
-// A finished job has a card in place of its line; one given up with nothing merged, one led by its own chat and one that is gone have not.
-// VI: Việc đã xong có thẻ thay cho dòng; việc bỏ mà chưa gộp gì, việc do chat riêng dẫn và việc không còn trong phòng thì không.
+// A finished job has a card in place of its line; one given up with nothing merged, one led by its own chat, one without a goal and one that is gone have not.
+// VI: Việc đã xong có thẻ thay cho dòng; việc bỏ mà chưa gộp gì, việc do chat riêng dẫn, việc không có mục tiêu và việc không còn trong phòng thì không.
 const ends = (more, what = 'done') => resultOf({ ...room(), jobs: [job('KV-1', 'done', { goal: 'g', endedAt: 2, ...more })] }, { kind: 'job', job: 'KV-1', task: task('KV-1'), what })?.id;
 const merged = { pull: { number: 1, url: 'u', state: 'merged' } };
-assert.deepEqual([ends(), ends({ state: 'stopped' }, 'stopped'), ends({ lead: 'own' }), ends({ state: 'stopped', ...merged }, 'stopped')], ['KV-1', undefined, undefined, 'KV-1']);
+assert.deepEqual([ends(), ends({ state: 'stopped' }, 'stopped'), ends({ lead: 'own' }), ends({ goal: undefined }), ends({ state: 'stopped', ...merged }, 'stopped')], ['KV-1', undefined, undefined, undefined, 'KV-1']);
 assert.equal(resultOf(room(), { kind: 'job', job: 'KV-1', task: task('KV-1'), what: 'done' }), undefined);
 console.log('ok: room');
