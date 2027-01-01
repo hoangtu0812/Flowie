@@ -35,6 +35,33 @@ test('the counts tell what runs from what there is', () => {
    assert.equal(countsOf(ROOMS.paused).en, '3 jobs, 1 running');
 });
 
+test('the line under the name tells what the PM itself does, then its jobs', () => {
+   const { countsOf } = room;
+   const at = (state, of) => countsOf({ ...ROOMS[of], pm: { ...ROOMS[of].pm, state } });
+   assert.deepEqual(at('work', 'first'), { vi: 'đang trả lời', en: 'answering' });
+   assert.equal(at('work', 'working').vi, 'đang trả lời, 3 việc, 2 đang chạy');
+   assert.deepEqual(at('limit', 'first'), { vi: 'hết hạn mức', en: 'out of usage' });
+   assert.equal(countsOf(ROOMS.pmLimit).en, 'out of usage, 3 jobs, 2 running');
+   assert.equal(at('failed', 'approve').vi, 'lượt vừa rồi bị lỗi, 2 việc, 1 đang chạy, 1 chờ bạn');
+   assert.equal(at('rest', 'first').vi, 'đang rảnh');
+   assert.deepEqual(countsOf(ROOMS.twoPlans), { vi: 'có kế hoạch chờ bạn', en: 'a plan waits for you' });
+   assert.equal(countsOf(ROOMS.plan).en, 'a plan waits for you, 1 job, 1 running');
+   assert.equal(at('work', 'twoPlans').en, 'answering', 'what it does now comes first');
+   assert.equal(countsOf(ROOMS.working, { ...ROOMS.first, pm: { ...ROOMS.first.pm, state: 'work' } }).en, 'answering, 3 jobs, 2 running', 'one of two PMs answers');
+});
+
+test('the PM goes by the name it was given, and by its role without one', () => {
+   const { pmName, inWords, standingOf } = room;
+   const name = { vi: 'An', en: 'An' };
+   const [job] = ROOMS.working.jobs;
+   const own = { ...ROOMS.working, pm: { ...ROOMS.working.pm, name } };
+   const now = { ...job, now: { ...job.now, step: 'in', role: 'in' } };
+   assert.equal(standingOf(now, own).vi, 'An đang sửa file');
+   assert.equal(standingOf(now, ROOMS.working).en, 'PM: changing files');
+   assert.equal(pmName(ROOMS.working).vi, 'PM');
+   assert.deepEqual([inWords(pmName(own)).en, inWords(pmName(ROOMS.working)).en], ['An', 'the PM']);
+});
+
 test('where each job stands', () => {
    const words = (of) => ROOMS[of].jobs.map((job) => room.standingOf(job, ROOMS[of]).vi);
    assert.deepEqual(words('approve'), ['chờ bạn cho deploy', 'Code đang sửa file']);

@@ -158,6 +158,10 @@ export type PmState = {
    chatId?: string;
    agent: AgentId;
    model?: string;
+   // What the person calls it; shown through `pmName` (ai-ui/pm-items.ts). VI: Tên người dùng đặt; hiện ra qua `pmName` (ai-ui/pm-items.ts).
+   name?: Words;
+   // With no model chosen: the one its chat said it runs, once it did. VI: Khi không chọn model: model mà chat của nó đã báo là đang chạy, nếu đã báo.
+   runs?: string;
    state: 'new' | 'rest' | 'work' | 'limit' | 'failed';
    // Out of usage: until when, and who could take over. VI: Hết hạn mức: tới khi nào, và ai thay được.
    resetsAt?: number;
@@ -263,7 +267,7 @@ export interface JobSide {
    // Keeps the choice that came with a yes (`pm.agree`). It calls no `refit`: who asks makes the plan anew. VI: Ghi lựa chọn đi kèm lời đồng ý (`pm.agree`). Không gọi `refit`: bên gọi tự tính lại kế hoạch.
    commands(desk: string, choice: Commands): Promise<void>;
    // Thrown while the files cannot be read yet, so no block of facts is made of nothing. VI: Ném lỗi khi chưa đọc được file, để không có khối tình trạng nào dựng từ chỗ trống.
-   facts(desk: string): Promise<Pick<PmRoom, 'most' | 'commands' | 'team' | 'jobs'>>;
+   facts(desk: string): Promise<Pick<PmRoom, 'most' | 'commands' | 'team' | 'jobs'> & Pick<PmState, 'name'>>;
    // Refused, and nothing is kept, when the yes is not for this plan or the choice of `Commands` is missing. Over once the job runs or waits in the queue. VI: Bị từ chối, và không giữ lại gì, khi lời đồng ý không dành cho kế hoạch này hoặc chưa có lựa chọn `Commands`. Xong khi việc đã chạy hoặc đã nằm trong hàng chờ.
    begin(desk: string, agreed: Agreed): Promise<void>;
 }

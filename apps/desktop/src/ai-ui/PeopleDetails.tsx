@@ -11,17 +11,32 @@ import { Button, cn, Dialog, IconButton } from './ui';
 
 export const FIELD = 'h-8 w-full rounded-lg border border-border bg-transparent px-2.5 text-[13px] font-normal outline-none focus:border-ring';
 
-// `from`: the conversation the people are chosen for, when there is one already. VI: `from`: cuộc trò chuyện mà người được chọn cho, nếu đã có.
-export function PeoplePicker({ picked, onPick, not = [], from }: { picked: Known[]; onPick: (people: Known[]) => void; not?: string[]; from?: string }) {
-   const say = useSay();
-   const [people, setPeople] = useState<Known[]>();
-   const [failed, setFailed] = useState(false);
-   const [words, setWords] = useState('');
+// The people who can be written to, in every workspace of the account; with `from` those of the workspace of that conversation.
+// VI: Những người nhắn được, ở mọi workspace của tài khoản; có `from` thì là người của workspace chứa cuộc trò chuyện đó.
+export function useKnown(from?: string) {
+   const [known, setKnown] = useState<{ people?: Known[]; failed?: 'all' | 'some' }>({});
    const load = () => {
-      setFailed(false);
-      void knownPeople(from).then(setPeople, () => setFailed(true));
+      setKnown(({ people }) => ({ people }));
+      void knownPeople(from).then(({ people, missing }) => setKnown({ people, failed: missing ? 'some' : undefined }), () => setKnown(({ people }) => ({ people, failed: 'all' })));
    };
    useEffect(load, []);
+   return { ...known, load };
+}
+export function NotKnown({ failed, load }: ReturnType<typeof useKnown>) {
+   const say = useSay();
+   if (!failed) return null;
+   return (
+      <p role="alert" className="m-0 p-2 text-[13px] text-removed">
+         {failed === 'all' ? say({ vi: 'Không tải được danh sách người.', en: 'Could not load the people.' }) : say({ vi: 'Chưa tải được người của một số workspace.', en: 'The people of some workspaces could not be loaded.' })}
+         <button type="button" onClick={load} className="ml-2 underline">{say({ vi: 'Thử lại', en: 'Try again' })}</button>
+      </p>
+   );
+}
+
+export function PeoplePicker({ known, picked, onPick, not = [] }: { known: ReturnType<typeof useKnown>; picked: Known[]; onPick: (people: Known[]) => void; not?: string[] }) {
+   const say = useSay();
+   const { people, failed } = known;
+   const [words, setWords] = useState('');
    const shown = useMemo(() => people?.filter((one) => !not.includes(one.id) && plain(one.name).includes(plain(words.trim()))), [people, words, not.join()]);
    return (
       <>
@@ -38,7 +53,8 @@ export function PeoplePicker({ picked, onPick, not = [], from }: { picked: Known
          )}
          <input autoFocus value={words} onChange={({ target }) => setWords(target.value)} onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()} placeholder={say({ vi: 'Tìm người', en: 'Find people' })} aria-label={say({ vi: 'Tìm người', en: 'Find people' })} className={cn(FIELD, 'shrink-0')} />
          <div className="h-52 overflow-y-auto rounded-lg border border-border p-1 [scrollbar-width:thin]">
-            {failed ? <p role="alert" className="m-0 p-2 text-[13px] text-removed">{say({ vi: 'Không tải được danh sách người.', en: 'Could not load the people.' })}<button type="button" onClick={load} className="ml-2 underline">{say({ vi: 'Thử lại', en: 'Try again' })}</button></p>
+            <NotKnown {...known} />
+            {failed && !shown ? null
             : !shown ? <div aria-busy className="space-y-3 p-2">{['60%', '45%', '70%'].map((width) => <span key={width} aria-hidden className="block h-6 animate-pulse rounded-xl bg-foreground/8" style={{ width }} />)}</div>
             : !shown.length ? <p className="p-2 text-center text-[13px] text-muted-foreground">{say({ vi: 'Không tìm thấy.', en: 'Nothing found.' })}</p>
             : shown.map((one) => {
@@ -122,7 +138,7 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
                         {person === ownerId && <span className="text-xs text-muted-foreground">{say({ vi: 'Chủ nhóm', en: 'Owner' })}</span>}
                         {person !== me && (
                            <span className="flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                              {active && <IconButton label={say({ vi: `Nhắn ${name}`, en: `Message ${name}` })} className="size-6 [&_svg]:size-3.5" onClick={() => void writeTo(person, id)}><MessageSquare /></IconButton>}
+                              {active && <IconButton label={say({ vi: `Nhắn ${name}`, en: `Message ${name}` })} className="size-6 [&_svg]:size-3.5" onClick={() => void writeTo(person, conversation.workspaceId)}><MessageSquare /></IconButton>}
                               {ownerId === me && <IconButton label={say({ vi: `Đưa ${name} ra khỏi nhóm`, en: `Remove ${name} from the group` })} className="size-6 [&_svg]:size-3.5" onClick={() => act('takeOut', person)}><UserMinus /></IconButton>}
                            </span>
                         )}
@@ -169,6 +185,7 @@ function Ask({ what, conversation, onClose }: { what: 'add' | 'rename' | 'leave'
    const { id, members } = conversation;
    const [name, setName] = useState(conversation.name ?? '');
    const [picked, setPicked] = useState<Known[]>([]);
+   const known = useKnown(id);
    const [busy, setBusy] = useState(false);
    const [wrong, setWrong] = useWrong();
    const title = titleOf(conversation, me);
@@ -190,7 +207,7 @@ function Ask({ what, conversation, onClose }: { what: 'add' | 'rename' | 'leave'
             <p className="m-0 text-[13px] text-muted-foreground">{say(about)}</p>
          </div>
          {what === 'rename' && <input autoFocus value={name} maxLength={80} onChange={({ target }) => setName(target.value)} aria-label={say({ vi: 'Tên nhóm', en: 'Group name' })} className={FIELD} />}
-         {what === 'add' && <PeoplePicker picked={picked} onPick={setPicked} not={members.map((one) => one.id)} from={id} />}
+         {what === 'add' && <PeoplePicker known={known} picked={picked} onPick={setPicked} not={members.map((one) => one.id)} />}
          {wrong && <p role="alert" className="m-0 text-[13px] text-removed">{wrong}</p>}
          <div className="flex justify-end gap-2">
             <Button autoFocus={what === 'leave'} onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>

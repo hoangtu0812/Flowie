@@ -463,7 +463,8 @@ export type PhoneJob = {
 };
 export type PhoneRoom = {
    desk: string;
-   pm: { agent: string; model?: string; state: 'new' | 'rest' | 'work' | 'limit' | 'failed'; resetsAt?: number };
+   // `name`: what the person calls the PM, from 0.61.0 on. VI: `name`: tên người dùng đặt cho PM, từ bản 0.61.0.
+   pm: { agent: string; model?: string; name?: Both; state: 'new' | 'rest' | 'work' | 'limit' | 'failed'; resetsAt?: number };
    most: number;
    team: { id: string; kind: string; name: Both; icon: string; what: string; agent?: string; model?: string; access: string; asks?: true; jobs: string[] }[];
    plans: PhonePlan[];

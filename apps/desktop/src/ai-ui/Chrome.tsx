@@ -5,12 +5,12 @@ import { BookOpen, ExternalLink, Github, Info, Keyboard, LogOut, MessageSquareTe
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useUnread } from './automation-store';
-import { settleUnsent } from './edits';
+import { leaveChat } from './edits';
 import { useFlowAsks } from './flows';
 import { needsYou } from './inbox';
 import { hotkey, MAC, TURN_KEYS } from './keys';
 import { usePeople } from './people';
-import { openSettings, showProblem, useApp, useSay } from './store';
+import { openSettings, useApp, useSay } from './store';
 import { Dialog, IconButton, menuKeys, MenuItem, Popover } from './ui';
 import { useReports } from './workers';
 
@@ -42,6 +42,7 @@ export function GearMenu() {
    const view = useApp((state) => state.view);
    const update = useApp((state) => state.update);
    const chatting = usePeople(({ state }) => state.stage !== 'off');
+   const account = usePeople(({ state }) => state.me?.name);
    const [open, setOpen] = useState(false);
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
    useEffect(() => void api.app.about().then(setAbout), []);
@@ -91,9 +92,9 @@ export function GearMenu() {
                   </MenuItem>
                )}
                {chatting && (
-                  <MenuItem role="menuitem" onClick={pick(() => void settleUnsent().then((settled) => (settled ? api.people.signOut() : undefined)).catch(showProblem))}>
+                  <MenuItem role="menuitem" onClick={pick(leaveChat)}>
                      <LogOut />
-                     {say({ vi: 'Đăng xuất Chat', en: 'Sign out of Chat' })}
+                     <span className="min-w-0 truncate">{say({ vi: 'Đăng xuất Chat', en: 'Sign out of Chat' })}{account && ` (${account})`}</span>
                   </MenuItem>
                )}
                <hr className="my-1 border-border" />

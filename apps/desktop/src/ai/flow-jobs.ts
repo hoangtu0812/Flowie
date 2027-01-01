@@ -1,6 +1,7 @@
 // The jobs and the team of a room (flow-plan.ts), made from what the runs, the queue and the saved flows say. Nothing is kept here.
 // VI: Các việc và đội của một phòng (flow-plan.ts), dựng từ các lần chạy, hàng chờ và quy trình đã lưu. Không giữ gì ở đây.
 import { KINDS, nameOf, type Flow } from './flow';
+import type { AgentId, ChatState } from './types';
 import { accessFor, asksStill, roleOf, type Commands, type Job, type Role, type Team } from './flow-plan';
 import type { Waiting } from './flow-rooms';
 import type { RunView } from './flow-runs';
@@ -53,6 +54,14 @@ export function oneName(flows: Flow[]): Flow[] {
    const names = new Map<string, string>();
    for (const flow of mainFirst(flows)) for (const step of flow.steps) if (!names.has(roleOf(flow, step))) names.set(roleOf(flow, step), step.name);
    return flows.map((flow) => ({ ...flow, steps: flow.steps.map((step) => (step.kind === 'in' || step.kind === 'gate' ? step : { ...step, name: names.get(roleOf(flow, step))! })) }));
+}
+
+// The model the chat of a PM said it runs, by the name the agent gives it. Nothing is guessed: not before the chat said so, and not of another agent.
+// VI: Model mà chat của PM đã báo là đang chạy, theo tên agent gọi. Không đoán gì: không có khi chat chưa báo, hoặc khi đó là của agent khác.
+export function modelSaid(chat: Pick<ChatState, 'agent' | 'model' | 'models' | 'runs' | 'named'> | undefined, agent: AgentId): string | undefined {
+   if (chat?.agent !== agent) return undefined;
+   const id = chat.named ?? (chat.model === 'default' ? chat.runs : undefined);
+   return id && (chat.models.find(({ value }) => value === id)?.label ?? id);
 }
 
 // Every bot the flows of the project know, once each, as it would work now. VI: Mọi bot mà các quy trình của dự án có, mỗi bot một lần, đúng như nó sẽ làm việc lúc này.

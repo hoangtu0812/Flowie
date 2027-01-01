@@ -122,6 +122,13 @@ export function inLang<T extends Flow>(flow: T, lang: keyof Words): T {
 // The card that asks the person whether a chat may start a run (flow-ask.ts). VI: Thẻ hỏi người dùng có cho một chat bắt đầu lần chạy không (flow-ask.ts).
 export const FLOW_TOOL = 'FlowieRun';
 
+// What the person calls the lead: the first name it was given, in the flow used most first. Nothing while it has none.
+// VI: Người dùng gọi trưởng nhóm là gì: tên đầu tiên được đặt, xét quy trình mặc định trước. Không có gì khi chưa đặt tên.
+export function leadName(flows: Pick<Flow, 'main' | 'steps'>[]): Words | undefined {
+   const named = flows.toSorted((one, other) => Number(!!other.main) - Number(!!one.main)).flatMap(({ steps }) => steps).find(({ kind, name }) => kind === 'in' && name);
+   return named && { vi: named.name, en: named.name };
+}
+
 /* ---- the graph ---- */
 export const find = (flow: Flow, id: string) => flow.steps.find((one) => one.id === id);
 const onward = (flow: Flow) => flow.links.filter(({ kind }) => kind !== 'fail');

@@ -41,13 +41,13 @@ import { clashesOf, fetchedDefault, gitWork, defaultBaseRef, git, listWorktrees,
 import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, type AutomationStart } from './ai/automations';
-import { checkFlow, FLOW_TOOL, sampleFlows } from './ai/flow';
+import { checkFlow, FLOW_TOOL, leadName, sampleFlows } from './ai/flow';
 import { FlowAsk, speaksOfFlow } from './ai/flow-ask';
 import { FLOW_HINT } from './ai/orchestration-guide';
 import { BUILDERS, propose, readGuides } from './ai/flow-propose';
 import { FlowLogs } from './ai/flow-log';
 import { FlowPm } from './ai/flow-pm';
-import { jobNamed, jobsOf, oneName, teamOf } from './ai/flow-jobs';
+import { jobNamed, jobsOf, modelSaid, oneName, teamOf } from './ai/flow-jobs';
 import type { Agreed, JobSide, RoomLine } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
@@ -852,7 +852,7 @@ function serve(home: string, appKey: string, pipe: string) {
          await Promise.all([flows.ready, rooms.ready]);
          const [jobs, set] = [jobsAt(desk), rooms.teamOf(desk)];
          const { flows: known } = await shelf.of(projectOf(desk), 'vi', await flowAgents());
-         return { most: rooms.mostOf(desk), ...(set.commands && { commands: set.commands }), team: teamOf(known, jobs, set), jobs };
+         return { most: rooms.mostOf(desk), ...(set.commands && { commands: set.commands }), team: teamOf(known, jobs, set), jobs, name: leadName(known) };
       },
       begin: async (desk, agreed) => {
          await Promise.all([flows.ready, rooms.ready]);
@@ -928,12 +928,20 @@ function serve(home: string, appKey: string, pipe: string) {
       if (!gitRepos().some((one) => one.id === id)) throw new Problem('Chỉ dự án Git mới có phòng PM.', 'Only a Git project has a room with a PM.');
       return deskAt(String(desk));
    };
+   // The name of the PM and its bots come from the flows, so the rooms are read again. VI: Tên của PM và các bot lấy từ quy trình, nên các phòng được đọc lại.
+   const saveFlows = async (place: unknown, given: unknown, rev: unknown, chosen?: unknown) => {
+      const saved = await shelf.save(projectOf(place), given, rev, chosen);
+      event('flow:changed');
+      return saved;
+   };
    const pmRooms = () => {
       const desks = [...new Set((savedWorkspace(), gitRepos()).map(({ id }) => deskOfRepo[id]).filter((desk) => desk !== undefined))];
       return Promise.all(desks.map(async (desk) => {
          // First, as it waits for the key that opens the books: before that, `part` would call every room new. VI: Đọc trước, vì nó chờ khoá mở các sổ: trước lúc đó `part` sẽ coi phòng nào cũng là mới.
-         const facts = await jobSide.facts(desk);
-         return { desk, ...pm.part(desk), ...facts };
+         const { name, ...facts } = await jobSide.facts(desk);
+         const part = pm.part(desk);
+         const runs = part.pm.model ? undefined : modelSaid(part.pm.chatId ? chats.stateOf(part.pm.chatId) : undefined, part.pm.agent);
+         return { desk, ...part, ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
       }));
    };
    const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
@@ -1265,7 +1273,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return place ? (await shelf.of(projectOf(place), language, installed)).flows : sampleFlows(language, installed);
       },
       'flow.saved': async (place, lang) => shelf.of(projectOf(place), lang === 'en' ? 'en' : 'vi', await flowAgents()),
-      'flow.save': (place, given, rev, pm) => shelf.save(projectOf(place), given, rev, pm),
+      'flow.save': (place, given, rev, pm) => saveFlows(place, given, rev, pm),
       'flow.build': (id, place, given) => buildFlow(String(id), place, (given ?? {}) as Record<string, unknown>),
       'flow.stopBuild': (id) => builders.get(String(id))?.abort(),
       'flow.runs': () => flows.views(),
@@ -2119,7 +2127,7 @@ function serve(home: string, appKey: string, pipe: string) {
             const known = (place?: string) => overview().some(({ id }) => id === place) || flows.views().some((one) => one.worktreeId === place && existsSync(worktreePath(one.worktreeId)));
             if (worktreeId === DESK || !known(worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             if (method === 'mobile.saveFlows') {
-               const { rev } = await shelf.save(projectOf(worktreeId), sized(args[1]), args[2]);
+               const { rev } = await saveFlows(worktreeId, sized(args[1]), args[2]);
                event('flow:saved');
                return { rev };
             }

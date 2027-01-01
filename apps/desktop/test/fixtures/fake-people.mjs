@@ -5,7 +5,7 @@
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 
-export const PEOPLE = { me: { id: 'me', name: 'Lê An' }, other: { id: 'other', name: 'Vũ Giang' }, binh: { id: 'binh', name: 'Trần Bình' }, chi: { id: 'chi', name: 'Phạm Chi' } };
+export const PEOPLE = { me: { id: 'me', name: 'Lê An' }, other: { id: 'other', name: 'Vũ Giang' }, binh: { id: 'binh', name: 'Trần Bình' }, chi: { id: 'chi', name: 'Phạm Chi' }, dung: { id: 'dung', name: 'Đỗ Dung' } };
 
 export async function fakePeople() {
    const asked = [];
@@ -22,10 +22,12 @@ export async function fakePeople() {
    let turn = 0;
    let made = 0;
    // `away`: 502 to everything; `gone`: the line is cut; `gate`: a promise the paths that match wait for. VI: `away`: trả 502 cho mọi thứ; `gone`: đứt đường truyền; `gate`: lời hứa mà các đường dẫn khớp phải chờ.
-   // `page`: how many messages make a page; `older`: what the pages before a message wait for, or 'fail'. VI: `page`: một trang có bao nhiêu tin; `older`: thứ mà các trang trước một tin phải chờ, hoặc 'fail'.
+   // `page`: how many messages make a page; `older`: what the pages before a message wait for, or 'fail'; `newer`: what the pages after one wait for. VI: `page`: một trang có bao nhiêu tin; `older`: thứ mà các trang trước một tin phải chờ, hoặc 'fail'; `newer`: thứ mà các trang sau một tin phải chờ.
    // `across`: as since DTD-2434, every workspace at once, each named by its slug; its tasks are of a third one. VI: `across`: như từ DTD-2434, mọi workspace cùng lúc, có slug của từng cái; task thì thuộc một workspace thứ ba.
+   // `staff`: the people of each workspace; `down`: the one whose people cannot be read. VI: `staff`: người của từng workspace; `down`: workspace không đọc được người.
+   // `merged`: old ids of direct chats, and the chat each is a part of now. VI: `merged`: id cũ của các chat riêng, và cuộc mà mỗi id nay thuộc về.
    // `web`: the pages of the web itself, for the version that still shows them. VI: `web`: các trang của chính web, cho bản còn hiện chúng.
-   const site = { web: undefined, away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'], page: 50, older: undefined, across: false };
+   const site = { web: undefined, away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'], page: 50, older: undefined, newer: undefined, across: false, merged: {}, staff: { w1: ['me', 'other', 'binh', 'chi'], w2: ['me', 'binh', 'dung'] }, down: undefined };
 
    const quote = (one) => (one ? { id: one.id, seq: one.seq, authorId: one.author.id, authorName: one.author.name, excerpt: one.content.slice(0, 200), filename: one.attachments[0]?.filename ?? null, deleted: !!one.deletedAt } : null);
    const person = (id) => ({ ...PEOPLE[id], avatarUrl: null });
@@ -44,9 +46,9 @@ export async function fakePeople() {
       const last = one.messages.at(-1);
       const fresh = one.messages.filter(({ seq, author }) => seq > one.read[me] && author.id !== me);
       return {
-         id: one.id, workspaceId: one.workspaceId, ...(site.across && { workspaceSlug: `${one.workspaceId}-team` }), kind: one.kind, name: one.name, createdBy: 'me', ownerId: 'me', createdAt: '2026-12-01T00:00:00', lastMessageAt: last?.createdAt ?? '2026-12-01T00:00:00', lastSeq: last?.seq ?? 0,
+         id: one.id, workspaceId: one.workspaceId, ...(site.across && { workspaceSlug: `${one.workspaceId}-team` }), readOnly: !!one.readOnly, kind: one.kind, name: one.name, createdBy: 'me', ownerId: 'me', createdAt: '2026-12-01T00:00:00', lastMessageAt: last?.createdAt ?? '2026-12-01T00:00:00', lastSeq: last?.seq ?? 0,
          lastReadSeq: one.read[me], unread: fresh.length, mentioned: fresh.some(({ mentionIds }) => mentionIds.includes(me)), muted: one.muted, memberCount: one.members.length, onlineCount: 1,
-         members: one.members.filter((id) => all || id !== me).slice(0, all ? 99 : 4).map((id) => ({ ...person(id), active: true, isOnline: id === 'binh', lastReadSeq: one.read[id] })),
+         members: one.members.filter((id) => all || id !== me).slice(0, all ? 99 : 4).map((id) => ({ ...person(id), active: !one.readOnly || id === me, isOnline: id === 'binh' && !one.readOnly, lastReadSeq: one.read[id] })),
          lastMessage: last ? { id: last.id, authorId: last.author.id, authorName: last.author.name, excerpt: last.content.slice(0, 200), filename: null, deleted: !!last.deletedAt, createdAt: last.createdAt } : null,
       };
    };
@@ -99,10 +101,11 @@ export async function fakePeople() {
       if (!me) return wrong(401);
       if (site.gate?.test(path)) await site.gate.open;
       if (line === 'GET /api/v1/users/me') return json({ ...person(me), email: 'someone@example.com' });
-      if (line === 'GET /api/v1/workspaces/me') return json(site.workspaces.map((id) => ({ id: `m-${id}`, role: 'MEMBER', workspace: { id, name: 'Team', slug: id } })));
+      if (line === 'GET /api/v1/workspaces/me') return json(site.workspaces.map((id) => ({ id: `m-${id}`, role: 'MEMBER', workspace: { id, name: `Team ${id}`, slug: id } })));
       if (line === 'POST /api/v1/auth/presence') return json({});
-      if (line === 'GET /api/v1/users' && site.lose?.test(path)) return wrong(500);
-      if (line === 'GET /api/v1/users') return json([...Object.keys(PEOPLE).map((id) => ({ ...person(id), title: 'Engineer', isOnline: id === 'binh', email: 'x@example.com', teams: [{ role: 'MEMBER' }] })), { id: 'bot', name: 'A bot', teams: [{ role: 'BOT' }] }]);
+      const office = url.searchParams.get('workspaceId');
+      if (line === 'GET /api/v1/users' && (site.lose?.test(path) || site.down === office)) return wrong(500);
+      if (line === 'GET /api/v1/users') return json([...site.staff[office].map((id) => ({ ...person(id), title: 'Engineer', isOnline: id === 'binh', email: 'x@example.com', teams: [{ role: 'MEMBER' }] })), { id: 'bot', name: 'A bot', teams: [{ role: 'BOT' }] }]);
       const mine = [...conversations.values()].filter(({ members }) => members.includes(me));
       const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
       if (line === 'GET /api/v1/chat/search') {
@@ -127,7 +130,7 @@ export async function fakePeople() {
       if (line === 'POST /api/v1/chat/conversations') {
          const { userIds, name, workspaceId } = JSON.parse(body);
          const known = site.across && userIds.length === 1 && mine.find(({ kind, members }) => kind === 'direct' && members.includes(userIds[0]));
-         if (known) return json(view(known, me, true), { created: false });
+         if (known) return (known.readOnly = false), json(view(known, me, true), { created: false });
          const id = `n${++made}`;
          add(id, userIds.length > 1 ? 'group' : 'direct', [me, ...userIds], name, workspaceId);
          if (site.lose?.test(path)) return request.socket.destroy();
@@ -170,12 +173,13 @@ export async function fakePeople() {
          answer.writeHead(200).flushHeaders();
          return setTimeout(() => request.socket.destroy(), 50);
       }
-      const [, id, what, whom] = /^\/api\/v1\/chat\/conversations\/([^/]+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(path) ?? [];
+      const [, given, what, whom] = /^\/api\/v1\/chat\/conversations\/([^/]+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(path) ?? [];
+      const id = site.merged[given] ?? given;
       const one = mine.find((conversation) => conversation.id === id);
       if (!one) return wrong(404, 'Chat not found.');
       const changed = () => (tell(one, () => ({ type: 'chat.conversation.changed', conversationId: id })), json(view(one, me, true)));
       if (!what && request.method === 'PATCH') return (one.name = JSON.parse(body).name), changed();
-      if (!what) return json(view(one, me, true));
+      if (!what) return json({ ...view(one, me, true), id: given, mergedIntoId: given === id ? null : id });
       if (what === 'mute') return (one.muted = JSON.parse(body).muted), changed();
       if (what === 'members') {
          if (request.method === 'POST') JSON.parse(body).userIds.forEach((person) => ((one.read[person] = 0), one.members.push(person)));
@@ -208,6 +212,7 @@ export async function fakePeople() {
          }
          const { content, clientKey, mentionIds: mentions, replyToId, attachmentIds } = JSON.parse(body);
          if (site.refuse) return wrong(422, site.refuse);
+         if (one.readOnly) return wrong(403, 'You can only read this chat.');
          const known = one.messages.find((message) => message.clientKey === clientKey);
          const made = known ?? say(id, me, content, { clientKey, mentions, attachments: attachmentIds.map((one) => (({ bytes, ...rest }) => rest)(files.get(one))), replyTo: quote(one.messages.find((message) => message.id === replyToId)) });
          if (site.lose?.test(path)) return request.socket.destroy();
@@ -216,6 +221,7 @@ export async function fakePeople() {
       const limit = Number(url.searchParams.get('limit') ?? site.page);
       const at = Object.fromEntries(['before', 'after', 'around'].map((key) => [key, url.searchParams.has(key) ? Number(url.searchParams.get(key)) : undefined]));
       if (at.before !== undefined && (await site.older) === 'fail') return wrong(500);
+      if (at.after !== undefined) await site.newer;
       const all = one.messages;
       const from = at.after !== undefined ? all.findIndex(({ seq }) => seq > at.after) : at.around !== undefined ? Math.max(0, at.around - Math.floor(limit / 2)) : Math.max(0, (at.before ?? all.length + 1) - 1 - limit);
       const part = from < 0 ? [] : all.slice(from, at.before !== undefined ? Math.min(at.before - 1, from + limit) : from + limit);

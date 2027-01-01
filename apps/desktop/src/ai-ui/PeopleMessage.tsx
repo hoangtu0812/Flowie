@@ -58,7 +58,7 @@ function QuoteLine({ who, brief, onClick }: { who: string; brief: string; onClic
 // One message at a time shows its buttons: the one the mouse or the keys came to last. VI: Mỗi lúc chỉ một tin hiện các nút của nó: tin mà chuột hoặc bàn phím vừa tới sau cùng.
 let last: ((near: boolean) => void) | undefined;
 
-export const Bubble = memo(function Bubble({ message, mine, me, called, first, names, flash }: { message: Message; mine: boolean; me?: string; called: string; first: boolean; names: string; flash: boolean }) {
+export const Bubble = memo(function Bubble({ message, mine, me, called, first, names, readOnly, flash }: { message: Message; mine: boolean; me?: string; called: string; first: boolean; names: string; readOnly: boolean; flash: boolean }) {
    const say = useSay();
    const { author, content, conversationId, replyTo, reactions, attachments, issues, createdAt, editedAt, deletedAt } = message;
    const at = clock(createdAt);
@@ -78,7 +78,9 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
    return (
       <div
          title={at}
-         onPointerEnter={come}
+         // Not "enter": React leaves that out when what was under the mouse went away, such as a reaction taken back, and this message came in its place.
+         // VI: Không dùng "enter": React bỏ qua nó khi thứ đang ở dưới chuột biến mất, như một cảm xúc vừa bỏ, và tin này tới đúng chỗ đó.
+         onPointerOver={come}
          // The keys hold it, a press of the mouse does not. VI: Bàn phím giữ nó lại, còn cú bấm chuột thì không.
          onPointerLeave={({ currentTarget }) => setNear(last === setNear && !!currentTarget.querySelector(':focus-visible'))}
          onFocus={({ target }) => target.matches(':focus-visible') && come()}
@@ -95,7 +97,7 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
                   {content && <Words content={content} names={names} called={called} own={mine} edited={!!editedAt} />}
                   {attachments.map((file) => (PICTURE.test(file.mimeType) ? <Picture key={file.id} file={file} /> : kindOf(file) ? <WordsCard key={file.id} file={file} message={message} mine={mine} /> : <FileCard key={file.id} file={file} />))}
                   {issues.map((issue) => <TaskCard key={issue.id ?? issue.identifier} issue={issue} />)}
-                  {!!reactions.length && <Reactions message={message} />}
+                  {!!reactions.length && <Reactions message={message} readOnly={readOnly} />}
                </>
             )}
             {mine && first && <span className="text-[11.5px] leading-4 text-muted-foreground">{at}</span>}
@@ -104,7 +106,7 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
             // Follows the top of what is in sight, for a message taller than the pane. VI: Bám theo mép trên phần đang thấy, cho tin cao hơn khung.
             <div className={cn('pointer-events-none absolute right-0 bottom-0 z-[4]', mine ? 'top-[-29px]' : first ? 'top-[-9px]' : 'top-[-15px]')}>
                <div role="toolbar" aria-label={say({ vi: 'Thao tác với tin', en: 'Message actions' })} className={cn('sticky top-1 flex rounded-[9px] border border-border bg-background p-0.5 shadow-md', shown ? 'pointer-events-auto' : 'opacity-0')}>
-                  {shown && (
+                  {shown && !readOnly && (
                      <>
                         {QUICK.map((emoji) => <button key={emoji} type="button" title={say({ vi: `Thả ${emoji}`, en: `React with ${emoji}` })} aria-label={say({ vi: `Thả ${emoji}`, en: `React with ${emoji}` })} onClick={() => react(message, emoji)} className="size-[26px] rounded-md text-center text-sm leading-none hover:bg-foreground/8">{emoji}</button>)}
                         <Opens up={false} onOpen={setOpen} label={say({ vi: 'Cảm xúc khác', en: 'More reactions' })} icon={<SmilePlus />} className="w-[292px]">
@@ -116,13 +118,13 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
                   <Opens up={false} onOpen={(next) => (setOpen(next), setGiving(false))} label={say({ vi: 'Thao tác khác', en: 'More' })} icon={<Ellipsis />}>
                      {(close) => giving ? <GiveTo message={message} close={close} /> : (
                         <Menu close={close}>
-                           <MenuItem role="menuitem" onClick={() => setDraft(conversationId, { replyTo: message })}><Reply />{say({ vi: 'Trả lời', en: 'Reply' })}</MenuItem>
+                           {!readOnly && <MenuItem role="menuitem" onClick={() => setDraft(conversationId, { replyTo: message })}><Reply />{say({ vi: 'Trả lời', en: 'Reply' })}</MenuItem>}
                            <span data-stays><MenuItem role="menuitem" onClick={() => setGiving(true)}><Bot />{say({ vi: 'Đưa cho agent…', en: 'Give to an agent…' })}</MenuItem></span>
                            {content && <MenuItem role="menuitem" onClick={() => void navigator.clipboard.writeText(content).catch(showProblem)}><Copy />{say({ vi: 'Sao chép nội dung', en: 'Copy text' })}</MenuItem>}
                            <MenuItem role="menuitem" onClick={() => copyLink(message)}><Link />{say({ vi: 'Sao chép link tới tin', en: 'Copy link to message' })}</MenuItem>
-                           <MenuItem role="menuitem" onClick={() => setAsking('task')}><SquareKanban />{say({ vi: 'Tạo task…', en: 'Create task…' })}</MenuItem>
+                           {!readOnly && <MenuItem role="menuitem" onClick={() => setAsking('task')}><SquareKanban />{say({ vi: 'Tạo task…', en: 'Create task…' })}</MenuItem>}
                            {mine && <div className="m-1 h-px bg-border" />}
-                           {mine && content && <MenuItem role="menuitem" onClick={() => setEditing(true)}><Pencil />{say({ vi: 'Sửa', en: 'Edit' })}</MenuItem>}
+                           {mine && content && !readOnly && <MenuItem role="menuitem" onClick={() => setEditing(true)}><Pencil />{say({ vi: 'Sửa', en: 'Edit' })}</MenuItem>}
                            {mine && <MenuItem role="menuitem" onClick={() => setAsking('delete')}><Trash2 className="text-removed" /><span className="text-removed">{say({ vi: 'Xoá…', en: 'Delete…' })}</span></MenuItem>}
                         </Menu>
                      )}
@@ -190,12 +192,12 @@ function Edit({ message, onDone }: { message: Message; onDone: () => void }) {
    );
 }
 
-function Reactions({ message }: { message: Message }) {
+function Reactions({ message, readOnly }: { message: Message; readOnly: boolean }) {
    const members = usePeople(({ threads }) => threads[message.conversationId]?.conversation?.members);
    return (
       <div className="flex flex-wrap gap-1">
          {message.reactions.map(({ emoji, count, reacted, userIds }) => (
-            <button key={emoji} type="button" aria-pressed={reacted} title={members?.filter(({ id }) => userIds.includes(id)).map(({ name }) => name).join(', ')} onClick={() => react(message, emoji)} className={cn('h-6 rounded-full border px-2 text-xs tabular-nums hover:bg-foreground/8', reacted ? 'border-hot/50 bg-hot/10' : 'border-border')}>{emoji} {count}</button>
+            <button key={emoji} type="button" disabled={readOnly} aria-pressed={reacted} title={members?.filter(({ id }) => userIds.includes(id)).map(({ name }) => name).join(', ')} onClick={() => react(message, emoji)} className={cn('h-6 rounded-full border px-2 text-xs tabular-nums enabled:hover:bg-foreground/8', reacted ? 'border-hot/50 bg-hot/10' : 'border-border')}>{emoji} {count}</button>
          ))}
       </div>
    );

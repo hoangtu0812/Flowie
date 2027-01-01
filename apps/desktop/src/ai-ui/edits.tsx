@@ -88,6 +88,7 @@ export async function settleUnsent() {
    usePeople.setState({ outgoing: [], drafts: {} });
    return true;
 }
+export const leaveChat = () => void settleUnsent().then((settled) => (settled ? api.people.signOut() : undefined)).catch(showProblem);
 
 export function listenForQuit() {
    let any = false;
