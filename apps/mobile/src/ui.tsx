@@ -276,6 +276,7 @@ export function Composer({
    label = t('Message'),
    off,
    wake,
+   most,
 }: {
    value: string;
    onChange: (value: string) => void;
@@ -303,6 +304,8 @@ export function Composer({
    off?: boolean;
    // A new value puts the caret in the box, such as the message being answered. VI: Giá trị mới thì đưa con trỏ vào ô, ví dụ tin đang được trả lời.
    wake?: string;
+   // The most letters that are taken. VI: Số chữ tối đa được nhận.
+   most?: number;
 }) {
    const { colors, frost, seasonal } = useColors();
    const box = useRef<ComponentRef<typeof NativeInput>>(null);
@@ -352,6 +355,7 @@ export function Composer({
                editable={!off}
                accessibilityHint={guess ?? placeholder}
                multiline
+               maxLength={most}
                value={value}
                onChangeText={(words) => heard(words) || onChange(words)}
                {...keys}
