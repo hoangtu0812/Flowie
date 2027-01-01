@@ -10,9 +10,10 @@ import { useSyncExternalStore } from 'react';
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
 import { AppState, Dimensions, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
-import { DESK, deskAt, desksOf, draftsToKeep, isTooOld, leadOf, parsed, rowsOf, sharedImages, spotOf, tabOf } from './places';
+import { DESK, deskAt, desksOf, draftsToKeep, isTooOld, leadOf, parsed, problemText, rowsOf, sharedImages, spotOf, tabOf } from './places';
 import { flowNeeds } from './flows';
-import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type PhoneRun, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
+import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type PhoneJobLine, type PhoneRoomLine, type PhoneRun, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
+import { readOn } from './room';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -53,6 +54,8 @@ export type Route =
    | { name: 'tasks'; hostId: string; worktreeId?: string }
    // The flow of the project of a worktree; `runId` is the run to show first. VI: Quy trình của dự án chứa worktree; `runId` là lần chạy hiện trước.
    | { name: 'flow'; hostId: string; worktreeId: string; runId?: string }
+   // The room of a project's PM: with `job` the thread of that job, with `card` the card to lead to. VI: Phòng PM của một dự án: có `job` là luồng của việc đó, có `card` là thẻ cần đưa tới.
+   | { name: 'room'; hostId: string; desk: string; job?: string; card?: string }
    // As the list had it, to show while the rest is read. VI: Đúng như danh sách đang có, để hiện trong lúc đọc phần còn lại.
    | { name: 'task'; hostId: string; worktreeId: string; task: PhoneTask; status: Pick<PhoneTaskColumn, 'name' | 'category' | 'color'> }
    | { name: 'pair'; code?: string }
@@ -122,7 +125,12 @@ export type Sending = Draft & { id: number; after?: string };
 export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
 
 export type Drag = { title: string; tile?: number; tab?: Tab; over?: number };
+// What was said in a PM's room, or in one job of it, as last read at `at`; `problem` is why the last reading gave nothing, 'old' for a Flowie Desktop without it.
+// VI: Những gì đã nói trong phòng PM, hoặc trong một việc của phòng, lần đọc gần nhất là `at`; `problem` là lý do lần đọc cuối không có kết quả, 'old' là Flowie Desktop chưa có phần này.
+export type Said<T> = { lines: T[]; at: number; problem?: string };
 export type State = {
+   rooms: Record<string, Said<PhoneRoomLine> | undefined>;
+   threads: Record<string, Said<PhoneJobLine> | undefined>;
    drafts: Record<string, Draft | undefined>;
    sending: Record<string, Sending[] | undefined>;
    loaded: boolean;
@@ -191,6 +199,8 @@ const THEMES_KEY = 'flowie.themes';
 const BOARDS_KEY = 'flowie.boards';
 
 let state: State = {
+   rooms: {},
+   threads: {},
    drafts: {},
    sending: {},
    loaded: false,
@@ -736,6 +746,8 @@ export async function forget(hostId: string) {
       homes: { ...now.homes, [hostId]: undefined },
       sessions: { ...now.sessions, [hostId]: undefined },
       drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => !key.startsWith(`${hostId}:`))),
+      rooms: Object.fromEntries(Object.entries(now.rooms).filter(([key]) => !key.startsWith(`${hostId}:`))),
+      threads: Object.fromEntries(Object.entries(now.threads).filter(([key]) => !key.startsWith(`${hostId}:`))),
    }));
    if (state.stack.some((route) => 'hostId' in route && route.hostId === hostId)) {
       if (state.hosts[0]) showHost(state.hosts[0].id);
@@ -942,7 +954,7 @@ async function loadHome(hostId: string, fresh?: boolean): Promise<void> {
    if (loading.has(hostId)) return void loading.set(hostId, true);
    loading.set(hostId, false);
    try {
-      const view = await call<HomeView>(hostId, 'mobile.home', undefined, { desks: true, projects: true, flows: true, ...(fresh && { fresh }) });
+      const view = await call<HomeView>(hostId, 'mobile.home', undefined, { desks: true, projects: true, flows: true, rooms: true, ...(fresh && { fresh }) });
       const tooOld = isTooOld(view);
       if (tooOld !== !!state.tooOld[hostId]) set((now) => ({ tooOld: { ...now.tooOld, [hostId]: tooOld }, ...(tooOld && { homes: { ...now.homes, [hostId]: undefined } }) }));
       if (!tooOld) {
@@ -975,6 +987,44 @@ export async function loadSessions(hostId: string) {
 export async function loadActivity(hostId: string) {
    const activity = await call<{ todo: NeedItem[]; earlier: ResultItem[] }>(hostId, 'mobile.activity');
    set((now) => ({ activity: { ...now.activity, [hostId]: activity } }));
+}
+
+// Reads on in the room of a PM, or with `job` in one job of it, from the last line known; what was read stays when the computer is gone. One reading
+// at a time; a wish meanwhile reads once more. VI: Đọc tiếp phòng PM, hoặc có `job` là một việc của phòng, từ dòng cuối đã biết; phần đã đọc vẫn còn khi mất máy tính. Mỗi
+// VI: lúc một lần đọc; có yêu cầu trong lúc đó thì đọc thêm một lần.
+export const saidKey = (hostId: string, desk: string, job = '') => `${hostId}:${desk}${job && ` ${job}`}`;
+const reading = new Map<string, boolean>();
+export async function readRoom(hostId: string, desk: string, job?: string): Promise<void> {
+   const key = saidKey(hostId, desk, job);
+   if (reading.has(key)) return void reading.set(key, true);
+   reading.set(key, false);
+   const last = () => (job ? state.threads : state.rooms)[key]?.lines.at(-1)?.n ?? 0;
+   const keep = <T extends { n: number }>(had: Said<T> | undefined, more: T[]): Said<T> => ({ lines: readOn(had?.lines, more), at: Date.now() });
+   try {
+      if (job) {
+         const more = await call<PhoneJobLine[]>(hostId, 'mobile.job', desk, job, last());
+         set(({ threads }) => ({ threads: { ...threads, [key]: keep(threads[key], more) } }));
+      } else {
+         const more = await call<PhoneRoomLine[]>(hostId, 'mobile.room', desk, last());
+         set(({ rooms }) => ({ rooms: { ...rooms, [key]: keep(rooms[key], more) } }));
+      }
+   } catch (cause) {
+      // While the computer is gone the room says so by itself. VI: Khi mất máy tính thì phòng tự báo.
+      if (state.status[hostId] === 'online' && !(cause instanceof LostAnswer)) {
+         const problem = isOld(cause) ? 'old' : problemText(cause);
+         if (job) set(({ threads }) => ({ threads: { ...threads, [key]: { lines: threads[key]?.lines ?? [], at: threads[key]?.at ?? 0, problem } } }));
+         else set(({ rooms }) => ({ rooms: { ...rooms, [key]: { lines: rooms[key]?.lines ?? [], at: rooms[key]?.at ?? 0, problem } } }));
+      }
+   }
+   const again = reading.get(key);
+   reading.delete(key);
+   if (again) return readRoom(hostId, desk, job);
+}
+// Opens the room of a PM, or leads the one that is already open to a card. VI: Mở phòng PM, hoặc đưa phòng đang mở tới một thẻ.
+export function openRoom(hostId: string, desk: string, card?: string) {
+   const at = state.stack.findIndex((route) => route.name === 'room' && route.hostId === hostId && route.desk === desk);
+   if (at > 0) set(({ stack }) => ({ stack: stack.slice(0, at), turn: undefined }));
+   navigate({ name: 'room', hostId, desk, card });
 }
 
 // An older desktop answers "Not allowed." for a method it does not know. VI: Desktop cũ trả lời "Not allowed." cho method nó chưa biết.

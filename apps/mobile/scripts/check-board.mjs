@@ -13,6 +13,7 @@ assert.equal([1, 2, 3, 4].every((count) => hasBeside({ width: 1180, height: 820 
 // The inner screen of a phone that folds, by the size of its letters and of its kind. VI: Màn trong của điện thoại gập, theo mức thu phóng và theo loại máy.
 for (const [width, height] of [[932, 696], [816, 609], [832, 750], [970, 875]]) {
    assert.equal(hasBeside({ width, height }, tiles, 1) && hasBeside({ width, height }, tiles, 2), true, `${width} on its side: the list beside the tiles`);
+   assert.equal(hasBeside({ width, height }, [...tiles, { name: 'room' }], 1), false, `${width}: the room of a PM has lists of its own`);
    assert.equal(hasBeside({ width, height }, withList, 1), false, `${width}: the list makes way for Git beside its diff`);
    assert.ok(width - 16 >= BESIDE_FROM, 'which then has room');
    assert.equal(hasBeside({ width: height, height: width }, tiles, 1), height >= 840, `${height} upright: a drawer unless as wide as before`);

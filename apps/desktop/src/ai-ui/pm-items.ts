@@ -22,8 +22,9 @@ export function withBots(room: PmRoom, asks: BotAsk[]): RoomNow {
       const waits = asks.filter((one) => one.job === job.id);
       return waits.length ? { ...job, waits, steps: job.steps.map((step) => (waits.some((one) => one.step === step.id) ? { ...step, state: 'ask' } : step)) } : job;
    });
-   // What needs the person stays first. VI: Việc cần người dùng vẫn đứng đầu.
-   return { ...room, jobs: jobs.toSorted((one, other) => Number(needsYou(other)) - Number(needsYou(one))) };
+   // What needs the person stays first. Not `toSorted`: a phone runs this too, and its engine has none. VI: Việc cần người dùng vẫn đứng đầu. Không dùng `toSorted`:
+   // VI: điện thoại cũng chạy đoạn này, mà bộ chạy của nó không có hàm đó.
+   return { ...room, jobs: jobs.sort((one, other) => Number(needsYou(other)) - Number(needsYou(one))) };
 }
 
 export const liveIn = ({ jobs }: RoomNow) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');

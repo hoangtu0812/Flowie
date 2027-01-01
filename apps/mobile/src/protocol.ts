@@ -393,7 +393,7 @@ export type PhoneTaskPage = { id: string; title: string; status?: string; parent
 // VI: language)` trả các quy trình đã lưu của một dự án, `mobile.startFlow(worktreeId, { flow, rev, task, fresh })` giao một task cho một quy trình
 // VI: theo vị trí của nó trong danh sách đó. Khi bàn đã đủ số task đang làm thì task phải chờ: câu trả lời có `waiting`, và nó nằm trong các lần chạy
 // VI: dưới dạng một lần có `waiting`, chưa có trưởng nhóm, và một bước mà ghi chú nói nó đứng thứ mấy và vì sao. Điện thoại không đổi được hàng chờ.
-type Both = { vi: string; en: string };
+export type Both = { vi: string; en: string };
 export type PhoneFlowState = 'idle' | 'run' | 'ask' | 'done' | 'fail' | 'skip' | 'limit';
 export type PhoneFlowStep = { id: string; kind: string; name: Both; icon: string; agent?: string; model?: string; access: string; what: string; state: PhoneFlowState; note?: Both; startedAt?: number; endedAt?: number; chatId?: string; worktreeId?: string; optional?: boolean };
 export type PhoneFlowLink = { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string };
@@ -477,8 +477,9 @@ export type PhoneJob = {
 };
 export type PhoneRoom = {
    desk: string;
-   // `name`: what the person calls the PM, from 0.61.0 on. VI: `name`: tên người dùng đặt cho PM, từ bản 0.61.0.
-   pm: { agent: string; model?: string; name?: Both; state: 'new' | 'rest' | 'work' | 'limit' | 'failed'; resetsAt?: number };
+   // From 0.61.0 on, `name`: what the person calls the PM; `runs`: the model its chat said it runs, with none chosen.
+   // VI: Từ bản 0.61.0, `name`: tên người dùng đặt cho PM; `runs`: model mà chat của nó báo đang chạy, khi không chọn model nào.
+   pm: { agent: string; model?: string; name?: Both; runs?: string; state: 'new' | 'rest' | 'work' | 'limit' | 'failed'; resetsAt?: number };
    most: number;
    team: { id: string; kind: string; name: Both; icon: string; what: string; agent?: string; model?: string; access: string; asks?: true; jobs: string[] }[];
    plans: PhonePlan[];
@@ -495,9 +496,9 @@ export type PhoneRoomLine = { n: number; at: number } & (
    | { kind: 'note'; words: Both; job?: string }
 );
 
-// One line of what was said in a job: `mobile.job(desk, job, after)`, in Flowie Desktop after 0.60.1, returns those after that number, the newest 200
+// One line of what was said in a job: `mobile.job(desk, job, after)`, in Flowie Desktop 0.60.2 and newer, returns those after that number, the newest 200
 // for 0, always with the first one, which names the bots. It only reads; what looks like a key stands there as "[hidden]".
-// VI: Một dòng trong phần trao đổi của một việc: `mobile.job(desk, job, after)`, có ở Flowie Desktop sau 0.60.1, trả các dòng sau số đó, với 0 là 200 dòng mới
+// VI: Một dòng trong phần trao đổi của một việc: `mobile.job(desk, job, after)`, có ở Flowie Desktop từ 0.60.2, trả các dòng sau số đó, với 0 là 200 dòng mới
 // VI: nhất, luôn kèm dòng đầu là dòng nêu tên các bot. Lệnh này chỉ đọc; chỗ giống khoá được thay bằng "[hidden]".
 export type PhoneJobLine = { n: number; at: number } & (
    | { kind: 'start'; flow: string; task: PhoneFlowRun['task']; steps: { id: string; kind: string; name: Both; icon: string; agent?: string }[]; agent?: string }
