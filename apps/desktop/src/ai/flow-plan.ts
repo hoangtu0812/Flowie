@@ -152,8 +152,9 @@ export type Job = {
    starting?: true;
    flow: string;
    // One for each step, in the order of the flow. VI: Mỗi bước một mục, theo thứ tự của quy trình.
-   // `card`: the open card of `choices` with the question of its bot. VI: `card`: thẻ `choices` đang mở, mang câu hỏi của bot ở bước đó.
-   steps: { id: string; role: RoleId; kind: StepKind; name: Words; state: StepState; card?: string }[];
+   // `card`: the open card of `choices` with the question of its bot; `question`: what it asks the person, with a card or without.
+   // VI: `card`: thẻ `choices` đang mở, mang câu hỏi của bot ở bước đó; `question`: điều nó hỏi người dùng, có thẻ hay không.
+   steps: { id: string; role: RoleId; kind: StepKind; name: Words; state: StepState; card?: string; question?: string }[];
    // What goes on now, and since when. VI: Đang làm gì, từ lúc nào.
    // `quiet`: when its bot last showed a sign of work, only once that is some minutes ago. VI: `quiet`: lần cuối bot của nó có dấu hiệu đang làm, chỉ có khi đã qua vài phút.
    now?: { step: string; role: RoleId; words: Words; since: number; quiet?: number };
