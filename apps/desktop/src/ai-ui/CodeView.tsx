@@ -3,7 +3,7 @@
 // VI: Các dòng của một diff, trong tab riêng (DiffView.tsx) và ở chỗ tab file so sánh: chữ đơn cách, có số dòng, dòng thêm và bớt
 // VI: được tô; và đưa các dòng đang chọn vào chat. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
 import { MessageSquarePlus, Plus } from 'lucide-react';
-import { Fragment, memo, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
 import { changedWords } from '../ai/words';
@@ -40,6 +40,8 @@ function pickedRows(body: HTMLElement | null) {
    return { from, to };
 }
 
+const sameLine = (one?: CodeLine, other?: CodeLine) => !!one && one.kind === other?.kind && one.text === other.text && (one.now ?? one.old) === (other.now ?? other.old);
+
 // Add to chat, shown while lines are picked. It keeps the selection itself, so picking lines does not draw a long file again.
 // VI: Đưa vào chat, hiện khi có dòng đang chọn. Nó tự giữ phần chọn, nên chọn dòng không làm vẽ lại cả file dài.
 export function QuoteButton({
@@ -64,10 +66,25 @@ export function QuoteButton({
    nothing?: ReactNode;
 }) {
    const say = useSay();
-   const [picked, setPicked] = useState<{ from: number; to: number }>();
+   const [picked, setPicked] = useState<{ from: number; to: number; lines?: CodeLine[] }>();
+   const drawn = useRef(lines);
+   // A file read anew can put another line in the place of one that was picked, and a button must never act on that one: unless every line picked is
+   // where it was, the choice is given up, before the page tells of a selection that now lies over other words.
+   // VI: File đọc lại có thể đặt dòng khác vào chỗ dòng đã chọn, và nút không bao giờ được làm trên dòng đó: trừ khi mọi dòng đã chọn vẫn ở chỗ cũ,
+   // VI: lựa chọn bị bỏ, trước khi trang báo về một phần chọn nay nằm trên chữ khác.
+   const moved = !!picked && picked.lines !== lines && !picked.lines?.slice(picked.from, picked.to + 1).every((line, index) => sameLine(line, lines?.[picked.from + index]));
+   useLayoutEffect(() => {
+      drawn.current = lines;
+      if (!moved) return;
+      getSelection()?.removeAllRanges();
+      setPicked(undefined);
+   }, [lines, moved]);
    useEffect(() => {
       if (!visible) return;
-      const look = () => setPicked(pickedRows(body.current));
+      const look = () => {
+         const rows = pickedRows(body.current);
+         setPicked(rows && { ...rows, lines: drawn.current });
+      };
       document.addEventListener('selectionchange', look);
       return () => {
          document.removeEventListener('selectionchange', look);
@@ -75,7 +92,7 @@ export function QuoteButton({
       };
    }, [visible]);
    // The removed lines a file tab shows are not in the file. VI: Các dòng đã xoá mà tab file hiện ra không có trong file.
-   const chosen = picked && lines?.slice(picked.from, picked.to + 1).filter(({ kind }) => tab.contentType === 'diff' || kind !== 'del');
+   const chosen = picked && !moved ? lines?.slice(picked.from, picked.to + 1).filter(({ kind }) => tab.contentType === 'diff' || kind !== 'del') : undefined;
    const numbers = chosen && numbersOf(chosen);
    if (!chosen?.length) return nothing;
    return (

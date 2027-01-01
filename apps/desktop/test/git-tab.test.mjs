@@ -43,6 +43,7 @@ before(async () => {
          const put = (file, text) => writeFile(join(repository, file), text);
          const save = (message) => (git('add', '-A'), git('commit', '-q', '-m', message));
          await put('total.ts', Array.from({ length: 30 }, (_one, index) => `const line${index} = ${index};`).join('\n') + '\n');
+         await put('pick.ts', Array.from({ length: 30 }, (_one, index) => `const pick${index} = ${index};`).join('\n') + '\n');
          save('first version');
          git('tag', 'v1.0');
          git('checkout', '-q', '-b', 'side');
@@ -57,6 +58,7 @@ before(async () => {
          git('push', '-q', '-u', 'origin', 'main');
          const text = readFileSync(join(repository, 'total.ts'), 'utf8');
          await put('total.ts', text.replace('const line3 = 3;', 'const line3 = 33;').replace('const line5 = 5;', 'const line5 = 55;').replace('const line25 = 25;', 'const line25 = 2525;'));
+         await put('pick.ts', readFileSync(join(repository, 'pick.ts'), 'utf8').replace(/pick(3|5|9) = \d/g, 'pick$1 = $1$1'));
       },
    });
    ({ pane, git } = work);
@@ -146,6 +148,60 @@ test('a block and a picked line are staged; a line is discarded after a question
    await undo.click();
    await asks.getByRole('button', { name: 'Undo', exact: true }).click();
    await until('back', () => /line5 = 55/.test(total()));
+});
+
+// Beside the diff of total.ts, in a tile of its own. VI: Nằm cạnh diff của total.ts, trong ô riêng.
+const picks = () => pane.locator('[data-diff="pick.ts"]:visible');
+const rows = (text) => picks().locator('[data-row]', { hasText: text });
+test('a line picked while another is being staged stays picked, and the button acts on it', async () => {
+   await pane.locator('[data-right-sidebar]').getByTitle('pick.ts').click();
+   const pick = (text) => rows(text).locator('span').last().click({ clickCount: 3 });
+   const discard = picks().getByRole('button', { name: 'Discard selected lines' });
+   const file = () => readFileSync(join(work.repository, 'pick.ts'), 'utf8');
+   // The stage is done and its answer is held back. VI: Stage đã xong và câu trả lời của nó bị giữ lại.
+   await work.app.evaluate(({ webContents }) => {
+      const handlers = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc._invokeHandlers;
+      const own = handlers.get('git:rows');
+      const held = new Promise((go) => void (globalThis.letGo = go));
+      handlers.set('git:rows', async (...all) => {
+         const value = await own(...all);
+         await held;
+         return value;
+      });
+   });
+   await pick('const pick3 = 33;');
+   await picks().getByRole('button', { name: 'Stage selected lines' }).click();
+   await until('the line staged', () => /\+const pick3 = 33;/.test(git('diff', '--cached')));
+   await pick('const pick5 = 55;');
+   await discard.waitFor();
+   assert.equal(await discard.isEnabled(), false, 'not while the stage runs');
+   await work.app.evaluate(() => globalThis.letGo());
+   await until('the stage is over', () => discard.isEnabled());
+   answer = true;
+   await discard.click();
+   await until('discarded', () => !/pick5 = 55/.test(file()));
+   assert.match(file(), /pick3 = 33;[^]*pick9 = 99;/, 'no other line');
+});
+
+test('a picked line stays picked when the file changes below it, and is given up when it moves', async () => {
+   const choice = picks().getByRole('button', { name: 'Discard selected lines' });
+   const file = join(work.repository, 'pick.ts');
+   await until('the diff without the line', async () => (await rows('const pick5 = 55;').count()) === 0 && (await picks().getByRole('button', { name: 'Stage block' }).first().isEnabled()));
+   await rows('const pick9 = 99;').locator('span').last().click({ clickCount: 3 });
+   await choice.waitFor();
+   await appendFile(file, 'const below = 1;\n');
+   await picks().getByRole('button', { name: 'Reload' }).click();
+   await rows('const below = 1;').waitFor();
+   assert.equal(await choice.count(), 1);
+   assert.equal((await pane.evaluate(() => String(getSelection()))).trim(), 'const pick9 = 99;');
+   // Each row now holds another line: the button must not act on what came to lie there. VI: Mỗi hàng nay là một dòng khác: nút không được làm trên thứ vừa tới chỗ đó.
+   await writeFile(file, readFileSync(file, 'utf8').replace('const pick7 = 7;', 'const above = 1;\nconst pick7 = 7;'));
+   await picks().getByRole('button', { name: 'Reload' }).click();
+   await rows('const above = 1;').waitFor();
+   await until('nothing is picked', async () => (await choice.count()) === 0);
+   assert.equal(await pane.evaluate(() => String(getSelection())), '');
+   await tab('diff').filter({ hasText: 'pick.ts' }).getByRole('button', { name: /^Close/ }).click();
+   await picks().waitFor({ state: 'detached' });
 });
 
 test('Viewed holds until the file changes', async () => {

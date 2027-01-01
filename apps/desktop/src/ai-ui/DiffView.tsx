@@ -64,9 +64,12 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
 
    const act = async (work: () => Promise<unknown>) => {
       setBusy(true);
+      // Lines picked while it runs are the next choice of the person, and stay. VI: Dòng được chọn trong lúc chờ là lựa chọn tiếp theo của người dùng, nên được giữ.
+      const ends = () => { const now = getSelection(); return [now?.anchorNode, now?.anchorOffset, now?.focusNode, now?.focusOffset]; };
+      const before = ends();
       try {
          await work();
-         getSelection()?.removeAllRanges();
+         if (ends().every((end, index) => end === before[index])) getSelection()?.removeAllRanges();
          await load(true);
       } catch (cause) {
          await load(true);
