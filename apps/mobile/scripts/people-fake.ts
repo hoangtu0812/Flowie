@@ -101,6 +101,8 @@ export function fakeServer(now = Date.now()) {
    const files = new Map<string, ChatFile>();
    const tasks: { id: string; identifier: string; title: string }[] = [];
    const next: ('lost' | 'off' | { status: number; message: string })[] = [];
+   // `wait` holds the answer back that long, in ms. VI: `wait` giữ câu trả lời lại chừng đó ms.
+   const next: ('lost' | 'off' | { status: number; message: string; wait?: number } | { wait: number })[] = [];
    const answers: Record<string, (...given: any[]) => unknown> = {
       list: () => ({ data: all() }),
       unread: () => ({ data: { messages: all().reduce((sum, { unread, muted }) => sum + (muted ? 0 : unread), 0) } }),
@@ -183,7 +185,10 @@ export function fakeServer(now = Date.now()) {
          if (down.includes(name)) return { status: 0 };
          const way = CHANGES.includes(name) ? next.shift() : undefined;
          if (way === 'off') return { status: 0 };
-         if (way && way !== 'lost') return way;
+         if (way && way !== 'lost') {
+            if (way.wait) await new Promise((done) => setTimeout(done, way.wait));
+            if ('status' in way) return way;
+         }
          const answer = answers[name] ? answers[name](...given) : { status: 404 };
          return (way === 'lost' ? { status: 0 } : answer) as PeopleAnswer<T>;
       },
