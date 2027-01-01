@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Phone app, the PM's room: the card of a finished job says that you merged it on the computer and into which branch, instead of only naming the job's branch. It needs Flowie Desktop 0.67.0; with an older one the card is as before. (DTD-2460)
+- Phone app, the PM's room: the card of a finished job says that you merged it on the computer and into which branch, instead of only naming the job's branch. It needs Flowie Desktop 0.67.0; with an older one the card is as before. (DTD-2460, #890)
   VI: App điện thoại, phòng PM: thẻ của việc đã xong nói rõ bạn đã gộp nó trên máy tính và vào nhánh nào, thay vì chỉ nêu tên nhánh của việc. Cần Flowie Desktop 0.67.0; với bản cũ hơn, thẻ vẫn như trước.
 - Flowie Desktop: every project with Git shows its PM at the top of its part of the list on the left, under the name you gave it, before its room was ever opened. It says what waits for you, and a press opens the room. (DTD-2460, #884)
   VI: Flowie Desktop: mỗi dự án có Git luôn có dòng PM, theo tên bạn đặt, ở đầu phần của nó trong danh sách bên trái, kể cả khi chưa mở phòng lần nào. Dòng này cho biết việc gì đang chờ bạn, và bấm vào là mở phòng.
