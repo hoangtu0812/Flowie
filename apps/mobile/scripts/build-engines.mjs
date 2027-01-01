@@ -50,6 +50,26 @@ copied('ai-ui/flow-layout.ts', 'flow-layout.generated.ts', [
    ["import { columns } from '../ai/flow';", "import { columns } from './flow.generated.ts';"],
    ["import type { RunView } from '../ai/flow-runs';", "import type { PhoneFlowRun as RunView } from './protocol';"],
 ]);
+// The room of a project's PM: which card is open, where a job stands, and what was said in it. A phone is sent less of a plan than the window has.
+// VI: Phòng PM của dự án: thẻ nào còn mở, việc đang ở đâu, và những gì đã nói trong việc. Kế hoạch gửi cho điện thoại có ít phần hơn so với cửa sổ.
+copied('ai-ui/pm-items.ts', 'pm-items.generated.ts', [
+   ["'../ai/flow';", "'./flow.generated.ts';"],
+   ["import type { Job, Plan, PlanShown, PmRoom, RoomLine } from '../ai/flow-plan';", `import type { NeedItem, PhoneJob as Job, PhonePlan, PhonePlanShown as PlanShown, PhoneRoom, PhoneRoomLine } from './protocol';
+type Plan = Omit<PhonePlan, 'steps'> & { state?: 'open'; files?: string[]; job?: string; steps: (PhonePlan['steps'][number] & { alone?: string; asks?: true })[] };
+type RoomLine = PhoneRoomLine extends infer L ? (L extends { kind: 'plan' } ? Omit<L, 'plan'> & { plan: Plan } : L) : never;
+export type PmRoom = Omit<PhoneRoom, 'plans'> & { plans: Plan[] };`],
+   ["import type { AgentId, ChatRecord } from '../ai/types';", "type AgentId = string;\ntype ChatRecord = Extract<NeedItem, { kind: 'approval' }>;"],
+]);
+copied('ai-ui/team-room.ts', 'team-room.generated.ts', [
+   ["'../ai/flow';", "'./flow.generated.ts';"],
+   ["import type { Changed, FlowEntry } from '../ai/flow-log';", "import type { PhoneFlowRun, PhoneFlowStep, PhoneJobLine, PhoneRoomAsk } from './protocol';"],
+   ["import type { Ask, RunView } from '../ai/flow-runs';", `// The kinds come from a computer that may know more of them. VI: Loại bước đến từ máy tính có thể biết nhiều loại hơn.
+type Kinds<T> = T extends { steps: (infer S)[] } ? Omit<T, 'steps'> & { steps: (Omit<S, 'kind'> & { kind: StepKind })[] } : T;
+type Ask = Omit<PhoneRoomAsk, 'why'> & { why: 'gate' | 'start' | 'rounds' | 'limit' | 'stuck' };
+type RunView = Omit<Kinds<PhoneFlowRun>, 'asks'> & { asks: Ask[]; broken?: boolean; agent?: string };
+type FlowEntry = PhoneJobLine extends infer L ? (L extends { kind: 'start' } ? Kinds<L> : L extends { kind: 'ask' } ? Omit<L, 'ask'> & { ask: Ask } : L) : never;
+type Changed = NonNullable<Extract<PhoneJobLine, { kind: 'report' }>['changed']>;`],
+]);
 // The rules of the drawing board, its words, and what is on it with undo, proposals and trials. `flow-calls.ts` stands in for Desktop's window.
 // VI: Luật của bảng vẽ, lời của nó, và những gì đang trên bảng cùng hoàn tác, đề xuất và chạy thử. `flow-calls.ts` thay cho cửa sổ của Desktop.
 const FLOW = ["'../ai/flow';", "'./flow.generated.ts';"];

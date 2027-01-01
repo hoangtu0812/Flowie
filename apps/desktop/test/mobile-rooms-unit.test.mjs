@@ -41,7 +41,7 @@ async function begin(commands = 'ask') {
       open: (chatId) => chats.add(chatId), isOpen: (chatId) => chats.has(chatId), send: async () => {}, close: (chatId) => chats.delete(chatId), changed: () => {},
    }));
    const calls = rooms.roomCalls({
-      pm: it, jobsAt: () => all.jobs, onJob: async (...what) => void all.did.push(what),
+      pm: it, jobsAt: () => all.jobs, logOf: async (id, from) => (all.talk?.[id] ?? []).filter(({ n }) => n > from), onJob: async (...what) => void all.did.push(what),
       roomAt: (desk) => {
          if (desk !== DESK) throw new Error('Only a Git project has a room with a PM.');
          return DESK;
@@ -170,6 +170,27 @@ test('a phone gets the room without the folders and chats of the computer, and t
    assert.deepEqual([rooms.phoneLines(lines, 0, DESK).map(({ n }) => n)].map((all) => [all.length, all[0], all.at(-1)]), [[200, 251, 450]]);
    assert.equal(rooms.phoneLines(lines, 1, DESK).length, 450, 'what comes after a line it has is whole');
    assert.equal(rooms.phoneLines(lines, 0, DESK)[0].text, 'Read shop/a.ts');
+});
+
+test('a phone reads what was said in a job of that room only, without keys and folders, and the end of a long one', async () => {
+   const room = await begin();
+   const start = { n: 1, at: 1, kind: 'start', flow: 'Short', task: { title: 'x' }, steps: [{ id: 'c1', kind: 'code', name: { vi: 'Code', en: 'Code' }, icon: 'code-xml' }] };
+   const key = `ghp_${'a'.repeat(36)}`;
+   room.jobs = [{ id: 'j', task: { title: 'x' }, state: 'run', steps: [], asks: [], worktreeId: 'repo::C:/work/shop-j' }];
+   room.talk = { j: [start, { n: 2, at: 2, kind: 'report', step: 'c1', text: `Changed C:/work/shop-j/src/a.ts with ${key}`, commit: '4b1f09c' }], other: [start] };
+   const [first, second] = await room.call('mobile.job', [DESK, 'j', 0]);
+   assert.equal(first.kind, 'start');
+   assert.equal(second.text, 'Changed shop-j/src/a.ts with [hidden]');
+   assert.deepEqual(await room.call('mobile.job', [DESK, 'j', 2]), []);
+   assert.match(await room.call('mobile.job', [DESK, 'other', 0]), /no such job/);
+   assert.match(await room.call('mobile.job', ['elsewhere', 'j', 0]), /Only a Git project/);
+
+   // The key crosses the limit, so cutting first would leave half of it. VI: Khoá nằm vắt qua giới hạn, nên nếu cắt trước thì còn lại nửa khoá.
+   room.talk.j = [start, ...Array.from({ length: 300 }, (_, at) => ({ n: at + 2, at, kind: 'said', text: at === 299 ? `${'x '.repeat(9_990)}${key} ${'y'.repeat(50_000)}` : 'ok' }))];
+   const long = await room.call('mobile.job', [DESK, 'j', 0]);
+   assert.deepEqual([long.length, long[0].kind, long[1].n, long.at(-1).n], [201, 'start', 102, 301]);
+   assert.equal(long.at(-1).text.length, 20_001);
+   assert.doesNotMatch(long.at(-1).text, /ghp_/);
 });
 
 test('reading a room makes no chat, and the log holds no word the person wrote', async () => {

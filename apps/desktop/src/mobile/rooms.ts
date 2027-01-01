@@ -2,12 +2,14 @@
 // yes is judged in ai/flow-pm.ts, for a phone as for the window.
 // VI: Phòng của PM dự án cho điện thoại (DTD-2431): nó nhận gì, được làm gì ở đó, và điều gì chỉ máy tính làm được. Một tin có phải lời đồng ý
 // VI: không thì ai/flow-pm.ts xét, với điện thoại cũng như với cửa sổ.
+import type { FlowEntry } from '../ai/flow-log';
 import type { FlowPm } from '../ai/flow-pm';
 import { needsChoice, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Answering, RunView } from '../ai/flow-runs';
 import { Problem } from '../ai/git';
+import { HIDDEN, piecesOf } from '../ai/secrets';
 import { folderOf, unplaced } from './flows';
-import type { PhoneJob, PhonePlan, PhoneRoom, PhoneRoomLine } from './protocol';
+import type { PhoneJob, PhoneJobLine, PhonePlan, PhoneRoom, PhoneRoomLine } from './protocol';
 import { newest } from './server';
 
 const MOST_LINES = 200;
@@ -26,20 +28,51 @@ export const phoneRooms = (rooms: PmRoom[]): PhoneRoom[] =>
 export const phoneLines = (lines: RoomLine[], after: number, desk: string, jobs: Job[] = []): PhoneRoomLine[] =>
    newest(unplaced((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line)), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
 
+// What was said in a job. Bots quote output of commands and files there, so what looks like a key is hidden first, and only then is a long text cut, so
+// no half of a key is left at its end. A line never fails for its length: one over the limit ends in "…".
+// VI: Những gì đã nói trong một việc. Bot trích kết quả lệnh và nội dung file ở đó, nên chỗ giống khoá được che trước rồi mới cắt chữ dài, để không còn
+// VI: nửa khoá nào ở cuối. Một dòng không bao giờ hỏng vì dài: dòng quá giới hạn kết thúc bằng "…".
+const MOST_TEXT = 20_000;
+function withoutKeys<T>(value: T): T {
+   if (typeof value === 'string') {
+      const text = piecesOf(value, [], HIDDEN.en).map((piece) => piece.text).join('');
+      return (text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text) as T;
+   }
+   if (Array.isArray(value)) return value.map(withoutKeys) as T;
+   return value && typeof value === 'object' ? (Object.fromEntries(Object.entries(value).map(([name, item]) => [name, withoutKeys(item)])) as T) : value;
+}
+export const phoneTalk = (lines: FlowEntry[], after: number, desk: string, jobs: Job[] = []): PhoneJobLine[] => {
+   const kept = after ? lines : lines.slice(-MOST_LINES);
+   // The first line names the bots, without which none of the others can be read. VI: Dòng đầu nêu tên các bot, thiếu nó thì không đọc được dòng nào khác.
+   const first = after || kept[0] === lines[0] ? [] : lines.filter(({ kind }) => kind === 'start').slice(0, 1);
+   return newest(unplaced(withoutKeys([...first, ...kept]), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+};
+
 export type RoomHost = {
    pm: Pick<FlowPm, 'open' | 'send' | 'agree' | 'drop' | 'log'>;
    // The room of a place, or a refusal. VI: Phòng của một nơi, hoặc lời từ chối.
    roomAt(desk: unknown): string;
    jobsAt(desk: string): Job[];
+   // The log of a run, once the runs are read. VI: Nhật ký của một lần chạy, sau khi các lần chạy đã được đọc.
+   logOf(job: string, after: number): Promise<FlowEntry[]>;
    onJob(desk: string, job: string, what: 'pause' | 'resume'): Promise<void>;
 };
 // Reading a room makes no chat. What the phone does there opens it first, as the window does on each visit: the PM takes nothing in a daemon in
 // which its room was not opened. VI: Đọc một phòng thì không tạo chat. Việc điện thoại làm ở đó thì mở phòng trước, như cửa sổ làm mỗi lần vào: PM không nhận gì
 // VI: trong một daemon mà phòng của nó chưa được mở.
-export const roomCalls = ({ pm, roomAt, jobsAt, onJob }: RoomHost): Record<string, (args: unknown[], by: Answering) => Promise<unknown>> => ({
+export const roomCalls = ({ pm, roomAt, jobsAt, logOf, onJob }: RoomHost): Record<string, (args: unknown[], by: Answering) => Promise<unknown>> => ({
    'mobile.room': async ([desk, after]) => {
       const [room, from] = [roomAt(desk), Number(after) || 0];
       return phoneLines(await pm.log(room, from), from, room, jobsAt(room));
+   },
+   // Looked up after the wait, as a daemon that has just begun knows no job yet. A job of another project is none here.
+   // VI: Tra sau khi chờ, vì daemon vừa khởi động chưa biết việc nào. Việc của dự án khác thì ở đây coi như không có.
+   'mobile.job': async ([desk, job, after]) => {
+      const [room, id, from] = [roomAt(desk), String(job), Number(after) || 0];
+      const lines = await logOf(id, from);
+      const jobs = jobsAt(room);
+      if (!jobs.some((one) => one.id === id)) throw new Problem('Không có việc này.', 'There is no such job.');
+      return phoneTalk(lines, from, room, jobs);
    },
    'mobile.tellPm': async ([desk, text, shown], by) => {
       const room = roomAt(desk);

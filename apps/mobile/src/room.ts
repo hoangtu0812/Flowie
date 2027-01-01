@@ -1,0 +1,120 @@
+// What the phone reads out of the room of a project's PM (DTD-2431), free of React Native so scripts/check-room.mjs can test it in Node. Which line
+// is drawn, which card is open and where a job stands is judged by Desktop's own pm-items.ts; here is only what a phone has to do around it: the
+// requests of bots come from the list of what needs the person, and the lines are read on from the last one known.
+// VI: Những gì điện thoại đọc ra từ phòng PM của một dự án (DTD-2431), không phụ thuộc React Native để scripts/check-room.mjs kiểm thử được bằng Node. Dòng nào
+// VI: được vẽ, thẻ nào còn mở và việc đang ở đâu là do chính pm-items.ts của Desktop xét; ở đây chỉ có phần điện thoại phải làm quanh đó: yêu cầu của bot lấy từ
+// VI: danh sách những gì cần người dùng, và các dòng được đọc tiếp từ dòng cuối đã biết.
+import { say } from './flows.ts';
+import { ACCESS_WORDS } from './flow-words.generated.ts';
+import { isCommand, needLine, repoOf } from './places.ts';
+import { itemsOf, liveIn, low, needsYou, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
+import type { HomeView, NeedItem, PhonePlan, PhoneRoom, PhoneRoomLine } from './protocol';
+import { language, t } from './words.ts';
+
+export * from './pm-items.generated.ts';
+
+// A computer sends the plans that wait for the person and no others. VI: Máy tính chỉ gửi những kế hoạch đang chờ người dùng.
+const whole = (room: PhoneRoom): PmRoom => ({ ...room, plans: room.plans.map((plan) => ({ ...plan, state: 'open' })) });
+
+// What the bots of the PM's jobs wait for in their own chats, as the window lays it into the room (pm-bots.ts). VI: Những gì bot trong việc của PM đang chờ ở chat riêng, gắn vào phòng như cửa sổ làm (pm-bots.ts).
+function botAsks({ flows, needs }: HomeView, { jobs }: PmRoom): BotAsk[] {
+   return needs.flatMap((need): BotAsk[] => {
+      if (need.kind !== 'approval') return [];
+      for (const job of liveIn({ jobs } as RoomNow)) {
+         const step = flows?.runs.find(({ id }) => id === job.id)?.steps.find(({ chatId }) => chatId === need.chatId);
+         if (!step) continue;
+         const first = need.detail.trim().split('\n')[0];
+         const asked = low(needLine(need).text);
+         return [{ job: job.id, step: step.id, chatId: need.chatId, agent: need.agent, approval: need, words: isCommand(need.tool) && first ? { vi: `xin chạy lệnh: ${first}`, en: `asks to run: ${first}` } : { vi: asked, en: asked } }];
+      }
+      return [];
+   });
+}
+
+// The rooms of a computer, made once for each answer of it; none from one older than 0.60.0. VI: Các phòng của một máy tính, dựng một lần cho mỗi câu trả lời của nó; máy cũ hơn 0.60.0 thì không có.
+const made = new WeakMap<HomeView, RoomNow[]>();
+export function roomsOf(view?: HomeView): RoomNow[] {
+   if (!view?.rooms) return [];
+   const had = made.get(view);
+   if (had) return had;
+   const rooms = view.rooms.map(whole).map((room) => withBots(room, botAsks(view, room)));
+   made.set(view, rooms);
+   return rooms;
+}
+// The room of a desk, which goes by the worktree of any of its repositories. VI: Phòng của một bàn, tìm được theo worktree của bất kỳ repository nào thuộc bàn.
+export const roomOf = (view: HomeView | undefined, desk: string): RoomNow | undefined => {
+   const rooms = roomsOf(view);
+   const repos = view?.projects?.find(({ id }) => id === desk)?.repos?.map(({ id }) => id) ?? [repoOf(desk)];
+   return rooms.find((room) => room.desk === desk) ?? rooms.find((room) => repos.includes(repoOf(room.desk)));
+};
+// One that was written to, or has something under way, is shown though nothing else is open on its desk. VI: Phòng đã có trò chuyện, hoặc có việc đang làm, thì được hiện dù bàn không mở gì khác.
+export const isUsed = ({ pm, plans, jobs }: Pick<PhoneRoom, 'pm' | 'plans' | 'jobs'>) => pm.state !== 'new' || !!plans.length || !!jobs.length;
+
+// The card in a PM's room that answers a request, if the PM leads that work. VI: Thẻ trong phòng PM trả lời được một yêu cầu, nếu việc đó do PM dẫn.
+export function cardOf(view: HomeView | undefined, need: NeedItem): { desk: string; job: string; card: string } | undefined {
+   for (const { desk, jobs } of roomsOf(view)) {
+      for (const { id, lead, asks, waits } of jobs) {
+         if (lead) continue;
+         if (need.kind === 'flow' && need.runId === id && asks.some((ask) => ask.id === need.askId)) return { desk, job: id, card: need.askId };
+         if (need.kind === 'approval' && waits?.some(({ approval }) => approval.approvalId === need.approvalId)) return { desk, job: id, card: need.approvalId };
+      }
+   }
+   return undefined;
+}
+// The card a job waits with. VI: Thẻ mà một việc đang chờ cùng.
+export const cardOn = ({ asks, waits }: JobNow) => asks[0]?.id ?? waits?.[0]?.approval.approvalId;
+
+// More lines after those known. An answer on its way twice brings none twice. VI: Các dòng mới nối sau những dòng đã biết. Câu trả lời đến hai lần cũng không làm dòng nào có hai lần.
+export function readOn<T extends { n: number }>(had: T[] | undefined, more: T[]): T[] {
+   const last = had?.at(-1)?.n ?? 0;
+   const fresh = had?.length ? more.filter(({ n }) => n > last) : more;
+   return had && !fresh.length ? had : [...(had ?? []), ...fresh];
+}
+
+const SHOWN = 3;
+// The jobs over the talk: the first three, the others behind a line; only the one that matters most while the person writes.
+// VI: Các việc nằm trên phần trò chuyện: ba việc đầu, các việc khác nằm sau một dòng; khi người dùng đang gõ thì chỉ còn việc quan trọng nhất.
+export function stripOf(room: RoomNow, all: boolean, typing: boolean): { jobs: JobNow[]; rest: JobNow[] } {
+   const live = liveIn(room);
+   if (typing) return { jobs: [live.find(needsYou) ?? live[0]].filter((job) => !!job), rest: [] };
+   return all ? { jobs: live, rest: [] } : { jobs: live.slice(0, SHOWN), rest: live.slice(SHOWN) };
+}
+
+const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+export const timeOf = (at: number) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+export function dayWords(at: number, now = Date.now()) {
+   const ago = Math.round((dayOf(now) - dayOf(at)) / 86_400_000);
+   if (ago === 0) return t('Today');
+   if (ago === 1) return t('Yesterday');
+   const words = new Date(at).toLocaleDateString(language() === 'vi' ? 'vi-VN' : 'en-GB', ago < 7 ? { weekday: 'long' } : { day: '2-digit', month: '2-digit', year: 'numeric' });
+   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// What the room shows from top to bottom: a day before its first line, and the request of each bot as the card it is answered on.
+// VI: Phòng hiện gì từ trên xuống: ngày đứng trước dòng đầu tiên của nó, và yêu cầu của mỗi bot là thẻ để trả lời.
+export type Shown = Item | { key: string; kind: 'day'; at: number } | { key: string; kind: 'bot'; ask: BotAsk };
+export function feedOf(room: RoomNow, lines: PhoneRoomLine[]): Shown[] {
+   let day = 0;
+   return [
+      ...itemsOf(room, lines).flatMap((item): Shown[] => {
+         const next = item.at ? dayOf(item.at) : day;
+         if (next === day) return [item];
+         day = next;
+         return [{ key: `day ${next}`, kind: 'day', at: next }, item];
+      }),
+      ...room.jobs.flatMap(({ waits = [] }) => waits.map((ask): Shown => ({ key: `bot ${ask.approval.approvalId}`, kind: 'bot', ask }))),
+   ];
+}
+// The card an entry of the list is, by the id a button leads to. VI: Mục trong danh sách là thẻ nào, theo id mà một nút dẫn tới.
+export const cardIn = (item: Shown) => (item.kind === 'plan' ? (item.open ? item.plan.id : undefined) : item.kind === 'ask' ? (item.open ? item.ask.id : undefined) : item.kind === 'bot' ? item.ask.approval.approvalId : undefined);
+
+// What a bot of a plan may do. `auto` of Claude and `edit` of Codex are what the project chose with "run commands by themselves". While that is not
+// chosen yet nothing is said of it. VI: Bot trong một kế hoạch được làm gì. `auto` của Claude và `edit` của Codex chính là lựa chọn "tự chạy lệnh" của dự án. Khi dự án chưa
+// VI: chọn thì không nói gì về điều đó.
+export function rightsOf({ kind, agent, access }: PhonePlan['steps'][number], choose?: boolean) {
+   const runs = kind === 'code' || kind === 'test';
+   if (choose && runs) return '';
+   if (runs && ((agent === 'claude' && access === 'auto') || (agent === 'codex' && access === 'edit'))) return t('runs commands by itself in its own branch');
+   const words = ACCESS_WORDS[access as keyof typeof ACCESS_WORDS]?.[0];
+   return words ? low(say(words)) : '';
+}
