@@ -52,6 +52,13 @@ import type {
 // How often the merged check fetches the default branch of a project again.
 // VI: Bao lâu thì kiểm tra đã merge mới fetch lại nhánh mặc định của một dự án.
 const FETCH_EVERY = 5 * 60_000;
+// The kind of failure alone: git's words hold addresses, folders and branches. VI: Chỉ loại lỗi: lời của git có địa chỉ, thư mục và nhánh.
+const kindOf = (cause: unknown) => {
+   const { message = '', code, cause: under } = cause as { message?: string; code?: unknown; cause?: { code?: unknown } };
+   if (/cannot lock ref|\.lock'?: File exists/i.test(message)) return 'REF_LOCKED';
+   if (/resolve host|unable to access|could not read from remote|does not appear to be a git repository/i.test(message)) return 'NO_REMOTE';
+   return ([code, under?.code].find((one) => typeof one === 'string' && /^[A-Z]+$/.test(one)) as string | undefined) ?? 'GIT_FAILED';
+};
 // How often, and how far apart, a folder found in use is checked again before a removal is refused.
 // VI: Thư mục đang bị dùng được kiểm tra lại bao nhiêu lần, cách nhau bao lâu, trước khi việc xoá bị từ chối.
 const HOLDER_RETRIES = 3;
@@ -86,7 +93,17 @@ export const originRepo = (known: Worktree[], { from, parent }: { from?: string;
 const shortBase = (base: string) => base.replace(/^origin\//, '');
 
 export class Workspaces {
-   private readonly defaults = new Map<string, { at: number; base?: { ref: string; commit: string } }>();
+   private readonly defaults = new Map<string, { at: number; base: ReturnType<typeof fetchedDefault> }>();
+
+   // Told the kind of failure, once for each, when whether a worktree is merged could not be checked.
+   // VI: Được báo loại lỗi, mỗi loại một lần, khi không kiểm được một worktree đã merge hay chưa.
+   unchecked?: (kind: string) => void;
+   private readonly told = new Set<string>();
+   private readonly failed = (cause: unknown) => {
+      const kind = kindOf(cause);
+      if (!this.told.has(kind)) this.unchecked?.(kind);
+      this.told.add(kind);
+   };
 
    // Told after a worktree was removed. VI: Được báo sau khi một worktree bị xóa.
    removed?: (id: string) => Promise<unknown>;
@@ -579,16 +596,27 @@ export class Workspaces {
    }
 
    // origin's default branch and its commit (git.ts `fetchedDefault`). The sidebar's mark may reuse a result
-   // up to FETCH_EVERY old; a removal always fetches again and gets nothing when that fetch fails.
+   // up to FETCH_EVERY old, and one still under way: a project's worktrees are asked about at once. A removal always
+   // fetches again and gets nothing when that fetch fails. Git refuses a fetch into a ref another one is writing, so
+   // each waits for the one before it to end. A fetch that failed is not kept for the next question.
    // VI: Nhánh mặc định của origin và commit của nó (`fetchedDefault` trong git.ts). Dấu ở sidebar được dùng lại kết quả
-   // VI: cũ tối đa FETCH_EVERY; việc xoá luôn fetch lại và không có gì khi lần fetch đó thất bại.
+   // VI: cũ tối đa FETCH_EVERY, và cả lần đang chạy: các worktree của một dự án được hỏi cùng lúc. Việc xoá luôn fetch
+   // VI: lại và không có gì khi lần fetch đó thất bại. Git từ chối fetch vào ref đang được lần khác ghi, nên mỗi lần chờ
+   // VI: lần trước nó xong. Lần fetch bị lỗi không được giữ cho câu hỏi sau.
    private async originDefault(repo: Repo, fresh: boolean) {
       if (repo.kind !== 'git') return undefined;
-      const cached = this.defaults.get(repo.id);
-      if (!fresh && cached && Date.now() - cached.at < FETCH_EVERY) return cached.base;
-      const base = await fetchedDefault(repo.path);
-      this.defaults.set(repo.id, { at: Date.now(), base });
-      return base;
+      const last = this.defaults.get(repo.id);
+      if (!fresh && last && Date.now() - last.at < FETCH_EVERY) return last.base;
+      const fetching = async () => {
+         await last?.base;
+         return fetchedDefault(repo.path, (cause) => {
+            this.failed(cause);
+            if (this.defaults.get(repo.id) === entry) this.defaults.delete(repo.id);
+         });
+      };
+      const entry = { at: Date.now(), base: fetching() };
+      this.defaults.set(repo.id, entry);
+      return entry.base;
    }
 
    // The merged cleanup's rule for one worktree, apart from workers and the caller (the daemon's to say). When
@@ -624,10 +652,11 @@ export class Workspaces {
          const admin = await recordOf(worktree.path);
          if ((await readFile(join(admin, 'flowie-mark'), 'utf8').catch(() => '')) !== worktree.flowieMark) return false;
          const base = await this.originDefault(repo, fresh);
-         if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch))) return false;
-         if (!(await reflogInside(worktree.path, base.commit, worktree.branch))) return false;
+         if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch, this.failed))) return false;
+         if (!(await reflogInside(worktree.path, base.commit, worktree.branch, this.failed))) return false;
          return !(await keptContent(worktree.path, await unchangedCopies(repo.path, worktree.path, repo.prepare?.files))).length;
-      } catch {
+      } catch (cause) {
+         this.failed(cause);
          return false;
       }
    }
