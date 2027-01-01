@@ -26,8 +26,9 @@ export async function fakePeople() {
    // `across`: as since DTD-2434, every workspace at once, each named by its slug; its tasks are of a third one. VI: `across`: như từ DTD-2434, mọi workspace cùng lúc, có slug của từng cái; task thì thuộc một workspace thứ ba.
    // `staff`: the people of each workspace; `down`: the one whose people cannot be read. VI: `staff`: người của từng workspace; `down`: workspace không đọc được người.
    // `merged`: old ids of direct chats, and the chat each is a part of now. VI: `merged`: id cũ của các chat riêng, và cuộc mà mỗi id nay thuộc về.
+   // `online`: who is here now. VI: `online`: những người đang online.
    // `web`: the pages of the web itself, for the version that still shows them. VI: `web`: các trang của chính web, cho bản còn hiện chúng.
-   const site = { web: undefined, away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'], page: 50, older: undefined, newer: undefined, across: false, merged: {}, staff: { w1: ['me', 'other', 'binh', 'chi'], w2: ['me', 'binh', 'dung'] }, down: undefined };
+   const site = { web: undefined, away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'], page: 50, older: undefined, newer: undefined, online: ['binh'], across: false, merged: {}, staff: { w1: ['me', 'other', 'binh', 'chi'], w2: ['me', 'binh', 'dung'] }, down: undefined };
 
    const quote = (one) => (one ? { id: one.id, seq: one.seq, authorId: one.author.id, authorName: one.author.name, excerpt: one.content.slice(0, 200), filename: one.attachments[0]?.filename ?? null, deleted: !!one.deletedAt } : null);
    const person = (id) => ({ ...PEOPLE[id], avatarUrl: null });
@@ -46,9 +47,9 @@ export async function fakePeople() {
       const last = one.messages.at(-1);
       const fresh = one.messages.filter(({ seq, author }) => seq > one.read[me] && author.id !== me);
       return {
-         id: one.id, workspaceId: one.workspaceId, ...(site.across && { workspaceSlug: `${one.workspaceId}-team` }), readOnly: !!one.readOnly, kind: one.kind, name: one.name, createdBy: 'me', ownerId: 'me', createdAt: '2026-12-01T00:00:00', lastMessageAt: last?.createdAt ?? '2026-12-01T00:00:00', lastSeq: last?.seq ?? 0,
+         id: one.id, workspaceId: one.workspaceId, ...(site.across && { workspaceSlug: `${one.workspaceId}-team` }), readOnly: !!one.readOnly, kind: one.kind, name: one.name, createdBy: 'me', ownerId: one.owner ?? 'me', createdAt: '2026-12-01T00:00:00', lastMessageAt: last?.createdAt ?? '2026-12-01T00:00:00', lastSeq: last?.seq ?? 0,
          lastReadSeq: one.read[me], unread: fresh.length, mentioned: fresh.some(({ mentionIds }) => mentionIds.includes(me)), muted: one.muted, memberCount: one.members.length, onlineCount: 1,
-         members: one.members.filter((id) => all || id !== me).slice(0, all ? 99 : 4).map((id) => ({ ...person(id), active: !one.readOnly || id === me, isOnline: id === 'binh' && !one.readOnly, lastReadSeq: one.read[id] })),
+         members: one.members.filter((id) => all || id !== me).slice(0, all ? 99 : 4).map((id) => ({ ...person(id), active: !one.readOnly || id === me, isOnline: site.online.includes(id) && !one.readOnly, lastReadSeq: one.read[id] })),
          lastMessage: last ? { id: last.id, authorId: last.author.id, authorName: last.author.name, excerpt: last.content.slice(0, 200), filename: null, deleted: !!last.deletedAt, createdAt: last.createdAt } : null,
       };
    };

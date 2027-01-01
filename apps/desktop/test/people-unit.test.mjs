@@ -117,3 +117,11 @@ test('a file name of the server is one plain name in the folder', () => {
    assert.ok(text.safeFileName(`${'x'.repeat(300)}.exe`).endsWith('.exe'), 'the ending is what tells');
    assert.equal(text.dayMonth('2027-01-05T00:00:00'), '5/1');
 });
+
+test('messages of one person are one group for ten minutes, and only a few emoji alone are drawn large', () => {
+   const at = (time) => `2026-12-31T${time}:00`;
+   assert.equal(text.together(at('09:00'), at('09:10')), true);
+   assert.equal(text.together(at('09:00'), at('09:11')), false);
+   for (const one of ['🎉', '👍🏽 ❤️', '👩‍💻🙌🎉']) assert.equal(text.onlyEmoji(one), true, one);
+   for (const one of ['', 'ok 🎉', '12', '🎉🎉🎉🎉', '#']) assert.equal(text.onlyEmoji(one), false, one);
+});

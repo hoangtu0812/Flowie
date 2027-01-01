@@ -1042,7 +1042,7 @@ test('a new group: nobody is offered twice, and one whose answer was lost is loo
    await dialog.getByRole('button', { name: 'Cancel' }).click();
    const lunch = pane.locator('[data-conversation]', { hasText: 'Lunch' }).first();
    await lunch.click();
-   await page().getByText('A new group.').waitFor();
+   await page().getByText('People who join later').waitFor();
 });
 
 test('a conversation stands in a tile beside the desk’s own, and is there after the app opens again', async () => {

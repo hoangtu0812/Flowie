@@ -152,6 +152,12 @@ export function listTime(value: string, lang: 'vi' | 'en', now = new Date()) {
    return days <= 0 ? clock(value) : days === 1 ? ago(1, lang) : day(value, lang, days < 7 ? { weekday: 'short' } : { day: '2-digit', month: '2-digit' });
 }
 
+// Messages of one person that follow each other within ten minutes are one group: one face, one name, even gaps (DTD-2437).
+// VI: Các tin liền nhau của một người, cách nhau trong mười phút, là một cụm: một mặt, một tên, khoảng cách đều (DTD-2437).
+export const together = (before: string, after: string) => Math.abs(Date.parse(after) - Date.parse(before)) <= 600_000;
+// One to three emoji and nothing else are drawn large. VI: Chỉ có từ một tới ba biểu tượng cảm xúc thì vẽ lớn.
+export const onlyEmoji = (text: string) => /^(?:\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}\ufe0f]*(?:\u200d\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}\ufe0f]*)*\s*){1,3}$/u.test(text);
+
 // Adds or replaces messages, in reading order. The quotes of the changed ones follow, since the server tells of an edited message once and not
 // of each reply to it. VI: Thêm hoặc thay tin, theo thứ tự đọc. Phần trích dẫn các tin vừa đổi được cập nhật theo, vì máy chủ báo tin bị sửa một
 // VI: lần chứ không báo từng tin trả lời nó.

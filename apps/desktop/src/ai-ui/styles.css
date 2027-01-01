@@ -980,6 +980,9 @@ body:has(> [data-dim]) [data-dock-neck] {
    .people-fresh {
       animation: people-fresh 340ms cubic-bezier(0.16, 1, 0.3, 1);
    }
+   .people-slide {
+      animation: people-slide 260ms cubic-bezier(0.16, 1, 0.3, 1);
+   }
    .people-dots b {
       animation: people-dot 1.2s steps(3) infinite;
    }
@@ -988,6 +991,12 @@ body:has(> [data-dim]) [data-dock-neck] {
    from {
       opacity: 0;
       translate: 0 8px;
+   }
+}
+@keyframes people-slide {
+   from {
+      opacity: 0;
+      translate: 24px 0;
    }
 }
 @keyframes people-dot {
@@ -1007,10 +1016,23 @@ body:has(> [data-dim]) [data-dock-neck] {
 .people-dots b:nth-child(3) {
    animation-delay: 0.4s;
 }
+/* A message (DTD-2437): one's own takes the accent colour and that of others a card, so both leave the background in every theme.
+   VI: Một tin (DTD-2437): tin của mình pha màu nhấn, tin người khác theo màu thẻ, nên cả hai đều tách khỏi nền ở mọi theme. */
+.people-bubble {
+   background: color-mix(in oklab, var(--card) 88%, var(--foreground) 5%);
+   box-shadow: inset 0 0 0 1px var(--border);
+}
+.people-own {
+   background: color-mix(in oklab, var(--hot) 17%, var(--card));
+   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--hot) 26%, transparent);
+}
+.dark .people-own {
+   background: color-mix(in oklab, var(--hot) 22%, var(--card));
+}
 .people-flash::after {
    content: '';
    position: absolute;
-   inset: -4px -8px;
+   inset: -4px -10px;
    border-radius: 12px;
    background: color-mix(in srgb, var(--hot) 14%, transparent);
    animation: people-flash 2.2s forwards;
