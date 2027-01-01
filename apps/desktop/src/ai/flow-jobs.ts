@@ -18,7 +18,7 @@ function ofRun(run: RunView): Job {
    return {
       id: run.id, task: run.task, state, flow: run.flow.name,
       ...(run.paused && { paused: run.paused }),
-      steps: run.steps.map((step) => ({ id: step.id, role: roleOf(run, step), kind: step.kind, name: step.name, state: step.state, ...(step.question?.card && !run.endedAt && { card: step.question.card }) })),
+      steps: run.steps.map((step) => ({ id: step.id, role: roleOf(run, step), kind: step.kind, name: step.name, state: step.state, ...(step.question && !run.endedAt && { question: step.question.text.slice(0, 300), ...(step.question.card && { card: step.question.card }) }) })),
       ...(at && !run.endedAt && { now: { step: at.id, role: roleOf(run, at), words: own?.title ?? at.note ?? { vi: 'đang làm', en: 'at work' }, since: at.startedAt ?? run.startedAt, ...(at.quiet && { quiet: at.quiet }) } }),
       asks: run.asks, branch: run.branch, worktreeId: run.worktreeId,
       ...(run.goal && { goal: run.goal }), ...(run.mind && { mind: run.mind }), round: run.round, rounds: run.rounds,

@@ -169,12 +169,19 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
    // A notice, the shelf or the palette asks for one job. VI: Một thông báo, khay hay bảng lệnh yêu cầu xem một việc.
    useEffect(() => {
       if (!visible || !show) return;
+      const planned = rooms.find(({ plans }) => plans.some(({ id }) => id === show));
+      if (planned) {
+         setChosen(planned.desk);
+         if (small) setOpen(undefined);
+         setFlash({ id: show });
+         return useFlows.setState({ show: undefined });
+      }
       const at = rooms.find(({ jobs }) => jobs.some(({ id }) => id === show));
       if (!at && !runs.some((run) => run.id === show && roomOf(run) === tab.worktreeId)) return;
       if (at) setChosen(at.desk);
       setOpen({ job: show });
       const ask = room.jobs.concat(at?.jobs ?? []).find(({ id }) => id === show);
-      const id = ask?.asks[0]?.id ?? ask?.waits?.[0]?.approval.id;
+      const id = ask?.asks[0]?.id ?? ask?.waits?.[0]?.approval.id ?? (ask && choosing(ask)?.card);
       if (id) setFlash({ id });
       useFlows.setState({ show: undefined });
    });
@@ -311,7 +318,8 @@ function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: RoomNow; 
                   <button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(job.id)} className="flex min-h-[38px] min-w-0 flex-1 items-center gap-3 py-0.5 rounded-[7px] text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                      <Bot steps={steps} id={roleIn(job) ?? leadOf(steps)} pose={asks ? 'ask' : job.state === 'run' ? 'work' : 'sleep'} className="size-[26px]" />
                      <span className={cn('min-w-0 flex-1', small ? 'grid' : 'flex items-center gap-3')}>
-                        <span className={cn('flex min-w-0 items-center gap-2.5', !small && 'flex-[0_1_auto]')}>
+                        {/* A long name leaves room for what the job does now. VI: Tên dài vẫn chừa chỗ cho việc đang làm gì. */}
+                        <span className={cn('flex min-w-0 items-center gap-2.5', !small && 'max-w-[58%] flex-[0_1_auto]')}>
                            {job.task.identifier && <code className="shrink-0 font-mono text-xs text-muted-foreground">{job.task.identifier}</code>}
                            <span className="truncate font-medium">{job.task.title}</span>
                            {job.lead && !small && <small title={say({ vi: 'Do một chat riêng dẫn, từ trước khi có PM', en: 'Led by a chat of its own, from before the PM' })} className="shrink-0 rounded-md bg-foreground/7 px-1.5 text-[11.5px] leading-5 text-muted-foreground">{say({ vi: 'chat riêng dẫn', en: 'own chat leads' })}</small>}

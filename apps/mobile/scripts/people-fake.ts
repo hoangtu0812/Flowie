@@ -85,6 +85,8 @@ export function fakeServer(now = Date.now()) {
    let heard: (event: PeopleEvent) => void = () => {};
    let become: (state: PeopleState) => void = () => {};
    // What was asked for, and how the next sends end: `lost` is taken by the server while its answer never comes. VI: Những gì đã được hỏi, và các lần gửi kế tiếp kết thúc ra sao: `lost` là máy chủ đã nhận nhưng câu trả lời không tới.
+   // Operations that get no answer until taken out. VI: Các hành động không được trả lời cho tới khi bỏ ra.
+   const down: string[] = [];
    const calls: [string, ...unknown[]][] = [];
    const files = new Map<string, ChatFile>();
    const next: ('lost' | 'off' | { status: number; message: string })[] = [];
@@ -112,6 +114,7 @@ export function fakeServer(now = Date.now()) {
    };
    return {
       calls,
+      down,
       next,
       // Somebody else writes. VI: Một người khác viết.
       says: (id: string, by: Exclude<keyof typeof people, 'me'>, content: string) => {
@@ -122,6 +125,7 @@ export function fakeServer(now = Date.now()) {
       becomes: (state: PeopleState) => become(state),
       do: async <T>(name: string, ...given: unknown[]): Promise<PeopleAnswer<T>> => {
          calls.push([name, ...given]);
+         if (down.includes(name)) return { status: 0 };
          const way = name === 'send' ? next.shift() : undefined;
          if (way === 'off') return { status: 0 };
          if (way && way !== 'lost') return way;

@@ -192,12 +192,12 @@ test('the pull requests of a list: whole title, author and checks, from the proj
       { number: 6, title: 'title 6', author: 'bot', state: 'merged', failed: 0, running: 0, passed: 0 },
       { number: 5, title: 'title 5', author: 'ghost', state: 'closed', failed: 0, running: 0, passed: 1 },
    ]);
-   const { asked } = JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8'));
+   const asked = (await readFile(`${process.env.FAKE_GH_STATE}.asked`, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
    assert.deepEqual(asked[0].slice(2, 6), ['-f', 'owner=acme', '-f', 'name=web']);
    assert.match(asked[0].at(-1), /p7:pullRequest\(number:7\)/);
    // Nothing is asked about words that are not a project and numbers. VI: Chữ không phải dự án và số thì không hỏi gì.
    assert.deepEqual([await pullRowsOf(home, 'acme/web/x', [7]), await pullRowsOf(home, 'acme/web', ['7) { id }', 0])], [[], []]);
-   assert.equal(JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')).asked.length, 1);
+   assert.equal((await readFile(`${process.env.FAKE_GH_STATE}.asked`, 'utf8')).trim().split('\n').length, 1);
 });
 
 test('an Azure pipeline: a stage waits for the one before it unless it says otherwise, and one stage gives its jobs', () => {
@@ -302,7 +302,7 @@ test('a GitHub that cannot be read fails the merge, and two calls at once leave 
    assert.equal(await readFile(file, 'utf8'), '{"created":[],"real":true}]}');
    await writeFile(file, JSON.stringify({ created: [], real: true }));
    await Promise.all(['a', 'b'.repeat(4000), 'c'].map((name) => promisify(execFile)(process.execPath, [fake, 'api', name])));
-   assert.equal(JSON.parse(await readFile(file, 'utf8')).real, true);
+   assert.equal(await readFile(file, 'utf8'), JSON.stringify({ created: [], real: true }), 'a question writes nothing into it');
 });
 
 test('a job’s merge: that very commit is pushed and never into the main branch, its checks are waited for, and once is enough', async () => {

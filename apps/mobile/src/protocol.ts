@@ -174,6 +174,10 @@ export type NeedItem =
 // A turn that ended, for Activity's Earlier. VI: Lượt đã kết thúc, cho mục Earlier của Activity.
 export type ResultItem = {
    chatId: string;
+   // In Flowie Desktop 0.64.0 and newer: the desk of the PM whose turn it was, and `told`: a card of that turn says it, which is among the needs. A phone from before tells the result as ever.
+   // VI: Từ Flowie Desktop 0.64.0: bàn của PM vừa xong lượt, và `told`: một thẻ của lượt đó đã nói điều này, thẻ nằm trong những gì cần người dùng. Điện thoại bản trước vẫn báo kết quả như cũ.
+   room?: string;
+   told?: true;
    worktreeId: string;
    worktree: string;
    agent: string;
@@ -459,8 +463,9 @@ export type PhoneJob = {
    after?: string;
    problem?: Both;
    starting?: true;
-   // `card`: the open card of `choices` with the question of its bot. VI: `card`: thẻ `choices` đang mở, mang câu hỏi của bot ở bước đó.
-   steps: { id: string; role: string; kind: string; name: Both; state: PhoneFlowState; card?: string }[];
+   // `card`: the open card of `choices` with the question of its bot; `question`: what it asks the person, with a card or without, in Flowie Desktop 0.64.0 and newer.
+   // VI: `card`: thẻ `choices` đang mở, mang câu hỏi của bot ở bước đó; `question`: điều nó hỏi người dùng, có thẻ hay không, từ Flowie Desktop 0.64.0.
+   steps: { id: string; role: string; kind: string; name: Both; state: PhoneFlowState; card?: string; question?: string }[];
    // `quiet`: when its bot last showed a sign of work, only once that is some minutes ago. VI: `quiet`: lần cuối bot của nó có dấu hiệu đang làm, chỉ có khi đã qua vài phút.
    now?: { step: string; role: string; words: Both; since: number; quiet?: number };
    goal?: string;
