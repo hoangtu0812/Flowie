@@ -79,19 +79,7 @@ jobs:
           sleep 10
           adb install -r "$RUNNER_TEMP/apk/app-release.apk"
       - name: Try it
-        run: node trial/hold.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: files
-        if: ${{ !cancelled() }}
-        run: node trial/files.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: task
-        if: ${{ !cancelled() }}
-        run: node trial/task.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: group
-        if: ${{ !cancelled() }}
-        run: node trial/group.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: fixes
-        if: ${{ !cancelled() }}
-        run: node trial/fixes.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
+        run: node trial/agent.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
       - if: ${{ failure() }}
         run: adb logcat -d -s ReactNativeJS:V AndroidRuntime:E | tail -n 80
       - if: ${{ always() }}
