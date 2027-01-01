@@ -460,8 +460,8 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
    const place = label && (tab.chatId || tab.contentType === 'terminal' || !label.main) && (
       <span data-branch={label.text} title={near ? say({ vi: `Một agent khác cũng đang làm ở ${label.text}`, en: `Another agent is at work on ${label.text} too` }) : label.text} className={cn('flex min-w-0 items-center gap-1.5 overflow-hidden text-[11.5px] leading-4 [&_svg]:size-[11px] [&_svg]:shrink-0', near ? 'text-agent-question' : 'text-muted-foreground', !side && !two && 'max-w-1/2 shrink-0')}>
          <Mark aria-hidden className={cn(label.gone && 'text-destructive')} />
-         <span className="min-w-0 shrink-[99] truncate">{label.gone ? say({ vi: 'worktree không còn', en: 'worktree gone' }) : label.text}</span>
-         {task && !label.text.toLowerCase().includes(task.toLowerCase()) && <span className="min-w-0 truncate text-muted-foreground">· {task}</span>}
+         <span className="min-w-0 truncate">{label.gone ? say({ vi: 'worktree không còn', en: 'worktree gone' }) : label.text}</span>
+         {task && !label.text.toLowerCase().includes(task.toLowerCase()) && <span data-task className="max-w-full shrink-0 truncate text-muted-foreground">· {task}</span>}
       </span>
    );
    return (

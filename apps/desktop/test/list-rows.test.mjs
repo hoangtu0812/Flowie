@@ -115,7 +115,7 @@ test('no part of a row lies over another, in each layout, at rest and under the 
       await until('the list is there', () => row('agent-code').isVisible());
       await work.pane.mouse.move(900, 500);
       await work.pane.waitForTimeout(500);
-      if (process.env.FLOWIE_SHOTS) await work.pane.locator('[data-desk-list]').screenshot({ path: join(process.env.FLOWIE_SHOTS, `rows-${layout.split(' ')[0].toLowerCase()}.png`) });
+      if (process.env.FLOWIE_TEST_EVIDENCE) await work.pane.locator('[data-desk-list]').screenshot({ path: join(process.env.FLOWIE_TEST_EVIDENCE, 'list-rows', `${layout.split(' ')[0].toLowerCase()}.png`) });
       wrong.push(...(await faults()).map((one) => `${layout}, ${one}`));
       for (const id of [...ids, 'tab-0']) {
          await row(id).hover();
@@ -133,6 +133,7 @@ test('an agent in a terminal has its name on one line, and its branch and task o
    assert.ok((await lines('shell-plain')) < (await lines('tab-0')), 'a terminal without an agent keeps one line');
    const place = row('agent-plain').locator('[data-branch]');
    assert.match(await place.innerText(), /KV-131$/);
+   assert.ok(await place.locator('[data-task]').evaluate((one) => one.scrollWidth <= one.clientWidth), 'the branch gives way before the short code does');
    assert.doesNotMatch(await row('agent-code').locator('[data-branch]').innerText(), /KV-131$/, 'not twice where the branch says it');
    const [name, under] = [await row('agent-plain').locator('[data-row-open] > span').first().boundingBox(), await place.boundingBox()];
    assert.ok(under.y >= name.y + name.height - 1, 'the branch is under the name');

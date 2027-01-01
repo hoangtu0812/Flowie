@@ -815,6 +815,8 @@ test('a name given to the PM is shown in the head, the tab, the list, the box, t
    await put(named(long), JOURNAL.slice(0, 2));
    await contentSize(work.app, work.pane, 620, 900);
    const fits = (one) => one.evaluate((node) => ({ cut: node.scrollWidth > node.clientWidth, ellipsis: getComputedStyle(node).textOverflow }));
+   // The tile slides to its new place first. VI: Ô trượt về chỗ mới trước đã.
+   await until('the tile is in its place', async () => { const { x, width } = await room().boundingBox(); return x >= 0 && x + width <= 620; });
    await until('it is cut', async () => (await fits(room().locator('[data-pm-name]'))).cut);
    assert.equal((await fits(room().locator('[data-pm-name]'))).ellipsis, 'ellipsis');
    const head = await room().locator('header').boundingBox();
