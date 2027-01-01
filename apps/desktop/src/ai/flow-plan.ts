@@ -29,7 +29,7 @@ export type PlanStep = {
    asks?: true;
    // What the PM asks of this bot; Flowie adds the rules of the step to it. Empty for a gate. VI: PM giao gì cho bot này; Flowie thêm các luật của bước. Chốt thì để trống.
    brief: string;
-   // How many rounds of work it may send back. Plans from before 0.61.0 do not say. VI: Nó được trả việc lại tối đa mấy vòng. Kế hoạch từ trước 0.61.0 không ghi.
+   // How many rounds of work it may send back. Plans from before 0.62.0 do not say. VI: Nó được trả việc lại tối đa mấy vòng. Kế hoạch từ trước 0.62.0 không ghi.
    rounds?: number;
    // Why this job goes without the step. The PM's own words, only for one the flow marks as optional; or Flowie's (`UNHOSTED`), for a deploy the project has no place for.
    // VI: Vì sao việc này không cần bước đó. Là lời của PM, chỉ với bước quy trình cho phép bỏ; hoặc của Flowie (`UNHOSTED`), với bước deploy mà dự án không có chỗ để làm.
