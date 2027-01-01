@@ -1277,6 +1277,27 @@ test('a job that is over names its branch only when a commit was made there', as
    await line.getByText(job.branch).waitFor();
 });
 
+test('a job on no service is merged on this computer by the button of its result; why it was refused stays there', async () => {
+   const [job] = ROOMS.working.jobs;
+   const commit = '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567';
+   const over = { ...job, id: 'job-210', goal: 'Phí giao hàng theo vùng.', state: 'done', now: undefined, endedAt: job.startedAt + 1, steps: job.steps.map((step) => ({ ...step, state: 'done' })), here: { commit } };
+   const at = (here) => [{ ...ROOMS.working, jobs: [{ ...over, here }] }, [{ n: 205, at: Date.now(), kind: 'job', job: over.id, task: job.task, what: 'done' }], { runs: [{ ...runOf(over), state: 'done', commit }] }];
+   await put(...at({ commit }));
+   const result = room().locator('[data-result="job-210"]');
+   const go = button('Merge into main on this computer', result);
+   await result.getByText('Only you can press it. It changes the files in your own folder and pushes nothing.').waitFor();
+   await work.app.evaluate(() => void (globalThis.pm.fail = 'pm.mergeHere'));
+   await go.click();
+   await result.getByRole('alert').getByText('It could not be sent.').waitFor();
+   await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
+   await shot('merge-here-refused');
+   await go.click();
+   assert.deepEqual(await told('pm.mergeHere', 2), [work.worktreeId, 'job-210', commit]);
+   await put(...at({ commit, done: { into: 'main', at: Date.now() } }));
+   await result.getByText(/^Into main on this computer at \d\d:\d\d\. It was pushed nowhere\.$/).waitFor();
+   assert.deepEqual([await go.count(), await result.getByRole('alert').count()], [0, 0]);
+});
+
 // Late in the file, as the window reads only lines after the last it knows. VI: Nằm gần cuối file, vì cửa sổ chỉ đọc các dòng sau dòng cuối nó đã biết.
 test('in a low window typed words still go with a long plan whose buttons are in sight, and not with one out of sight', async () => {
    await contentSize(work.app, work.pane, 1000, 480);

@@ -52,6 +52,7 @@ import type { Agreed, JobSide, Protection, RoomLine } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
+import { mergeHere } from './ai/merge-here';
 import { PmSources } from './ai/pm-source';
 import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
@@ -766,6 +767,15 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       clash: clashesOf,
       land: landBranch,
+      join: async (desk, commit, message) => {
+         const repo = gitRepos().find(({ id }) => id === projectOf(deskAt(desk)));
+         if (!repo) throw new Problem('Không thấy thư mục của dự án.', 'The folder of the project cannot be found.');
+         // It may have got a service since, where the work goes by a pull request. VI: Từ đó dự án có thể đã có dịch vụ, nơi phần việc đi bằng pull request.
+         if ((await hostingOf(repo.path)) !== 'none') throw new Problem('Chưa gộp gì. Dự án nay đã có GitHub hoặc Azure DevOps, nên hãy gộp nhánh của việc này bằng pull request.', 'Nothing was merged. The project is on GitHub or Azure DevOps now, so merge the branch of this job by a pull request.');
+         const { branch } = await sources.baseOf(repo);
+         await mergeHere(repo.path, branch, commit, message);
+         return branch;
+      },
    });
    orchestration.flows = flows;
    const deskAt = (place: string) => deskFor({ deskOfRepo }, place);
@@ -1450,6 +1460,11 @@ function serve(home: string, appKey: string, pipe: string) {
          if (!jobsAt(roomAt(desk)).some(({ id }) => id === job)) throw new Problem('Không có việc này.', 'There is no such job.');
          await flows.merge(String(job), String(ask), String(commit));
          void flows.tick();
+      },
+      'pm.mergeHere': async (desk, job, commit) => {
+         await Promise.all([flows.ready, rooms.ready]);
+         if (!jobsAt(roomAt(desk)).some(({ id }) => id === job)) throw new Problem('Không có việc này.', 'There is no such job.');
+         await flows.mergeHere(String(job), String(commit));
       },
       'orch.workers': () => orchestration.shown(),
       'orch.prepared': (worktreeId, setup) => orchestration.prepared(String(worktreeId), setup as Setup),
