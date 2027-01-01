@@ -51,6 +51,7 @@ export const icons = {
    UserPlus: require('./art/UserPlus.png'),
    LogOut: require('./art/LogOut.png'),
    SquarePen: require('./art/SquarePen.png'),
+   Smile: require('./art/Smile.png'),
    BellOff: require('./art/BellOff.png'),
    ArrowDown: require('./art/ArrowDown.png'),
    ArrowLeftRight: require('./art/ArrowLeftRight.png'),

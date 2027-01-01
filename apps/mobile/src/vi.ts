@@ -1472,6 +1472,7 @@ export const VI: Record<string, string> = {
    'Search in this chat': 'Tìm trong cuộc trò chuyện này',
    'Mention {0}': 'Nhắc {0}',
    'Add people': 'Thêm người',
+   Emoji: 'Biểu tượng cảm xúc',
    'new message': 'tin mới',
    'Go to the latest message': 'Tới tin mới nhất',
    '{0} people are typing…': '{0} người đang nhập…',

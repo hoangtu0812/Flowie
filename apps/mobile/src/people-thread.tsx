@@ -11,7 +11,7 @@ import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, mar
 import { api } from './people-calls';
 import { ConversationFace, Face, Offline } from './people-face';
 import { AttachSheet, DraftFiles } from './people-files';
-import { useNames } from './people-group';
+import { EmojiSheet, useNames } from './people-group';
 import { Held, HOLD_MS, MessageSheet, Replying, useHeld } from './people-hold';
 import { clock, dayLabel, dayMonth, fileSize, onlyEmoji, othersIn, partsOf, PICTURE, shortName, titleOf, together, type ChatFile, type Conversation, type IssueCard, type Message, type Quote } from './people-text.generated';
 import { Pressable } from './press';
@@ -160,7 +160,8 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const typists = writers.map(shortName);
    const gone = readOnly || (conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false);
    const title = titleOf(conversation, me);
-   const { names, ...carets } = useNames(id, draft.text, (text, person) => setDraft(id, { text, picked: [...draft.picked, person] }));
+   const { names, insert, ...carets } = useNames(id, draft.text, (text, person) => setDraft(id, { text, picked: person ? [...draft.picked, person] : draft.picked }));
+   const [smiling, setSmiling] = useState(false);
    const [attaching, setAttaching] = useState(false);
    const [held, setHeld] = useState<string>();
    const hold = useCallback((one: string) => (buzz(), setHeld(one)), []);
@@ -253,11 +254,12 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
             {/* Always there, so the talk does not move as somebody begins to type. VI: Luôn có chỗ sẵn, để cuộc trò chuyện không xê dịch khi có người bắt đầu gõ. */}
             {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 20, paddingHorizontal: 8 }}>{writers.slice(0, 3).map((name) => <Face key={name} name={name} size={18} />)}<Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { flex: 1, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text></View>}
             {gone ? <Text prose style={[SMALL, { paddingVertical: 10, textAlign: 'center', color: colors.muted }]}>{readOnly ? t('You can only read this chat: the two of you no longer share a workspace.') : t('This person has left the workspace. You can still read the chat.')}</Text>
-            : <Composer row most={10_000} attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} {...carets} above={names || (draft.replyTo && <Replying to={draft.replyTo} me={me} />)} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
+            : <Composer row most={10_000} attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} {...carets} tools={<IconButton quiet name="Smile" label={t('Emoji')} onPress={() => setSmiling(true)} />} above={names || (draft.replyTo && <Replying to={draft.replyTo} me={me} />)} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
                if (!ready) return;
                sendMessage(id);
                toEnd();
             }} />}
+            {!gone && <EmojiSheet open={smiling} close={() => setSmiling(false)} pick={insert} />}
             {!gone && <AttachSheet id={id} open={attaching} close={() => setAttaching(false)} />}
             <MessageSheet message={holding} me={me} readOnly={!!readOnly} gone={gone} close={() => setHeld(undefined)} />
          </View>
