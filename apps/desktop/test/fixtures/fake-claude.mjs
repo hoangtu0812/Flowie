@@ -311,6 +311,13 @@ let running = false;
 let folded = [];
 async function turn(prompt) {
    interrupted = false;
+   // Refused before any work, as when signed out or out of usage (DTD-2454): the words come as a message, and the result is an error under the name `success`.
+   // VI: Bị từ chối trước khi làm gì, như lúc chưa đăng nhập hoặc hết lượt (DTD-2454): lời báo tới dưới dạng tin nhắn, còn kết quả là lỗi nhưng mang tên `success`.
+   const refused = existsSync(process.env.FAKE_CLAUDE_REFUSES ?? '') && readFileSync(process.env.FAKE_CLAUDE_REFUSES, 'utf8');
+   if (refused) {
+      await say(refused);
+      return out({ type: 'result', subtype: 'success', ...base(), duration_ms: 1, duration_api_ms: 0, is_error: true, num_turns: 1, result: refused, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: {}, permission_denials: [] });
+   }
    running = true;
    const started = Date.now();
    // What happens a while after the turn's result, as background work ending. VI: Việc xảy ra một lúc sau kết quả của lượt, như việc nền kết thúc.

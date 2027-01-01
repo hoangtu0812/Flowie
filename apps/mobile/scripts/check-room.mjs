@@ -143,6 +143,7 @@ assert.deepEqual([routeName({ name: 'room', hostId: 'h', desk: 'r::main' }, busy
 
 // The button of a job is the one the computer takes. VI: Nút của một việc đúng là nút mà máy tính nhận.
 assert.deepEqual(['queue', 'run', 'ask', 'paused', 'broken', 'done', 'stopped'].map((state) => turnOf(job('1', state))), [undefined, 'pause', 'pause', 'on', 'again', undefined, undefined]);
+assert.equal(turnOf(job('1', 'queue', { problem: { vi: 'x', en: 'x' } })), 'again');
 assert.deepEqual([turnOf(job('1', 'run', { lead: 'own' })), turnOf(job('1', 'broken', { asks: [ask] }))], [undefined, 'pause']);
 // Only a bot of the PM is held to one command at a time. VI: Chỉ bot của PM mới bị giới hạn từng lệnh một.
 assert.deepEqual([isBotOfPm(busy, 'bot'), isBotOfPm(busy, 'own'), isBotOfPm(view(undefined), 'bot')], [true, false, false]);

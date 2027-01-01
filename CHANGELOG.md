@@ -19,6 +19,13 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop: a job of the PM's room that cannot begin no longer stands still without a word. In a project without a commit the room says to make the first one; such a job counts as waiting for you, and one press tries it again, on the phone too. That press runs the plan you agreed to and agrees to nothing new. (DTD-2457, #860)
+  VI: Flowie Desktop: việc trong phòng PM không bắt đầu được thì không còn nằm im. Dự án chưa có commit thì phòng bảo bạn commit lần đầu; việc đó được tính là đang chờ bạn, và bấm một nút là thử lại, trên điện thoại cũng vậy. Nút này chạy đúng kế hoạch bạn đã đồng ý, không phải lời đồng ý mới.
+- Flowie Desktop: when Claude Code is not signed in, the PM's room says so and how to sign in, instead of "The agent stopped"; a used-up plan reported the same way is now recognised, for the PM and for its bots. What git or an agent says is shown with keys hidden and without your home folder. (DTD-2457, #860)
+  VI: Flowie Desktop: khi Claude Code chưa đăng nhập, phòng PM nói đúng như vậy và chỉ cách đăng nhập, thay vì "The agent stopped"; hết lượt dùng mà được báo theo cùng dạng nay cũng được nhận ra, cho cả PM lẫn các bot. Lời của git hay agent hiện ra đã che khoá và không nêu thư mục nhà của bạn.
+
 ### Changed
 
 - Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)
