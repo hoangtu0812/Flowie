@@ -216,6 +216,7 @@ export function App() {
    useEffect(startPrepared, [listings]);
 
    const showWork = view === 'workspace';
+   const loose = !joined && !docked;
    const look = useApp(lookOf);
    const looking = useApp((state) => !!labelOf(state.listings, look) || !!worktreeById(look));
    const listBeside = sidebarOpen && !floating && view !== 'settings';
@@ -249,7 +250,7 @@ export function App() {
                className={cn(
                   'relative flex min-h-0 min-w-0 flex-1',
                   !joined && !docked && ['mr-2.5 mb-2.5', !listBeside && 'ml-2.5'],
-                  !showWork && ['surface overflow-hidden', !joined && 'rounded-xl border border-border']
+                  !showWork && !(view === 'people' && loose) && ['surface overflow-hidden', !joined && 'rounded-xl border border-border']
                )}
             >
                {/* Every desk with tabs stays mounted, so its terminals keep running and drawing.
@@ -264,7 +265,7 @@ export function App() {
                   {view === 'activity' && <ActivityPage />}
                   {view === 'mobile' && <MobilePage />}
                   {view === 'automations' && <AutomationsPage />}
-                  {view === 'people' && <PeoplePage beside={listBeside} />}
+                  {view === 'people' && <PeoplePage beside={listBeside} apart={loose} />}
                </div>
             </main>
             <ReplyCard under={!showWork} docked={docked} />
