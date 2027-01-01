@@ -322,7 +322,7 @@ test('a job’s merge: that very commit is pushed and never into the main branch
    const first = git(origin, 'rev-parse', 'main');
    const { landBranch } = require('../dist/ai/hosting.js');
    const since = Date.now();
-   const land = (now = since) => landBranch(work, { branch: 'kv-7', commit, into: 'main', title: 'KV-7: x', body: 'why', since }, now);
+   const land = (now = since, more) => landBranch(work, { branch: 'kv-7', commit, into: 'main', title: 'KV-7: x', body: 'why', since, ...more }, now);
    const check = (more) => ({ name: 'Build', conclusion: 'SUCCESS', ...more });
 
    process.env.FLOWIE_GIT_HOSTING = 'github';
@@ -347,7 +347,19 @@ test('a job’s merge: that very commit is pushed and never into the main branch
    await github({ created, refuses: 'At least 1 approving review is required.' });
    for (let press = 0; press < 2; press += 1) await assert.rejects(land(), /At least 1 approving review is required/);
    assert.deepEqual([(await read()).created.length, (await read()).merged], [1, undefined]);
-   await github({ refuses: undefined });
+   // It takes the order and keeps the pull request open: said so, and never ordered a second time. VI: Nó nhận lệnh mà vẫn để pull request mở: nói rõ điều đó, và không bao giờ ra lệnh lần hai.
+   await github({ refuses: undefined, holds: true });
+   const held = await land();
+   assert.deepEqual([held.state, held.asked, held.pull.number], ['wait', true, 7]);
+   assert.match(held.why.en, /Waits for GitHub to merge pull request #7/);
+   assert.equal((await land(since, { asked: true })).asked, true);
+   assert.equal((await read()).orders, 1);
+   await github({ created: [{ ...created[0], state: 'CLOSED' }] });
+   await assert.rejects(land(since, { asked: true }), /#7 was closed without being merged/);
+   assert.equal((await read()).created.length, 1);
+   await github({ created: [{ ...created[0], state: 'MERGED' }] });
+   assert.equal((await land(since, { asked: true })).state, 'merged');
+   await github({ created, holds: undefined });
    assert.equal((await land()).state, 'merged');
    assert.deepEqual((await read()).merged, ['pr', 'merge', '7', '--squash', '--match-head-commit', commit]);
    await github({ merged: undefined });

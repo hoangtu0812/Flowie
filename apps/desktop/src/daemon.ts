@@ -799,7 +799,20 @@ function serve(home: string, appKey: string, pipe: string) {
       ticking = true;
       void flows.tick().finally(() => (savedWorkspace(), rooms.look(), pm.tick(), pruneSources(), tellQuiet(), (ticking = false)));
    }, Number(process.env.FLOWIE_FLOW_TICK_MS) || 20_000).unref();
-   const flowAgents = async () => (await phoneAgents()).map(({ id }) => id).filter((id) => !isCustom(id));
+   // A room is read with every change, and detecting runs a command of each agent: what is known answers at once, and is looked at again behind it.
+   // VI: Phòng được đọc sau mỗi thay đổi, còn việc dò phải chạy lệnh của từng agent: điều đã biết trả lời ngay, và được xem lại ở phía sau.
+   let agentsHere: ReturnType<typeof detectAgents> | undefined;
+   let agentsAt = 0;
+   const knownAgents = () => {
+      if (!agentsHere || Date.now() - agentsAt > 30_000) {
+         agentsAt = Date.now();
+         const next = detectAgents();
+         if (agentsHere) void next.then(() => void (agentsHere = next));
+         else agentsHere = next;
+      }
+      return agentsHere;
+   };
+   const flowAgents = async () => (await phoneAgents(knownAgents)).map(({ id }) => id).filter((id) => !isCustom(id));
    // The project a worktree belongs to, whose flows it uses. VI: Dự án của một worktree, nơi có các quy trình nó dùng.
    const projectOf = (place: unknown) => (worktreePath(String(place)), String(place).split('::')[0]!);
    // An agent asked to build a flow, by the id the window gave it, so the window can stop it. VI: Agent đang được nhờ dựng quy trình, theo mã do cửa sổ đặt, để cửa sổ dừng được nó.
@@ -1749,9 +1762,9 @@ function serve(home: string, appKey: string, pipe: string) {
       );
    // The agents a phone may open a chat with: those installed here and not switched off, and the added ones.
    // VI: Agent điện thoại được mở chat: những agent đã cài ở máy và không bị tắt, cùng các agent tự thêm.
-   const phoneAgents = async () => {
+   const phoneAgents = async (detect = detectAgents) => {
       const { each, custom } = agentsSettings();
-      const found = (await detectAgents()).filter(({ id, installed }) => installed && isChatAgent(id));
+      const found = (await detect()).filter(({ id, installed }) => installed && isChatAgent(id));
       return [...found, ...custom].filter(({ id }) => !each[id]?.off).map(({ id, name }) => ({ id, name }));
    };
    const tabHost: TabHost = {
@@ -1769,7 +1782,7 @@ function serve(home: string, appKey: string, pipe: string) {
          folders.set(place, folder);
          openTab(chatId, place, agent as AgentId);
       },
-      agents: phoneAgents,
+      agents: () => phoneAgents(),
       tell: (channel, value) => event(channel, value),
    };
    // `flowie account list`; slow agents are asked together. VI: `flowie account list`; các agent chậm được hỏi cùng lúc.
