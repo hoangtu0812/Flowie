@@ -21,13 +21,14 @@ RECORD_EVENT_INSERT_ACCOUNT_SECURITY_EVENTS = text(
 
 
 CREATE_SESSION_INSERT_SESSIONS = text(
-    """INSERT INTO sessions(id,user_id,refresh_token_hash,ip_address,user_agent,expires_at,created_at,last_used_at,authenticated_at,auth_method,mfa_verified_at)
-        VALUES (:id,:user,:hash,:ip,:agent,:expires,:now,:now,:authenticated,:method,:mfa)"""
+    """INSERT INTO sessions(id,user_id,refresh_token_hash,ip_address,user_agent,expires_at,created_at,last_used_at,authenticated_at,auth_method,mfa_verified_at,refresh_generation)
+        VALUES (:id,:user,:hash,:ip,:agent,:expires,:now,:now,:authenticated,:method,:mfa,:generation)"""
 )
 
 
 ROTATE_SESSION_UPDATE_SESSIONS = text(
-    "UPDATE sessions SET refresh_token_hash=:hash,last_used_at=:now,expires_at=:expires WHERE id=:id"
+    "UPDATE sessions SET refresh_token_hash=:hash,last_used_at=:now,expires_at=:expires,"
+    "refresh_generation=refresh_generation+1,refresh_rotated_at=:now WHERE id=:id"
 )
 
 

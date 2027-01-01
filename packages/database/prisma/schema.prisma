@@ -331,6 +331,13 @@ model Session {
   authMethod       String    @default("LEGACY") @map("auth_method")
   mfaVerifiedAt    DateTime? @map("mfa_verified_at")
 
+  /// Only a session of the phone app has these (DTD-2471): how many times its refresh token was renewed,
+  /// and when last, so the one before may be used again for a minute after an answer was lost.
+  /// VI: Chỉ phiên của app điện thoại có hai cột này (DTD-2471): refresh token đã được làm mới bao nhiêu
+  /// VI: lần, và lần cuối lúc nào, để token liền trước dùng lại được trong một phút khi mất câu trả lời.
+  refreshGeneration Int?      @map("refresh_generation")
+  refreshRotatedAt  DateTime? @map("refresh_rotated_at")
+
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   appSignInCodes AppSignInCode[]
 
