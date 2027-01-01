@@ -7,7 +7,7 @@ import { AppState, Image, ScrollView, View } from 'react-native';
 import { buzz } from './haptics';
 import { openWritten } from './links';
 import { mix } from './palette';
-import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, markRead, openThread, react, retryMessage, seeThread, sendMessage, setDraft, usePeople, type Outgoing } from './people.generated';
+import { openTask, saveFile, BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, markRead, openThread, react, retryMessage, seeThread, sendMessage, setDraft, usePeople, type Outgoing } from './people.generated';
 import { api } from './people-calls';
 import { NotOpen } from './people-door';
 import { ConversationFace, Dots, Face, Offline } from './people-face';
@@ -17,7 +17,7 @@ import { Held, HOLD_MS, MessageSheet, Replying, useHeld, useHoldOn } from './peo
 import { clock, dayLabel, dayMonth, fileSize, onlyEmoji, othersIn, partsOf, PICTURE, shortName, titleOf, together, type ChatFile, type Conversation, type IssueCard, type Message, type Quote } from './people-text.generated';
 import { Pressable } from './press';
 import { Arrive } from './rows';
-import { getState, navigate, useSide } from './store';
+import { getState, navigate, toast, useSide } from './store';
 import { Text, useReading } from './text';
 import { MONO, useColors } from './theme';
 import { Button, Composer, Empty, Icon, IconButton, Screen, Skeleton, useTop } from './ui';
@@ -423,43 +423,51 @@ function Unsent({ message: { clientKey, content, replyTo, files, error }, names,
    );
 }
 
+// A file or a picture goes to the app of the phone that shows it; it is fetched first, which may take a while. VI: Tệp hoặc ảnh được mở bằng app của điện thoại hiện được nó; phải tải về trước nên có thể mất một lúc.
+const openFile = ({ id, filename }: ChatFile) => (toast(t('Opening {0}…', filename)), saveFile(id));
 const Attached = ({ file, of }: { file: ChatFile; of?: string }) => (PICTURE.test(file.mimeType) ? <Picture file={file} of={of} /> : <FileCard file={file} of={of} />);
 // Its box has one size from the start, so the talk does not move once the picture is there. VI: Khung ảnh có một cỡ ngay từ đầu, để cuộc trò chuyện không xê dịch khi ảnh tới.
 function Picture({ file, of }: { file: ChatFile; of?: string }) {
    const held = useHeld(of);
+   const hold = useHoldOn(of);
    const { colors } = useColors();
    const [uri, setUri] = useState<string | null>();
+   const [tries, setTries] = useState(0);
    useEffect(() => {
       let current = true;
       void api.people.do<string>('picture', file.id).then((answer) => current && setUri('data' in answer ? answer.data : null));
       return () => {
          current = false;
       };
-   }, [file.id]);
+   }, [file.id, tries]);
    return (
-      <View accessible {...held} accessibilityRole="image" accessibilityLabel={uri === null ? t('{0}, could not be loaded', file.filename) : file.filename} style={{ width: 240, maxWidth: '100%', height: 170, borderRadius: 16, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}>
+      <Pressable {...held} accessibilityRole="imagebutton" accessibilityHint={uri === null ? t('Try again') : t('Opens it large')} disabled={!of || uri === undefined} onPress={() => (uri ? openFile(file) : (setUri(undefined), setTries(tries + 1)))} delayLongPress={HOLD_MS} onLongPress={hold} accessibilityLabel={uri === null ? t('{0}, could not be loaded', file.filename) : file.filename} style={{ width: 240, maxWidth: '100%', height: 170, borderRadius: 16, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}>
          {uri ? <Image source={{ uri }} resizeMode="contain" style={{ width: '100%', height: '100%' }} /> : <Icon name={uri === null ? 'CircleAlert' : 'Image'} size={22} color={colors.muted} />}
-      </View>
+      </Pressable>
    );
 }
-function FileCard({ file: { filename, size }, of }: { file: ChatFile; of?: string }) {
+function FileCard({ file, of }: { file: ChatFile; of?: string }) {
+   const { filename, size } = file;
    const { colors } = useColors();
    const held = useHeld(of);
+   const hold = useHoldOn(of);
    return (
-      <View accessible {...held} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: '100%', paddingHorizontal: 13, paddingVertical: 9, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+      <Pressable {...held} accessibilityRole="button" accessibilityHint={t('Opens this file')} disabled={!of} onPress={() => openFile(file)} delayLongPress={HOLD_MS} onLongPress={hold} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: '100%', paddingHorizontal: 13, paddingVertical: 9, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <Icon name="FileText" size={20} color={colors.muted} />
          <View style={{ flexShrink: 1 }}>
             <Text prose numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>{filename}</Text>
             <Text prose style={[SMALL, { color: colors.muted }]}>{fileSize(size)}</Text>
          </View>
-      </View>
+      </Pressable>
    );
 }
-function TaskCard({ issue: { identifier, accessible, title, status, assignee, dueDate }, of }: { issue: IssueCard; of: string }) {
+function TaskCard({ issue, of }: { issue: IssueCard; of: string }) {
+   const { identifier, accessible, title, status, assignee, dueDate } = issue;
    const { colors } = useColors();
    const held = useHeld(of);
+   const hold = useHoldOn(of);
    return (
-      <View accessible {...held} style={{ width: 260, maxWidth: '100%', gap: 4, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+      <Pressable {...held} accessibilityRole="link" accessibilityHint={t('Opens this task in the browser')} disabled={!accessible} onPress={() => openTask(issue)} delayLongPress={HOLD_MS} onLongPress={hold} style={{ width: 260, maxWidth: '100%', gap: 4, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {status ? <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: status.color }} /> : <Icon name="SquareKanban" size={14} color={colors.muted} />}
             <Text prose numberOfLines={1} style={[SMALL, { flex: 1, color: colors.muted }]}>{[identifier, status?.name].filter(Boolean).join(' · ')}</Text>
@@ -472,6 +480,6 @@ function TaskCard({ issue: { identifier, accessible, title, status, assignee, du
                {!!dueDate && <Text prose style={[SMALL, { color: colors.muted }]}>{t('Due {0}', dayMonth(dueDate))}</Text>}
             </View>
          )}
-      </View>
+      </Pressable>
    );
 }

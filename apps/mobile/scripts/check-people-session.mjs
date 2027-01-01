@@ -51,6 +51,8 @@ function madeUp() {
    return it;
 }
 
+// How long a request may take stays as it is; only the pauses in between are made short. VI: Thời hạn của một yêu cầu giữ nguyên; chỉ các khoảng chờ giữa chừng được rút ngắn.
+const LIMITS = [3000, 5000, 15_000, 30_000, 300_000];
 // One run of the app over a safe store that outlives it. VI: Một lần chạy của app trên kho an toàn còn lại sau nó.
 function run(it, store, browser = async () => new Promise(() => {})) {
    const heard = {};
@@ -64,6 +66,7 @@ function run(it, store, browser = async () => new Promise(() => {})) {
       'expo/fetch': { fetch: it.fetch },
       'react-native': { Platform: { OS: 'android' }, AppState: { currentState: 'active', addEventListener: (_name, on) => ((heard.app ??= []).push(on), { remove() {} }) } },
       './protocol': { randomBytes: (length) => webcrypto.getRandomValues(new Uint8Array(length)), toBase64: (bytes) => Buffer.from(bytes).toString('base64') },
+      './words': { language: () => 'vi' },
       './people-outside': { shell: {}, clipboard: {} },
    };
    class Socket {
@@ -76,7 +79,7 @@ function run(it, store, browser = async () => new Promise(() => {})) {
    const load = (file, name) => {
       const module = { exports: {} };
       made[name] = module.exports;
-      const later = (work, ms) => { const timer = setTimeout(work, Math.min(ms, 3)); timer.unref?.(); timers.add(timer); return timer; };
+      const later = (work, ms) => { const timer = setTimeout(work, LIMITS.includes(ms) ? ms : Math.min(ms, 3)); timer.unref?.(); timers.add(timer); return timer; };
       new Function('module', 'exports', 'require', 'setTimeout', 'setInterval', 'WebSocket', script(file))(module, module.exports, need, later, () => 0, Socket);
       return module.exports;
    };
@@ -117,7 +120,8 @@ const first = await signIn(it, phone);
 assert.equal(`${first.asked.origin}${first.asked.pathname}`, `${ADDRESS}/auth/app`);
 assert.match(first.challenge, /^[\w-]{43}$/);
 assert.match(first.state, /^[\w-]{43}$/);
-assert.deepEqual([...first.asked.searchParams.keys()], ['challenge', 'state'], 'the verifier never leaves the app');
+assert.deepEqual([...first.asked.searchParams.keys()], ['challenge', 'state', 'lang'], 'the verifier never leaves the app');
+assert.equal(first.asked.searchParams.get('lang'), 'vi', 'the page speaks the language of the app');
 assert.equal(phone.stage(), 'open');
 assert.equal(phone.state().me.name, 'Vũ Nam Phong');
 assert.equal(it.asked.filter(({ path }) => path === '/auth/app/token').length, 1);

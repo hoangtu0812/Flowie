@@ -16,6 +16,7 @@ import type { PeopleState } from './people-calls';
 import { DOES, flowieAddress } from './people-does.generated';
 import { PICTURE, safeFileName, type PeopleAnswer, type PeopleEvent, type Person } from './people-text.generated';
 import { randomBytes, toBase64 } from './protocol';
+import { language } from './words';
 
 const KEY = 'flowie.people';
 // `WHEN_UNLOCKED` would fail while the app goes on behind the lock screen. VI: `WHEN_UNLOCKED` sẽ hỏng khi app còn chạy sau màn hình khoá.
@@ -335,7 +336,7 @@ export async function connect(typed: string) {
       // `ended` stays until someone is signed in: without it, giving up here reads as a sign-out, and what was not sent would go.
       // VI: `ended` còn đó tới khi có người đăng nhập: thiếu nó thì bỏ cuộc ở đây bị hiểu là đăng xuất, và những gì chưa gửi sẽ mất.
       set({ stage: 'signing', address, wrong: undefined });
-      void openAuthSessionAsync(`${address}/auth/app?${new URLSearchParams({ challenge, state: mine.state })}`, BACK).then(
+      void openAuthSessionAsync(`${address}/auth/app?${new URLSearchParams({ challenge, state: mine.state, lang: language() })}`, BACK).then(
          (how) => {
             if (how.type === 'success') return signedIn(how.url);
             // Android also says so when the app merely comes to the front, and the code may still be on its way; it is taken later as well.
