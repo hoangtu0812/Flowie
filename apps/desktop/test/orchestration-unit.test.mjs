@@ -373,7 +373,8 @@ test('worker stop ends its own running worker, by id or by name, and closes its 
 
 // Who may suggest notes hangs on this (DTD-2467). VI: Việc ai được đề nghị ghi nhớ dựa vào điều này (DTD-2467).
 test('the bot of a job stays known as a worker: when it is done, its worktree is gone, and Flowie started again', async () => {
-   const { run, file } = setup();
+   const { run, file, hooks } = setup();
+   hooks.settings = { autoClose: false };
    // The job itself is not in this test. VI: Bản thân việc đó không nằm trong bài test này.
    run.flows = new Proxy({}, { get: () => () => undefined });
    await run.openStep({ step: { id: 'build' }, options: { agent: 'claude', permission: 'default' }, words: 'brief' }, 'do it', 'lead', 'r::/idle');
