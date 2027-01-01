@@ -4,7 +4,7 @@ import { LoaderCircle, ShieldAlert, WifiOff } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import type { Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
-import { choose, usePeople } from './people';
+import { choose, detailsOpen, usePeople } from './people';
 import { PeopleDetails } from './PeopleDetails';
 import { Account, newChat, PeopleList, toProjects } from './PeopleList';
 import { PeopleThread } from './PeopleThread';
@@ -13,29 +13,30 @@ import { PaneBar } from './Tile';
 import { Button, cn } from './ui';
 
 // `beside`: the list on the left stands there with the conversations in it. VI: `beside`: danh sách bên trái đang đứng đó và có các cuộc trò chuyện.
-export function PeoplePage({ beside }: { beside: boolean }) {
+// `apart`: the look whose parts are panes with room between them. VI: `apart`: kiểu hiển thị mà các phần là những khung rời nhau.
+export function PeoplePage({ beside, apart }: { beside: boolean; apart: boolean }) {
    const say = useSay();
    const stage = usePeople(({ state }) => state.stage);
    const chosen = usePeople((state) => state.chosen);
-   const details = usePeople((state) => !!state.details);
+   const details = usePeople(detailsOpen);
    const page = useRef<HTMLElement>(null);
    return (
-      <section aria-label="Chat" data-people={stage} ref={page} className="@container/people relative flex min-w-0 flex-1">
-         {stage !== 'open' ? <NotOpen /> : chosen ? (
-            <>
+      <section aria-label="Chat" data-people={stage} ref={page} className="@container/people relative flex min-w-0 flex-1 gap-1.5">
+         <div className={cn('flex min-w-0 flex-1', apart && (beside || stage !== 'open' || chosen) && 'surface overflow-hidden rounded-xl border border-border')}>
+            {stage !== 'open' ? <NotOpen /> : chosen ? (
                <PeopleThread key={chosen} id={chosen} seen onBack={beside ? undefined : () => choose(undefined)} />
-               {details && <PeopleDetails key={`about ${chosen}`} id={chosen} narrow={() => page.current!.offsetWidth <= 720} />}
-            </>
-         ) : !beside ? <PeopleList onBack={toProjects} /> : (
-            <div className="flex flex-1 overflow-auto">
-               <div className={EMPTY}>
-                  <Faces />
-                  <b className="text-sm font-medium text-foreground">{say({ vi: 'Bắt đầu trò chuyện', en: 'Start a conversation' })}</b>
-                  <span>{say({ vi: 'Nhắn cho đồng nghiệp hoặc tạo nhóm.', en: 'Message a colleague or create a group.' })}</span>
-                  <Button primary className="mt-1.5" onClick={newChat}>{say({ vi: 'Chat mới', en: 'New chat' })}</Button>
+            ) : !beside ? <PeopleList onBack={toProjects} /> : (
+               <div className="flex flex-1 overflow-auto">
+                  <div className={EMPTY}>
+                     <Faces />
+                     <b className="text-sm font-medium text-foreground">{say({ vi: 'Bắt đầu trò chuyện', en: 'Start a conversation' })}</b>
+                     <span>{say({ vi: 'Nhắn cho đồng nghiệp hoặc tạo nhóm.', en: 'Message a colleague or create a group.' })}</span>
+                     <Button primary className="mt-1.5" onClick={newChat}>{say({ vi: 'Chat mới', en: 'New chat' })}</Button>
+                  </div>
                </div>
-            </div>
-         )}
+            )}
+         </div>
+         {stage === 'open' && chosen && details && <PeopleDetails key={`about ${chosen}`} id={chosen} over={!beside} apart={apart} narrow={() => page.current!.offsetWidth < 740} />}
       </section>
    );
 }

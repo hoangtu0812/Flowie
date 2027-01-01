@@ -104,13 +104,15 @@ export function WordsBox({ box, conversationId, label, placeholder = label, valu
                else return;
                event.preventDefault();
             }}
-            className="block max-h-40 min-h-6 w-full resize-none border-0 bg-transparent text-[14px] leading-6 [field-sizing:content] outline-none placeholder:text-muted-foreground"
+            className="block max-h-40 min-h-6 w-full resize-none border-0 bg-transparent text-[14px] leading-6 @min-[1000px]/tile:text-[15px] [field-sizing:content] outline-none placeholder:text-muted-foreground"
          />
       </>
    );
 }
 
-export const BOX = 'relative rounded-xl border bg-foreground/3 px-3 pt-2.5 pb-2 focus-within:border-ring';
+export const BOX = 'relative rounded-xl border bg-card/70 px-3 pt-2.5 pb-2 focus-within:border-ring';
+// How wide the messages, the box and what is said above it may be (DTD-2437). VI: Bề rộng tối đa của tin, ô soạn và dòng ngay trên nó (DTD-2437).
+export const WIDTH = 'max-w-[820px] @min-[1000px]/tile:max-w-[1120px]';
 
 export function Composer({ id, to, over, onSend }: { id: string; to: string; over: boolean; onSend: () => void }) {
    const say = useSay();
@@ -134,7 +136,7 @@ export function Composer({ id, to, over, onSend }: { id: string; to: string; ove
    };
    const label = say({ vi: `Nhắn tới ${to}`, en: `Message ${to}` });
    return (
-      <div data-people-box className={cn('composer mx-auto mb-3 w-[calc(100%-24px)] max-w-[740px] shrink-0', BOX, over ? 'border-dashed border-ring' : 'border-border')}>
+      <div data-people-box className={cn('composer mx-auto mb-3.5 w-[calc(100%-48px)] shrink-0 @max-[470px]/tile:mb-2.5 @max-[470px]/tile:w-[calc(100%-20px)]', WIDTH, BOX, over ? 'border-dashed border-ring' : 'border-border')}>
          {replyTo && (
             <div className="mb-2 flex items-center gap-2 rounded-lg bg-hot/10 py-1 pr-1 pl-2.5 text-[12.5px]">
                <Reply aria-hidden className="size-3.5 shrink-0 text-hot" />
