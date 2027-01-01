@@ -4,8 +4,9 @@ import { ArrowLeft, BellOff, Plus, Search, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { listTime, oneLine, othersIn, plain, shortName, titleOf, type Conversation, type Known, type Message } from '../ai/people-text';
 import { api } from './api';
-import { briefOf, choose, findChat, knownPeople, loadList, Refused, usePeople, writeTo } from './people';
-import { FIELD, PeoplePicker } from './PeopleDetails';
+import { leaveChat } from './edits';
+import { begun, briefOf, choose, findChat, loadList, Refused, usePeople, writeTo } from './people';
+import { FIELD, NotKnown, PeoplePicker, useKnown } from './PeopleDetails';
 import { ConversationFace, Face } from './PeopleFace';
 import { Bone, Middle } from './PeopleThread';
 import { useApp, useSay } from './store';
@@ -13,11 +14,18 @@ import { Button, cn, Dialog, IconButton } from './ui';
 
 export const newChat = () => usePeople.setState({ creating: true });
 
+// Who is signed in, and where: an empty list may be that of another account. VI: Ai đang đăng nhập, và ở đâu: danh sách trống có thể là của một tài khoản khác.
+export function Account() {
+   const say = useSay();
+   const { me, address } = usePeople(({ state }) => state);
+   return <span className="max-w-full break-words">{say({ vi: 'Tài khoản:', en: 'Signed in as' })} <span className="text-foreground">{me?.name}</span>{me?.email && ` (${me.email})`}<br />{address}</span>;
+}
 export function PeopleList({ onBack }: { onBack?: () => void }) {
    const say = useSay();
    const conversations = usePeople((state) => state.conversations);
    const failed = usePeople((state) => state.listFailed);
    const me = usePeople(({ state }) => state.me?.id);
+   const workspace = usePeople((state) => state.only);
    const [words, setWords] = useState('');
    const [only, setOnly] = useState<'all' | 'unread' | 'groups'>('all');
    const unread = conversations?.filter((one) => one.unread).length ?? 0;
@@ -41,6 +49,7 @@ export function PeopleList({ onBack }: { onBack?: () => void }) {
             ))}
          </div>}
          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3 [scrollbar-width:thin]">
+            {workspace && !wanted && <p role="note" className="m-0 px-2 py-1.5 text-xs text-muted-foreground">{say({ vi: `Đang xem chat của workspace ${workspace}. Máy chủ này chưa được cập nhật, nên chat ở workspace khác của bạn không hiện ở đây.`, en: `Showing the chats of workspace ${workspace}. This server is not up to date, so your chats in other workspaces are not listed here.` })}</p>}
             {wanted ? <Found words={wanted} /> : !shown ? (
                failed ? (
                   <Middle role="alert"><b className="font-medium text-foreground">{say({ vi: 'Không tải được danh sách chat.', en: 'Could not load chats.' })}</b><Button onClick={() => void loadList()}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button></Middle>
@@ -50,7 +59,9 @@ export function PeopleList({ onBack }: { onBack?: () => void }) {
             ) : shown.length ? shown.map((one) => <Row key={one.id} conversation={one} me={me} />) : (
                <Middle>
                   <b className="font-medium text-foreground">{only === 'unread' ? say({ vi: 'Không có cuộc trò chuyện chưa đọc.', en: 'No unread chats.' }) : say({ vi: 'Chưa có cuộc trò chuyện nào.', en: 'No chats yet.' })}</b>
+                  {only === 'all' && <Account />}
                   {only === 'all' && <Button onClick={newChat}><Plus aria-hidden className="size-4" />{say({ vi: 'Chat mới', en: 'New chat' })}</Button>}
+                  {only === 'all' && <Button onClick={leaveChat}>{say({ vi: 'Đổi tài khoản', en: 'Use another account' })}</Button>}
                </Middle>
             )}
          </div>
@@ -77,9 +88,9 @@ function Found({ words }: { words: string }) {
    const say = useSay();
    const conversations = usePeople((state) => state.conversations) ?? [];
    const me = usePeople(({ state }) => state.me?.id);
-   const [known, setKnown] = useState<Known[]>();
    const [found, setFound] = useState<{ words: string; messages?: Message[]; more?: boolean }>();
-   useEffect(() => void knownPeople().then(setKnown, () => setKnown([])), []);
+   const all = useKnown();
+   const known = all.people ?? (all.failed && []);
    useEffect(() => {
       let current = true;
       const timer = setTimeout(() => void findChat(words).then((answer) => current && setFound({ words, ...answer }), () => current && setFound({ words })), 250);
@@ -100,13 +111,14 @@ function Found({ words }: { words: string }) {
    return (
       <>
          {!!(people.length || alone.length) && <Under>{say({ vi: 'Mọi người', en: 'People' })}</Under>}
-         {people.map(({ id, name, title, isOnline }) => (
-            <button key={id} type="button" data-found-person={id} onClick={() => void writeTo(id)} className={HIT}>
+         {people.map(({ id, name, title, isOnline, at }) => (
+            <button key={id} type="button" data-found-person={id} onClick={() => void writeTo(id, at[0])} className={HIT}>
                <Face name={name} size={28} online={isOnline} />
                <span className="min-w-0 flex-1"><span className="block truncate"><Marked text={name} words={words} /></span>{title && <small className="block truncate text-xs text-muted-foreground">{title}</small>}</span>
             </button>
          ))}
          {alone.map(line)}
+         <NotKnown {...all} />
          {!!groups.length && <Under>{say({ vi: 'Nhóm', en: 'Groups' })}</Under>}
          {groups.map(line)}
          {!!now?.messages?.length && <Under>{say({ vi: 'Tin nhắn', en: 'Messages' })} · {now.messages.length}{now.more && '+'}</Under>}
@@ -169,7 +181,11 @@ export function NewPeopleChat() {
 }
 function Choose({ onClose }: { onClose: () => void }) {
    const say = useSay();
+   const known = useKnown();
    const [picked, setPicked] = useState<Known[]>([]);
+   // Where everyone picked can be written to together, by what is known of them now. VI: Nơi nhắn được cho mọi người đã chọn cùng lúc, theo những gì đang biết về họ.
+   const shared = picked.map((one) => (known.people?.find(({ id }) => id === one.id) ?? one).at).reduce<string[] | undefined>((both, at) => both?.filter((id) => at.includes(id)) ?? at, undefined);
+   const apart = picked.length > 1 && !shared?.length;
    const [name, setName] = useState('');
    const [busy, setBusy] = useState(false);
    const [wrong, setWrong] = useState<string>();
@@ -177,11 +193,10 @@ function Choose({ onClose }: { onClose: () => void }) {
       setBusy(true);
       setWrong(undefined);
       try {
-         const answer = await api.people.do<Conversation>('create', picked.map(({ id }) => id), picked.length > 1 ? name : '');
+         const answer = await api.people.do<Conversation>('create', picked.map(({ id }) => id), picked.length > 1 ? name : '', shared?.[0]);
          if ('status' in answer) throw new Refused(answer.status, answer.message);
          onClose();
-         choose(answer.data.id);
-         void loadList();
+         begun(answer.data);
       } catch (cause) {
          const { status, message } = cause as Refused;
          // The group may be there all the same, so the list is read before anyone makes it twice. VI: Nhóm vẫn có thể đã được tạo, nên đọc lại danh sách trước khi có ai tạo lần nữa.
@@ -192,12 +207,13 @@ function Choose({ onClose }: { onClose: () => void }) {
       }
    };
    return (
-      <form data-new-people-chat className="flex min-h-0 flex-col gap-3.5" onSubmit={(event) => (event.preventDefault(), !busy && picked.length && void create())}>
+      <form data-new-people-chat className="flex min-h-0 flex-col gap-3.5" onSubmit={(event) => (event.preventDefault(), !busy && picked.length && !apart && void create())}>
          <div>
             <h2 className="m-0 text-[17px] leading-6 font-semibold">{say({ vi: 'Chat mới', en: 'New chat' })}</h2>
             <p className="m-0 text-[13px] text-muted-foreground">{say({ vi: 'Chọn một người là chat riêng, từ hai người là nhóm.', en: 'One person makes a direct chat, two or more make a group.' })}</p>
          </div>
-         <PeoplePicker picked={picked} onPick={setPicked} />
+         <PeoplePicker known={known} picked={picked} onPick={setPicked} />
+         {apart && <p role="alert" className="m-0 text-[13px] text-removed">{say({ vi: 'Những người này không cùng ở workspace nào, nên không lập được nhóm. Bỏ bớt người để tiếp tục.', en: 'These people share no workspace, so they cannot be in one group. Take someone out to go on.' })}</p>}
          {picked.length > 1 && (
             <label className="flex flex-col gap-1.5 text-[12.5px] font-medium">
                {say({ vi: 'Tên nhóm (không bắt buộc)', en: 'Group name (optional)' })}
@@ -207,7 +223,7 @@ function Choose({ onClose }: { onClose: () => void }) {
          {wrong && <p role="alert" className="m-0 text-[13px] text-removed">{wrong}</p>}
          <div className="flex justify-end gap-2">
             <Button onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
-            <Button type="submit" primary disabled={busy || !picked.length}>{picked.length > 1 ? say({ vi: 'Tạo nhóm', en: 'Create group' }) : say({ vi: 'Nhắn tin', en: 'Message' })}</Button>
+            <Button type="submit" primary disabled={busy || !picked.length || apart}>{picked.length > 1 ? say({ vi: 'Tạo nhóm', en: 'Create group' }) : say({ vi: 'Nhắn tin', en: 'Message' })}</Button>
          </div>
       </form>
    );
