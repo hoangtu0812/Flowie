@@ -19,13 +19,15 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+## [0.51.1] — 2027-01-01 07:19 +07
+
 ### Fixed
 
-- Flowie Desktop: “Stage”, “Discard” and “Unstage” of picked lines in a diff act only on the lines you picked. When the file changed meanwhile and other lines came to lie in their place, as while an agent edits it, Discard could throw away one of those; now the choice is given up and you pick again. Lines you pick while an earlier stage is still running stay picked. (DTD-2012, #827)
+- Flowie Desktop: “Stage”, “Discard” and “Unstage” of picked lines in a diff act only on the lines you picked. When the file changed meanwhile and other lines came to lie in their place, as while an agent edits it, Discard could throw away one of those; now the choice is given up and you pick again. Lines you pick while an earlier stage is still running stay picked. (DTD-2012, #827, 4bdb9998)
   VI: Flowie Desktop: Stage, Huỷ và Bỏ stage các dòng đã chọn trong diff chỉ làm trên đúng dòng bạn chọn. Khi file đổi giữa chừng và dòng khác nằm vào chỗ đó, như lúc agent đang sửa file, Huỷ có thể bỏ nhầm dòng ấy; nay lựa chọn bị bỏ và bạn chọn lại. Dòng bạn chọn trong lúc lần stage trước còn chạy thì vẫn được giữ.
-- Tests of Flowie Desktop only: the test that stages and discards picked lines no longer fails on a busy machine. It picks the next line only once the stage before it is over. No limit is wider. (DTD-2012, #827)
+- Tests of Flowie Desktop only: the test that stages and discards picked lines no longer fails on a busy machine. It picks the next line only once the stage before it is over. No limit is wider. (DTD-2012, #827, 4bdb9998)
   VI: Chỉ test của Flowie Desktop: bài thử stage và bỏ các dòng đã chọn không còn hỏng trên máy bận. Bài chỉ chọn dòng tiếp theo khi lần stage trước đã xong. Không giới hạn nào được nới.
-- Tests of Flowie Desktop only: the test that discards an unsent message of Chat and quits no longer fails when the app is gone before the click is reported. It took three more tests with it, on macOS. (DTD-2419, #826)
+- Tests of Flowie Desktop only: the test that discards an unsent message of Chat and quits no longer fails when the app is gone before the click is reported. It took three more tests with it, on macOS. (DTD-2419, #826, abc82688)
   VI: Chỉ test của Flowie Desktop: bài thử bỏ tin Chat chưa gửi rồi thoát app không còn hỏng khi app đã đóng trước lúc cú bấm được báo xong. Trên macOS, lỗi này từng làm ba bài sau hỏng theo.
 
 ## [0.51.0] — 2027-01-01 05:30 +07
