@@ -501,7 +501,7 @@ function NeedsYou() {
             );
          })}
          {reports.map(({ worker, words, open }) => <Line key={worker.id} icon={<AgentLogo agent={worker.agent} />} onClick={leave(open)}><b className="font-semibold">{worker.name}</b> · {words}</Line>)}
-         {asks.map(({ run, ask, open }) => <Line key={ask.id} icon={<Workflow />} onClick={leave(open)}><b className="font-semibold">{run.task.identifier ?? run.task.title}</b> · {say(ask.title)}</Line>)}
+         {asks.map(({ id, title, task, open }) => <Line key={id} icon={<Workflow />} onClick={leave(open)}><b className="font-semibold">{task.identifier ?? task.title}</b> · {say(title)}</Line>)}
       </div>
    );
 }

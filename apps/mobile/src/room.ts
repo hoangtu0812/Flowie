@@ -67,12 +67,29 @@ export const roomOf = (view: HomeView | undefined, desk: string): RoomNow | unde
    return rooms.find((room) => room.desk === desk) ?? rooms.find((room) => repos.includes(repoOf(room.desk)));
 };
 
-// The card in a PM's room that answers a request, if the PM leads that work. VI: Thẻ trong phòng PM trả lời được một yêu cầu, nếu việc đó do PM dẫn.
-export function cardOf(view: HomeView | undefined, need: NeedItem): { desk: string; job: string; card: string } | undefined {
-   for (const { desk, jobs } of roomsOf(view)) {
-      for (const { id, lead, asks, waits } of jobs) {
+// What waits in the rooms beside the questions of the runs (flowNeeds), as the window lists it (useFlowAsks): a plan, a bot's question, and a job that could not begin.
+// VI: Những gì đang chờ trong các phòng ngoài câu hỏi của lần chạy (flowNeeds), đúng như cửa sổ liệt kê (useFlowAsks): kế hoạch, câu hỏi của bot, và việc không bắt đầu được.
+export const roomNeeds = ({ rooms, worktrees }: Pick<HomeView, 'rooms' | 'worktrees'>): NeedItem[] =>
+   (rooms ?? []).flatMap(({ desk, plans, jobs }) => {
+      const one = (runId: string, askId: string, task: PhonePlan['task'], detail: Both, at = 0): NeedItem => ({ kind: 'flow', runId, askId, worktreeId: desk, worktree: worktrees.find(({ id }) => id === desk)?.repo ?? '', task: [task.identifier, task.title].filter(Boolean).join(' · '), detail, at });
+      return [
+         // Another key only when the PM says it anew: the person's own choice on the card makes a new version too. VI: Chỉ đổi khoá khi PM nói lại kế hoạch: chính lựa chọn của người dùng trên thẻ cũng tạo ra bản mới.
+         ...plans.map(({ id, task, goal, todo = [], flow, steps, at }) => one(id, [id, goal, flow, ...todo, ...steps.map(({ brief }) => brief)].join('\n'), task, { vi: 'Kế hoạch chờ bạn đồng ý', en: 'The plan waits for your go-ahead' }, at)),
+         ...jobs.flatMap(({ id, task, problem, steps }) => [
+            ...(problem ? [one(id, id, task, { vi: `Chưa bắt đầu được: ${problem.vi}`, en: `Could not begin: ${problem.en}` })] : []),
+            ...steps.flatMap(({ id: step, name, card, question }) => (card || question ? [one(id, card ?? `${id} ${step}`, task, question ? { vi: `${name.vi} hỏi: ${question}`, en: `${name.en} asks: ${question}` } : { vi: `${name.vi} hỏi bạn một câu`, en: `${name.en} has a question for you` })] : [])),
+         ]),
+      ];
+   });
+
+// The card in a PM's room that answers a request, if the PM leads that work; the thread of the job for what has no card. VI: Thẻ trong phòng PM trả lời được một yêu cầu, nếu việc đó do PM dẫn; thứ không có thẻ thì là luồng của việc.
+export function cardOf(view: HomeView | undefined, need: NeedItem): { desk: string; job?: string; card?: string } | undefined {
+   for (const { desk, plans, jobs } of roomsOf(view)) {
+      if (need.kind === 'flow' && plans.some(({ id }) => id === need.runId)) return { desk, card: need.runId };
+      for (const { id, lead, asks, waits, steps } of jobs) {
          if (lead) continue;
-         if (need.kind === 'flow' && need.runId === id && asks.some((ask) => ask.id === need.askId)) return { desk, job: id, card: need.askId };
+         if (need.kind === 'flow' && need.runId === id && (asks.some((ask) => ask.id === need.askId) || steps.some(({ card }) => card === need.askId))) return { desk, job: id, card: need.askId };
+         if (need.kind === 'flow' && need.runId === id && (need.askId === id || steps.some((step) => need.askId === `${id} ${step.id}`))) return { desk, job: id };
          if (need.kind === 'approval' && waits?.some(({ approval }) => approval.approvalId === need.approvalId)) return { desk, job: id, card: need.approvalId };
       }
    }

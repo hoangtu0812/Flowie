@@ -303,7 +303,7 @@ function NeedsYou({ still }: { still: boolean }) {
    const shown = (!!todo.length || !!reports.length || !!asks.length) && (
       <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="px-2">
          <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
-         {asks.map(({ run, ask, open }) => row(`flow:${ask.id}`, <Workflow className="size-4 shrink-0 text-hot" />, run.task.identifier ? `${run.task.identifier} · ${say(ask.title)}` : say(ask.title), ask.why === 'gate' || ask.why === 'start' ? say({ vi: 'chờ duyệt', en: 'to approve' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, run.task.title, project(run.desk)))}
+         {asks.map(({ id, title, task, place, approve, open }) => row(`flow:${id}`, <Workflow className="size-4 shrink-0 text-hot" />, task.identifier ? `${task.identifier} · ${say(title)}` : say(title), approve ? say({ vi: 'chờ duyệt', en: 'to approve' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, task.title, project(place)))}
          {todo.map((status) =>
             row(
                status.paneKey,
