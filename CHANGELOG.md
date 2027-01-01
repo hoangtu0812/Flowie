@@ -30,6 +30,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop, Chat with colleagues: pressing a quote no longer clears the count of new messages on the button at the bottom, and older messages that load afterwards are not counted as new. (DTD-2461, #870)
+  VI: Flowie Desktop, Chat với đồng nghiệp: bấm vào một trích dẫn không còn làm mất số tin mới trên nút ở cuối khung chat, và tin cũ tải thêm sau đó không bị tính là tin mới.
 - Phone app, Chat with colleagues (still hidden): the count of new messages is kept when you press a quote, and the keyboard comes up after you choose Reply on Android. (DTD-2336, #869)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): số tin mới vẫn giữ khi bạn bấm vào một trích dẫn, và bàn phím tự bật sau khi chọn Trả lời trên Android.
 - Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336, #868)
