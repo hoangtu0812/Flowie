@@ -19,6 +19,16 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Phone app: start a chat with one person or a group from the list of chats, and open a chat's details to mute it, search in it, see its members, files and linked tasks, rename or leave a group, and add people or take them out. Typing @ in a message offers the names of the chat, and a button beside the box offers emoji. Leaving a page while the server is still answering no longer moves you elsewhere, and a refusal is still told. Not for use yet, as with the rest of Chat: a phone cannot sign in to Flowie for it. (DTD-2336, #872)
+  VI: App điện thoại: tạo chat với một người hoặc một nhóm từ danh sách chat, và mở thông tin cuộc trò chuyện để tắt báo, tìm trong đó, xem thành viên, tệp và task liên quan, đổi tên hoặc rời nhóm, thêm người hoặc đưa ra. Gõ @ trong tin thì có gợi ý tên, và nút cạnh ô soạn mở bảng biểu tượng cảm xúc. Chưa dùng được, như phần còn lại của Chat: điện thoại chưa đăng nhập Flowie được.
+
+### Fixed
+
+- Phone app, Chat with colleagues (still hidden): a file chosen from an Android phone is no longer refused now and then as one that could not be read. (DTD-2336, #872)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): tệp chọn từ máy Android không còn thỉnh thoảng bị báo là chưa đọc được.
+
 ## [0.56.0] — 2027-01-01 23:12 +07
 
 ### Added
