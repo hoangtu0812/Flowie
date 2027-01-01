@@ -728,7 +728,7 @@ export function Screen({
       >
          {fall && front && !tile && <Falling fall={fall} />}
          <View style={[styles.fill, tablet && isColumn(route) && { width: '100%', maxWidth: COLUMN, alignSelf: 'center' }]}>
-            <View style={[styles.header, side && styles.headerSide, inTile && styles.headerTile, isFolded && styles.folded]} importantForAccessibility={isFolded ? 'no-hide-descendants' : 'auto'}>
+            <View style={[styles.header, side && styles.headerSide, inTile && styles.headerTile, isFolded && styles.folded]} aria-hidden={isFolded}>
                {below && !beside && !(inTile && toDesk) && (
                   <IconButton
                      name={toDesk && isTab ? 'LayoutPanelLeft' : 'ChevronLeft'}

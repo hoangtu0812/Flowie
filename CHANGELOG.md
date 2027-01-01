@@ -26,6 +26,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app on iPhone and iPad: VoiceOver reads only the page in front. It also went through the pages lying under it, the tiles that are covered, and the letters inside a colleague's round picture. TalkBack on Android already left them out. (DTD-2336, #PR)
+  VI: App điện thoại trên iPhone và iPad: VoiceOver chỉ đọc trang đang hiện. Trước đây nó đọc cả các trang nằm bên dưới, các ô đang bị che và chữ cái trong ảnh tròn của đồng nghiệp. TalkBack trên Android vốn đã bỏ qua những phần này.
 - Flowie Desktop: on a busy computer, the background process that holds terminals and agents no longer ends by mistake while the app is connecting to it at the start. (DTD-2473, #903)
   VI: Flowie Desktop: trên máy đang bận, tiến trình nền giữ terminal và agent không còn tự thoát nhầm đúng lúc app đang kết nối tới nó khi khởi động.
 

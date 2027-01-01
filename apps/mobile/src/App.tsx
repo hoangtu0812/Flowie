@@ -310,7 +310,7 @@ function Screens({ stack, left, width, shown, active }: { stack: Route[]; left: 
                <Animated.View
                   key={keyOf(route)}
                   pointerEvents={isTop ? 'auto' : 'none'}
-                  importantForAccessibility={isTop ? 'auto' : 'no-hide-descendants'}
+                  aria-hidden={!isTop}
                   onStartShouldSetResponderCapture={() => {
                      touch(route);
                      return false;
@@ -393,7 +393,7 @@ function Shell() {
    const list = isHome && (
       <View style={{ flex: 1 }}>
          <Covered.Provider value={!!project}>
-            <View style={{ flex: 1 }} importantForAccessibility={project ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={!!project}>
+            <View style={{ flex: 1 }} aria-hidden={!!project}>
                <Home key={root.hostId} hostId={root.hostId} live={!project} />
             </View>
          </Covered.Provider>
