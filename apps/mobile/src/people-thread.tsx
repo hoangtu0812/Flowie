@@ -11,7 +11,7 @@ import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, mar
 import { api } from './people-calls';
 import { ConversationFace, Face, Offline } from './people-face';
 import { AttachSheet, DraftFiles } from './people-files';
-import { Held, HOLD_MS, MessageSheet, Replying, useHeld } from './people-hold';
+import { Held, HOLD_MS, MessageSheet, Replying, useHeld, useHoldOn } from './people-hold';
 import { clock, dayLabel, dayMonth, fileSize, onlyEmoji, othersIn, partsOf, PICTURE, shortName, titleOf, together, type ChatFile, type Conversation, type IssueCard, type Message, type Quote } from './people-text.generated';
 import { Pressable } from './press';
 import { Arrive } from './rows';
@@ -161,6 +161,7 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const gone = readOnly || (conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false);
    const title = titleOf(conversation, me);
    const [attaching, setAttaching] = useState(false);
+   const [answers, setAnswers] = useState(0);
    const [held, setHeld] = useState<string>();
    const hold = useCallback((one: string) => (buzz(), setHeld(one)), []);
    const holding = messages.find((one) => one.id === held && !one.deletedAt);
@@ -252,13 +253,13 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
             {/* Always there, so the talk does not move as somebody begins to type. VI: Luôn có chỗ sẵn, để cuộc trò chuyện không xê dịch khi có người bắt đầu gõ. */}
             {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 20, paddingHorizontal: 8 }}>{writers.slice(0, 3).map((member) => <Face key={member.id} name={member.name} size={18} />)}<Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { flex: 1, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text></View>}
             {gone ? <Text prose style={[SMALL, { paddingVertical: 10, textAlign: 'center', color: colors.muted }]}>{readOnly ? t('You can only read this chat: the two of you no longer share a workspace.') : t('This person has left the workspace. You can still read the chat.')}</Text>
-            : <Composer row most={10_000} attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} above={draft.replyTo && <Replying to={draft.replyTo} me={me} />} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
+            : <Composer row most={10_000} attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} above={draft.replyTo && <Replying to={draft.replyTo} me={me} />} wake={answers} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
                if (!ready) return;
                sendMessage(id);
                toEnd();
             }} />}
             {!gone && <AttachSheet id={id} open={attaching} close={() => setAttaching(false)} />}
-            <MessageSheet message={holding} me={me} readOnly={!!readOnly} gone={gone} close={() => setHeld(undefined)} />
+            <MessageSheet message={holding} me={me} readOnly={!!readOnly} gone={gone} close={() => setHeld(undefined)} answer={() => setAnswers((count) => count + 1)} />
          </View>
       </Held.Provider>
    );
@@ -311,27 +312,30 @@ function Say({ mine, first, end, quote, content, children }: { mine: boolean; fi
 // `names`: who it was told to, one to a line; only they have a colour. VI: `names`: tin được báo cho ai, mỗi dòng một tên; chỉ các tên đó có màu.
 function Words({ id, content, names, called, edited }: { id?: string; content: string; names: string; called?: string; edited?: boolean }) {
    const held = useHeld(id);
+   const hold = useHoldOn(id);
    const { colors } = useColors();
    const size = useReading();
    const large = onlyEmoji(content);
    const hot = mix(colors.link, colors.text, 0.62);
    return (
-      <Text prose {...held} style={{ fontSize: large ? size(30) /* off the scale: a message of emoji only */ : size(16), lineHeight: large ? size(40) : size(22), color: colors.text }}>
+      // One not sent yet opens no sheet, so its words are selected where they stand. VI: Tin chưa gửi không có bảng, nên chữ được chọn ngay tại chỗ.
+      <Text prose selectable={!id} {...held} style={{ fontSize: large ? size(30) /* off the scale: a message of emoji only */ : size(16), lineHeight: large ? size(40) : size(22), color: colors.text }}>
          {partsOf(content, names.split('\n')).map(({ kind, text }, at) =>
             kind === 'text' ? text
             : kind === 'bold' ? <Text key={at} style={{ fontWeight: '600' }}>{text}</Text>
             : kind === 'code' ? <Text key={at} style={{ fontFamily: MONO, fontSize: size(14), backgroundColor: colors.subtle }}>{text}</Text>
             : kind === 'mention' ? <Text key={at} style={{ fontWeight: '500', color: hot, backgroundColor: text === called ? mix(colors.link, colors.card, 0.2) : undefined }}>{text}</Text>
-            : <Text key={at} accessibilityRole="link" onPress={() => openWritten(text, text)} style={{ color: hot, textDecorationLine: 'underline' }}>{text}</Text>
+            : <Text key={at} accessibilityRole="link" onPress={() => openWritten(text, text)} onLongPress={hold} style={{ color: hot, textDecorationLine: 'underline' }}>{text}</Text>
          )}
          {edited && <Text style={{ fontSize: 13, color: colors.muted }}>{'  ' + t('Edited')}</Text>}
       </Text>
    );
 }
-function QuoteLine({ who, quote, press }: { who: string; quote: Pick<Quote, 'deleted' | 'excerpt' | 'filename'>; press?: () => void }) {
+function QuoteLine({ who, quote, press, of }: { who: string; quote: Pick<Quote, 'deleted' | 'excerpt' | 'filename'>; press?: () => void; of?: string }) {
+   const hold = useHoldOn(of);
    const { colors } = useColors();
    return (
-      <Pressable accessibilityRole="button" accessibilityHint={t('Goes to that message')} disabled={!press} onPress={press} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 4, borderLeftWidth: 3, borderColor: colors.link, backgroundColor: mix(colors.text, colors.card, 0.06) }}>
+      <Pressable accessibilityRole="button" accessibilityHint={t('Goes to that message')} disabled={!press} onPress={press} delayLongPress={HOLD_MS} onLongPress={hold} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 4, borderLeftWidth: 3, borderColor: colors.link, backgroundColor: mix(colors.text, colors.card, 0.06) }}>
          <Text prose numberOfLines={1} style={[SMALL, { fontWeight: '500', color: colors.text }]}>{who}</Text>
          <Text prose numberOfLines={1} style={[SMALL, { color: colors.muted }]}>{briefOf(quote)}</Text>
       </Pressable>
@@ -352,7 +356,7 @@ const Bubble = memo(function Bubble({ message, mine, me, readOnly, called, names
             {deletedAt ? <View style={{ paddingHorizontal: 13, paddingVertical: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 16 }}><Text prose style={{ fontSize: 14, lineHeight: 20, fontStyle: 'italic', color: colors.muted }}>{t('Message deleted.')}</Text></View> : (
                <>
                   {!!(content || replyTo) && (
-                     <Say mine={mine} first={first} end={end} content={content} quote={replyTo && <QuoteLine who={replyTo.authorId === me ? t('You') : replyTo.authorName} quote={replyTo} press={() => jumpTo(conversationId, replyTo.id)} />}>
+                     <Say mine={mine} first={first} end={end} content={content} quote={replyTo && <QuoteLine who={replyTo.authorId === me ? t('You') : replyTo.authorName} quote={replyTo} press={() => jumpTo(conversationId, replyTo.id)} of={message.id} />}>
                         {!!content && <Words id={message.id} content={content} names={names} called={called} edited={!!editedAt} />}
                      </Say>
                   )}
@@ -361,7 +365,7 @@ const Bubble = memo(function Bubble({ message, mine, me, readOnly, called, names
                   {!!reactions.length && (
                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
                         {reactions.map(({ emoji, count, reacted }) => (
-                           <Pressable key={emoji} accessibilityRole="button" accessibilityState={{ selected: reacted }} disabled={readOnly} hitSlop={{ top: 8, bottom: 10 }} onPress={() => react(message, emoji)} accessibilityLabel={reacted ? t('{0}, {1}, yours too', emoji, count) : `${emoji}, ${count}`} style={{ flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1, borderColor: reacted ? colors.link : colors.border, backgroundColor: reacted ? mix(colors.link, colors.card, 0.14) : colors.card }}>
+                           <Pressable key={emoji} accessibilityRole="button" accessibilityState={{ selected: reacted }} disabled={readOnly} hitSlop={{ top: 8, bottom: 10 }} onPress={() => react(message, emoji)} delayLongPress={HOLD_MS} onLongPress={() => hold(message.id)} accessibilityLabel={reacted ? t('{0}, {1}, yours too', emoji, count) : `${emoji}, ${count}`} style={{ flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1, borderColor: reacted ? colors.link : colors.border, backgroundColor: reacted ? mix(colors.link, colors.card, 0.14) : colors.card }}>
                               <Text prose style={SMALL}>{emoji}</Text>
                               <Text prose style={[SMALL, { color: colors.text }]}>{count}</Text>
                            </Pressable>
