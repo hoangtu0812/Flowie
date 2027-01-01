@@ -23,7 +23,7 @@ function ofRun(run: RunView): Job {
       asks: run.asks, branch: run.branch, worktreeId: run.worktreeId,
       ...(run.goal && { goal: run.goal }), ...(run.mind && { mind: run.mind }), round: run.round, rounds: run.rounds,
       ...(!run.led && { lead: run.lead }),
-      ...(run.pull && { pull: run.pull }), ...(run.overlaps && { overlaps: run.overlaps }),
+      ...(run.pull && { pull: run.pull }), ...(run.here && { here: run.here }), ...(run.overlaps && { overlaps: run.overlaps }),
       startedAt: run.startedAt, ...(run.endedAt && { endedAt: run.endedAt }),
    };
 }

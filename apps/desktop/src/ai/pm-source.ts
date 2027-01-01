@@ -82,7 +82,8 @@ export class PmSources {
       return work;
    }
 
-   private async baseOf({ path, worktreeBaseRef }: SourceRepo) {
+   // Where the bots begin, and its name on this computer. VI: Nơi các bot bắt đầu, và tên của nó trên máy này.
+   async baseOf({ path, worktreeBaseRef }: SourceRepo) {
       const base = worktreeBaseRef ?? (await defaultBaseRef(path));
       const [remote = '', ...rest] = base.split('/');
       const far = rest.length > 0 && (await git(path, 'remote')).split('\n').includes(remote);

@@ -12,7 +12,7 @@ import { ACCESS, after, before, changes, checkFlow, checks, deploying, find, fro
 import { plain } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { Changed, NewEntry } from './flow-log';
-import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, oneLine, type PmSide, type Pull, type Team, UNHOSTED } from './flow-plan';
+import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, oneLine, type PmSide, type Here, type Pull, type Team, UNHOSTED } from './flow-plan';
 import { Problem, type GitWork } from './git';
 import { changedFiles } from './history';
 import type { Hosting, Landed, Landing } from './hosting';
@@ -137,6 +137,8 @@ type Led = {
    merge?: Merge;
    // The project is on neither GitHub nor Azure DevOps, so the job ends with its branch. VI: Dự án không nằm trên GitHub hay Azure DevOps, nên việc dừng ở nhánh của nó.
    unhosted?: true;
+   // Where the person merged it on this computer, afterwards. VI: Người dùng đã gộp nó vào đâu trên máy này, sau khi việc xong.
+   here?: Here['done'];
    // The jobs the PM was told it would conflict with. VI: Các việc mà PM đã được báo là sẽ xung đột với nó.
    met?: string[];
 };
@@ -189,6 +191,7 @@ export type RunView = {
    paused?: 'person' | 'room';
    rests?: true;
    pull?: Pull;
+   here?: Here;
    overlaps?: { job: string; task: Run['task']; files: string[] }[];
    // The last round before the person is asked; what they agreed to. VI: Vòng cuối trước khi hỏi người dùng; điều họ đã đồng ý.
    rounds: number;
@@ -240,6 +243,8 @@ export interface FlowHost {
    main?(folder: string): Promise<{ name: string; commit: string } | undefined>;
    clash?(folder: string, one: string, other: string): Promise<string[] | undefined>;
    land?(folder: string, given: Landing): Promise<Landed>;
+   // Merges a commit into the main branch in the project's own folder, and says which branch that is (merge-here.ts). VI: Gộp một commit vào nhánh chính ngay trong thư mục của dự án, và trả về tên nhánh đó (merge-here.ts).
+   join?(desk: string, commit: string, message: string): Promise<string>;
 }
 export type Prepared = { runId: string; step: FlowStep; options: Record<string, unknown>; words: string; place: string; again?: string; commit: string; told: string[] };
 
@@ -406,7 +411,7 @@ export class FlowRuns {
          else if (one.kind === 'answer') said({ kind: 'answer', job, ask: one.ask, label: one.label, ...(one.words && { words: one.words }), by: one.by });
          else if (one.kind === 'end') {
             said({ kind: 'job', job, task: run.task, what: one.how });
-            if (one.how === 'done') this.host.wake?.(desk, 'ended', `${this.nameOfTask(run)} is done${run.led!.merge?.pull ? ` and merged into ${run.led!.merge.into} by pull request #${run.led!.merge.pull.number}` : ` on the branch ${run.branch}`}.${run.led!.unhosted ? ' Nothing was merged or deployed: the project is on neither GitHub nor Azure DevOps, so the person merges that branch themselves. Say so.' : ''} Tell the person briefly what was done.`, job);
+            if (one.how === 'done') this.host.wake?.(desk, 'ended', `${this.nameOfTask(run)} is done${run.led!.merge?.pull ? ` and merged into ${run.led!.merge.into} by pull request #${run.led!.merge.pull.number}` : ` on the branch ${run.branch}`}.${run.led!.unhosted ? ' Nothing was merged or deployed: the project is on neither GitHub nor Azure DevOps, so the person merges it into the main branch on this computer with the button on its card, or by hand. Say so.' : ''} Tell the person briefly what was done.`, job);
          }
       }
    }
@@ -2064,6 +2069,31 @@ export class FlowRuns {
       });
    }
 
+   // The person pressed the button on the card of a job that is over, in a project on no service (DTD-2460). Only the daemon's window calls this, and a
+   // project does one at a time. VI: Người dùng bấm nút trên thẻ của một việc đã xong, ở dự án không nằm trên dịch vụ nào (DTD-2460). Chỉ cửa sổ của daemon gọi
+   // VI: hàm này, và mỗi dự án một lần một lúc.
+   private readonly joining = new Set<string>();
+   async mergeHere(runId: string, commit: string) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         const { here } = this.view(run);
+         if (!here || here.done || !this.host.join) throw new Problem('Việc này không có gì để gộp trên máy này.', 'This job has nothing to merge on this computer.');
+         if (commit !== here.commit) throw new Problem('Code đã đổi sau khi thẻ này hiện ra, nên chưa gộp gì. Hãy xem lại.', 'The code changed after this card was shown, so nothing was merged. Look at it again.');
+         const project = projectOf(run);
+         if (this.joining.has(project)) throw new Problem('Một việc khác của dự án đang được gộp. Hãy chờ việc đó xong rồi bấm lại.', 'Another job of the project is being merged. Wait until it is in, then press again.');
+         this.joining.add(project);
+         try {
+            const into = await this.host.join(run.desk ?? run.worktreeId, commit, `Merge ${this.nameOfTask(run)}`);
+            run.led!.here = { into, at: Date.now() };
+         } finally {
+            this.joining.delete(project);
+         }
+         this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'merged' });
+         this.save(run);
+      });
+   }
+
    // Takes a merge the person let go one part further, outside the turn of the run as it may take minutes. VI: Đưa lần gộp mà người dùng đã cho đi thêm một đoạn, ngoài lượt của lần chạy vì có thể mất vài phút.
    private carry(run: Run) {
       const { merge, goal } = run.led!;
@@ -2356,6 +2386,7 @@ export class FlowRuns {
          ...(!run.endedAt && run.told?.length && { told: run.told }),
          ...(run.led && { led: true, ...(!run.endedAt && run.led.paused && { paused: run.led.paused }) }),
          ...(run.led?.merge?.pull && { pull: run.led.merge.pull }),
+         ...(run.led?.unhosted && run.endedAt && !run.stopped && commit && commit !== run.base && { here: { commit, ...(run.led.here && { done: run.led.here }) } }),
          ...(!run.endedAt && this.overlaps.has(run.id) && { overlaps: this.overlaps.get(run.id) }),
          ...(run.led && !run.endedAt && (run.asks.length || run.led.merge?.commit || Object.values(run.steps).some(({ held }) => held)) && run.asks.every((one) => one.deploy || one.merge || (one.why === 'stuck' && one.options.some(({ id }) => id === 'again'))) && !run.flow.steps.some(({ id }) => id !== MERGE && ['run', 'limit'].includes(run.steps[id]!.state)) && { rests: true }),
       };

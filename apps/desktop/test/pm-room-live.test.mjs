@@ -142,6 +142,18 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
       await result.locator('[data-see-changes]').click();
       await here.locator('[data-changed-file]').first().waitFor();
       await result.getByRole('button', { name: 'See the thread' }).click();
+      // The press merges in the person's own folder, and only when nothing of theirs is in the way. VI: Lần bấm gộp ngay trong thư mục của người dùng, và chỉ khi không vướng gì của họ.
+      const file = join(alone.repository, 'readme.md');
+      const before = alone.git('rev-parse', 'HEAD').trim();
+      await writeFile(file, '# Mine\n');
+      const go = result.getByRole('button', { name: 'Merge into main on this computer', exact: true });
+      await go.click();
+      await result.getByRole('alert').getByText(/Nothing was merged\. The folder of the project has changes that are not committed: readme\.md\./).waitFor();
+      assert.deepEqual([await readFile(file, 'utf8'), alone.git('rev-parse', 'HEAD').trim()], ['# Mine\n', before]);
+      await writeFile(file, '# Read me\n');
+      await go.click();
+      await result.getByText(/^Into main on this computer at/).waitFor();
+      assert.deepEqual([alone.git('log', '-1', '--format=%P').trim(), alone.git('status', '--porcelain').trim()], [`${before} ${run.commit}`, '']);
       // The job that ended wakes the PM, which answers first. VI: Việc vừa xong gọi PM dậy, và PM trả lời trước đã.
       await until('the PM is free', async () => (await here.locator('[data-pm-counts]').innerText()) === 'free');
       const side = alone.pane.locator('[data-pm-side]:visible');
