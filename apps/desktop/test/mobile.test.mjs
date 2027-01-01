@@ -265,12 +265,22 @@ test('an image sent from the phone reaches the agent, and the phone gets a small
    }
 });
 
-test('images sent to a terminal are there for the command being typed, in order, and go when it closes', async () => {
+test('images sent to a terminal are there for the command being typed, in order, and go when it closes', async (t) => {
    assert.equal((await paired.call('mobile.home')).terminalImages, true);
    const [icon, larger] = await Promise.all(['tray.png', 'tray@2x.png'].map((name) => readFile(join(APP, 'icons', name))));
    const { ptyId } = await paired.call('mobile.openTab', 'desk', 'terminal');
-   const history = async () => (await paired.call('pty.history', ptyId)).replay.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '');
-   await until('the shell', async () => /[>$#%❯] *$/.test(await history()));
+   const shown = async () => (await paired.call('mobile.overview')).find(({ id }) => id === 'desk')?.tabs.find((one) => one.ptyId === ptyId);
+   // Also when this test fails: a tab it leaves on the desk would fail the tests after it. VI: Cả khi bài này hỏng: một tab còn lại trên bàn sẽ làm hỏng các bài sau.
+   t.after(async () => {
+      const left = await shown();
+      if (left) await paired.call('mobile.closeTab', 'desk', left.id);
+   });
+   const raw = async () => (await paired.call('pty.history', ptyId)).replay;
+   // Without the colours, and without the window titles, which a shell may send after its prompt. VI: Bỏ màu, và bỏ tiêu đề cửa sổ mà shell có thể gửi sau dấu nhắc.
+   const history = async () => (await raw()).replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[\d;?]*[a-zA-Z]/g, '');
+   await until('the shell', async () => /[>$#%❯] *$/.test(await history())).catch(async (cause) => {
+      throw new Error(`${cause.message}, its output ends in ${JSON.stringify((await raw()).slice(-300))}`);
+   });
    await paired.call('pty.write', ptyId, `node -p "'sizes='+process.argv.slice(1).map(f=>require('fs').statSync(f).size)" `);
    const send = (bytes, name) => {
       const data = bytes.toString('base64');
@@ -284,7 +294,7 @@ test('images sent to a terminal are there for the command being typed, in order,
    await until('the sizes', async () => (await history()).includes(`sizes=${icon.length},${larger.length}`));
    assert.doesNotMatch(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /terminal-images/);
    // The window writes its tabs a moment after it opens one. VI: Cửa sổ ghi các tab của nó sau khi mở tab một chút.
-   const tab = await until('its tab in the window', async () => (await paired.call('mobile.overview')).find(({ id }) => id === 'desk')?.tabs.find((one) => one.ptyId === ptyId));
+   const tab = await until('its tab in the window', shown);
    await paired.call('mobile.closeTab', 'desk', tab.id);
    await until('its images gone', async () => !(await readdir(kept)).length);
    await assert.rejects(paired.call('pty.attach', ptyId, 'three', icon.toString('base64'), true), (cause) => /closed/.test(cause.message) && !cause.message.includes('profile'));

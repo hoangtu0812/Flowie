@@ -140,6 +140,7 @@ test('Flowie commits the work, the review follows, and only the person’s butto
    assert.deepEqual([created.map(({ head, base }) => [head, base]), merged.at(-1)], [[[branch, 'main']], ask.commit]);
    assert.deepEqual([(await job()).pull.state, await workers()], ['merged', 2]);
    const [deploy] = (await job()).asks;
+   assert.equal(deploy.options.some(({ id }) => id === 'pr'), false, 'its pull request is merged already');
    await call('flow.answer', id, deploy.id, 'yes', deploy.commit);
    await until('the job is done', async () => (await job()).state === 'done', 90_000);
    assert.equal(await workers(), 3, 'one bot for each step');
@@ -152,13 +153,18 @@ test('Flowie commits the work, the review follows, and only the person’s butto
 test('a Codex bot that runs commands by itself is made to ask at once, in the middle of its turn', async () => {
    await call('pm.commands', work.worktreeId, 'alone');
    await call('pm.team', work.worktreeId, 'code', { agent: 'codex' });
-   await writeFile(wish, 'flowie plan propose --task KV-8 --goal "Codex works." --flow "Đường ngắn" --brief "c1: Work until you are stopped" --brief "rc: Read the change" --brief "dep: Open the pull request"');
+   await writeFile(wish, 'flowie plan propose --task KV-8 --goal "Codex works." --flow "Đường ngắn" --brief "c1: Work until you are stopped" --brief "rc: Read the change" --brief "dep: Open the pull request" --file readme.md');
    await call('pm.send', work.worktreeId, 'làm KV-8', []);
    const plan = await until('the card', async () => (await room()).plans[0], 60_000);
+   // Its only file is there, and still it is the file that is named, not what it says (DTD-2443). VI: File duy nhất của nó có thật, vậy mà vẫn là tên file, không phải nội dung (DTD-2443).
+   assert.deepEqual(plan.files, ['readme.md']);
+   // The remote is out of reach from here on, and the room says what the job starts from. VI: Từ đây không tới được remote, và phòng nói việc bắt đầu từ bản nào.
+   work.git('remote', 'set-url', 'origin', join(bin, 'gone.git'));
    await call('pm.agree', work.worktreeId, { id: plan.id, rev: plan.rev, hash: plan.hash });
    const now = async () => (await room()).jobs.find(({ task }) => task.identifier === 'KV-8');
    const turns = async () => (await readFile(codexLog, 'utf8').catch(() => '')).split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter(({ method }) => method === 'turn/start').map(({ params }) => params.sandboxPolicy.type);
    await until('Codex works', async () => (await turns()).length === 1, 60_000);
+   assert.ok((await lines('note')).some(({ words }) => /newest (origin\/)?main could not be fetched/.test(words.en)));
    assert.deepEqual(await turns(), ['workspaceWrite']);
    await call('pm.commands', work.worktreeId, 'ask');
    await until('it goes on with less', async () => (await turns()).length === 2, 30_000);

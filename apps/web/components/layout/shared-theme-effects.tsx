@@ -1,5 +1,6 @@
 'use client';
 
+import { isEmbedded } from '@/lib/embed';
 import { isTetTheme } from '@/lib/tet-theme';
 import { useSharedTheme, useSharedThemeStore, useWebSeasonal } from '@/store/shared-theme-store';
 import { readableBackground, resolveEffects } from '@flowie/themes';
@@ -18,12 +19,14 @@ export function SharedThemeEffects() {
       const background = readableBackground(theme.colors, resolved.background);
       return background && { ...resolved, background };
    }, [theme]);
-   if (!enabled) return null;
+   // Every decoration comes from a theme, and the server has none, so the page is asked only in the browser. Inside another app the theme keeps its colours only.
+   // VI: Mọi đồ trang trí đều từ theme mà ra, và server không có theme nào, nên chỉ hỏi trang khi ở trong trình duyệt. Nằm trong app khác thì theme chỉ giữ màu.
+   if (!enabled || !theme || isEmbedded()) return null;
    return (
       <>
          {effects && <EffectsLayer active effects={effects} />}
          {seasonal && <SeasonalDecorations seasonal={seasonal} active />}
-         {theme && isTetTheme(theme.id) && <TetDecorations night={theme.base === 'dark'} />}
+         {isTetTheme(theme.id) && <TetDecorations night={theme.base === 'dark'} />}
       </>
    );
 }

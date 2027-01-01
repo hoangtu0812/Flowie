@@ -17,6 +17,9 @@ export default function HeaderOptions() {
    return (
       <div className="w-full flex justify-end items-center gap-2 border-b py-1.5 px-6 max-sm:px-4 h-10">
          <div className="flex shrink-0 items-center gap-1">
+            {/* It shows up once the list loads. First in a row aligned right, it moves no other button.
+                VI: Nó hiện ra khi danh sách bắt đầu tải. Đứng đầu hàng căn phải thì không đẩy nút nào khác. */}
+            <IssueListActions hasBugReport />
             <IssueFilterTrigger />
             <Button
                size="xs"
@@ -27,7 +30,6 @@ export default function HeaderOptions() {
                <BarChart3 className="size-4" />
             </Button>
             <DisplayOptions />
-            <IssueListActions hasBugReport />
          </div>
       </div>
    );

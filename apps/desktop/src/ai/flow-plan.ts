@@ -134,6 +134,8 @@ export type Job = {
    place?: number;
    after?: string;
    problem?: Words;
+   // Its place was taken and its worktree is being made. VI: Nó đã có chỗ và worktree của nó đang được tạo.
+   starting?: true;
    flow: string;
    // One for each step, in the order of the flow. VI: Mỗi bước một mục, theo thứ tự của quy trình.
    steps: { id: string; role: RoleId; kind: StepKind; name: Words; state: StepState }[];
@@ -257,8 +259,9 @@ export interface PmSide {
    note(desk: string, line: NewLine): void;
    // The team or the choice of `Commands` changed: plans still open get the access of now, as a new `rev`. VI: Đội hoặc lựa chọn `Commands` vừa đổi: các kế hoạch còn mở nhận mức quyền mới, thành một `rev` mới.
    refit(desk: string): void;
-   // Something the PM has to see to: a bot asks or the person sends work back, two jobs meet, a job ended. VI: Điều PM phải lo: một bot hỏi hoặc người dùng trả việc lại, hai việc đụng nhau, một việc đã kết thúc.
-   wake(desk: string, why: 'question' | 'rounds' | 'overlap' | 'ended', text: string, job?: string): void;
+   // Something the PM has to see to: a bot asks or the person sends work back, its question is still open after the PM rested, two jobs meet, a job ended.
+   // VI: Điều PM phải lo: một bot hỏi hoặc người dùng trả việc lại, câu hỏi đó vẫn mở khi PM đã nghỉ, hai việc đụng nhau, một việc đã kết thúc.
+   wake(desk: string, why: 'question' | 'unanswered' | 'rounds' | 'overlap' | 'ended', text: string, job?: string): void;
 }
 export interface JobSide {
    // Keeps the choice that came with a yes (`pm.agree`). It calls no `refit`: who asks makes the plan anew. VI: Ghi lựa chọn đi kèm lời đồng ý (`pm.agree`). Không gọi `refit`: bên gọi tự tính lại kế hoạch.

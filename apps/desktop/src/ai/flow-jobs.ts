@@ -19,7 +19,7 @@ function ofRun(run: RunView): Job {
       id: run.id, task: run.task, state, flow: run.flow.name,
       ...(run.paused && { paused: run.paused }),
       steps: run.steps.map((step) => ({ id: step.id, role: roleOf(run, step), kind: step.kind, name: step.name, state: step.state })),
-      ...(at && !run.endedAt && { now: { step: at.id, role: roleOf(run, at), words: own?.title ?? at.note ?? { vi: `${at.name.vi} đang làm`, en: `${at.name.en} is at work` }, since: at.startedAt ?? run.startedAt } }),
+      ...(at && !run.endedAt && { now: { step: at.id, role: roleOf(run, at), words: own?.title ?? at.note ?? { vi: 'đang làm', en: 'at work' }, since: at.startedAt ?? run.startedAt } }),
       asks: run.asks, branch: run.branch, worktreeId: run.worktreeId,
       ...(!run.led && { lead: run.lead }),
       ...(run.pull && { pull: run.pull }), ...(run.overlaps && { overlaps: run.overlaps }),
@@ -27,22 +27,33 @@ function ofRun(run: RunView): Job {
    };
 }
 
-function ofWaiting({ id, given, problem }: Waiting, index: number): Job {
+function ofWaiting({ id, given, problem, starting }: Waiting & { starting?: true }, index: number): Job {
    const [flow, task] = [given.flow as Flow, given.task as Job['task']];
    const after = given.agreed?.plan.after;
    return {
       id, task, state: 'queue', place: index + 1, flow: flow.name,
-      ...(after && { after }), ...(problem && { problem }),
+      ...(after && { after }), ...(problem && { problem }), ...(starting && { starting }),
       steps: flow.steps.map((step) => ({ id: step.id, role: roleOf(flow, step), kind: step.kind, name: nameOf(step), state: 'idle' as const })),
       asks: [],
    };
 }
 
 // What needs the person first, then what goes on, the queue, and the newest that ended. VI: Việc cần người dùng đứng đầu, rồi tới việc đang chạy, hàng chờ, và những việc vừa kết thúc.
-export function jobsOf(runs: RunView[], waiting: Waiting[]): Job[] {
+export function jobsOf(runs: RunView[], waiting: Parameters<typeof ofWaiting>[0][]): Job[] {
    const all = runs.map(ofRun);
    const open = all.filter(({ endedAt }) => !endedAt).toSorted((one, other) => ORDER.indexOf(one.state) - ORDER.indexOf(other.state) || one.startedAt! - other.startedAt!);
    return [...open, ...waiting.map(ofWaiting), ...all.filter(({ endedAt }) => endedAt).toSorted((one, other) => other.endedAt! - one.endedAt!).slice(0, ENDED)];
+}
+
+const mainFirst = (flows: Flow[]) => flows.toSorted((one, other) => Number(!!other.main) - Number(!!one.main));
+// One bot works in several flows, which may each name its step otherwise ("Code", "Code 1"): all take the name it has in the team, the one of the
+// main flow. Plans, jobs and what is said of them are made from these, so the room calls it by one name. Gates are the person's and keep theirs.
+// VI: Một bot làm ở nhiều quy trình, mỗi nơi có thể đặt tên bước một kiểu ("Code", "Code 1"): tất cả lấy tên của nó trong đội, tức tên ở quy trình
+// VI: chính. Kế hoạch, việc và những câu nói về chúng đều dựng từ đây, nên phòng chỉ gọi nó bằng một tên. Chốt là của người dùng nên giữ tên riêng.
+export function oneName(flows: Flow[]): Flow[] {
+   const names = new Map<string, string>();
+   for (const flow of mainFirst(flows)) for (const step of flow.steps) if (!names.has(roleOf(flow, step))) names.set(roleOf(flow, step), step.name);
+   return flows.map((flow) => ({ ...flow, steps: flow.steps.map((step) => (step.kind === 'in' || step.kind === 'gate' ? step : { ...step, name: names.get(roleOf(flow, step))! })) }));
 }
 
 // The model the chat of a PM said it runs, by the name the agent gives it. Nothing is guessed: not before the chat said so, and not of another agent.
@@ -56,7 +67,7 @@ export function modelSaid(chat: Pick<ChatState, 'agent' | 'model' | 'models' | '
 // Every bot the flows of the project know, once each, as it would work now. VI: Mọi bot mà các quy trình của dự án có, mỗi bot một lần, đúng như nó sẽ làm việc lúc này.
 export function teamOf(flows: Flow[], jobs: Job[], { team, commands }: { team: Team; commands?: Commands }): Role[] {
    const roles = new Map<string, Role>();
-   for (const flow of flows.toSorted((one, other) => Number(!!other.main) - Number(!!one.main))) {
+   for (const flow of mainFirst(flows)) {
       for (const step of flow.steps) {
          const id = roleOf(flow, step);
          if (step.kind === 'in' || step.kind === 'gate' || roles.has(id)) continue;

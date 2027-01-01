@@ -192,14 +192,19 @@ export function talksOf(log: FlowEntry[], name: Naming = teamName): Talk[] {
             break;
          }
          case 'say':
+            if (one.by && one.step) {
+               talks.push({ ...base, kind: 'bot', from: lead, to: [one.step], text: one.text });
+               break;
+            }
             if (!one.step) gave = false;
             talks.push({ ...base, kind: 'me', to: one.step ?? lead, text: one.text });
             break;
          case 'unsent':
-            talks.push({ ...base, kind: 'me', to: one.step, text: one.text, unsent: true });
+            if (one.by) talks.push({ ...base, kind: 'bot', from: lead, to: [one.step], text: one.text, tag: { vi: 'Chưa tới nơi', en: 'Never arrived' } });
+            else talks.push({ ...base, kind: 'me', to: one.step, text: one.text, unsent: true });
             break;
          case 'said':
-            if (one.step || !gave) talks.push({ ...base, kind: 'bot', from: one.step ?? lead, to: [], text: one.text, link: linkOf(one.text) });
+            if (one.step || !gave) talks.push({ ...base, kind: 'bot', from: one.step ?? lead, to: one.to && one.step ? [lead] : [], text: one.text, link: linkOf(one.text) });
             if (!one.step) gave = false;
             break;
          case 'end':
