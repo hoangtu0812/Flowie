@@ -51,8 +51,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: in a low window, a typed "go ahead" counts for a long plan whose buttons are in sight; before, it could be missed because the middle of the card was above the talk. A card out of sight still does not count. (DTD-2444, #846)
-  VI: Flowie Desktop: ở cửa sổ thấp, gõ "làm đi" được tính cho kế hoạch dài khi các nút của nó đang trong tầm mắt; trước đây có thể không được tính vì phần giữa thẻ nằm phía trên khung trò chuyện. Thẻ ngoài tầm mắt vẫn không được tính.
+- Flowie Desktop: in a low window, a typed "go ahead" counts for a long plan whose buttons are in sight; before, it could be missed because the middle of the card was above the talk. A card out of sight still does not count. Both are tested in a window 480 px high. (DTD-2444, #846)
+  VI: Flowie Desktop: ở cửa sổ thấp, gõ "làm đi" được tính cho kế hoạch dài khi các nút của nó đang trong tầm mắt; trước đây có thể không được tính vì phần giữa thẻ nằm phía trên khung trò chuyện. Thẻ ngoài tầm mắt vẫn không được tính. Cả hai được thử ở cửa sổ cao 480 px.
 - On a Mac where Flowie is opened for the first time, the PM's room, the flows and the phone connection work at once; before, one of them could stay on hold until Flowie was opened again. (DTD-2448, #849)
   VI: Trên máy Mac mở Flowie lần đầu, phòng PM, quy trình và kết nối điện thoại dùng được ngay; trước đây có lúc một phần bị tạm dừng tới khi mở lại Flowie. (DTD-2448, #849)
 - Flowie Desktop: when the PM has asked you what a bot wants to know, Flowie gives you a quarter of an hour from the bot's question to answer before it asks the same itself, so nobody is asked twice and the bot still does not wait for ever. The newest main branch is no longer fetched once more right after it was read, and a Git older than 2.29 can bring it too. (DTD-2444, #843)

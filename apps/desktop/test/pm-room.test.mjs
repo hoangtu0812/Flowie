@@ -286,42 +286,6 @@ test('narrow, the button of a long plan is in sight without scrolling', async ()
    }
 });
 
-test('in a low window typed words still go with a long plan whose buttons are in sight, and not with one out of sight', async () => {
-   await contentSize(work.app, work.pane, 1000, 480);
-   try {
-      const long = { ...ROOMS.plan.plans[0], mind: ['a', 'b', 'c', 'd', 'e', 'f'].map((word) => `${word} `.repeat(300)) };
-      await put(ROOMS.first);
-      await put({ ...ROOMS.plan, plans: [long] }, [{ ...JOURNAL[0], text: 'word '.repeat(2000) }, { n: 2, at: JOURNAL[0].at + 1, kind: 'plan', plan: long }]);
-      await card('plan-152').waitFor();
-      const where = () => card('plan-152').evaluate((node) => {
-         const [box, feed] = [node.getBoundingClientRect(), node.closest('[data-pm-feed]').getBoundingClientRect()];
-         const yes = node.querySelector('[data-plan-act] button').getBoundingClientRect();
-         return { middleAbove: box.top + box.height / 2 < feed.top, buttonSeen: yes.top >= feed.top && yes.bottom <= feed.bottom + 1, below: box.top >= feed.bottom };
-      });
-      const sends = async () => {
-         const sent = (await asked('pm.send')).length;
-         await input().fill('');
-         await input().click();
-         await work.pane.keyboard.type('go ahead');
-         await work.pane.keyboard.press('Enter');
-         const [, words, , shown] = await told('pm.send', sent + 1);
-         assert.equal(words, 'go ahead');
-         await until('the box is empty', async () => (await input().inputValue()) === '');
-         return shown;
-      };
-      await until('the end of the plan is in sight, its middle is not', async () => { const at = await where(); return at.buttonSeen && at.middleAbove; });
-      assert.deepEqual(await sends(), { id: 'plan-152', rev: 1, hash: 'hash-152-1' });
-      await until('the plan is out of sight', async () => {
-         await room().locator('[data-pm-feed]').evaluate((node) => void (node.scrollTop = 0));
-         return (await where()).below;
-      });
-      assert.equal(await sends(), null);
-      assert.equal((await where()).below, true, 'it stayed out of sight');
-   } finally {
-      await contentSize(work.app, work.pane, 1440, 900);
-   }
-});
-
 test('the head says which code the PM reads and how old it is, and a press fetches it again', async () => {
    const sources = (await asked('pm.source')).length;
    await put(ROOMS.working);
@@ -1244,6 +1208,43 @@ test('a job that is over names its branch only when a commit was made there', as
    assert.doesNotMatch(await line.innerText(), new RegExp(job.branch));
    await put(at, lines, { runs: [{ ...run, commit: '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567' }] });
    await line.getByText(job.branch).waitFor();
+});
+
+// Late in the file, as the window reads only lines after the last it knows. VI: Nằm gần cuối file, vì cửa sổ chỉ đọc các dòng sau dòng cuối nó đã biết.
+test('in a low window typed words still go with a long plan whose buttons are in sight, and not with one out of sight', async () => {
+   await contentSize(work.app, work.pane, 1000, 480);
+   try {
+      const long = { ...ROOMS.plan.plans[0], mind: ['a', 'b', 'c', 'd', 'e', 'f'].map((word) => `${word} `.repeat(300)) };
+      await put(ROOMS.first);
+      await put({ ...ROOMS.plan, plans: [long] }, [{ n: 801, at: Date.now(), kind: 'say', text: 'word '.repeat(2000) }, { n: 802, at: Date.now(), kind: 'plan', plan: long }]);
+      await card('plan-152').waitFor();
+      const where = () => card('plan-152').evaluate((node) => {
+         const [box, feed] = [node.getBoundingClientRect(), node.closest('[data-pm-feed]').getBoundingClientRect()];
+         const yes = node.querySelector('[data-plan-act] button').getBoundingClientRect();
+         return { middleAbove: box.top + box.height / 2 < feed.top, buttonSeen: yes.top >= feed.top && yes.bottom <= feed.bottom + 1, below: box.top >= feed.bottom };
+      });
+      const sends = async () => {
+         const sent = (await asked('pm.send')).length;
+         await input().fill('');
+         await input().click();
+         await work.pane.keyboard.type('go ahead');
+         await work.pane.keyboard.press('Enter');
+         const [, words, , shown] = await told('pm.send', sent + 1);
+         assert.equal(words, 'go ahead');
+         await until('the box is empty', async () => (await input().inputValue()) === '');
+         return shown;
+      };
+      await until('the end of the plan is in sight, its middle is not', async () => { const at = await where(); return at.buttonSeen && at.middleAbove; });
+      assert.deepEqual(await sends(), { id: 'plan-152', rev: 1, hash: 'hash-152-1' });
+      await until('the plan is out of sight', async () => {
+         await room().locator('[data-pm-feed]').evaluate((node) => void (node.scrollTop = 0));
+         return (await where()).below;
+      });
+      assert.equal(await sends(), null);
+      assert.equal((await where()).below, true, 'it stayed out of sight');
+   } finally {
+      await contentSize(work.app, work.pane, 1440, 900);
+   }
 });
 
 // Last, as it puts another tile beside the room. VI: Đứng cuối vì nó đặt thêm một ô cạnh phòng.
