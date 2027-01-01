@@ -341,7 +341,7 @@ export type NewFlowieTask = Pick<FlowieTask, 'title' | 'priority' | 'assigneeId'
 // VI: `off`: đã đăng xuất, không có kết nối nào (`ended`: máy chủ đã kết thúc phiên; `wrong`: vì sao việc đăng nhập dừng). `signing`: cửa sổ đăng
 // VI: nhập đang mở. `failed`: chưa tới được máy chủ từ lúc mở app. `stopped`: việc đăng nhập dẫn tới `host`, nơi không được phép. `empty`: tài khoản
 // VI: không thuộc workspace nào. `online` là false khi `open` đang chờ kết nối trở lại.
-export type PeopleState = { stage: 'off' | 'signing' | 'opening' | 'open' | 'failed' | 'stopped' | 'empty'; address: string; online: boolean; host?: string; ended?: boolean; wrong?: { vi: string; en: string }; me?: { id: string; name: string } };
+export type PeopleState = { stage: 'off' | 'signing' | 'opening' | 'open' | 'failed' | 'stopped' | 'empty'; address: string; online: boolean; host?: string; ended?: boolean; wrong?: { vi: string; en: string }; me?: { id: string; name: string; email?: string } };
 
 export type NoticeSettings = {
    needs: boolean;

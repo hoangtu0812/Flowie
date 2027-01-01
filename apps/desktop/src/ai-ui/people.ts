@@ -9,7 +9,7 @@ import { mentionsIn, mergeMessages, oneLine, titleOf, type ChatFile, type Conver
 import type { Given } from '../ai/given';
 import type { PeopleState } from '../ai/types';
 import { api } from './api';
-import { closeTab, openContentTab, placeOf, say as sayNow, showFailure, showProblem, useApp } from './store';
+import { closeTab, openContentTab, patchTab, placeOf, say as sayNow, showFailure, showProblem, useApp } from './store';
 
 export type Thread = {
    status: 'loading' | 'ready' | 'missing' | 'failed';
@@ -30,10 +30,12 @@ export type Outgoing = { clientKey: string; conversationId: string; content: str
 export type Draft = { text: string; picked: string[]; replyTo?: Message; files: { key: string; file: File; done?: ChatFile }[] };
 export const BLANK: Draft = { text: '', picked: [], files: [] };
 
-const FRESH = { conversations: undefined, listFailed: false, unread: 0, threads: {}, typing: {} };
+const FRESH = { conversations: undefined, only: undefined, listFailed: false, unread: 0, threads: {}, typing: {} };
 type Kept = {
    state: PeopleState;
    conversations?: Conversation[];
+   // The one workspace an older server lists, when the account has more. VI: Workspace duy nhất mà máy chủ bản cũ liệt kê, khi tài khoản có nhiều hơn một.
+   only?: string;
    listFailed: boolean;
    unread: number;
    threads: Record<string, Thread | undefined>;
@@ -122,8 +124,8 @@ function merge(id: string, incoming: Message[], change: Partial<Thread> = {}) {
 }
 export const loadList = coalesced(async () => {
    try {
-      const { data } = await ask<Conversation[]>('list');
-      set({ conversations: data, listFailed: false });
+      const { data, meta } = await ask<Conversation[]>('list');
+      set({ conversations: data, only: (meta as { only?: string } | undefined)?.only, listFailed: false });
    } catch (cause) {
       if ((cause as Refused).status !== -1) set({ listFailed: true });
    }
@@ -131,13 +133,17 @@ export const loadList = coalesced(async () => {
 const loadUnread = coalesced(async () => set({ unread: (await ask<{ messages: number }>('unread')).data.messages }));
 const loadConversation = coalesced(async (id) => {
    const { data } = await ask<Conversation>('conversation', id);
-   if (get().threads[id]) patch(id, { conversation: data });
+   if (data.mergedIntoId) follow(id, data.mergedIntoId);
+   else if (get().threads[id]) patch(id, { conversation: data });
 });
 const catchUp = coalesced(async (id) => {
    for (let more = true; more; ) {
       const thread = get().threads[id];
       if (thread?.status !== 'ready' || thread.hasNewer) return;
-      const page = await ask<Message[]>('messages', id, { after: thread.messages.at(-1)?.seq ?? 0, limit: 100 });
+      const after = thread.messages.at(-1)?.seq ?? 0;
+      const page = await ask<Message[]>('messages', id, { after, limit: 100 });
+      // Opened at another place meanwhile, as in `loadOlder`. VI: Trong lúc đó đã mở ở chỗ khác, như ở `loadOlder`.
+      if ((get().threads[id]?.messages.at(-1)?.seq ?? 0) !== after) continue;
       merge(id, page.data);
       more = page.meta!.hasNewer;
    }
@@ -157,6 +163,7 @@ export async function openThread(id: string, messageId?: string) {
    if (get().threads[id]?.status !== 'ready') patch(id, NONE);
    try {
       const [{ data: conversation }, target] = await Promise.all([ask<Conversation>('conversation', id), messageId ? ask<Message>('message', messageId).then(({ data }) => data, () => undefined) : undefined]);
+      if (conversation.mergedIntoId) return follow(id, conversation.mergedIntoId, messageId);
       const at = target?.conversationId === id ? target : undefined;
       const around = at ? at.seq : conversation.unread > MANY_UNREAD ? conversation.lastReadSeq : undefined;
       const page = await ask<Message[]>('messages', id, around === undefined ? {} : { around });
@@ -168,6 +175,34 @@ export async function openThread(id: string, messageId?: string) {
       if (status === -1 || run !== lastRun.get(id) || get().threads[id]?.status === 'ready') return;
       patch(id, { ...NONE, status: status === 403 || status === 404 ? 'missing' : 'failed' });
    }
+}
+// By the id it had: the chat that one was merged into. What is on its way under the old id, such as a file, still finds its draft.
+// VI: Theo id cũ: cuộc mà nó đã được nhập vào. Thứ đang trên đường dưới id cũ, như một tệp, vẫn tìm thấy bản nháp của nó.
+const moved = new Map<string, string>();
+const nowAt = (id: string) => moved.get(id) ?? id;
+// The server joined this direct chat with another of the same two people. It still answers to the old id, but events carry the real one only:
+// what is kept under the old id goes on under the real one, a tile and what was written and not sent included.
+// VI: Máy chủ đã nhập cuộc chat riêng này với một cuộc khác của cùng hai người. Nó vẫn trả lời id cũ, nhưng sự kiện chỉ mang id thật:
+// VI: những gì đang giữ dưới id cũ chuyển sang id thật, kể cả ô và phần đã viết mà chưa gửi.
+function follow(id: string, real: string, messageId?: string) {
+   moved.set(id, real);
+   set(({ threads: { [id]: _, ...threads }, drafts: { [id]: draft, ...drafts }, outgoing, chosen, finding }) => {
+      const there = drafts[real];
+      const both = draft && there && { text: [there.text, draft.text].filter((text) => text.trim()).join('\n'), picked: [...there.picked, ...draft.picked], files: [...there.files, ...draft.files], replyTo: there.replyTo ?? draft.replyTo };
+      return {
+         threads,
+         drafts: draft ? { ...drafts, [real]: both || draft } : drafts,
+         outgoing: outgoing.map((one) => (one.conversationId === id ? { ...one, conversationId: real } : one)),
+         chosen: chosen === id ? real : chosen,
+         finding: finding === id ? real : finding,
+      };
+   });
+   for (const tab of peopleTabs().filter(({ path }) => path === id)) {
+      // One tile for a conversation at a desk. VI: Mỗi bàn một ô cho một cuộc trò chuyện.
+      if (peopleTabs().some(({ worktreeId, path }) => worktreeId === tab.worktreeId && path === real)) closeTab(tab, false);
+      else patchTab(tab.worktreeId, tab.id, { path: real });
+   }
+   void openThread(real, messageId);
 }
 export function jumpTo(id: string, messageId: string) {
    if (get().threads[id]?.messages.some((message) => message.id === messageId)) patch(id, { target: messageId, opened: ++runs });
@@ -271,7 +306,7 @@ const FILE_MOST = 10 * 1024 * 1024;
 // Files the person chose, dropped or pasted. Each goes to the server at once, where only this person can open it until a message carries it.
 // VI: Các tệp người dùng chọn, kéo thả hoặc dán. Mỗi tệp lên máy chủ ngay, nơi chỉ người này mở được cho tới khi có tin nhắn mang nó.
 export function attachFiles(id: string, chosen: File[]) {
-   const files = () => get().drafts[id]?.files ?? [];
+   const files = () => get().drafts[nowAt(id)]?.files ?? [];
    const room = MOST_FILES - files().length;
    if (chosen.length > room) showFailure({ vi: `Mỗi tin mang tối đa ${MOST_FILES} tệp.`, en: `A message can carry up to ${MOST_FILES} files.` });
    for (const file of chosen.slice(0, room)) {
@@ -286,10 +321,10 @@ export function attachFiles(id: string, chosen: File[]) {
          .then((bytes) => ask<ChatFile>('upload', id, { name: file.name, type: file.type, bytes: new Uint8Array(bytes) }))
          .then(
             // Taken out of the message meanwhile. VI: Trong lúc đó đã bị bỏ khỏi tin.
-            ({ data }) => (waiting() ? setDraft(id, { files: files().map((one) => (one.key === key ? { ...one, done: data } : one)) }) : void ask('takeBack', data.id).catch(() => {})),
+            ({ data }) => (waiting() ? setDraft(nowAt(id), { files: files().map((one) => (one.key === key ? { ...one, done: data } : one)) }) : void ask('takeBack', data.id).catch(() => {})),
             (cause) => {
                if (!waiting()) return;
-               setDraft(id, { files: files().filter((one) => one.key !== key) });
+               setDraft(nowAt(id), { files: files().filter((one) => one.key !== key) });
                const message = cause instanceof Refused ? cause.message : '';
                showFailure({ vi: `Chưa tải lên được ${file.name}. ${message}`, en: `${file.name} was not uploaded. ${message}` });
             }
@@ -312,7 +347,7 @@ export async function sendShared(conversationId: string, { name, text, note }: {
       void ask('takeBack', data.id).catch(() => {});
       return false;
    }
-   set(({ outgoing }) => ({ outgoing: [...outgoing, { clientKey: crypto.randomUUID(), conversationId, content: note.trim(), mentionIds: [], files: [data], createdAt: new Date().toISOString() }] }));
+   set(({ outgoing }) => ({ outgoing: [...outgoing, { clientKey: crypto.randomUUID(), conversationId: nowAt(conversationId), content: note.trim(), mentionIds: [], files: [data], createdAt: new Date().toISOString() }] }));
    void flush();
    return true;
 }
@@ -346,7 +381,7 @@ export const openTask = ({ identifier, workspaceSlug }: Pick<IssueCard, 'identif
 export const copyLink = ({ conversationId, id }: Message) => void ask('copyLink', conversationId, id, homeOf(conversationId)?.workspaceSlug).catch(whyNot);
 
 export const findChat = (words: string, id?: string) => ask<{ conversations: Conversation[]; messages: Message[] }>('search', words, id, homeOf(id)?.workspaceId).then(({ data, meta }) => ({ messages: data.messages, more: !!(meta as { hasMore?: boolean } | undefined)?.hasMore }));
-export const knownPeople = (from?: string) => ask<Known[]>('people', homeOf(from)?.workspaceId).then(({ data }) => data.sort((one, other) => one.name.localeCompare(other.name, 'vi')));
+export const knownPeople = (from?: string) => ask<Known[]>('people', homeOf(from)?.workspaceId).then(({ data, meta }) => ({ people: data.sort((one, other) => one.name.localeCompare(other.name, 'vi')), missing: !!(meta as { missing?: boolean } | undefined)?.missing }));
 export const sentFiles = (id: string, before?: string) => ask<SentFile[]>('files', id, before).then(({ data, meta }) => ({ files: data, more: !!(meta as { hasMore?: boolean } | undefined)?.hasMore }));
 export const linkedTasks = (id: string) => ask<IssueCard[]>('linked', id).then(({ data }) => data);
 export const inCommon = (person: string, from: string) => ask<Conversation[]>('common', person, homeOf(from)?.workspaceId).then(({ data }) => data);
@@ -373,13 +408,14 @@ export async function leaveGroup(id: string) {
    set({ chosen: undefined, details: false });
    void loadList();
 }
-// The server gives the conversation of two back when there is one already. VI: Đã có cuộc trò chuyện riêng thì máy chủ trả lại cuộc đó.
-export async function writeTo(person: string, from?: string) {
-   const known = get().conversations?.find(({ kind, members }) => kind === 'direct' && members.some(({ id }) => id === person));
+// The server gives the conversation of two back when there is one already; a new one is made in the workspace `home`.
+// VI: Đã có cuộc trò chuyện riêng thì máy chủ trả lại cuộc đó; cuộc mới được tạo ở workspace `home`.
+export async function writeTo(person: string, home?: string) {
+   // One that can only be read opens for writing again when it is begun anew in a workspace they share. VI: Cuộc chỉ đọc được mở lại để viết khi bắt đầu từ một workspace mà hai người cùng chung.
+   const known = get().conversations?.find(({ kind, readOnly, members }) => kind === 'direct' && !readOnly && members.some(({ id }) => id === person));
    if (known) return choose(known.id);
    try {
-      choose((await ask<Conversation>('create', [person], '', homeOf(from)?.workspaceId)).data.id);
-      void loadList();
+      begun((await ask<Conversation>('create', [person], '', home)).data);
    } catch (cause) {
       whyNot(cause);
    }
@@ -410,13 +446,19 @@ function onEvent(event: PeopleEvent) {
    if (event.type === 'again') {
       refresh();
       void flush();
+      // Written before the session ended and not opened since. VI: Viết trước khi phiên hết và từ đó chưa mở lại.
+      for (const id of Object.keys(get().drafts)) if (get().drafts[id] && !get().threads[id]) void loadConversation(id);
       for (const [id, thread] of Object.entries(get().threads)) {
          if (thread?.status === 'failed') void openThread(id);
          if (thread?.status !== 'ready') continue;
          void loadConversation(id);
          // What was edited or deleted during the gap, as far back as the last hundred. VI: Những gì được sửa hoặc xoá trong khoảng trống, trong phạm vi một trăm tin gần nhất.
          void ask<Message[]>('messages', id, { before: (thread.messages.at(-1)?.seq ?? 0) + 1, limit: 100 })
-            .then(({ data }) => merge(id, data.filter(({ seq }) => seq >= (thread.messages[0]?.seq ?? 0))))
+            .then(({ data }) => {
+               // Another chat was merged into it, and its messages are numbered anew. VI: Một cuộc khác đã được nhập vào, và các tin được đánh số lại.
+               if (data.some(({ id: one, seq }) => thread.messages.some((known) => known.id === one && known.seq !== seq))) return openThread(id);
+               merge(id, data.filter(({ seq }) => seq >= (thread.messages[0]?.seq ?? 0)));
+            })
             .catch(() => {})
             .then(() => catchUp(id));
       }
@@ -497,6 +539,12 @@ export function choose(id: string | undefined, messageId?: string) {
    const thread = id ? get().threads[id] : undefined;
    // Left at an old message that was looked for, it opens at its newest again. VI: Đã rời đi khi đang ở một tin cũ tìm được thì mở lại ở tin mới nhất.
    if (id && (messageId || thread?.status !== 'ready' || thread.hasNewer)) void openThread(id, messageId);
+}
+// As the server gave it: one that could only be read may be on the screen already. VI: Theo câu trả lời của máy chủ: cuộc vốn chỉ đọc có thể đang hiện sẵn.
+export function begun(conversation: Conversation) {
+   if (get().threads[conversation.id]) patch(conversation.id, { conversation });
+   choose(conversation.id);
+   void loadList();
 }
 // Beside an agent's chat or a terminal, at the desk in front. VI: Nằm cạnh chat của agent hoặc terminal, ở bàn đang mở.
 export function openBeside(id: string) {

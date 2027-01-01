@@ -19,6 +19,15 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie Desktop: find and write to people of every workspace you are in, each once. A group needs a workspace everyone in it shares, and the dialog says so while you choose. If one workspace cannot be read, the people of the others are still there. (DTD-2433, #837)
+  VI: Flowie Desktop: tìm và nhắn cho người ở mọi workspace bạn tham gia, mỗi người một dòng. Nhóm cần một workspace mà mọi người trong nhóm cùng ở, và hộp thoại báo ngay khi bạn chọn. Một workspace không đọc được thì người ở các workspace khác vẫn hiện.
+- Flowie Desktop: an empty chat list says which account and server it belongs to, with a button to use another account; the settings menu names the account too. When an older server lists one workspace only, the list says which. (DTD-2433, #837)
+  VI: Flowie Desktop: danh sách chat trống ghi rõ đang dùng tài khoản và máy chủ nào, kèm nút đổi tài khoản; menu cài đặt cũng ghi tên tài khoản. Khi máy chủ bản cũ chỉ liệt kê một workspace, danh sách nêu rõ workspace đó.
+- Flowie Desktop is ready for a server that joins the direct chats two people had in several workspaces: an open tile, a draft and a waiting message go on in the joined chat. A chat that can only be read says so and has no box to write in. (DTD-2433, #837)
+  VI: Flowie Desktop sẵn sàng cho máy chủ nhập các chat riêng mà hai người có ở nhiều workspace: ô đang mở, bản nháp và tin chờ gửi tiếp tục ở cuộc đã nhập. Cuộc chỉ đọc được thì nói rõ và không có ô soạn.
+
 ### Changed
 
 - Direct chats two people had in several workspaces become one, with every message in order of time, and its reactions, files and task cards. Old links, Inbox rows and open apps lead to it. A direct chat now belongs to every workspace the two opened it in: someone who has left one of them still reads it, messages from that time included, as long as they are active in another. Writing needs a workspace of the chat where both are active; otherwise it can only be read. Groups, files and tasks keep their rules, and administrators still read nothing. A few messages already read may show as unread again once. To deploy: back up the database, stop `api`, rebuild `migrate`, `api` and `web`, run `migrate`, then start `api` and `web`; the migration undoes itself when a count does not match, and the pull request has two read-only queries to compare before and after. (DTD-2434, #833)
@@ -26,8 +35,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: no messages are missing in the middle of a chat when a new message arrives just as you open an older place in it. A message that comes under a still mouse has its buttons. (DTD-2433, #837)
+  VI: Flowie Desktop: không còn thiếu tin ở giữa cuộc trò chuyện khi có tin mới đúng lúc bạn mở một chỗ cũ hơn trong đó. Tin mới tới đúng chỗ chuột đang đứng yên vẫn hiện các nút thao tác.
 - Chat on the web brings every older message. Loading stopped when the messages did not fill the window yet, a page that failed was passed over in silence, and messages were missing in the middle when a search result was opened while others were on their way. It now goes on by itself, says when it is loading, and offers Try again when it fails. Deploy: rebuild `web`; no migration. (DTD-2433, #835)
   VI: Chat trên web tải đủ mọi tin cũ. Trước đây việc tải dừng lại khi tin chưa đầy cửa sổ, trang bị lỗi thì im lặng bỏ qua, và thiếu tin ở giữa khi mở một kết quả tìm trong lúc tin khác đang về. Giờ app tự tải tiếp, báo khi đang tải, và có nút Thử lại khi lỗi. Triển khai: dựng lại `web`; không có migration.
+- Tests of Flowie Desktop only: a test of Chat that fails while the made-up server loses its answers no longer makes the next ones fail too. (DTD-2433, #837)
+  VI: Chỉ bài thử của Flowie Desktop: một bài thử Chat hỏng trong lúc máy chủ giả đang làm mất câu trả lời không còn kéo các bài sau hỏng theo.
 - Tests of Flowie Desktop only: the trial of an upgrade works when it starts from 0.60.0 or later, where two tasks of a project run at once by default. It now sets one at a time in the old version, as it goes by the order in which they begin, and gives a task without the form where the project has a PM. (DTD-2433, #836)
   VI: Chỉ test của Flowie Desktop: bài thử nâng cấp chạy được khi bắt đầu từ bản 0.60.0 trở đi, là các bản mặc định chạy hai task của một dự án cùng lúc. Bài thử nay đặt một task mỗi lượt ở bản cũ, vì nó xét theo thứ tự các task bắt đầu, và giao task không qua biểu mẫu khi dự án có PM.
 - Tests of Flowie Desktop only: the test of a phone's selection handles waits until the page has scrolled after the finger moved, where a busy Mac was a moment late. (DTD-2433, #836)

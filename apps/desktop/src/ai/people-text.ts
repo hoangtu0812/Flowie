@@ -9,6 +9,10 @@ export type Conversation = {
    workspaceId: string;
    // For links to the web; older servers do not send it. VI: Cho liên kết tới web; máy chủ cũ không gửi.
    workspaceSlug?: string;
+   // Set when it was asked for by the id of a chat merged into this one: its own id, which events carry. VI: Có khi được hỏi bằng id của một cuộc đã nhập vào cuộc này: id thật, là id mà sự kiện mang theo.
+   mergedIntoId?: string | null;
+   // A direct chat whose two people are no longer together in any workspace of it. VI: Chat riêng mà hai người không còn cùng ở workspace nào của nó.
+   readOnly?: boolean;
    kind: 'direct' | 'group';
    ownerId?: string | null;
    name: string | null;
@@ -27,7 +31,8 @@ export type Quote = { id: string; authorId: string; authorName: string; excerpt:
 export const quoteOf = ({ id, author, content, attachments, deletedAt }: Message): Quote => ({ id, authorId: author.id, authorName: author.name, excerpt: content.slice(0, 200), filename: attachments[0]?.filename ?? null, deleted: !!deletedAt });
 // `id` and `workspaceSlug` only when accessible; the workspace may be another than the conversation's. VI: `id` và `workspaceSlug` chỉ có khi được xem; workspace có thể khác của cuộc trò chuyện.
 export type IssueCard = { id?: string; workspaceSlug?: string; identifier: string; accessible: boolean; title?: string; dueDate?: string | null; status?: { name: string; color: string }; assignee?: Person | null };
-export type Known = Person & { isOnline: boolean };
+// `at`: the ids of the workspaces shared with this person, the one that is open first. VI: `at`: id các workspace cùng chung với người này, workspace đang mở đứng đầu.
+export type Known = Person & { isOnline: boolean; at: string[] };
 export type SentFile = ChatFile & { createdAt: string; messageId: string; uploadedBy: Person };
 export type TaskPlace = { id: string; name: string; teamId: string; people: Person[] };
 export type ChatFile = { id: string; filename: string; mimeType: string; size: number };
