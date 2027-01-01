@@ -4,8 +4,9 @@ const store = require('./src/store');
 let did = 0, busy = false;
 // How long things take, on the phone's own clock. VI: Mỗi việc mất bao lâu, theo đồng hồ của điện thoại.
 const times = { lag: 0 }, was = {}; let beat = Date.now(), chosenAt = 0;
-setInterval(() => { const at = Date.now(); times.lag = Math.max(times.lag, at - beat - 50); beat = at; }, 50);
-usePeople.subscribe((s) => { const at = Date.now(), thread = s.threads[s.chosen]; if (s.state.stage !== was.stage) times[(was.stage = s.state.stage)] = at; if (!was.listed && s.conversations) { was.listed = true; times.listed = at; } times.count = s.conversations?.length; if (s.chosen !== was.chosen) { was.chosen = s.chosen; chosenAt = at; } if (thread?.status === 'ready' && was.ready !== s.chosen) { was.ready = s.chosen; times.ready = at - chosenAt; times.messages = thread.messages.length; } });
+
+// Looked at, not subscribed to: what throws in a subscriber would stop the app's own code. VI: Chỉ nhìn, không đăng ký nghe: lỗi trong một hàm nghe sẽ làm dừng chính mã của app.
+setInterval(() => { const at = Date.now(); times.lag = Math.max(times.lag, at - beat - 50); beat = at; try { const s = usePeople.getState(), thread = s.threads[s.chosen]; if (s.state.stage !== was.stage) times[(was.stage = s.state.stage)] = at; if (!was.listed && s.conversations) { was.listed = true; times.listed = at; } times.count = s.conversations?.length; if (s.chosen !== was.chosen) { was.chosen = s.chosen; chosenAt = at; } if (thread?.status === 'ready' && was.ready !== s.chosen) { was.ready = s.chosen; times.ready = at - chosenAt; times.messages = thread.messages.length; } } catch (cause) { times.oops = String(cause); } }, 50);
 async function turn() {
    const { outgoing, unread, threads, chosen, drafts, state } = usePeople.getState();
    const thread = threads[chosen];
