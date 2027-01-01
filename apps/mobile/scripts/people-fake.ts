@@ -100,7 +100,6 @@ export function fakeServer(now = Date.now()) {
    const calls: [string, ...unknown[]][] = [];
    const files = new Map<string, ChatFile>();
    const tasks: { id: string; identifier: string; title: string }[] = [];
-   const next: ('lost' | 'off' | { status: number; message: string })[] = [];
    // `wait` holds the answer back that long, in ms. VI: `wait` giữ câu trả lời lại chừng đó ms.
    const next: ('lost' | 'off' | { status: number; message: string; wait?: number } | { wait: number })[] = [];
    const answers: Record<string, (...given: any[]) => unknown> = {
