@@ -4,7 +4,7 @@ name: tmp-dtd-2336-chat
 # VI: Tạm thời, chỉ trên nhánh này: chạy thử chat giữa người với người trên máy ảo, với dữ liệu bịa. Xoá cùng với nhánh.
 on:
   push:
-    branches: [tmp/dtd-2336-chat]
+    branches: [tmp/dtd-2336-browser]
 
 permissions:
   contents: read
@@ -79,13 +79,7 @@ jobs:
           sleep 10
           adb install -r "$RUNNER_TEMP/apk/app-release.apk"
       - name: Try it
-        run: node trial/agent.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: left
-        if: ${{ !cancelled() }}
-        run: node trial/left.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: group
-        if: ${{ !cancelled() }}
-        run: node trial/group.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
+        run: node trial/browser.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
       - if: ${{ failure() }}
         run: adb logcat -d -s ReactNativeJS:V AndroidRuntime:E | tail -n 80
       - if: ${{ always() }}
