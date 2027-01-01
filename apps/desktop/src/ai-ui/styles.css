@@ -1676,7 +1676,8 @@ mark {
 @keyframes plan-need {
    0%,
    60% {
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent-question) 45%, transparent);
+      outline: 3px solid color-mix(in srgb, var(--agent-question) 45%, transparent);
+      outline-offset: 7px;
    }
 }
 .plan-need[data-plan-choice='none'] {
@@ -1686,7 +1687,7 @@ mark {
 @media (prefers-reduced-motion: reduce) {
    .plan-need[data-plan-choice='none'] {
       outline: 3px solid var(--agent-question);
-      outline-offset: 3px;
+      outline-offset: 7px;
       animation: none;
    }
 }
