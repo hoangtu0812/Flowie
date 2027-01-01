@@ -270,6 +270,7 @@ export function Composer({
    row,
    label = t('Message'),
    off,
+   most,
 }: {
    value: string;
    onChange: (value: string) => void;
@@ -295,6 +296,8 @@ export function Composer({
    row?: boolean;
    label?: string;
    off?: boolean;
+   // The most letters that are taken. VI: Số chữ tối đa được nhận.
+   most?: number;
 }) {
    const { colors, frost, seasonal } = useColors();
    const box = useRef<ComponentRef<typeof NativeInput>>(null);
@@ -341,6 +344,7 @@ export function Composer({
                editable={!off}
                accessibilityHint={guess ?? placeholder}
                multiline
+               maxLength={most}
                value={value}
                onChangeText={(words) => heard(words) || onChange(words)}
                {...keys}
