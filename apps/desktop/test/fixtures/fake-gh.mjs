@@ -90,6 +90,8 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
    console.log(JSON.stringify(state.file ? { path: '.github/workflows/ci.yml', head_sha: 'b'.repeat(40) } : {}));
 } else if (args[0] === 'api' && args.at(-1) === `repos/{owner}/{repo}/contents/.github/workflows/ci.yml?ref=${'b'.repeat(40)}`) {
    process.stdout.write(state.file);
+} else if (args[0] === 'api' && state.protection && /\/branches\//.test(args[1])) {
+   console.log(JSON.stringify(state.protection[args[1]] ?? {}));
 } else if (args[0] === 'run' && args[1] === 'view') {
    process.stdout.write(state.log ?? '');
 } else if (args[0] === 'api') {

@@ -319,6 +319,11 @@ export class Orchestration {
    workers() {
       return this.saved.workers;
    }
+   // When a worker at work last showed a sign of it; nothing while it waits for the person or does nothing. VI: Lần cuối một worker đang làm có dấu hiệu; không có gì khi nó đang chờ người dùng hoặc không làm gì.
+   activeAt(chatId: string) {
+      const watch = this.watches.get(chatId);
+      return watch && !watch.paused && (watch.busy || watch.background.length) ? watch.active || watch.since || undefined : undefined;
+   }
 
    // The workers as the app shows them. `said` is what one told a terminal or chat that has not heard it: no agent is there to read
    // it, it cannot be told now, or the chat is closed, so the person reads it instead. A chat that is itself a worker's is left to

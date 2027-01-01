@@ -113,6 +113,19 @@ test('one task runs at a time and the next begins by itself; two or three may ru
    assert.ok(!JSON.stringify(room.view()).includes('permissionMode'));
 });
 
+test('a job that waits gets the task made for it, and begins with it', async () => {
+   const room = await begin();
+   await room.give('one');
+   const { waiting } = await room.give('two');
+   await room.it.named(DESK, waiting, 'KV-9');
+   await room.it.named(DESK, 'gone', 'KV-10');
+   await room.again();
+   await room.it.setMost(DESK, 2);
+   await soon();
+   await soon();
+   assert.deepEqual(room.runs.at(-1).task, { identifier: 'KV-9', title: 'two' });
+});
+
 test('after a stop or a failure the queue waits for the person, and a failed task takes no place', async () => {
    const room = await begin();
    await room.give('one');

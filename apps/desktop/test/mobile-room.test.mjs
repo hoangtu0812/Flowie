@@ -46,7 +46,7 @@ test('a phone writes to the PM, agrees to its plan once the computer chose, and 
    const { desk, pm } = await room();
    assert.equal(pm.state, 'new', 'looking makes no chat');
 
-   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"');
+   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"');
    await phone.call('mobile.tellPm', desk, 'viết giúp mình phần ghi chú');
    const plan = await until('the plan reaches the phone', async () => (await room()).plans[0], 60_000);
    const shown = { id: plan.id, rev: plan.rev, hash: plan.hash };

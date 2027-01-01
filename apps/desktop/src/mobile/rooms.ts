@@ -4,7 +4,7 @@
 // VI: không thì ai/flow-pm.ts xét, với điện thoại cũng như với cửa sổ.
 import type { FlowEntry } from '../ai/flow-log';
 import type { FlowPm } from '../ai/flow-pm';
-import { needsChoice, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
+import { asWords, needsChoice, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Answering, RunView } from '../ai/flow-runs';
 import { Problem } from '../ai/git';
 import { HIDDEN, piecesOf } from '../ai/secrets';
@@ -14,19 +14,20 @@ import { newest } from './server';
 
 const MOST_LINES = 200;
 
-const phonePlan = ({ id, rev, hash, at, task, goal, flow, steps, after }: Plan, commands?: Commands): PhonePlan => ({
-   id, rev, hash, at, task, goal, flow, ...(after && { after }), ...(needsChoice(steps, commands) && { choose: true }),
+const phonePlan = ({ id, rev, hash, at, task, goal, todo, mind, newTask, flow, steps, after }: Plan, commands?: Commands): PhonePlan => ({
+   id, rev, hash, at, task, goal, ...(todo && { todo }), ...(mind && { mind }), ...(newTask && { newTask }), flow, ...(after && { after }), ...(needsChoice(steps, commands) && { choose: true }),
    steps: steps.map(({ id, kind, name, agent, access, brief, skip }) => ({ id, kind, name, agent, access, brief, ...(skip && { skip: true }) })),
 });
 const phoneJob = ({ flow: _flow, ...job }: Job): PhoneJob => job;
 
+// What the PM and the bots wrote may quote a file or a command, here as in the lines. VI: Chữ của PM và của các bot có thể trích file hay lệnh, ở đây cũng như trong các dòng.
 export const phoneRooms = (rooms: PmRoom[]): PhoneRoom[] =>
    rooms.map(({ desk, pm: { chatId: _chat, other: _other, ...pm }, most, commands, team, plans, jobs }) =>
-      unplaced({ desk, pm, most, team, plans: plans.map((plan) => phonePlan(plan, commands)), jobs: jobs.map(phoneJob) }, [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+      unplaced(withoutKeys({ desk, pm, most, team, plans: plans.map((plan) => phonePlan(plan, commands)), jobs: jobs.map(phoneJob) }), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
 
 // A phone that opens the room gets its end; what it reads on from there is whole. VI: Điện thoại mở phòng thì nhận phần cuối; phần đọc tiếp từ đó thì trọn vẹn.
 export const phoneLines = (lines: RoomLine[], after: number, desk: string, jobs: Job[] = []): PhoneRoomLine[] =>
-   newest(unplaced((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line)), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+   newest(unplaced(withoutKeys((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line) } : line))), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
 
 // What was said in a job. Bots quote output of commands and files there, so what looks like a key is hidden first, and only then is a long text cut, so
 // no half of a key is left at its end. A line never fails for its length: one over the limit ends in "…".
@@ -74,10 +75,10 @@ export const roomCalls = ({ pm, roomAt, jobsAt, logOf, onJob }: RoomHost): Recor
       if (!jobs.some((one) => one.id === id)) throw new Problem('Không có việc này.', 'There is no such job.');
       return phoneTalk(lines, from, room, jobs);
    },
-   'mobile.tellPm': async ([desk, text, shown], by) => {
+   'mobile.tellPm': async ([desk, text, shown, commands], by) => {
       const room = roomAt(desk);
       await pm.open(room);
-      await pm.send(room, typeof text === 'string' ? text.slice(0, 100_000) : '', [], shown, by);
+      await pm.send(room, typeof text === 'string' ? text.slice(0, 100_000) : '', [], shown, commands, by);
    },
    'mobile.agreePlan': async ([desk, shown], by) => {
       const room = roomAt(desk);

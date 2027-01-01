@@ -216,7 +216,7 @@ test('a step is set up by pickers with icons, zoom and tidy work, and what canno
    await button('Save').click();
    await tile().locator('[data-flow-saved]').waitFor();
    const { flows, rev } = await stored();
-   assert.deepEqual([rev, flows.map(({ name, main }) => [name, !!main])], [1, [['Full', false], ['Short', false], ['Quick', true]]]);
+   assert.deepEqual([rev, flows.map(({ name, main }) => [name, !!main])], [1, [['Full', false], ['Short', false], ['Small job', false], ['Quick', true]]]);
    const c1 = flows[0].steps.find(({ id }) => id === 'c1');
    assert.deepEqual([c1.name, c1.access, c1.icon, c1.hold], ['Build it', 'ask', 'bug', true]);
 });
@@ -293,7 +293,7 @@ test('the next task uses what was saved, and less motion stops the lines', async
    await flows.click();
    await tile().getByRole('button', { name: 'Give a task' }).first().click();
    const dialog = pane.locator('[data-give-task]');
-   await until('the saved flows', async () => (await dialog.getByRole('radiogroup').first().getByRole('radio').count()) === 3);
+   await until('the saved flows', async () => (await dialog.getByRole('radiogroup').first().getByRole('radio').count()) === 4);
    assert.equal(await dialog.getByRole('radio', { name: /^Quick/ }).getAttribute('aria-checked'), 'true', 'the default is chosen');
    await shots('give');
    await dialog.getByRole('button', { name: 'Edit the flows of this project' }).click();

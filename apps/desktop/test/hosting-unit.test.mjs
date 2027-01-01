@@ -258,6 +258,39 @@ test('a phone merges only what it showed, once every check passed, on GitHub and
    assert.equal((await merge()).pr.state, 'merged');
 });
 
+test('whether the main branch is closed to a direct push: yes, no, or not known, and never no when it could not be read', async () => {
+   const { protectionOf } = require('../dist/ai/hosting.js');
+   const work = join(home, 'work');
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
+   process.env.FAKE_GH_STATE = join(home, 'gh-locked.json');
+   const github = async (rules, old, branch = 'main') => {
+      const at = `branches/${encodeURIComponent(branch)}`;
+      await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ created: [], protection: { [`repos/{owner}/{repo}/rules/${at}`]: rules, [`repos/{owner}/{repo}/${at}`]: old } }));
+      return protectionOf(work, branch);
+   };
+   assert.equal(await github([{ type: 'pull_request' }], { protected: false }), 'yes');
+   assert.equal(await github([{ type: 'deletion' }], { protected: false }, 'release/next'), 'no');
+   assert.equal(await github([], { protected: true }), 'yes');
+   assert.equal(await github([], {}), 'unknown');
+   assert.equal(await github({ message: 'Not Found' }, { protected: false }), 'unknown');
+
+   process.env.FLOWIE_GIT_HOSTING = 'azure';
+   const origin = git(work, 'remote', 'get-url', 'origin');
+   git(work, 'remote', 'set-url', 'origin', 'https://dev.azure.com/acme/web/_git/web%20shop');
+   const azure = async (...policies) => {
+      await writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created: [], guards: { 'id of web shop main': policies } }));
+      return protectionOf(work, 'main');
+   };
+   assert.equal(await azure({ isEnabled: true, isBlocking: true }), 'yes');
+   assert.equal(await azure({ isEnabled: true, isBlocking: false }, { isEnabled: false, isBlocking: true }), 'no');
+   await writeFile(process.env.FAKE_AZ_STATE, '{}');
+   assert.equal(await protectionOf(work, 'main'), 'unknown');
+   git(work, 'remote', 'set-url', 'origin', origin);
+   process.env.FLOWIE_GIT_HOSTING = 'none';
+   assert.equal(await protectionOf(work, 'main'), 'unknown');
+});
+
 test('a job’s merge: that very commit is pushed and never into the main branch, its checks are waited for, and once is enough', async () => {
    const work = join(home, 'land');
    const origin = join(home, 'land.git');

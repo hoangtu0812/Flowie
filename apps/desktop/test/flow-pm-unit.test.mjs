@@ -37,10 +37,10 @@ const refused = (promise, words) => assert.rejects(promise, (cause) => words.tes
 const strip = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 const BRIEFS = ['c1: Add the filter', 'rc: Read the change', 'dep: Open the pull request'];
 
-function begin() {
+function begin(more = {}) {
    const home = join(folder, `h${(count += 1)}`);
    mkdirSync(home);
-   const all = { file: join(home, 'pm.json'), journal: join(home, 'logs'), jobs: [], begun: [], commands: 'ask', team: {}, chats: new Map(), sent: [], agents: ['claude', 'codex'], tasks: { 'KV-152': { identifier: 'KV-152', title: 'Filter orders by day', comments: [], documents: [] } } };
+   const all = { file: join(home, 'pm.json'), journal: join(home, 'logs'), jobs: [], begun: [], asked: [], made: new Map(), named: [], looked: [], ...more, commands: 'ask', team: {}, chats: new Map(), sent: [], agents: ['claude', 'codex'], tasks: { 'KV-152': { identifier: 'KV-152', title: 'Filter orders by day', comments: [], documents: [] } } };
    const host = {
       facts: async () => {
          if (all.blind) throw new Error('not yet');
@@ -54,8 +54,8 @@ function begin() {
          all.commands = choice;
          await all.meanwhile?.();
       },
-      begin: async (desk, agreed) => {
-         all.begun.push({ desk, ...agreed });
+      begin: async (desk, agreed, identifier) => {
+         all.begun.push({ desk, ...agreed, ...(identifier && { identifier }) });
          await all.wait;
          if (all.fails) throw new Error('the branch is there already');
          all.jobs.push({ id: agreed.plan.job, task: agreed.plan.task, state: 'run', flow: 'x', steps: [], asks: [] });
@@ -64,9 +64,24 @@ function begin() {
       task: async (_desk, id) => all.tasks[id],
       agents: async () => all.agents,
       resets: async () => all.resetsAt,
+      ...(all.source && { source: async (_desk, again) => (all.looked.push(!!again), all.source) }),
+      copy: () => all.copy,
+      taskProject: async () => all.project && { id: all.projectId ?? all.project, name: all.project },
+      makeTask: async (desk, task, key) => {
+         all.asked.push({ desk, task, key });
+         // As createFor does (flowie-link.ts): only the project on the card gets it. VI: Như createFor (flowie-link.ts): chỉ dự án ghi trên thẻ nhận task.
+         if (task.project.id !== (all.projectId ?? all.project)) return { refused: { vi: 'dự án khác', en: `This project is linked to “${all.project}” now` } };
+         const said = await all.refuses?.();
+         if (said?.refused) return said;
+         if (said) throw said;
+         // As the server does: one key, one task. VI: Như máy chủ: một key, một task.
+         if (!all.made.has(key)) all.made.set(key, `KV-${900 + all.made.size}`);
+         return all.made.get(key);
+      },
+      named: async (desk, job, identifier) => void all.named.push([desk, job, identifier]),
       hosting: async () => (all.lost ? Promise.reject(new Error('git failed')) : all.hosting),
       deskOf: (desk) => desk,
-      open: (chatId, desk, agent, model) => all.chats.set(chatId, { desk, agent, model }),
+      open: (chatId, desk, agent, model, folder) => all.chats.set(chatId, { desk, agent, model, ...(folder && { folder }) }),
       isOpen: (chatId) => all.chats.has(chatId),
       send: async (chatId, card, text) => void all.sent.push({ chatId, card, text }),
       close: (chatId) => all.chats.delete(chatId),
@@ -85,12 +100,12 @@ function begin() {
       all.it.ended(all.chat(), { reply, failed: false, stopped: false, ...more });
       await soon();
    };
-   all.says = async (text, shown, files) => {
+   all.says = async (text, shown, files, picked) => {
       if (all.it.part(DESK).pm.state === 'new') await all.it.open(DESK);
-      await all.it.send(DESK, text, files, shown);
+      await all.it.send(DESK, text, files, shown, picked);
       await soon();
    };
-   all.propose = (more = {}) => all.it.command('plan.propose', { task: 'KV-152', goal: 'Add a filter by day', flow: 'Short', brief: BRIEFS, ...more }, all.chat());
+   all.propose = (more = {}) => all.it.command('plan.propose', { task: 'KV-152', goal: 'Add a filter by day', do: ['Add a day filter to the orders'], flow: 'Short', brief: BRIEFS, ...more }, all.chat());
    all.lines = () => all.it.log(DESK, 0);
    all.start = async (more) => {
       await all.it.open(DESK);
@@ -186,7 +201,7 @@ test('the same proposal again changes nothing, and every part of a plan is under
    await room.propose();
    assert.deepEqual(room.shown(), first);
    const seen = new Set([first.hash]);
-   for (const more of [{ goal: 'Other' }, { file: 'src/a.ts' }, { brief: ['c1: Other', ...BRIEFS.slice(1)] }]) {
+   for (const more of [{ goal: 'Other' }, { do: ['Something else'] }, { mind: 'Old orders change too' }, { file: 'src/a.ts' }, { brief: ['c1: Other', ...BRIEFS.slice(1)] }]) {
       await room.propose(more);
       seen.add(room.shown().hash);
    }
@@ -194,7 +209,7 @@ test('the same proposal again changes nothing, and every part of a plan is under
    room.team = { code: { agent: 'codex', access: 'ask' } };
    await room.propose();
    seen.add(room.shown().hash);
-   assert.equal(seen.size, 5);
+   assert.equal(seen.size, 7);
    assert.deepEqual((({ agent, access }) => [agent, access])(room.plans()[0].steps[0]), ['codex', 'ask']);
 });
 
@@ -234,8 +249,8 @@ test('until the project chose how commands run, “làm đi” begins no plan th
    const shown = room.shown();
    await room.says('làm đi', shown);
    assert.deepEqual([room.begun.length, room.shown()], [0, shown], 'the card stays as it was');
-   assert.match(room.sent.at(-1).text, /two buttons[^]*recommend neither/);
-   await refused(room.it.agree(DESK, shown), /Choose whether/);
+   assert.match(room.sent.at(-1).text, /has two choices: they pick one, and then press[^]*recommend neither/);
+   await refused(room.it.agree(DESK, shown), /Choose on the card first/);
    assert.deepEqual(room.shown(), shown);
    room.blind = true;
    await room.ends();
@@ -334,6 +349,59 @@ test('a press may bring the choice of how commands run, and agrees to nothing el
    assert.deepEqual([plan.rev, plan.steps[0].access, consent.plan.hash], [now.rev + 1, 'auto', hash.hashOf(plan, ran)]);
 });
 
+test('the choice picked on the card is kept with a typed yes to that very plan, and with nothing else', async () => {
+   const room = begin();
+   room.commands = undefined;
+   await room.start();
+   const shown = room.shown();
+   // A question, a change, a yes to another version, a yes with a file, one that may be about a deploy, and a yes while the room cannot be read.
+   // VI: Câu hỏi, lời sửa, lời đồng ý cho phiên bản khác, kèm file, có thể nói về deploy, và lời đồng ý khi chưa đọc được phòng.
+   for (const [words, card, files] of [['Có cần đổi trang giỏ hàng không?', shown], ['làm đi nhưng bỏ phần email', shown], ['làm đi', { ...shown, rev: 9 }], ['làm đi', undefined], ['làm đi', shown, [{ path: 'C:/x.png', name: 'x.png', mime: 'image/png' }]]]) {
+      await room.says(words, card, files, 'alone');
+      await room.ends();
+   }
+   room.jobs = [{ id: 'job-1', task: { title: 'x' }, state: 'ask', flow: 'x', steps: [], asks: [{ id: 'a', at: Date.now(), deploy: true, title: { en: 'Deploy x?', vi: 'Deploy x?' } }] }];
+   await room.says('triển khai đi', shown, undefined, 'alone');
+   await room.ends();
+   Object.assign(room, { jobs: [], blind: true });
+   await room.says('làm đi', shown, undefined, 'alone');
+   room.blind = false;
+   await room.ends();
+   // Nobody may set it in the PM's name either. VI: Cũng không ai đặt được nó thay PM.
+   await room.propose({ commands: 'alone', picked: 'alone' });
+   assert.deepEqual([room.commands, room.begun.length, room.shown()], [undefined, 0, shown]);
+   await refused(room.it.send(DESK, 'làm đi', [], shown, 'full'), /not valid/);
+   await room.says('làm đi', shown);
+   assert.deepEqual([room.commands, room.begun.length], [undefined, 0], 'nothing picked: a typed yes begins nothing');
+   await room.ends();
+   await room.says('làm đi', shown, undefined, 'alone');
+   const [{ plan, consent }] = room.begun;
+   assert.deepEqual([room.begun.length, room.commands, plan.steps[0].access, consent.how, consent.plan.hash], [1, 'alone', 'auto', 'words', plan.hash]);
+   assert.doesNotMatch(room.sent.at(-1).text, /did not take this as a yes/);
+   // Chosen already: what a window still holds changes nothing. VI: Đã chọn rồi: điều cửa sổ còn giữ không đổi được gì.
+   await room.ends();
+   await room.propose({ task: 'KV-7' });
+   await room.says('làm đi', room.shown(), undefined, 'ask');
+   assert.deepEqual([room.begun.length, room.commands], [2, 'alone']);
+});
+
+test('a plan that changes while the picked choice is kept is not agreed to by the words, and two at once begin one job', async () => {
+   const room = begin();
+   room.commands = undefined;
+   await room.start();
+   room.meanwhile = () => room.propose({ goal: 'Something else' });
+   await room.says('làm đi', room.shown(), undefined, 'alone');
+   assert.equal(room.begun.length, 0);
+   assert.match(room.sent.at(-1).text, /did not take this as a yes, as the plan had changed/);
+   const twice = begin();
+   twice.commands = undefined;
+   await twice.start();
+   const shown = twice.shown();
+   await Promise.all([1, 2].map(() => twice.it.send(DESK, 'làm đi', [], shown, 'ask')));
+   await soon();
+   assert.deepEqual([twice.begun.length, (await twice.lines()).filter(({ kind }) => kind === 'say').length], [1, 2], 'both messages are kept');
+});
+
 test('“triển khai đi” is no yes to a plan while a deploy waits for the person', async () => {
    const room = begin();
    await room.start();
@@ -378,6 +446,8 @@ test('a plan needs a brief for each step, leaves out only what the flow lets go,
    await refused(room.propose({ brief: [...BRIEFS, 'nothing'] }), /<step>: <text>/);
    await refused(room.propose({ flow: 'Huge' }), /no flow "Huge"/);
    await refused(room.propose({ goal: '' }), /--goal/);
+   for (const given of [undefined, ['a', 'b', 'c', 'd', 'e']]) await refused(room.propose({ do: given }), /--do/);
+   await refused(room.propose({ mind: ['a', 'b', 'c', 'd', 'e'] }), /--mind/);
    for (const file of ['../x', '/etc/x', 'C:\\x']) await refused(room.propose({ file }), /inside the project/);
    await refused(room.propose({ after: 'KV-1' }), /No job "KV-1"/);
    const briefs = ['c1: a', 'rc: b', 'rs: c', 'dep: d'];
@@ -832,4 +902,274 @@ test('the PM runs its own commands without a question and no other', () => {
    const may = (line) => command.runsFlow('Bash', { command: line }, 'pm');
    for (const line of ['flowie room show', 'flowie job show KV-140', 'flowie plan drop plan-1', 'flowie plan propose --task "KV-1" --goal "Lọc đơn" --brief "c1: a" --brief "rc: b" --file "src/a.ts"', 'flowie job tell KV-1 --step c1 --text "đổi màu"']) assert.ok(may(line), line);
    for (const line of ['flowie worker start --task "x"', 'flowie run start --task "x"', 'flowie plan agree plan-1', 'flowie plan propose --task x --goal-file a.md', 'flowie job show KV-1; rm -rf .', 'flowie room show > a', 'git status', 'flowie job answer KV-1 --access full']) assert.ok(!may(line), line);
+});
+
+// What a card of 0.60.2 was agreed to must not change with the update. VI: Điều đã đồng ý trên thẻ của 0.60.2 không được đổi khi cập nhật.
+test('a plan written by 0.60.2 keeps its hash', () => {
+   const plan = { id: 'p1', rev: 1, hash: '', at: 1, state: 'open', task: { identifier: 'KV-7', title: 'cancel' }, goal: 'Orders can be cancelled.', flow: 'Short', files: ['a.ts'], steps: [{ id: 'c1', kind: 'code', agent: 'claude', access: 'write', brief: 'x' }] };
+   const [, short] = flow.sampleFlows('en', ['claude', 'codex']);
+   assert.equal(hash.hashOf(plan, short), 'ac6741f973df0781352a5b9ccd53b6da3ecd61d8ba8d0150b27e1534f7a7661b');
+   for (const more of [{ todo: ['a'] }, { mind: ['a'] }, { newTask: 'Shop' }]) assert.notEqual(hash.hashOf({ ...plan, ...more }, short), 'ac6741f973df0781352a5b9ccd53b6da3ecd61d8ba8d0150b27e1534f7a7661b');
+   assert.equal(hash.hashOf({ ...plan, before: { goal: 'x' } }, short), 'ac6741f973df0781352a5b9ccd53b6da3ecd61d8ba8d0150b27e1534f7a7661b', 'what it was before is only shown');
+});
+
+test('a changed plan keeps what it said before, for the card', async () => {
+   const room = begin();
+   await room.start({ mind: 'Old orders change too' });
+   await room.propose({ do: ['Add a day filter', 'Remember the last day'] });
+   const [plan] = room.plans();
+   assert.deepEqual([plan.todo, plan.mind, plan.before], [['Add a day filter', 'Remember the last day'], undefined, { goal: 'Add a filter by day', todo: ['Add a day filter to the orders'], mind: ['Old orders change too'] }]);
+});
+
+test('the person wants no deploy: the gate and all that follows it go with it, in the PM’s words', async () => {
+   const room = begin();
+   await room.start({ brief: BRIEFS.slice(0, 2), skip: 'dep: the person deploys on Friday' });
+   assert.deepEqual(room.plans()[0].steps.map(({ id, skip }) => [id, skip?.en ?? skip]), [['c1', undefined], ['rc', undefined], ['dep', 'the person deploys on Friday']]);
+   const full = begin();
+   await full.it.open(DESK);
+   await full.propose({ flow: 'full', brief: ['c1: a', 'rc: b', 'rs: c'], skip: ['ba: clear', 'c2: one is enough', 'dep: not wanted'] });
+   assert.deepEqual(full.plans()[0].steps.filter(({ skip }) => skip).map(({ id }) => id), ['ba', 'c2', 'g2', 'dep']);
+});
+
+const WORDS = { task: 'Fix the cancel button' };
+test('on the yes Flowie itself makes the task, before the job begins, and only once (DTD-2441)', async () => {
+   const room = begin({ project: 'Shop' });
+   await room.start({ ...WORDS, mind: 'Old orders change too' });
+   assert.deepEqual([room.plans()[0].newTask, room.plans()[0].task, room.asked], ['Shop', { title: 'Fix the cancel button' }, []]);
+   await room.says('làm đi', room.shown());
+   assert.equal(room.begun[0].identifier, 'KV-900');
+   assert.deepEqual(room.asked.map(({ desk, task }) => [desk, task]), [[DESK, { title: 'Fix the cancel button', description: 'Add a filter by day\n\n- Add a day filter to the orders\n\n- Old orders change too', project: { id: 'Shop', name: 'Shop' } }]]);
+   const line = (await room.lines()).find(({ kind }) => kind === 'task');
+   assert.deepEqual([line.identifier, line.job, line.why], ['KV-900', room.begun[0].plan.job, undefined]);
+   await room.it.newTask(DESK, room.begun[0].plan.id, true);
+   assert.equal(room.asked.length, 1, 'it has one');
+});
+
+test('a plan with a task, and a project that is not linked, offer none', async () => {
+   const has = begin({ project: 'Shop' });
+   await has.start();
+   assert.equal(has.plans()[0].newTask, undefined);
+   await refused(has.it.newTask(DESK, has.plans()[0].id, true), /has a task already/);
+   const apart = begin();
+   await apart.start(WORDS);
+   assert.equal(apart.plans()[0].newTask, undefined);
+   await refused(apart.it.newTask(DESK, apart.plans()[0].id, true), /not linked/);
+   await apart.says('làm đi', apart.shown());
+   assert.deepEqual([apart.begun.length, apart.asked], [1, []]);
+});
+
+test('the choice of a task is part of what is agreed to: changing it makes the card before it worth nothing, and the PM cannot', async () => {
+   const room = begin({ project: 'Shop' });
+   await room.start(WORDS);
+   const old = room.shown();
+   await room.it.newTask(DESK, old.id, false);
+   assert.deepEqual([room.plans()[0].newTask, room.plans()[0].rev], [undefined, old.rev + 1]);
+   await refused(room.it.agree(DESK, old), /just changed/);
+   // The PM writes the plan again: the person’s choice stays. VI: PM viết lại kế hoạch: lựa chọn của người dùng vẫn còn.
+   await room.propose({ ...WORDS, goal: 'Other' });
+   assert.equal(room.plans()[0].newTask, undefined);
+   await refused(room.it.command('pm.newTask', { id: old.id, on: true }, room.chat()), /./);
+   await room.it.newTask(DESK, old.id, true);
+   assert.equal(room.plans()[0].newTask, 'Shop');
+   await room.it.newTask(DESK, old.id, false);
+   await room.it.agree(DESK, room.shown());
+   await soon();
+   assert.deepEqual([room.begun.length, room.asked, room.begun[0].identifier], [1, [], undefined]);
+});
+
+test('no right, no network: the job runs without an id, the room says why, and trying again makes one task', async () => {
+   const room = begin({ project: 'Shop', refuses: () => new Error('You may not make tasks in Shop') });
+   await room.start(WORDS);
+   await room.says('làm đi', room.shown());
+   const { plan, identifier } = room.begun[0];
+   assert.deepEqual([room.begun.length, identifier], [1, undefined]);
+   assert.match((await room.lines()).find(({ kind }) => kind === 'task').why.en, /^You may not make tasks in Shop\.$/);
+   // The server made it, and the answer was lost. VI: Máy chủ đã tạo, còn câu trả lời thì mất.
+   room.refuses = () => (room.made.set(room.asked.at(-1).key, 'KV-900'), new Error('fetch failed'));
+   await room.it.newTask(DESK, plan.id, true);
+   assert.deepEqual(room.named, []);
+   room.refuses = undefined;
+   await room.it.newTask(DESK, plan.id, true);
+   assert.deepEqual([room.named, room.made.size], [[[DESK, plan.job, 'KV-900']], 1]);
+   assert.equal(new Set(room.asked.map(({ key, task }) => key + JSON.stringify(task))).size, 1, 'the same key and the same words');
+});
+
+test('Flowie closed while the task was being made: a new yes makes no second one', async () => {
+   const room = begin({ project: 'Shop' });
+   await room.start(WORDS);
+   room.refuses = () => (room.made.set(room.asked.at(-1).key, 'KV-900'), new Promise(() => {}));
+   await room.says('làm đi', room.shown());
+   assert.equal(room.begun.length, 0);
+   room.again();
+   room.refuses = undefined;
+   await room.it.open(DESK);
+   await soon();
+   await room.it.agree(DESK, room.shown());
+   await soon();
+   assert.deepEqual([room.begun.map(({ identifier }) => identifier), room.made.size, new Set(room.asked.map(({ key }) => key)).size], [['KV-900'], 1, 1]);
+});
+
+test('a job that could not begin keeps the task that was made for it', async () => {
+   const room = begin({ project: 'Shop', fails: true });
+   await room.start(WORDS);
+   await room.says('làm đi', room.shown());
+   assert.deepEqual([room.plans()[0].task, room.plans()[0].newTask], [{ identifier: 'KV-900', title: 'Fix the cancel button' }, undefined]);
+});
+
+test('a job named by words only that got its id since is known by its title: no second job, no second task', async () => {
+   const room = begin({ project: 'Shop' });
+   await room.start(WORDS);
+   await room.says('làm đi', room.shown());
+   room.jobs[0].task = { identifier: 'KV-900', title: WORDS.task };
+   await refused(room.propose({ task: 'fix the  Cancel button' }), /already has a job in the room/);
+   assert.equal(room.plans().length, 0);
+
+   // Its start failed, so the plan is open again with the id, and keeps it when the PM writes it anew. VI: Lần bắt đầu hỏng nên kế hoạch mở lại kèm mã, và giữ mã khi PM viết lại.
+   const back = begin({ project: 'Shop', fails: true });
+   await back.start(WORDS);
+   await back.says('làm đi', back.shown());
+   await back.propose({ ...WORDS, goal: 'Other' });
+   assert.deepEqual(back.plans().map(({ task, newTask, goal }) => [task, newTask, goal]), [[{ identifier: 'KV-900', title: WORDS.task }, undefined, 'Other']]);
+
+   // While its task is being made there is no job to see yet. VI: Trong lúc task đang được tạo thì chưa thấy việc nào.
+   const slow = begin({ project: 'Shop', refuses: () => new Promise(() => {}) });
+   await slow.start(WORDS);
+   await slow.says('làm đi', slow.shown());
+   await refused(slow.propose(WORDS), /already has a job in the room/);
+});
+
+test('a step after the deploy is left out by itself; only the deploy or its gate takes the rest along', async () => {
+   const full = flow.sampleFlows('en', ['claude', 'codex'])[0];
+   const dep = full.steps.find(({ id }) => id === 'dep');
+   const after = (more) => ({ ...full, steps: [...full.steps, { ...dep, id: 'd1', kind: 'test', name: 'Look at it live', access: 'ask', ...more }], links: [...full.links, { id: 'dep-d1', a: 'dep', b: 'd1', kind: 'ok' }] });
+   const given = { flow: 'full', brief: ['c1: a', 'rc: b', 'rs: c', 'dep: d'] };
+   const skipped = (room) => room.plans()[0].steps.filter(({ skip }) => skip).map(({ id }) => id);
+   const room = begin({ flows: [after({ when: 'lead' })] });
+   await room.it.open(DESK);
+   await room.propose({ ...given, skip: ['ba: clear', 'c2: one is enough', 'd1: seen before'] });
+   assert.deepEqual(skipped(room), ['ba', 'c2', 'd1']);
+   await room.propose({ ...given, brief: given.brief.slice(0, 3), skip: ['ba: clear', 'c2: one is enough', 'g2: no deploy'] });
+   assert.deepEqual(skipped(room), ['ba', 'c2', 'g2', 'dep', 'd1']);
+   const always = begin({ flows: [after({})] });
+   await always.it.open(DESK);
+   await refused(always.propose({ ...given, skip: ['ba: clear', 'c2: one is enough', 'd1: seen before'] }), /d1 cannot be left out/);
+});
+
+test('the task goes to the project on the card and to no other', async () => {
+   const room = begin({ project: 'Shop' });
+   await room.start(WORDS);
+   const shown = room.shown();
+   // Linked to another project since, of the same name even. VI: Từ đó dự án được liên kết sang một dự án khác, dù trùng tên.
+   room.projectId = 'other';
+   await room.says('làm đi', shown);
+   assert.deepEqual([room.begun.length, room.begun[0].identifier, room.made.size], [1, undefined, 0]);
+   assert.match((await room.lines()).find(({ kind }) => kind === 'task').why.en, /linked to “Shop” now/);
+   await room.it.newTask(DESK, shown.id, true);
+   assert.equal(room.made.size, 0, 'trying again makes none there either');
+   room.projectId = undefined;
+   await room.it.newTask(DESK, shown.id, true);
+   assert.deepEqual(room.named, [[DESK, room.begun[0].plan.job, 'KV-900']]);
+});
+
+test('a task has the words of the plan last agreed to, unless the one before may have been made', async () => {
+   const again = async (refuses) => {
+      const room = begin({ project: 'Shop', fails: true, refuses });
+      await room.start(WORDS);
+      await room.says('làm đi', room.shown());
+      await room.propose({ ...WORDS, goal: 'Only mark it' });
+      Object.assign(room, { refuses: undefined, fails: false });
+      await room.it.agree(DESK, room.shown());
+      await soon();
+      const [first, last] = [room.asked[0], room.asked.at(-1)];
+      return [room.asked.length, last.key === first.key, last.task.description.split('\n')[0], room.begun.at(-1).identifier];
+   };
+   assert.deepEqual(await again(() => ({ refused: { vi: 'không', en: 'You may not' } })), [2, false, 'Only mark it', 'KV-900']);
+   assert.deepEqual(await again(() => new Error('fetch failed')), [2, true, 'Add a filter by day', 'KV-900']);
+});
+
+test('the code does not change under a turn that is about to begin', async () => {
+   const room = begin({ source: { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() } });
+   await room.it.open(DESK);
+   let go;
+   room.tasks['KV-152'] = new Promise((done) => (go = done));
+   await room.says('KV-152 thế nào?');
+   assert.equal(room.sent.length, 0);
+   const looked = room.looked.length;
+   await room.it.look(DESK, true);
+   assert.equal(room.looked.length, looked);
+   go(undefined);
+   await soon();
+   assert.equal(room.sent.length, 1);
+});
+
+test('a chat opened before the copy was ready gives way to another, and what a phone still writes in it is for the room', async () => {
+   const copy = { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() };
+   const room = begin({ source: copy });
+   room.source = undefined;
+   const { chatId } = await room.it.open(DESK);
+   assert.equal(room.chats.get(chatId).folder, undefined, 'the copy was not there yet');
+   room.source = copy;
+   await room.says('hello');
+   assert.notEqual(room.chat(), chatId);
+   assert.equal(room.chats.get(room.chat()).folder, copy.folder);
+   assert.equal(room.chats.has(chatId), false);
+   assert.deepEqual([room.it.roomOf(chatId), room.it.deskOf(chatId)], [DESK, undefined], 'its words are for the room, and it is no PM any more');
+   assert.equal(room.it.roomOf('another'), undefined);
+});
+
+test('the chat of the PM opens in its copy, so the first message goes to the chat the window and the phone were told of', async () => {
+   const room = begin({ source: { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() } });
+   const { chatId } = await room.it.open(DESK);
+   assert.equal(room.chats.get(chatId).folder, 'C:/home/pm-source/1');
+   await room.says('hello');
+   assert.equal(room.chat(), chatId);
+});
+
+test('a slow remote is waited for only while the project has no copy; the chat opened meanwhile is the one that answers', async () => {
+   const source = { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() };
+   let came;
+   const slow = () => new Promise((done) => (came = () => done(source)));
+   const first = begin({ source: slow() });
+   let open;
+   const opens = first.it.open(DESK).then((one) => (open = one));
+   await soon();
+   assert.deepEqual([open, first.chats.size], [undefined, 0], 'a new project waits, and no chat is opened in the folder of the person');
+   came();
+   await opens;
+   assert.equal(first.chats.get(open.chatId).folder, source.folder);
+   await first.says('hello');
+   assert.equal(first.chat(), open.chatId);
+
+   const again = begin({ source: slow(), copy: source.folder });
+   const { chatId } = await again.it.open(DESK);
+   assert.equal(again.chats.get(chatId).folder, source.folder);
+   await again.it.send(DESK, 'hello', undefined, 'you');
+   await soon();
+   assert.equal(again.sent.length, 0, 'the turn itself waits for the newest files');
+   came();
+   await soon();
+   assert.deepEqual([again.sent.length, again.chat()], [1, chatId]);
+});
+
+test('the PM reads the copy of the newest main, is told which commit, and gets a new chat when the folder changes', async () => {
+   const source = { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() };
+   const room = begin({ source });
+   await room.says('hello');
+   assert.equal(room.chats.get(room.chat()).folder, source.folder);
+   assert.match(room.sent[0].text, /Code you read: the newest "main" at commit abcdef0123, fetched at \d\d:\d\d/);
+   assert.ok(!room.sent[0].text.includes('pm-source'));
+   assert.deepEqual(room.it.part(DESK).source, { branch: 'main', commit: source.commit, at: source.at });
+   const looked = room.looked.length;
+   await room.it.look(DESK, true);
+   assert.equal(room.looked.length, looked, 'never under a PM at work');
+   const first = room.chat();
+   await room.ends();
+   room.source = { folder: 'C:/work/shop', branch: '', why: 'folder' };
+   await room.says('again');
+   assert.notEqual(room.chat(), first);
+   assert.match(room.sent.at(-1).text, /the project's own folder/);
+   await room.ends();
+   room.source = { ...source, at: Date.now() - 3 * 3600_000, why: 'offline' };
+   await room.says('and now');
+   assert.match(room.sent.at(-1).text, /could not be brought up to date: the server could not be reached/);
 });

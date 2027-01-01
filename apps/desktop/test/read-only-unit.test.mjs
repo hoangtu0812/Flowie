@@ -86,7 +86,7 @@ test('the PM of a room reads, runs each of its own commands, and nothing else', 
    const pm = (command, tool = 'Bash') => onlyReads(tool, { command }, folder, 'pm');
    const lines = {
       'room show': '', 'job show': 'KV-1', 'job tell': 'KV-1 --step c1 --text "đổi màu nút"', 'job pause': 'KV-1', 'job resume': 'KV-1', 'job first': 'KV-1',
-      'plan propose': '--task "KV-1" --goal "Lọc đơn" --flow "Đường ngắn" --brief "c1: a; b" --brief "rc: c" --skip "ba: rõ rồi" --file "src/a.ts" --after "KV-2"', 'plan drop': 'plan-1',
+      'plan propose': '--task "KV-1" --goal "Lọc đơn" --do "Do it" --flow "Đường ngắn" --brief "c1: a; b" --brief "rc: c" --skip "ba: rõ rồi" --file "src/a.ts" --after "KV-2"', 'plan drop': 'plan-1',
    };
    assert.deepEqual(Object.keys(lines).toSorted(), Object.keys(PM_COMMANDS).toSorted());
    for (const [name, rest] of Object.entries(lines)) {
