@@ -19,42 +19,54 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop: a scheduled run that Claude Code refuses, as when it is not signed in or out of usage, is listed as failed and not as stopped, and the list of chats shows the reason. (DTD-2457, #865)
+  VI: Flowie Desktop: lần chạy theo lịch bị Claude Code từ chối, như khi chưa đăng nhập hoặc hết lượt, được ghi là bị lỗi chứ không phải đã dừng, và danh sách chat hiện lý do.
+- Flowie Desktop, Chat with colleagues: messages that came while the connection was poor are no longer skipped and counted as read when you send one of your own. Chat loads them first, or says that they could not be loaded. (DTD-2459, #866)
+  VI: Flowie Desktop, Chat với đồng nghiệp: tin tới lúc mạng chập chờn không còn bị bỏ qua và tính là đã đọc khi bạn gửi tin của mình. Chat tải các tin đó trước, hoặc báo là chưa tải được.
+- Flowie Desktop, Chat with colleagues: a chat you open again starts at its newest message, not at an old one you had searched for. "New messages" stands over what came while you were in another chat, and over nothing you have read. (DTD-2459, #866)
+  VI: Flowie Desktop, Chat với đồng nghiệp: chat mở lại thì bắt đầu ở tin mới nhất, không còn ở tin cũ bạn từng tìm. Vạch "Tin mới" nằm trên phần tới trong lúc bạn ở chat khác, và không nằm trên phần đã đọc.
+- Flowie Desktop, Chat with colleagues: pressing a quote whose message cannot be loaded now says so. A link in a message ends before a hidden character or one that reverses the text, so it opens the address you see. (DTD-2459, #866)
+  VI: Flowie Desktop, Chat với đồng nghiệp: bấm vào trích dẫn mà không tải được tin đó thì nay có báo. Liên kết trong tin kết thúc trước ký tự ẩn hoặc ký tự đảo chiều chữ, nên nơi mở ra đúng là địa chỉ bạn thấy.
+
+## [0.55.0] — 2027-01-01 20:57 +07
+
 ### Added
 
-- Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336, #862)
+- Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336, #862, 9edefc4f)
   VI: App điện thoại: Chat với đồng nghiệp có màn hình riêng, gồm danh sách, tìm kiếm, và khung chat có trích dẫn, ảnh, tệp, task và tin chưa đọc. App đọc và gửi theo đúng luật của Flowie Desktop và không cần máy tính nào đang bật. Chưa dùng được: phần đăng nhập làm tiếp theo.
 
 ### Fixed
 
-- Web: text typed right after choosing a value in a list, such as the assignee of a new issue, is no longer lost. The list took the focus back to its button even when you had already moved to another field. Rebuild `web`. (DTD-2458, #863)
+- Web: text typed right after choosing a value in a list, such as the assignee of a new issue, is no longer lost. The list took the focus back to its button even when you had already moved to another field. Rebuild `web`. (DTD-2458, #863, 008efeee)
   VI: Web: chữ gõ ngay sau khi chọn một giá trị trong danh sách, ví dụ người được giao của task mới, không còn bị mất. Trước đây danh sách kéo con trỏ về nút của nó dù bạn đã chuyển sang ô khác. Cần build lại `web`.
-- Flowie Desktop: a job of the PM's room that cannot begin no longer stands still without a word. In a project without any commit the room says to make the first one, while one that has only fetched its remote begins from there as before; such a job counts as waiting for you, and one press tries it again, on the phone too. That press runs the plan you agreed to and agrees to nothing new. (DTD-2457, #860, #861)
+- Flowie Desktop: a job of the PM's room that cannot begin no longer stands still without a word. In a project without any commit the room says to make the first one, while one that has only fetched its remote begins from there as before; such a job counts as waiting for you, and one press tries it again, on the phone too. That press runs the plan you agreed to and agrees to nothing new. (DTD-2457, #860, #861, 0e71c884)
   VI: Flowie Desktop: việc trong phòng PM không bắt đầu được thì không còn nằm im. Dự án chưa có commit nào thì phòng bảo bạn commit lần đầu, còn dự án mới chỉ fetch từ remote vẫn bắt đầu từ đó như trước; việc đó được tính là đang chờ bạn, và bấm một nút là thử lại, trên điện thoại cũng vậy. Nút này chạy đúng kế hoạch bạn đã đồng ý, không phải lời đồng ý mới.
-- Flowie Desktop: when Claude Code is not signed in, the PM's room says so and how to sign in, instead of "The agent stopped"; a used-up plan reported the same way is now recognised, for the PM and for its bots. What git or an agent says is shown with keys hidden and without your home folder. (DTD-2457, #860)
+- Flowie Desktop: when Claude Code is not signed in, the PM's room says so and how to sign in, instead of "The agent stopped"; a used-up plan reported the same way is now recognised, for the PM and for its bots. What git or an agent says is shown with keys hidden and without your home folder. (DTD-2457, #860, 196ebe02)
   VI: Flowie Desktop: khi Claude Code chưa đăng nhập, phòng PM nói đúng như vậy và chỉ cách đăng nhập, thay vì "The agent stopped"; hết lượt dùng mà được báo theo cùng dạng nay cũng được nhận ra, cho cả PM lẫn các bot. Lời của git hay agent hiện ra đã che khoá và không nêu thư mục nhà của bạn.
-- Flowie Desktop and the phone: a plan that waits for your yes, a question of a bot and a job that could not begin are now in "Needs you", with one count on the computer and the phone, and a press leads to that very card. (DTD-2457, #861)
+- Flowie Desktop and the phone: a plan that waits for your yes, a question of a bot and a job that could not begin are now in "Needs you", with one count on the computer and the phone, and a press leads to that very card. (DTD-2457, #861, 0e71c884)
   VI: Flowie Desktop và điện thoại: kế hoạch chờ bạn đồng ý, câu hỏi của bot và việc không bắt đầu được nay có trong "Cần bạn", máy tính và điện thoại đếm cùng một số, và bấm vào thì tới đúng thẻ đó.
-- Flowie Desktop: notices of the PM's room say what they are: a plan that waits, a job that could not begin, or words of the PM. Each card is told once, and the PM's bots no longer send "Claude Code is done" at each step. (DTD-2457, #861)
+- Flowie Desktop: notices of the PM's room say what they are: a plan that waits, a job that could not begin, or words of the PM. Each card is told once, and the PM's bots no longer send "Claude Code is done" at each step. (DTD-2457, #861, 0e71c884)
   VI: Flowie Desktop: thông báo của phòng PM nói đúng nó là gì: kế hoạch chờ bạn, việc chưa bắt đầu được, hay lời PM nhắn. Mỗi thẻ báo một lần, và bot của PM không còn báo "Claude Code đã xong" ở từng bước.
-- Flowie Desktop: a job with a long name still shows what it is doing in the PM's room. (DTD-2457, #861)
+- Flowie Desktop: a job with a long name still shows what it is doing in the PM's room. (DTD-2457, #861, 0e71c884)
   VI: Flowie Desktop: việc có tên dài vẫn hiện đang làm gì trong phòng PM.
-- Someone who turned on two-factor verification can sign in again when Flowie runs under a sub-path such as `/flowie`, with a password or with Microsoft. Every code used to be refused there; Flowie at the host root was not affected. Rebuild `api`; no migration. (DTD-2456, #859)
+- Someone who turned on two-factor verification can sign in again when Flowie runs under a sub-path such as `/flowie`, with a password or with Microsoft. Every code used to be refused there; Flowie at the host root was not affected. Rebuild `api`; no migration. (DTD-2456, #859, 9de717f7)
   VI: Người đã bật xác thực hai lớp đăng nhập lại được khi Flowie chạy dưới đường dẫn con như `/flowie`, bằng mật khẩu hoặc bằng Microsoft. Trước đây mọi mã đều bị từ chối ở đó; Flowie chạy ở gốc tên miền thì không bị. Cần build lại `api`; không có migration.
-- Flowie Desktop: a scheduled run that Claude Code refuses, as when it is not signed in or out of usage, is listed as failed and not as stopped, and the list of chats shows the reason. (DTD-2457, #865)
-  VI: Flowie Desktop: lần chạy theo lịch bị Claude Code từ chối, như khi chưa đăng nhập hoặc hết lượt, được ghi là bị lỗi chứ không phải đã dừng, và danh sách chat hiện lý do.
-- Behind a reverse proxy, the device list, the sign-in history and the hourly limits per address can use each person's own address instead of the proxy's. The person who runs the server sets `FORWARDED_ALLOW_IPS` to the address at which the API sees the proxy, then runs `docker compose --profile app up -d api`; nothing is rebuilt. Without the setting nothing changes. `docs/browser-session-security.md` says how to find the value and which values never to use. (DTD-2455, #858)
+- Behind a reverse proxy, the device list, the sign-in history and the hourly limits per address can use each person's own address instead of the proxy's. The person who runs the server sets `FORWARDED_ALLOW_IPS` to the address at which the API sees the proxy, then runs `docker compose --profile app up -d api`; nothing is rebuilt. Without the setting nothing changes. `docs/browser-session-security.md` says how to find the value and which values never to use. (DTD-2455, #858, 207cc6d0)
   VI: Khi có reverse proxy, danh sách thiết bị, lịch sử đăng nhập và các giới hạn mỗi giờ theo địa chỉ dùng được địa chỉ của từng người thay cho địa chỉ của proxy. Người vận hành đặt `FORWARDED_ALLOW_IPS` bằng địa chỉ mà API thấy proxy gọi tới, rồi chạy `docker compose --profile app up -d api`; không cần build lại gì. Không đặt thì mọi thứ như cũ. `docs/browser-session-security.md` hướng dẫn cách tìm giá trị và những giá trị không được dùng.
-- Flowie Desktop and the phone: the commit message is written by your default agent when that is Antigravity too, not by Claude Code. OpenCode and agents you added cannot yet be held to only writing, so Claude Code writes for them, or Codex where only Codex is installed. The app says which agent writes, and what to do when that agent is missing. Settings now says that a chat tab is named after your first request, as it always was. Needs a new Desktop installer and phone app. (DTD-2454, #857)
+- Flowie Desktop and the phone: the commit message is written by your default agent when that is Antigravity too, not by Claude Code. OpenCode and agents you added cannot yet be held to only writing, so Claude Code writes for them, or Codex where only Codex is installed. The app says which agent writes, and what to do when that agent is missing. Settings now says that a chat tab is named after your first request, as it always was. Needs a new Desktop installer and phone app. (DTD-2454, #857, c61a4874)
   VI: Flowie Desktop và điện thoại: lời commit do đúng agent mặc định viết cả khi đó là Antigravity, không còn là Claude Code. OpenCode và agent bạn tự thêm chưa giữ được ở mức chỉ viết, nên Claude Code viết thay, hoặc Codex trên máy chỉ cài Codex. App ghi rõ agent nào viết, và cần làm gì khi máy thiếu agent đó. Settings nay ghi đúng là tên tab chat lấy từ yêu cầu đầu tiên, như app vẫn làm. Cần bộ cài Desktop và app điện thoại mới.
 
 ### Changed
 
-- Desktop tests: whether the PM's room stands still while it is out of sight is judged by beats counted in the page, so a busy machine no longer fails it. Nothing to rebuild. (DTD-2457, #861)
+- Desktop tests: whether the PM's room stands still while it is out of sight is judged by beats counted in the page, so a busy machine no longer fails it. Nothing to rebuild. (DTD-2457, #861, 0e71c884)
   VI: Bài thử Desktop: phòng PM có đứng yên khi bị khuất hay không được xét theo nhịp đếm ngay trong trang, nên máy bận không còn làm bài thử hỏng. Không cần build lại gì.
-- `docs/browser-session-security.md`: closing the API's port to everyone but the proxy is now a step of its own, before `FORWARDED_ALLOW_IPS` is set. (DTD-2455, #863)
+- `docs/browser-session-security.md`: closing the API's port to everyone but the proxy is now a step of its own, before `FORWARDED_ALLOW_IPS` is set. (DTD-2455, #863, 008efeee)
   VI: `docs/browser-session-security.md`: chỉ để proxy vào được cổng API nay là một bước riêng, làm trước khi đặt `FORWARDED_ALLOW_IPS`.
-- Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)
+- Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856, 3726a818)
   VI: Bài thử Desktop: GitHub giả ghi trọn file trạng thái và báo rõ lý do khi không đọc được, thay vì chạy tiếp như thể file rỗng; trường hợp dịch vụ chậm lúc gộp có bài thử riêng. Không cần build lại gì.
+
 ## [0.54.1] — 2027-01-01 18:33 +07
 
 ### Added
