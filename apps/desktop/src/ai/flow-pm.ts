@@ -198,7 +198,7 @@ const pmWords = (flows: Flow[] | undefined) =>
 type Kept = { plan: Plan; flow: Flow; base: Flow; consent?: Consent; begins?: true; why?: Words; noTask?: true; into?: string; unshown?: true; ask?: { title: string; description: string; key: string }; made?: string };
 // What wakes the PM beside a message of the person; nothing else does. VI: Những gì gọi PM ngoài tin của người dùng; không gì khác gọi được.
 type Why = Parameters<PmSide['wake']>[1];
-const WHY: Record<Why, string> = { question: 'A bot asks something, or the person sent work back', rounds: 'The rounds of a job are used up', overlap: 'Two jobs change the same files', ended: 'A job ended' };
+const WHY: Record<Why, string> = { question: 'A bot asks something, or the person sent work back', unanswered: 'A bot still waits for your answer', rounds: 'The rounds of a job are used up', overlap: 'Two jobs change the same files', ended: 'A job ended' };
 // `n`: its line in the journal. `about`: what Flowie adds for the PM. VI: `n`: dòng của nó trong nhật ký. `about`: điều Flowie nói thêm với PM.
 type Waiting = { n: number; text: string; files?: ChatAttachment[]; why?: Why; about?: string };
 // `log`: the name of its journal. `told`: the last line the chat was told of. VI: `log`: tên nhật ký của nó. `told`: dòng cuối mà chat đã được kể.
@@ -768,6 +768,11 @@ export class FlowPm implements PmSide {
       if (!book?.asked) return;
       book.asked = book.asked.filter((one) => one.job !== job || !one.text.includes(`--step ${step} `));
       this.save();
+   }
+   // Whether the PM has nothing left to do: no turn runs and nothing waits for one. VI: PM có hết việc không: không lượt nào đang chạy và không gì chờ tới lượt.
+   resting(desk: string) {
+      const book = this.key ? this.bookOf(desk) : undefined;
+      return !!book && !book.waiting.length && !this.live.get(desk)?.busy && !this.waking.has(desk);
    }
    private limited = ({ limit }: Book) => !!limit && !(limit.resetsAt && limit.resetsAt <= Date.now());
 

@@ -177,9 +177,14 @@ test('notices are gathered, skipped while focused or quiet, and the first look t
    notices.heard('done', { tabId: 't' });
    assert.deepEqual(rung, [['needs', 'c'], ['done', 'd'], ['done', 't']]);
    // What a flow asks is told once for each question, by the same sound. VI: Điều quy trình hỏi được báo một lần cho mỗi câu, bằng chính âm đó.
-   const run = { id: 'f', worktreeId: 'w', task: { title: 'Fees' }, asks: [{ id: 'q', title: { vi: 'Deploy?', en: 'Deploy?' } }] };
+   const run = { id: 'f', worktreeId: 'w', task: { title: 'Fees' }, asks: [{ id: 'q', title: { vi: 'Deploy?', en: 'Deploy?' } }], steps: [] };
    notices.flows([run]);
    notices.flows([run]);
+   assert.deepEqual(rung.splice(3), [['needs', 'f']]);
+   // So is the question of a bot that its PM left open. VI: Câu hỏi của bot mà PM bỏ ngỏ cũng vậy.
+   const left = { ...run, steps: [{ name: { vi: 'Code', en: 'Code' }, question: { id: 'q2', text: 'Which port?' } }] };
+   notices.flows([left]);
+   notices.flows([left]);
    assert.deepEqual(rung.splice(3), [['needs', 'f']]);
    const now = new Date().getHours();
    Object.assign(settings, { quietFrom: `${now}:00`, quietTo: `${(now + 2) % 24}:00` });

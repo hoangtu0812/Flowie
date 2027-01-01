@@ -69,6 +69,10 @@ type StepRun = {
    report?: { summary: string; verdict?: 'pass' | 'fail' };
    // Told once that its turn ended without a report. VI: Đã được nhắc một lần rằng lượt của nó kết thúc mà chưa báo gì.
    reminded?: boolean;
+   // What its bot asked the PM and nobody answered yet. `called`: the PM was called once more about it; `passed`: it went to the person. Both are on disk before
+   // anything is said, so a restart of Flowie in between repeats neither. VI: Điều bot của nó đã hỏi PM mà chưa ai trả lời. `called`: đã gọi PM thêm một lần; `passed`:
+   // VI: đã chuyển cho người dùng. Cả hai được ghi xuống đĩa trước khi nói gì, nên Flowie khởi động lại giữa chừng cũng không lặp lại.
+   question?: { id: string; text: string; called?: true; passed?: true };
 };
 // `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
 // `deploy`: it let a deploy go that has not begun yet. VI: `deploy`: nó đã cho một lần deploy đi mà lần đó chưa bắt đầu.
@@ -167,7 +171,7 @@ export type RunView = {
    startedAt: number;
    endedAt?: number;
    note?: Words;
-   steps: { id: string; kind: StepKind; name: Words; icon: string; agent?: AgentId; model?: string; access: StepAccess; what: string; state: StepState; note?: Words; startedAt?: number; endedAt?: number; workerId?: string; chatId?: string; worktreeId?: string; optional?: boolean; quiet?: number }[];
+   steps: { id: string; kind: StepKind; name: Words; icon: string; agent?: AgentId; model?: string; access: StepAccess; what: string; state: StepState; note?: Words; startedAt?: number; endedAt?: number; workerId?: string; chatId?: string; worktreeId?: string; optional?: boolean; quiet?: number; question?: { id: string; text: string } }[];
    // `active`: work it sent back is being put right, by `to` when that is not the step it leads to. VI: `active`: phần việc nó trả lại đang được sửa, bởi `to` khi đó không phải bước nó chỉ tới.
    links: { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string }[];
    asks: Ask[];
@@ -217,6 +221,8 @@ export interface FlowHost {
    team?(desk: string): { team: Team; commands?: Commands };
    note?(desk: string, line: NewLine): void;
    wake?: PmSide['wake'];
+   // Whether the PM of this desk has nothing left to do. VI: PM của bàn này có hết việc chưa.
+   resting?(desk: string): boolean;
    /* For the merge of such a run (hosting.ts, git.ts). VI: Cho việc gộp một lần chạy như vậy (hosting.ts, git.ts). */
    hosting?(folder: string): Promise<Hosting>;
    // The main branch as origin has it now. VI: Nhánh chính đúng như origin đang có.
@@ -359,7 +365,7 @@ export class FlowRuns {
       if (back.length) entries.push({ kind: 'back', from: back.map((id) => run.flow.links.find((link) => link.id === id)?.a ?? id.replace(/^back-/, '')), to: run.back!.to, round: this.round(run) });
       for (const ask of run.asks) if (!was?.asks.includes(ask.id)) entries.push({ kind: 'ask', ask });
       if (!run.endedAt) for (const ask of was?.asks ?? []) if (!run.asks.some(({ id }) => id === ask) && !run.grants.some((one) => one.ask === ask)) entries.push({ kind: 'gone', ask });
-      if (run.endedAt && !was?.endedAt) for (const { step, text } of run.told ?? []) entries.push({ kind: 'unsent', step, text });
+      if (run.endedAt && !was?.endedAt) for (const { step, text, by } of run.told ?? []) entries.push({ kind: 'unsent', step, text, ...(by && { by }) });
       if (run.endedAt && !was?.endedAt) entries.push({ kind: 'end', how: run.stopped ? 'stopped' : 'done' });
       this.host.log?.(run.id, entries);
       if (run.led) this.tellRoom(run, entries);
@@ -392,7 +398,14 @@ export class FlowRuns {
       // The task itself, which opened the chat, is in the log already. VI: Chính task, thứ mở đầu chat, đã có trong nhật ký.
       if (!run || !said || !this.proven || said === [run.task.identifier, run.task.title].filter(Boolean).join(': ')) return;
       const by = step(run);
-      if (kind === 'say') this.spoken.add(chatId);
+      if (kind === 'say') {
+         this.spoken.add(chatId);
+         // The person wrote to the bot itself, which is its answer. VI: Người dùng viết thẳng cho bot, và đó là câu trả lời của nó.
+         if (by && run.steps[by]!.question) {
+            run.steps[by]!.question = undefined;
+            this.save(run);
+         }
+      }
       else if (!this.spoken.delete(chatId) && by) return;
       this.host.log?.(run.id, [{ kind, ...(by && { step: by }), text: said }]);
       this.host.changed();
@@ -647,7 +660,7 @@ export class FlowRuns {
             ...(said.length && { said: (said.length === 1 ? said[0]!.summary! : said.map((one) => `${one.name}\n${one.summary}`).join('\n\n')).slice(0, 6000) }),
             options: [
                ...(merge ? [] : [{ id: 'yes', main: true, label: deploys ? { vi: 'Cho deploy', en: 'Deploy' } : why === 'start' ? { vi: 'Cho chạy', en: 'Start it' } : { vi: 'Duyệt, làm tiếp', en: 'Approve and go on' } }]),
-               ...(deploys ? [{ id: 'pr', label: { vi: 'Chỉ mở pull request', en: 'Only open the pull request' } }] : []),
+               ...(deploys && !run.led?.merge?.pull ? [{ id: 'pr', label: { vi: 'Chỉ mở pull request', en: 'Only open the pull request' } }] : []),
                ...(analyst ? [{ id: 'original', label: { vi: `Bỏ qua ${nameOf(analyst).vi}, làm theo task gốc`, en: `Leave ${nameOf(analyst).en} out, follow the task as written` } }] : []),
                ...(target ? [{ id: 'back', label: { vi: `Trả lại ${nameOf(target).vi}`, en: `Back to ${nameOf(target).en}` } }] : []),
                STOP,
@@ -939,7 +952,7 @@ export class FlowRuns {
          // Another agent that takes it over has to know them too. VI: Agent khác làm thay cũng phải biết các lời này.
          if (run.led) for (const one of run.told ?? []) if (told.includes(one.id)) this.noteTo(run, step.id, `${saidBy(one)}\n${one.text}`);
          // Only what the brief has: words written since then wait for the next one. VI: Chỉ phần đề bài đã có: lời viết sau đó thì chờ lần giao kế.
-         this.host.log?.(run.id, (run.told ?? []).filter(({ id }) => told.includes(id)).map((one) => ({ kind: 'say' as const, step: step.id, text: one.text })));
+         this.host.log?.(run.id, (run.told ?? []).filter(({ id }) => told.includes(id)).map((one) => ({ kind: 'say' as const, step: step.id, text: one.text, ...(one.by && { by: one.by }) })));
          run.told = run.told?.filter(({ id }) => !told.includes(id));
          this.save(run);
       });
@@ -1394,6 +1407,7 @@ export class FlowRuns {
                this.tellTaken(run, asks);
             }
             if (was !== JSON.stringify([run.asks.map(({ id }) => id), run.steps])) this.save(run);
+            this.unanswered(run);
          }).catch((cause: unknown) => console.error('[daemon] flow run:', cause));
          this.drive(run);
       }
@@ -1546,10 +1560,41 @@ export class FlowRuns {
    // A bot asks its coordinator, which is the PM of the room. VI: Một bot hỏi coordinator của nó, tức là PM của phòng.
    asksPm(workerId: string, question: string) {
       const { run, step } = this.byWorker(workerId) ?? {};
-      if (!run?.led) return false;
-      this.remark(workerId, { vi: 'Đang chờ PM trả lời', en: 'Waits for the PM to answer' });
-      this.host.wake?.(run.desk ?? run.worktreeId, 'question', `${nameOf(step!).en} (${step!.id}) of ${this.nameOfTask(run)} asks:\n\n${question}\n\nAnswer from the plan if it says, else ask the person. Then: \`flowie job tell ${run.task.identifier ?? run.id} --step ${step!.id} --text "<answer>"\`.`, run.id);
+      if (!run?.led || !step) return false;
+      // Asked again in the same words, as a bot does that was started again: it is one question. VI: Hỏi lại đúng câu đó, như một bot vừa được mở lại: vẫn là một câu hỏi.
+      if (run.steps[step.id]!.question?.text === question) return true;
+      void this.alone(run, async () => {
+         const at = run.steps[step.id]!;
+         if (at.state !== 'run' || at.workerId !== workerId) return;
+         at.question = { id: randomUUID(), text: question };
+         this.save(run);
+      });
+      this.host.log?.(run.id, [{ kind: 'said', step: step.id, text: question, to: 'pm' }]);
+      this.host.wake?.(run.desk ?? run.worktreeId, 'question', `${nameOf(step).en} (${step.id}) of ${this.nameOfTask(run)} asks:\n\n${question}\n\nAnswer from the plan if it says, else ask the person. Then: \`${this.answerWith(run, step)}\`.`, run.id);
       return true;
+   }
+   private answerWith = (run: Run, step: FlowStep) => `flowie job tell ${run.task.identifier ?? run.id} --step ${step.id} --text "<answer>"`;
+   // A PM that rested and left a question open is called about it once more, and after that the person gets it. Nothing else would ever move that bot.
+   // VI: PM đã nghỉ mà để câu hỏi còn mở thì được gọi thêm đúng một lần, sau đó câu hỏi tới người dùng. Ngoài cách này không gì làm bot đó đi tiếp.
+   private unanswered(run: Run) {
+      const desk = run.desk ?? run.worktreeId;
+      if (!run.led || run.led.paused || run.endedAt) return;
+      for (const step of run.flow.steps) {
+         const { state, question } = run.steps[step.id]!;
+         // Looked at each time: a call for the first question gives the PM something to do. VI: Xem lại mỗi lần: gọi vì câu đầu thì PM lại có việc.
+         if (state !== 'run' || !question || question.passed || !this.host.resting?.(desk)) continue;
+         const name = nameOf(step);
+         if (!question.called) {
+            question.called = true;
+            this.save(run);
+            this.host.wake?.(desk, 'unanswered', `${name.en} (${step.id}) of ${this.nameOfTask(run)} still stands still on its question:\n\n${question.text}\n\nYou ended your turn and no answer was passed on. If the plan or the person said it, run \`${this.answerWith(run, step)}\` now. If only the person knows and you did not ask them yet, ask them. If you asked them already, do not ask again and end your turn. Flowie does not call you about this question again.`, run.id);
+         } else {
+            question.passed = true;
+            this.save(run);
+            const short = question.text.length > 600 ? `${question.text.slice(0, 600)}…` : question.text;
+            this.host.note?.(desk, { kind: 'note', job: run.id, words: { vi: `${name.vi} (${this.nameOfTask(run)}) hỏi mà PM chưa trả lời: ${short}\nBạn trả lời ở đây để PM chuyển, hoặc viết thẳng cho ${name.vi} trong luồng việc.`, en: `${name.en} (${this.nameOfTask(run)}) asked this and the PM did not answer: ${short}\nAnswer here and the PM passes it on, or write to ${name.en} in the thread of the job.` } });
+         }
+      }
    }
 
    // What the person's answer means when no lead is there to act on it. VI: Câu trả lời của người dùng nghĩa là gì khi không có trưởng nhóm để làm theo.
@@ -1580,9 +1625,9 @@ export class FlowRuns {
       const at = run.steps[step.id]!;
       if (by && step.kind === 'dep') throw new Problem('Chỉ người dùng nhắn được cho bước deploy.', 'Only the person can write to the deploy.');
       if (at.state === 'run' && at.workerId) {
-         at.note = undefined;
+         Object.assign(at, { note: undefined, question: undefined });
          this.host.tellWorker(at.workerId, `${by ? 'The PM passes this on. It approves nothing:' : 'The person wrote this to you. It approves nothing:'}\n${words}`);
-         this.host.log?.(run.id, [{ kind: 'say', step: step.id, text: words }]);
+         this.host.log?.(run.id, [{ kind: 'say', step: step.id, text: words, ...(by && { by }) }]);
          return true;
       }
       if (['idle', 'ask', 'limit'].includes(at.state)) return false;
@@ -1738,7 +1783,7 @@ export class FlowRuns {
          else if (this.host.worker(workerId) && Date.now() - since > STILL) this.stuck(run, step, { vi: 'Chưa chạy tiếp được sau khi Flowie mở lại', en: 'It did not go on after Flowie was opened again' });
          else if (this.host.worker(workerId)) {
             this.cut.set(workerId, since);
-            this.host.goOn?.(workerId, 'Flowie was closed while you worked on this. See what is done already, then carry on from there.', true);
+            this.host.goOn?.(workerId, run.steps[step.id]!.question ? 'Flowie was closed while you waited for the answer to your question. The question is kept and the answer comes as a message: end your turn and wait for it, unless it came already.' : 'Flowie was closed while you worked on this. See what is done already, then carry on from there.', true);
          }
          else this.again(run, step, { vi: 'Phiên cũ không còn', en: 'Its session is gone' }, 'Another agent began this and stopped. See what is in the worktree (`git status`, `git log`) before you go on.');
       }
@@ -2165,15 +2210,17 @@ export class FlowRuns {
             const worker = at.workerId ? this.host.worker(at.workerId) : undefined;
             const chatId = step.kind === 'in' ? run.lead : worker?.chatId;
             const asks = at.state === 'run' && !!chatId && this.waits.has(chatId);
+            const question = at.state === 'run' ? at.question : undefined;
             const line = at.summary?.split('\n').find((one) => one.trim())?.trim().slice(0, 160);
             return {
                id: step.id, kind: step.kind, name: nameOf(step), icon: step.icon ?? KINDS[step.kind].icon, agent: at.agent ?? step.agent, model: worker?.model ?? step.model, access: step.access, what: step.what,
-               state: asks ? 'ask' : at.state,
-               note: asks ? { vi: 'Chờ bạn trả lời trong phiên', en: 'Waits for you in its session' } : (at.note ?? (line && settled(at) ? same(line) : line && at.state === 'fail' ? same(line) : undefined)),
+               state: asks || question?.passed ? 'ask' : at.state,
+               note: asks ? { vi: 'Chờ bạn trả lời trong phiên', en: 'Waits for you in its session' } : question?.passed ? { vi: 'Chờ bạn trả lời', en: 'Waits for your answer' } : question ? { vi: 'Đang chờ PM trả lời', en: 'Waits for the PM to answer' } : (at.note ?? (line && settled(at) ? same(line) : line && at.state === 'fail' ? same(line) : undefined)),
                startedAt: at.startedAt, endedAt: at.endedAt, workerId: at.workerId, chatId, worktreeId: step.kind === 'in' ? run.worktreeId : worker?.worktreeId,
                ...(step.when === 'lead' && { optional: true }),
-               // Only at work, and not while it waits for the person. VI: Chỉ khi đang làm, và không phải lúc chờ người dùng.
-               ...(at.state === 'run' && !asks && worker?.active && Date.now() - worker.active > QUIET && { quiet: worker.active }),
+               // Only at work, and not while it waits for an answer. VI: Chỉ khi đang làm, và không phải lúc chờ câu trả lời.
+               ...(at.state === 'run' && !asks && !question && worker?.active && Date.now() - worker.active > QUIET && { quiet: worker.active }),
+               ...(question?.passed && { question: { id: question.id, text: question.text } }),
             };
          }),
          links: run.flow.links.map((link) => ({

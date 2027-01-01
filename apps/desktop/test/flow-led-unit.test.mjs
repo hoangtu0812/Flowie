@@ -69,7 +69,7 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
    const idOf = (path) => (shared ? `${main}::${path}` : path);
    const pathOf = (id) => id.split('::').at(-1);
    git(main, 'worktree', 'add', '-q', '-b', beside ? 'kv-8' : 'kv-7', root);
-   const all = { main, root, workers: new Map(), opened: [], told: [], wentOn: [], halted: [], notes: [], woken: [], lowered: [], leads: [], set, window: true, git: NAMED };
+   const all = { main, root, workers: new Map(), opened: [], told: [], wentOn: [], halted: [], notes: [], logged: [], woken: [], lowered: [], leads: [], set, window: true, git: NAMED };
    const host = {
       git: async (at, ...args) => all.stays && args.includes('--merge') ? assert.fail('cannot undo') : execFileSync('git', [...all.git, ...args], { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(),
       work: (at, ...args) => gits.gitWork(at, [...all.git, ...args], all.limit),
@@ -98,6 +98,8 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
       lower: async (id, mode) => (all.lowered.push([id, mode]), !!all.keeps),
       team: () => all.set,
       note: (desk, line_) => all.notes.push(line_),
+      log: (id, entries) => all.logged.push(...entries),
+      resting: () => !!all.rests,
       wake: (desk, why, text, job) => all.woken.push({ why, text, job }),
       hosting: async () => (all.none ? 'none' : undefined),
    };
@@ -536,6 +538,48 @@ test('paused, words of the person, and a question of a bot', async () => {
    assert.equal(all.at('rc').state, 'idle');
 });
 
+test('a question the PM leaves open: it is called once more, then the person is asked, also when Flowie closes in between (DTD-2443)', async () => {
+   const all = await begin(small());
+   const code = await all.bot('c1');
+   const again = () => (all.open(), all.it.ready);
+   all.it.asksPm(code.id, 'Which currency?');
+   await all.it.tick();
+   assert.deepEqual([all.woken.map(({ why }) => why), all.at('c1').state, all.at('c1').note.en], [['question'], 'run', 'Waits for the PM to answer'], 'a PM at work is left alone');
+   // It is one question when a bot that was started again asks the same. VI: Bot được mở lại mà hỏi đúng câu đó thì vẫn là một câu hỏi.
+   all.it.asksPm(code.id, 'Which currency?');
+   await again();
+   all.rests = true;
+   await all.it.tick();
+   assert.deepEqual(all.woken.map(({ why }) => why), ['question', 'unanswered']);
+   assert.match(all.woken[1].text, /Which currency\?[\s\S]*flowie job tell KV-7 --step c1/);
+   all.rests = false;
+   await all.it.tick();
+   assert.equal(all.notes.some(({ kind }) => kind === 'note'), false, 'the PM has the time of its turn');
+   await again();
+   all.rests = true;
+   for (let at = 0; at < 3; at += 1) await all.it.tick();
+   await again();
+   await all.it.tick();
+   assert.equal(all.woken.length, 2, 'never called again');
+   const [note, ...more] = all.notes.filter(({ kind }) => kind === 'note');
+   assert.match(note.words.vi, /PM chưa trả lời: Which currency\?/);
+   assert.deepEqual([more, all.at('c1').state, all.at('c1').note.en, all.at('c1').question.text], [[], 'ask', 'Waits for your answer', 'Which currency?']);
+   await all.it.tell(all.id, 'c1', 'Euro', 'pm');
+   await all.it.tick();
+   assert.deepEqual([all.at('c1').state, all.at('c1').note, all.at('c1').question, all.woken.length], ['run', undefined, undefined, 2]);
+
+   // Another question is a new one; the person who writes to the bot itself has answered it. VI: Câu hỏi khác là câu mới; người dùng viết thẳng cho bot là đã trả lời.
+   all.it.asksPm(code.id, 'Which bank?');
+   await all.it.tick();
+   assert.deepEqual(all.woken.slice(2).map(({ why }) => why), ['question', 'unanswered']);
+   all.it.heard(code.chatId ?? 'chat-w1', 'say', 'Any bank');
+   await all.it.tick();
+   await all.it.tick();
+   assert.deepEqual([all.woken.length, all.notes.filter(({ kind }) => kind === 'note').length, all.at('c1').state], [4, 1, 'run']);
+   // The thread says who spoke. VI: Luồng việc ghi đúng ai đã nói.
+   assert.deepEqual(all.logged.filter(({ kind }) => kind === 'say' || kind === 'said').map(({ kind, step, text, by, to }) => [kind, step, text, by ?? to]), [['said', 'c1', 'Which currency?', 'pm'], ['say', 'c1', 'Euro', 'pm'], ['said', 'c1', 'Which bank?', 'pm'], ['say', 'c1', 'Any bank', undefined]]);
+});
+
 test('after a restart a bot whose words are lost is given them again, and the person is asked when it stays still (DTD-2423)', async (t) => {
    const all = await begin(small());
    await all.bot('c1');
@@ -662,6 +706,7 @@ test('only the button merges, for the commit on the card; the deploy is asked ab
    assert.equal(all.view().pull.state, 'merged');
    assert.ok(all.notes.some(({ what }) => what === 'merged'));
    await until(() => all.ask()?.deploy, 'the deploy is asked about by itself');
+   assert.deepEqual(all.ask().options.map(({ id }) => id).filter((id) => id === 'yes' || id === 'pr'), ['yes'], 'its pull request is merged already');
    assert.equal(all.opened.some((one) => one.step === 'dep'), false);
 });
 

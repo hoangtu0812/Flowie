@@ -402,6 +402,20 @@ test('a job put first takes the place of the newest one, which goes on by itself
    assert.deepEqual([all.running(), all.queue()], [['b', 'c'], []]);
 });
 
+test('a job being started has no problem; the one Flowie closed in the middle of says so (DTD-2443)', async () => {
+   const all = await jobs();
+   let go;
+   all.wait = new Promise((next) => (go = next));
+   const given = all.job('a');
+   await soon();
+   assert.deepEqual(all.it.waiting(DESK).map(({ starting, problem }) => [starting, problem]), [[true, undefined]]);
+   all.again();
+   await soon();
+   assert.deepEqual(all.it.waiting(DESK).map(({ starting, problem }) => [starting, /closed just as it was starting/.test(problem.en)]), [[undefined, true]]);
+   go();
+   await given;
+});
+
 test('a job waits for the one it comes after, and one that cannot begin keeps its reason and lets the next go', async () => {
    const all = await jobs();
    await all.job('a');
