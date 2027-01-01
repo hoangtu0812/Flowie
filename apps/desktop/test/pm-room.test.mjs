@@ -1542,7 +1542,7 @@ test('what goes on by itself calls nobody, and a PM that cannot run leaves its b
 
    await put(ROOMS.asksYou, [{ n: 901, at: Date.now(), kind: 'choices', job: 'job-140', task: ROOMS.asksYou.jobs[0].task, by: { vi: 'Code', en: 'Code' }, card: 'card-9', text: 'Phí giao ra đảo tính thế nào?\nTheo cân hay theo đơn?', options: [] }]);
    const bar = room().locator('[data-pm-bar="failed"]');
-   await bar.getByText('Codex is not signed in, so the PM cannot answer. Sign in, then press Try again.').waitFor();
+   await bar.getByText('Claude is not signed in, so the PM cannot answer. Sign in, then press Try again.').waitFor();
    const box = card('card-9').getByRole('textbox', { name: 'Answer Code' });
    await box.fill('Theo cân');
    await shot('bot-hoi-thang');
@@ -1550,6 +1550,6 @@ test('what goes on by itself calls nobody, and a PM that cannot run leaves its b
    assert.deepEqual(await told('flow.tell'), ['job-140', 'c1', 'Theo cân']);
    const chosen = (await asked('pm.choose')).length;
    await button('Try again', bar).click();
-   assert.deepEqual((await told('pm.choose', chosen + 1)).slice(0, 2), [work.worktreeId, 'codex']);
+   assert.deepEqual((await told('pm.choose', chosen + 1)).slice(0, 2), [work.worktreeId, 'claude']);
    await button('Open a terminal', bar).waitFor();
 });
