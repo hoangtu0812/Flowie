@@ -44,13 +44,17 @@ location /flowie {
 }
 
 # API: strip /flowie; the API serves /api/v1. Buffering is off for
-# notification and agent event streams.
+# notification and agent event streams. Notifications and Chat use a
+# WebSocket: without the three Upgrade lines it never reaches the API.
 location /flowie/api/ {
     proxy_pass http://192.168.90.53:4000/api/;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Real-IP $remote_addr;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
     proxy_buffering off;
     proxy_read_timeout 3600s;
     client_max_body_size 50m;
@@ -85,6 +89,9 @@ receives them. They are `HttpOnly` and only the Flowie API reads them.
 curl -sI https://poc-dtd.bsr.com.vn/flowie/auth/login | head -1   # 200
 curl -s  https://poc-dtd.bsr.com.vn/flowie/api/v1/auth/providers    # JSON from the API
 curl -sI https://poc-dtd.bsr.com.vn/flowie/flowie-icon.svg | head -1 # 200
+# The WebSocket of notifications and Chat: 403 is the API refusing a visitor who
+# is not signed in, so the proxy is right; 404 means the Upgrade lines are missing.
+curl -s -o /dev/null -w '%{http_code}\n' --http1.1 --max-time 5 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' 'https://poc-dtd.bsr.com.vn/flowie/api/v1/notifications/stream?workspaceId=x'
 ```
 
 Then sign in, open an issue, and copy its link: it must contain `/flowie/`.

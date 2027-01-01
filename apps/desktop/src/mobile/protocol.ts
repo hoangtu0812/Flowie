@@ -482,6 +482,9 @@ export type PhoneJob = {
    overlaps?: { job: string; task: PhoneFlowRun['task']; files: string[] }[];
    branch?: string;
    pull?: { number: number; url: string; state: 'open' | 'merged' };
+   // In Flowie Desktop 0.67.0 and newer, of a job that is over in a project on no service; `done`: the person merged it on the computer, into which branch.
+   // VI: Từ Flowie Desktop 0.67.0, của việc đã xong ở dự án không nằm trên dịch vụ nào; `done`: người dùng đã gộp nó trên máy tính, vào nhánh nào.
+   here?: { commit: string; done?: { into: string; at: number } };
    worktreeId?: string;
    // Led by a chat of its own: a phone does not pause it. VI: Do một chat riêng dẫn: điện thoại không tạm dừng nó.
    lead?: string;
