@@ -136,7 +136,7 @@ async def verify_sign_ins(monkeypatch, prefix):
                 ),
             )
             callback = await client.get(f"{prefix}/api/v1/auth/microsoft/callback")
-            assert callback.headers["location"].endswith("/auth/mfa")
+            assert callback.headers["location"].endswith("/auth/mfa?next=%2Fsafe%2Fpath")
             await finish(client, codes[1])
     finally:
         async with factory() as db:

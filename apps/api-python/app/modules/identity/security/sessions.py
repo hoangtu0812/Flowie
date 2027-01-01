@@ -231,9 +231,11 @@ async def revoke_sessions(db, user, request, *, identifier=None):
     return rows
 
 
-async def logout_session(db, request, settings):
+async def logout_session(db, request, settings, *, refresh=None):
     row = None
-    token = request.cookies.get("flowie_access")
+    # The phone app names its session by refresh token in the body; its cookies then decide nothing.
+    # VI: App điện thoại chỉ ra phiên bằng refresh token trong thân; khi đó cookie không quyết định gì.
+    token = None if refresh else request.cookies.get("flowie_access")
     if token:
         try:
             claims = decode_access(token, settings)
@@ -249,7 +251,7 @@ async def logout_session(db, request, settings):
             )
         except ApiError:
             pass
-    refresh = request.cookies.get("flowie_refresh")
+    refresh = refresh or request.cookies.get("flowie_refresh")
     if row is None and refresh:
         row = (
             (

@@ -1,4 +1,22 @@
 export const messages = {
+   'Let the Flowie app sign in?': 'Cho app Flowie đăng nhập?',
+   'The Flowie app on this phone wants to sign in with the account below. Allow it only if you have just pressed Sign in in the app.':
+      'App Flowie trên điện thoại này muốn đăng nhập bằng tài khoản dưới đây. Chỉ cho phép nếu bạn vừa bấm Đăng nhập trong app.',
+   'Allow': 'Cho phép',
+   'Use another account': 'Dùng tài khoản khác',
+   'Returning to the app. If nothing happens, open the app and sign in again.':
+      'Đang quay lại app. Nếu không có gì xảy ra, hãy mở app và đăng nhập lại.',
+   'Your session was renewed. Press Allow again.':
+      'Phiên đăng nhập vừa được làm mới. Hãy bấm Cho phép lần nữa.',
+   'Too many sign-ins in the last hour. Try again later.':
+      'Đã đăng nhập quá nhiều lần trong một giờ qua. Hãy thử lại sau.',
+   'The app could not be signed in. Go back to the app and try again.':
+      'Chưa đăng nhập được cho app. Hãy quay lại app và thử lại.',
+   'This page opens from the Flowie app on your phone. Press Sign in there.':
+      'Trang này được mở từ app Flowie trên điện thoại. Hãy bấm Đăng nhập trong app.',
+   'Loading your account…': 'Đang tải tài khoản của bạn…',
+   'Could not load your account.': 'Chưa tải được tài khoản của bạn.',
+   'Try again': 'Thử lại',
    'No expiry': 'Không hết hạn',
    'Not recorded': 'Chưa ghi nhận',
    'Unavailable workspace': 'Workspace không khả dụng',
