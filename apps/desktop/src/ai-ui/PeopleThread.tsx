@@ -250,7 +250,9 @@ function Stream({ conversation, seen, bare }: { conversation: Conversation; seen
          placed.current = opened;
          setAsked({});
          settled.current = messages.at(-1)?.seq ?? 0;
-         setLeft(settled.current);
+         // A quote among the messages already here leaves the count alone. On another page, nothing that was there before counts as new.
+         // VI: Trích dẫn tới một tin đã có ở đây thì giữ nguyên số đếm. Ở trang khác thì không gì có từ trước bị tính là mới.
+         setLeft((was) => (first === messages[0]?.id ? was : Math.max(was, settled.current)));
          const at = target && element.querySelector(`[data-message="${CSS.escape(target)}"]`);
          stick.current = !at;
          if (at) {
