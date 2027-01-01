@@ -26,7 +26,7 @@ from ...storage.minio import MinioStorage
 from ..access.projects import workspace_access
 from ..attachments.api import MAX_ATTACHMENT_BYTES, store_attachment
 from ..identity.auth import current_user
-from ..search.service import normalized_text
+from ..search.service import marked_pattern, normalized_text
 from ..work_items.issue_search import NORMALIZED, VIETNAMESE
 from .access import audience, conversation_for, draft_key, message_for, writable
 from .commands import (
@@ -164,12 +164,13 @@ async def search_chat(
     query = normalized_text(q)
     if not query:
         return {"data": {"conversations": [], "messages": []}, "meta": {"hasMore": False}}
-    match = {"pattern": literal_search(query), "accents": VIETNAMESE, "normalized": NORMALIZED}
     rows = (await db.execute(SEARCH_SELECT_CHAT_MESSAGES, {
-        "user": user["id"], "id": conversationId, "limit": limit + 1, **match,
+        "user": user["id"], "id": conversationId, "limit": limit + 1, "pattern": marked_pattern(query),
     })).mappings().all()
     messages = await present_messages(db, list(rows[:limit]), user["id"])
-    found = [] if conversationId else await conversations(db, user["id"], MATCHING, params=match)
+    found = [] if conversationId else await conversations(db, user["id"], MATCHING, params={
+        "pattern": literal_search(query), "accents": VIETNAMESE, "normalized": NORMALIZED,
+    })
     return {"data": {"conversations": found, "messages": messages}, "meta": {"hasMore": len(rows) > limit}}
 
 
