@@ -60,6 +60,8 @@ export type PtyWatch = {
    // for a command the person runs. VI: Lệnh Flowie gõ, có chèn hook của agent. `agent` có khi Flowie soạn lệnh để mở agent đó,
    // VI: và không có khi đó là lệnh người dùng chạy.
    prepare?: (command: string, agent?: AgentId) => string;
+   // More variables for a terminal that Flowie opens for an agent. VI: Biến thêm cho terminal mà Flowie mở cho một agent.
+   envFor?: (agent: AgentId, worktreeId: string) => Record<string, string>;
    // The command that resumes a kept session. VI: Lệnh resume một phiên đã giữ.
    resume?: (agent?: AgentId, sessionId?: string) => string | undefined;
 };
@@ -277,6 +279,7 @@ export class Ptys {
             env: withFlowie(
                {
                   ...ownEnv(),
+                  ...(command && agent && this.watch.envFor?.(agent, options.worktreeId)),
                   PATH,
                   FLOWIE_WORKTREE_ID: options.worktreeId,
                   FLOWIE_PANE_KEY: options.paneKey,

@@ -123,8 +123,8 @@ before(async () => {
    phone = await pair(port, P.decodeOffer((await call('mobile.offer')).url));
    work.pane.setDefaultTimeout(30_000);
    await contentSize(work.app, work.pane, 1440, 900);
-   await openMenu(work.pane, 'Team');
-   await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(work.pane, 'PM');
+   await work.pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
 });
 after(async () => {
    phone?.socket.close();

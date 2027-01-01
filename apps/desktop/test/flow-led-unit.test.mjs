@@ -13,7 +13,7 @@ import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
 let folder;
-let flowOf, runs, plans, hash, gits;
+let flowOf, runs, plans, hash, gits, mergeHere;
 let count = 0;
 before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-led-unit-')));
@@ -22,6 +22,7 @@ before(async () => {
       await build({ entryPoints: [`src/${name}.ts`], bundle: true, format: 'esm', platform: 'node', outfile: file, logLevel: 'silent', external: ['electron'], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
       return import(pathToFileURL(file).href);
    };
+   ({ mergeHere } = await load('ai/merge-here'));
    [flowOf, runs, plans, hash, gits] = [await load('ai/flow'), await load('ai/flow-runs'), await load('ai/flow-plan'), await load('ai/flow-hash'), await load('ai/git')];
 });
 after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
@@ -104,7 +105,9 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
       spoke: () => all.spoke,
       wake: (desk, why, text, job) => all.woken.push({ why, text, job }),
       hosting: async () => (all.none ? 'none' : undefined),
-      join: async (...given) => (all.joins.push(given), all.joining ? all.joining() : 'main'),
+      join: async (...given) => (all.joins.push(given), all.joining ? all.joining(...given) : 'main'),
+      base: async () => ({ name: 'main', commit: git(main, 'rev-parse', 'main') }),
+      clash: gits.clashesOf,
    };
    if (beside) {
       // One daemon holds both; the bots of each are kept apart. VI: Một daemon giữ cả hai; bot của mỗi việc được để riêng.
@@ -1223,6 +1226,71 @@ test('a job that is over is merged on this computer by the press alone: once, fo
    await presses[0];
    await refused(presses[1], /nothing to merge/);
    assert.deepEqual([all.joins.length, all.joins[1].slice(1), all.view().here.done.into, all.notes.at(-1).what], [2, [commit, 'Merge KV-7: cancel an order'], 'main', 'merged']);
+});
+
+// A project on no service whose merges here are real. VI: Dự án không nằm trên dịch vụ nào, với lần gộp thật trên máy này.
+const forHere = (all) => {
+   for (const [name, value] of [['user.name', 't'], ['user.email', 't@t'], ['core.autocrlf', 'false']]) git(all.main, 'config', name, value);
+   all.none = true;
+   all.joining = (_desk, commit, message) => mergeHere(all.main, 'main', commit, message).then(() => 'main');
+};
+
+test('a conflict here goes back to the bot by a press of its own, in the worktree of the job, and the job comes back to its card', async () => {
+   const all = await begin(plain(), { start: false });
+   forHere(all);
+   await all.start();
+   await work(all, 'order.ts', 'ours\n');
+   await until(() => all.view().state === 'done', 'the end');
+   const { commit } = all.view();
+   await refused(all.it.redoHere(all.id, commit), /no conflict to settle/);
+   writeFileSync(join(all.main, 'order.ts'), 'theirs\n');
+   git(all.main, 'add', '-A');
+   git(all.main, 'commit', '-q', '-m', 'someone else');
+   const before = git(all.main, 'rev-parse', 'main');
+   await refused(all.it.mergeHere(all.id, commit), /changed the same lines as this job in order\.ts/);
+   assert.deepEqual(all.view().here, { commit, clash: ['order.ts'] });
+   await refused(all.it.redoHere(all.id, commit.replace(/^./, 'z')), /code changed after this card/);
+   // What lies in the worktree is not touched, and the job stays over. VI: Những gì đang có trong worktree không bị đụng tới, và việc vẫn là đã xong.
+   writeFileSync(join(all.root, 'mine.txt'), 'mine');
+   await refused(all.it.redoHere(all.id, commit), /changes that are not committed/);
+   assert.deepEqual([all.view().state, git(all.root, 'rev-parse', 'HEAD')], ['done', commit]);
+   rmSync(join(all.root, 'mine.txt'));
+
+   const presses = await Promise.allSettled([all.it.redoHere(all.id, commit), all.it.redoHere(all.id, commit)]);
+   assert.deepEqual(presses.map(({ status }) => status), ['fulfilled', 'rejected']);
+   assert.deepEqual([all.view().paused, all.view().here, all.opened.length], ['room', undefined, 2], 'it waits for a place in the room');
+   await all.it.resume(all.id);
+   const again = await all.bot('c1', 2);
+   assert.match(again.brief, /main changed the same lines[\s\S]*- order\.ts/);
+   assert.deepEqual([again.where, git(all.main, 'rev-parse', 'main'), git(all.main, 'status', '--porcelain')], [all.root, before, ''], 'the folder of the person is as it was');
+   all.write(again, 'order.ts', 'both\n');
+   await all.it.finished(again.id, { summary: 'Settled' });
+   await all.it.finished((await all.bot('rc', 2)).id, { summary: 'fine', verdict: 'pass' });
+   await until(() => all.view().state === 'done', 'the end again');
+   const now = all.view().here;
+   assert.deepEqual([now.clash, now.commit !== commit, all.joins.length], [undefined, true, 1], 'nothing is merged by itself');
+   await all.it.mergeHere(all.id, now.commit);
+   assert.deepEqual([readFileSync(join(all.main, 'order.ts'), 'utf8').trim(), git(all.main, 'status', '--porcelain')], ['both', '']);
+});
+
+test('a conflict the person settled meanwhile is no longer given back, and one Flowie cannot begin leaves the job over', async () => {
+   const all = await begin(plain(), { start: false });
+   forHere(all);
+   await all.start();
+   await work(all, 'order.ts', 'ours\n');
+   await until(() => all.view().state === 'done', 'the end');
+   const { commit } = all.view();
+   writeFileSync(join(all.main, 'order.ts'), 'theirs\n');
+   git(all.main, 'add', '-A');
+   git(all.main, 'commit', '-q', '-m', 'someone else');
+   await refused(all.it.mergeHere(all.id, commit), /changed the same lines/);
+   git(all.root, 'checkout', '-q', '-b', 'other');
+   await refused(all.it.redoHere(all.id, commit), /could not be given back/);
+   git(all.root, 'checkout', '-q', 'kv-7');
+   assert.deepEqual([all.view().state, all.view().here.clash, git(all.root, 'status', '--porcelain')], ['done', ['order.ts'], '']);
+   git(all.main, 'reset', '-q', '--hard', 'HEAD~1');
+   await refused(all.it.redoHere(all.id, commit), /You can merge it now/);
+   assert.deepEqual(all.view().here, { commit });
 });
 
 test('another job of the project waits while one is merged on this computer, and a job of a service has no such button', async () => {

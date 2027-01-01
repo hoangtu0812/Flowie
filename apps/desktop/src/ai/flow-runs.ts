@@ -139,6 +139,8 @@ type Led = {
    unhosted?: true;
    // Where the person merged it on this computer, afterwards. VI: Người dùng đã gộp nó vào đâu trên máy này, sau khi việc xong.
    here?: Here['done'];
+   // The commit whose merge here met a conflict, and in which files. VI: Commit mà lần gộp tại đây gặp xung đột, và ở những file nào.
+   clash?: { commit: string; files: string[] };
    // The jobs the PM was told it would conflict with. VI: Các việc mà PM đã được báo là sẽ xung đột với nó.
    met?: string[];
 };
@@ -245,6 +247,8 @@ export interface FlowHost {
    land?(folder: string, given: Landing): Promise<Landed>;
    // Merges a commit into the main branch in the project's own folder, and says which branch that is (merge-here.ts). VI: Gộp một commit vào nhánh chính ngay trong thư mục của dự án, và trả về tên nhánh đó (merge-here.ts).
    join?(desk: string, commit: string, message: string): Promise<string>;
+   // The main branch of that folder as it is now. VI: Nhánh chính của thư mục đó, như hiện giờ.
+   base?(desk: string): Promise<{ name: string; commit: string }>;
 }
 export type Prepared = { runId: string; step: FlowStep; options: Record<string, unknown>; words: string; place: string; again?: string; commit: string; told: string[] };
 
@@ -2068,30 +2072,35 @@ export class FlowRuns {
    // The main branch comes into the branch of the job. Where both changed the same lines, the merge is left open for the bot that works there.
    // VI: Nhánh chính vào nhánh của việc. Chỗ nào cả hai cùng sửa thì lần gộp được để mở cho bot đang làm ở đó.
    private async bringIn(run: Run, step: FlowStep, main: { name: string; commit: string }): Promise<false> {
+      const no = await this.mix(run, main);
+      if (no) this.stuck(run, step, no.why, no.said);
+      return false;
+   }
+   // What kept it out, and then nothing has changed. VI: Trả về lý do không đưa vào được, và khi đó chưa có gì thay đổi.
+   private async mix(run: Run, main: { name: string; commit: string }): Promise<{ why: Words; said: string } | undefined> {
       const folder = this.host.folderOf(run.worktreeId);
       const barred = await this.barred(folder, run.branch);
-      if (barred) return this.stuck(run, step, barred.why, barred.said), false;
+      if (barred) return barred;
       const failed = await this.failed(folder, await this.host.work!(folder, 'merge', '--no-ff', '-m', `Merge ${main.name}`, main.commit));
       const say = (vi: string, en: string) => this.host.note?.(run.desk ?? run.worktreeId, { kind: 'note', job: run.id, words: { vi, en } });
-      run.led!.merge!.behind = undefined;
+      if (run.led!.merge) run.led!.merge.behind = undefined;
       if (!failed) {
          say(`Đã đưa ${main.name} vào nhánh của việc này, kiểm lại từ đầu`, `${main.name} was brought into the branch of this job, which is checked again`);
-         return false;
+         return undefined;
       }
       const files = await this.unmerged(folder);
       const by = run.flow.steps.filter((one) => changes(one) && !['in', 'dep'].includes(one.kind) && run.steps[one.id]!.state === 'done' && run.steps[one.id]!.workerId && this.placeOf(run, run.steps[one.id]!.workerId) === folder)
          .toSorted((one, other) => (run.steps[other.id]!.endedAt ?? 0) - (run.steps[one.id]!.endedAt ?? 0))[0];
       if (!files.length || !by) {
          const open = await this.undo(run);
-         this.stuck(run, step, open ? OPEN_MERGE : failed.why ?? { vi: `Chưa đưa được ${main.name} vào nhánh của việc này`, en: `${main.name} could not be brought into the branch of this job` }, [open, failed.said].filter(Boolean).join('\n\n'));
-         return false;
+         return { why: open ? OPEN_MERGE : failed.why ?? { vi: `Chưa đưa được ${main.name} vào nhánh của việc này`, en: `${main.name} could not be brought into the branch of this job` }, said: [open, failed.said].filter(Boolean).join('\n\n') };
       }
       const some = files.slice(0, 3).join(', ');
       this.sendBack(run, [by], []);
       this.noteTo(run, by.id, `The branch ${main.name} changed the same lines as this job. Flowie began to merge it into your worktree. Settle these files so that what both sides meant is kept, take the conflict marks out, run the tests, and say you are done; Flowie commits it:\n${files.map((file) => `- ${file}`).join('\n')}`);
       run.steps[by.id]!.note = { vi: `Xung đột với ${main.name}: ${some}`, en: `Conflicts with ${main.name}: ${some}` };
       say(`Xung đột với ${main.name} ở ${some}. ${nameOf(by).vi} giải quyết, rồi kiểm lại`, `Conflicts with ${main.name} in ${some}. ${nameOf(by).en} settles it, then it is checked again`);
-      return false;
+      return undefined;
    }
 
    private async mergeFacts(run: Run, { into: main, tip, known, failed }: Merge, commit: string) {
@@ -2149,10 +2158,44 @@ export class FlowRuns {
          try {
             const into = await this.host.join(run.desk ?? run.worktreeId, commit, `Merge ${this.nameOfTask(run)}`);
             run.led!.here = { into, at: Date.now() };
+         } catch (cause) {
+            const { clash: files } = cause as { clash?: string[] };
+            run.led!.clash = files && { commit, files };
+            this.save(run);
+            throw cause;
          } finally {
             this.joining.delete(project);
          }
          this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'merged' });
+         this.save(run);
+      });
+   }
+
+   // The person pressed the other button of that card, after a conflict: the newest main branch comes into the worktree of the job, and the bot that wrote there
+   // settles it, as when a job of a service meets one (bringIn). The job is open again only once that has begun, set aside by the room, which lets it go on when
+   // there is a place. It ends on its card as before, so merging still takes a press. Only the daemon's window calls this.
+   // VI: Người dùng bấm nút còn lại của thẻ đó, sau khi gặp xung đột: nhánh chính mới nhất được đưa vào worktree của việc, và bot đã viết ở đó giải quyết, như khi
+   // VI: việc ở dự án có dịch vụ gặp xung đột (bringIn). Việc chỉ mở lại khi điều đó đã bắt đầu, ở trạng thái được phòng tạm gác, rồi phòng cho chạy tiếp khi có chỗ.
+   // VI: Việc lại kết thúc ở thẻ của nó như trước, nên gộp vẫn cần một lần bấm. Chỉ cửa sổ của daemon gọi hàm này.
+   async redoHere(runId: string, commit: string) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         const { here } = this.view(run);
+         if (!here?.clash || here.done || !this.host.base || !this.host.clash) throw new Problem('Việc này không có xung đột nào cần làm lại.', 'This job has no conflict to settle.');
+         if (commit !== here.commit || (await this.head(run)) !== commit) throw new Problem('Code đã đổi sau khi thẻ này hiện ra, nên chưa làm gì. Hãy xem lại.', 'The code changed after this card was shown, so nothing was done. Look at it again.');
+         if (this.busyAt(run.worktreeId)) throw new Problem('Worktree này đang có một lần chạy khác.', 'Another run is at work in this worktree.');
+         if (await this.dirty(this.host.folderOf(run.worktreeId))) throw new Problem('Worktree của việc này còn thay đổi chưa commit. Hãy commit hoặc bỏ chúng rồi bấm lại.', 'The worktree of this job has changes that are not committed. Commit or discard them, then press again.');
+         const main = await this.host.base(run.desk ?? run.worktreeId);
+         if ((await this.host.clash(this.host.folderOf(run.worktreeId), main.commit, commit))?.length === 0) {
+            run.led!.clash = undefined;
+            this.save(run);
+            throw new Problem(`${main.name} không còn xung đột với việc này. Bạn gộp được ngay.`, `${main.name} no longer conflicts with this job. You can merge it now.`);
+         }
+         const no = await this.mix(run, main);
+         if (no) throw new Problem(`Chưa giao lại được: ${no.why.vi}. Hãy nhắn PM, hoặc tự gộp nhánh.`, `It could not be given back: ${no.why.en}. Write to the PM, or merge the branch yourself.`);
+         Object.assign(run.led!, { clash: undefined, paused: 'room' });
+         run.endedAt = undefined;
          this.save(run);
       });
    }
@@ -2450,7 +2493,7 @@ export class FlowRuns {
          ...(!run.endedAt && run.told?.length && { told: run.told }),
          ...(run.led && { led: true, ...(!run.endedAt && run.led.paused && { paused: run.led.paused }) }),
          ...(run.led?.merge?.pull && { pull: run.led.merge.pull }),
-         ...(run.led?.unhosted && run.endedAt && !run.stopped && commit && commit !== run.base && { here: { commit, ...(run.led.here && { done: run.led.here }) } }),
+         ...(run.led?.unhosted && run.endedAt && !run.stopped && commit && commit !== run.base && { here: { commit, ...(run.led.here && { done: run.led.here }), ...(run.led.clash?.commit === commit && { clash: run.led.clash!.files }) } }),
          ...(!run.endedAt && this.overlaps.has(run.id) && { overlaps: this.overlaps.get(run.id) }),
          ...(run.led && !run.endedAt && (run.asks.length || run.led.merge?.commit || Object.values(run.steps).some(({ held }) => held)) && run.asks.every((one) => one.deploy || one.merge || (one.why === 'stuck' && one.options.some(({ id }) => id === 'again'))) && !run.flow.steps.some(({ id }) => id !== MERGE && ['run', 'limit'].includes(run.steps[id]!.state)) && { rests: true }),
       };
