@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Web: text typed right after choosing a value in a list, such as the assignee of a new issue, is no longer lost. The list took the focus back to its button even when you had already moved to another field. Rebuild `web`. (DTD-2458, #PR)
+  VI: Web: chữ gõ ngay sau khi chọn một giá trị trong danh sách, ví dụ người được giao của task mới, không còn bị mất. Trước đây danh sách kéo con trỏ về nút của nó dù bạn đã chuyển sang ô khác. Cần build lại `web`.
 - Someone who turned on two-factor verification can sign in again when Flowie runs under a sub-path such as `/flowie`, with a password or with Microsoft. Every code used to be refused there; Flowie at the host root was not affected. Rebuild `api`; no migration. (DTD-2456, #859)
   VI: Người đã bật xác thực hai lớp đăng nhập lại được khi Flowie chạy dưới đường dẫn con như `/flowie`, bằng mật khẩu hoặc bằng Microsoft. Trước đây mọi mã đều bị từ chối ở đó; Flowie chạy ở gốc tên miền thì không bị. Cần build lại `api`; không có migration.
 - Behind a reverse proxy, the device list, the sign-in history and the hourly limits per address can use each person's own address instead of the proxy's. The person who runs the server sets `FORWARDED_ALLOW_IPS` to the address at which the API sees the proxy, then runs `docker compose --profile app up -d api`; nothing is rebuilt. Without the setting nothing changes. `docs/browser-session-security.md` says how to find the value and which values never to use. (DTD-2455, #858)
@@ -30,6 +32,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- `docs/browser-session-security.md`: closing the API's port to everyone but the proxy is now a step of its own, before `FORWARDED_ALLOW_IPS` is set. (DTD-2455, #PR)
+  VI: `docs/browser-session-security.md`: chỉ để proxy vào được cổng API nay là một bước riêng, làm trước khi đặt `FORWARDED_ALLOW_IPS`.
 - Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)
   VI: Bài thử Desktop: GitHub giả ghi trọn file trạng thái và báo rõ lý do khi không đọc được, thay vì chạy tiếp như thể file rỗng; trường hợp dịch vụ chậm lúc gộp có bài thử riêng. Không cần build lại gì.
 ## [0.54.1] — 2027-01-01 18:33 +07
