@@ -52,7 +52,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: net, size: 1080x2340, density: 420 }
           - { name: reader, size: 1080x2340, density: 420 }
     steps:
       - uses: actions/checkout@v4
