@@ -341,6 +341,8 @@ test('a phone stops a program only after the computer has let it, and every try 
    assert.equal(server.status().stop, false);
    assert.match(await send('mobile.stopProcess', 7, 'then', false), /does not let phones stop programs/);
    assert.match(await send('mobile.allowStop', true), /Not allowed/);
+   // The person's notes are changed in the app alone (DTD-2466). VI: Sổ nhớ của người dùng chỉ đổi được trong app (DTD-2466).
+   for (const method of ['memory.read', 'memory.add', 'memory.edit', 'memory.remove']) assert.match(await send(method, 'soul', 'x'), /Not allowed/, method);
    assert.deepEqual(ran, []);
    assert.equal(server.allowStop(true).stop, true);
    assert.equal(await send('mobile.stopProcess', 7, 'then', false), undefined);
