@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Web: when the Flowie app on your phone opens the sign-in page, that page and every step of it are in the language of the app, for that visit. A language you have chosen in this browser stays. To deploy: rebuild `web`. (DTD-2462, #883)
+  VI: Web: khi app Flowie trên điện thoại mở trang đăng nhập, trang đó và mọi bước của nó hiện theo ngôn ngữ của app, trong lượt ấy. Ngôn ngữ bạn đã tự chọn trong trình duyệt này thì được giữ. Khi triển khai: dựng lại `web`.
 - Flowie Desktop: in a project on neither GitHub nor Azure DevOps, the card of a finished job has a button that merges it into the main branch on this computer. It works only when that folder is on the main branch and has no changes, says why when it does not, leaves the folder as it was then, line ends, links and submodules included, and pushes nothing. Nobody but you can press it, in the window of the computer. (DTD-2460, #882)
   VI: Flowie Desktop: ở dự án không có GitHub hay Azure DevOps, thẻ của việc đã xong có nút gộp vào nhánh chính ngay trên máy này. Nút chỉ chạy khi thư mục đang ở nhánh chính và không có thay đổi; không gộp được thì nói rõ lý do, giữ thư mục như cũ, kể cả kiểu xuống dòng, liên kết và submodule, và không đẩy đi đâu. Chỉ bạn bấm được, trong cửa sổ trên máy tính.
 - Phone app: a finished job of the PM's room is told by a card with its goal, the pull request or branch, whether it was deployed and how long it took, and a job shows which step and round it is at. A job's own page shows what it waits for you with, so you can answer there. No newer Desktop is needed. (DTD-2469, #879)
