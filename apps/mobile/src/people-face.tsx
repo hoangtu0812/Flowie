@@ -1,7 +1,8 @@
 // The round faces of people and of their conversations, and the count of what is not read (DTD-2336), as on Desktop. A screen reader gets the name from
 // what stands beside the face. VI: Các mặt tròn của người và của cuộc trò chuyện, và số tin chưa đọc (DTD-2336), như trên Desktop. Trình đọc màn hình lấy
 // VI: tên từ phần đứng cạnh mặt.
-import { View } from 'react-native';
+import { Animated, View } from 'react-native';
+import { useBeat } from './motion';
 import { mix } from './palette';
 import { usePeople } from './people.generated';
 import { faceOf, initials, othersIn, type Conversation } from './people-text.generated';
@@ -42,6 +43,17 @@ export function Unread({ count, quiet }: { count: number | '@'; quiet?: boolean 
    return (
       <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: quiet ? colors.subtle : colors.link }}>
          <Text maxFontSizeMultiplier={1} style={{ fontSize: 11 /* off the scale: a count in a 20 dp badge */, fontWeight: '600', color: quiet ? colors.muted : colors.card }}>{count === '@' ? '@' : count > 99 ? '99+' : count}</Text>
+      </View>
+   );
+}
+
+// Beside the face of whoever writes; they stand still when the system asks for less motion. VI: Cạnh mặt của người đang gõ; đứng yên khi hệ thống yêu cầu giảm chuyển động.
+export function Dots() {
+   const { colors } = useColors();
+   const beat = useBeat(1200);
+   return (
+      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ flexDirection: 'row', gap: 3, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.subtle }}>
+         {[0, 1, 2].map((at) => <Animated.View key={at} style={{ width: 5, height: 5, borderRadius: 999, backgroundColor: colors.muted, opacity: beat.interpolate({ inputRange: [0, 0.15 * at + 0.05, 0.15 * at + 0.25, 0.15 * at + 0.5, 1], outputRange: [0.35, 0.35, 1, 0.35, 0.35] }) }} />)}
       </View>
    );
 }
