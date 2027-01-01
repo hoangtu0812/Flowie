@@ -26,6 +26,11 @@ pull request and commit references, which are for us.
 - Flowie Desktop: two books of notes for every agent are kept on this computer, outside the project: SOUL.md for all projects and a MEMORY.md for each one. New chats, workers, read-only reviewers and the PM open with SOUL.md and the book of their own project, with Claude, Codex, Antigravity and OpenCode. Agents, the `flowie` command and the phone cannot change them, and a line that looks like a password is refused. There is no page for them yet, so nothing is written until one comes. A chat that goes on after the book changed is told of the new one once. (DTD-2466, #876)
   VI: Flowie Desktop: hai sổ nhớ cho mọi agent được giữ trên máy này, ngoài dự án: SOUL.md cho mọi dự án và mỗi dự án một MEMORY.md. Chat mới, worker, người rà soát chỉ đọc và PM mở ra là có SOUL.md cùng sổ của đúng dự án mình, với Claude, Codex, Antigravity và OpenCode. Agent, lệnh `flowie` và điện thoại không sửa được sổ, và dòng giống mật khẩu bị từ chối. Chưa có trang xem và sửa sổ, nên chưa có gì được ghi cho tới khi có trang đó. Chat được mở lại sau khi sổ đã đổi thì được báo bản mới một lần.
 
+### Changed
+
+- Phone app, Chat with colleagues (still hidden): it looks as its approved design. The filters of the list are separate buttons, dots move beside whoever is typing, a message you hold stands raised over its actions, and a task card shows the face of its assignee with the due date at the right. (DTD-2336, #878)
+  VI: App điện thoại, Chat với đồng nghiệp (vẫn đang ẩn): giống bản thiết kế đã duyệt. Bộ lọc của danh sách là các nút rời, có dấu chấm chuyển động cạnh người đang gõ, tin được giữ nổi lên trên các thao tác, và thẻ task có mặt người được giao, hạn nằm bên phải.
+
 ## [0.57.0] — 2027-01-01 23:48 +07
 
 ### Added

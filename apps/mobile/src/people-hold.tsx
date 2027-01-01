@@ -3,8 +3,8 @@
 // VI: Những việc làm với một tin giữa người với người (DTD-2336), theo bản mẫu đã duyệt: giữ tin thì mở bảng có cảm xúc, trả lời, sao chép, và với tin của
 // VI: mình thì sửa và xoá. Mỗi việc làm gì là đúng luật của Desktop (people.generated.ts).
 import * as Clipboard from 'expo-clipboard';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useWindowDimensions, View } from 'react-native';
 import { panelsGone } from './overlay';
 import { briefOf, copyLink, editMessage, react, removeMessage, setDraft, whyNot } from './people.generated';
 import { quoteOf, type Message } from './people-text.generated';
@@ -34,8 +34,9 @@ export function useHoldOn(id?: string) {
 }
 
 // `answer`: a reply was chosen, so the box is to be written in. VI: `answer`: đã chọn trả lời, nên đưa con trỏ vào ô soạn.
-export function MessageSheet({ message, me, readOnly, gone, close, answer }: { message?: Message; me?: string; readOnly: boolean; gone: boolean; close: () => void; answer: () => void }) {
+export function MessageSheet({ message, draw, me, readOnly, gone, close, answer }: { message?: Message; draw: (one: Message, lit: boolean) => ReactNode; me?: string; readOnly: boolean; gone: boolean; close: () => void; answer: () => void }) {
    const { colors } = useColors();
+   const { height } = useWindowDimensions();
    const [editing, setEditing] = useState(false);
    // It stays drawn while the sheet goes down. VI: Vẫn được vẽ trong lúc bảng trượt xuống.
    const [shown, setShown] = useState(message);
@@ -53,6 +54,12 @@ export function MessageSheet({ message, me, readOnly, gone, close, answer }: { m
    const one = message ?? shown;
    if (!one) return null;
    const mine = one.author.id === me;
+   // The message stands raised over the sheet, its first lines when it is long, and only to be seen. VI: Tin được nâng lên trên bảng, tin dài thì thấy các dòng đầu, và chỉ để nhìn.
+   const raised = (lit: boolean) => (
+      <View accessible accessibilityLabel={`${one.author.name}, ${briefOf(quoteOf(one))}`} pointerEvents="none" style={{ maxHeight: height * 0.3, overflow: 'hidden', paddingHorizontal: lit ? 12 : 4, paddingBottom: 10 }}>
+         <View importantForAccessibility="no-hide-descendants">{draw(one, lit)}</View>
+      </View>
+   );
    const after = (act: () => void) => () => {
       close();
       // A box of the system, or the keyboard, comes only once the sheet is gone. VI: Hộp thoại hệ thống hoặc bàn phím chỉ hiện khi bảng đã đóng hẳn.
@@ -65,10 +72,9 @@ export function MessageSheet({ message, me, readOnly, gone, close, answer }: { m
          { text: t('Delete'), style: 'destructive', onPress: () => void removeMessage(one).catch(whyNot) },
       ]);
    return (
-      <Sheet title={editing ? t('Edit message') : mine ? t('Your message') : one.author.name} open={!!message} close={() => void (saving.current || close())}>
+      <Sheet title={editing ? t('Edit message') : mine ? t('Your message') : one.author.name} open={!!message} above={editing ? undefined : raised} close={() => void (saving.current || close())}>
          {editing ? <Edit message={one} saving={saving} done={close} /> : (
             <View style={{ gap: 12 }}>
-               <Text prose numberOfLines={2} style={{ fontSize: 14, lineHeight: 20, color: colors.muted, paddingHorizontal: 4 }}>{briefOf(quoteOf(one))}</Text>
                {!readOnly && (
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                      {REACTIONS.map((emoji) => {

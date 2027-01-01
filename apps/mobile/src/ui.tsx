@@ -1059,6 +1059,7 @@ export function Sheet({
    right,
    whole,
    stick,
+   above,
    children,
 }: {
    title: string;
@@ -1070,6 +1071,9 @@ export function Sheet({
    whole?: boolean;
    // Shows the end whenever more is added, as a talk does. VI: Luôn hiện phần cuối khi có thêm nội dung, như một cuộc nói chuyện.
    stick?: boolean;
+   // What the sheet is about, over it on the dark (`true`); a sheet that has no room for it there has it as its first part.
+   // VI: Thứ mà bảng nói về, nằm trên bảng ở nền tối (`true`); bảng không còn chỗ ở đó thì đặt nó làm phần đầu của mình.
+   above?: (dark: boolean) => ReactNode;
    children: ReactNode;
 }) {
    const { colors } = useColors();
@@ -1088,7 +1092,8 @@ export function Sheet({
    const toEnd = () => void requestAnimationFrame(() => list.current?.scrollToEnd({ animated: false }));
    return (
       <Overlay open={open} close={close} long={long}>
-         {({ grip, hidden, turn, tall }) => (
+         {({ grip, hidden, turn, tall }) => (<>
+            {!long && above && <Pressable accessible={false} importantForAccessibility="no" onPress={close}>{above(true)}</Pressable>}
             <View style={{ flexGrow: long ? 1 : 0, flexShrink: 1, marginHorizontal: 8, marginBottom: bottom + 8, paddingBottom: 12, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.page }}>
                <View {...grip} style={{ paddingTop: 8 }}>
                   <Pressable
@@ -1109,11 +1114,11 @@ export function Sheet({
                   </View>
                </View>
                <ScrollView ref={list} onContentSizeChange={() => stick && toEnd()} onLayout={({ nativeEvent }) => (stick ? toEnd() : showField(nativeEvent.layout.height))} keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
-                  <View onLayout={({ nativeEvent }) => setContent(nativeEvent.layout.height)}>{children}</View>
+                  <View onLayout={({ nativeEvent }) => setContent(nativeEvent.layout.height)}>{long && above?.(false)}{children}</View>
                </ScrollView>
                {footer}
             </View>
-         )}
+         </>)}
       </Overlay>
    );
 }
