@@ -9,7 +9,7 @@ import { openWritten } from './links';
 import { mix } from './palette';
 import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, markRead, openThread, react, retryMessage, seeThread, sendMessage, setDraft, usePeople, type Outgoing } from './people.generated';
 import { api } from './people-calls';
-import { ConversationFace, Face, Offline } from './people-face';
+import { ConversationFace, Dots, Face, Offline } from './people-face';
 import { AttachSheet, DraftFiles } from './people-files';
 import { EmojiSheet, LONGEST, useNames } from './people-group';
 import { Held, HOLD_MS, MessageSheet, Replying, useHeld, useHoldOn } from './people-hold';
@@ -257,7 +257,7 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
          </View>
          <View style={{ width: '100%', maxWidth: COLUMN + 24, alignSelf: 'center', paddingHorizontal: 12, paddingBottom: side ? 4 : 8 }}>
             {/* Always there, so the talk does not move as somebody begins to type. VI: Luôn có chỗ sẵn, để cuộc trò chuyện không xê dịch khi có người bắt đầu gõ. */}
-            {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 20, paddingHorizontal: 8 }}>{writers.slice(0, 3).map((member) => <Face key={member.id} name={member.name} size={18} />)}<Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { flex: 1, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text></View>}
+            {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 20, paddingHorizontal: 8 }}>{writers.slice(0, 3).map((member) => <Face key={member.id} name={member.name} size={18} />)}{!!writers.length && <Dots />}<Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { flex: 1, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text></View>}
             {gone ? <Text prose style={[SMALL, { paddingVertical: 10, textAlign: 'center', color: colors.muted }]}>{readOnly ? t('You can only read this chat: the two of you no longer share a workspace.') : t('This person has left the workspace. You can still read the chat.')}</Text>
             : <Composer row most={LONGEST} attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} {...carets} tools={<IconButton quiet name="Smile" label={t('Emoji')} onPress={() => setSmiling(true)} />} above={names || (draft.replyTo && <Replying to={draft.replyTo} me={me} />)} wake={answers} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
                if (!ready) return;
@@ -266,7 +266,7 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
             }} />}
             {!gone && <EmojiSheet open={smiling} close={() => setSmiling(false)} pick={insert} />}
             {!gone && <AttachSheet id={id} open={attaching} close={() => setAttaching(false)} />}
-            <MessageSheet message={holding} me={me} readOnly={!!readOnly} gone={gone} close={() => setHeld(undefined)} answer={() => setAnswers((count) => count + 1)} />
+            <MessageSheet message={holding} draw={(one, lit) => <Bubble message={one} mine={one.author.id === me} me={me} readOnly called={`@${myName}`} names={namesOf(one.mentionIds)} first end lit={lit} />} me={me} readOnly={!!readOnly} gone={gone} close={() => setHeld(undefined)} answer={() => setAnswers((count) => count + 1)} />
          </View>
       </Held.Provider>
    );
@@ -349,17 +349,18 @@ function QuoteLine({ who, quote, press, of }: { who: string; quote: Pick<Quote, 
    );
 }
 
-const Bubble = memo(function Bubble({ message, mine, me, readOnly, called, names, first, end }: { message: Message; mine: boolean; me?: string; readOnly: boolean; called: string; names: string; first: boolean; end: boolean }) {
+// `lit`: it stands on the dark behind a sheet, so who wrote it and when are white. VI: `lit`: tin đứng trên nền tối sau bảng, nên tên người viết và giờ có màu trắng.
+const Bubble = memo(function Bubble({ message, mine, me, readOnly, called, names, first, end, lit }: { message: Message; mine: boolean; me?: string; readOnly: boolean; called: string; names: string; first: boolean; end: boolean; lit?: boolean }) {
    const { colors } = useColors();
    const { author, content, conversationId, replyTo, reactions, attachments, issues, createdAt, editedAt, deletedAt } = message;
-   const time = <Text prose style={[SMALL, { color: colors.muted }]}>{clock(createdAt)}</Text>;
+   const time = <Text prose style={[SMALL, { color: lit ? '#fff' : colors.muted }]}>{clock(createdAt)}</Text>;
    const hold = useContext(Held);
    return (
       <View style={{ flexDirection: 'row', gap: 8, justifyContent: mine ? 'flex-end' : 'flex-start' }}>
          {!mine && (first ? <Face name={author.name} /> : <View style={{ width: 32 }} />)}
          {/* No stop of its own for a screen reader, which would say the message twice. VI: Không là một điểm dừng riêng của trình đọc màn hình, nếu không tin bị đọc hai lần. */}
          <Pressable accessible={false} focusable={false} importantForAccessibility="no" disabled={!!deletedAt} delayLongPress={HOLD_MS} onLongPress={() => hold(message.id)} style={{ flexShrink: 1, maxWidth: mine ? '84%' : '88%', gap: 4, alignItems: mine ? 'flex-end' : 'flex-start' }}>
-            {first && (mine ? time : <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, maxWidth: '100%' }}><Text prose numberOfLines={1} style={[SMALL, { flexShrink: 1, fontWeight: '600', color: colors.text }]}>{author.name}</Text>{time}</View>)}
+            {first && (mine ? time : <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, maxWidth: '100%' }}><Text prose numberOfLines={1} style={[SMALL, { flexShrink: 1, fontWeight: '600', color: lit ? '#fff' : colors.text }]}>{author.name}</Text>{time}</View>)}
             {deletedAt ? <View style={{ paddingHorizontal: 13, paddingVertical: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 16 }}><Text prose style={{ fontSize: 14, lineHeight: 20, fontStyle: 'italic', color: colors.muted }}>{t('Message deleted.')}</Text></View> : (
                <>
                   {!!(content || replyTo) && (
@@ -449,7 +450,13 @@ function TaskCard({ issue: { identifier, accessible, title, status, assignee, du
             <Text prose numberOfLines={1} style={[SMALL, { flex: 1, color: colors.muted }]}>{[identifier, status?.name].filter(Boolean).join(' · ')}</Text>
          </View>
          <Text prose numberOfLines={2} style={{ fontSize: 14, lineHeight: 20, fontWeight: accessible ? '600' : '400', color: accessible ? colors.text : colors.muted }}>{accessible ? title : t('You do not have access to this task.')}</Text>
-         {!!(assignee || dueDate) && <Text prose numberOfLines={1} style={[SMALL, { color: colors.muted }]}>{[assignee?.name, dueDate && t('Due {0}', dayMonth(dueDate))].filter(Boolean).join(' · ')}</Text>}
+         {!!(assignee || dueDate) && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+               {assignee && <Face name={assignee.name} size={20} />}
+               <Text prose numberOfLines={1} style={[SMALL, { flex: 1, color: colors.muted }]}>{assignee?.name}</Text>
+               {!!dueDate && <Text prose style={[SMALL, { color: colors.muted }]}>{t('Due {0}', dayMonth(dueDate))}</Text>}
+            </View>
+         )}
       </View>
    );
 }

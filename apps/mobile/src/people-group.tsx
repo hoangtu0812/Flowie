@@ -22,10 +22,6 @@ import { many, t } from './words';
 const SMALL = { fontSize: 13, lineHeight: 18 } as const;
 const LINE = { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 6 } as const;
 
-// Chooses people: for a new chat, or to add to the group `to`. One person makes a chat of two, which the server gives back when there is one already; more
-// make a group, new each time.
-// VI: Chọn người: cho chat mới, hoặc để thêm vào nhóm `to`. Một người thì là chat riêng, máy chủ trả lại cuộc đã có nếu có; nhiều người thì là nhóm, mỗi
-// VI: lần một nhóm mới.
 // Whether the person is still on this page once the server has answered: `top` while nothing lies over it, `drawn` until it is left. Nothing may take them
 // from where they have gone since. VI: Người dùng còn ở trang này không khi máy chủ đã trả lời: `top` khi không có gì nằm trên nó, `drawn` tới khi rời trang.
 // VI: Không gì được kéo họ khỏi nơi họ đã đi tới trong lúc đó.
@@ -40,6 +36,10 @@ export function useHere() {
    return here;
 }
 
+// Chooses people: for a new chat, or to add to the group `to`. One person makes a chat of two, which the server gives back when there is one already; more
+// make a group, new each time.
+// VI: Chọn người: cho chat mới, hoặc để thêm vào nhóm `to`. Một người thì là chat riêng, máy chủ trả lại cuộc đã có nếu có; nhiều người thì là nhóm, mỗi
+// VI: lần một nhóm mới.
 export function PickPage({ to }: { to?: string }) {
    const { colors } = useColors();
    const here = useHere();

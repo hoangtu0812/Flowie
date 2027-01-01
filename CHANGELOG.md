@@ -39,6 +39,11 @@ pull request and commit references, which are for us.
 - Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336, #868)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): chat đang mở vẫn mở sau khi khoá rồi mở khoá app hoặc đổi ngôn ngữ. Nút tới tin mới nhất chỉ đếm tin tới từ lúc mở chat. Địa chỉ `localhost` được giải thích thay vì mở ra. Danh sách chat cũng báo khi chưa tới được máy chủ, tin dừng ở 10.000 ký tự, và hiện mặt những người đang gõ.
 
+### Changed
+
+- Phone app, Chat with colleagues (still hidden): it looks as its approved design. The filters of the list are separate buttons, dots move beside whoever is typing, a message you hold stands raised over its actions, and a task card shows the face of its assignee with the due date at the right. (DTD-2336)
+  VI: App điện thoại, Chat với đồng nghiệp (vẫn đang ẩn): giống bản thiết kế đã duyệt. Bộ lọc của danh sách là các nút rời, có dấu chấm chuyển động cạnh người đang gõ, tin được giữ nổi lên trên các thao tác, và thẻ task có mặt người được giao, hạn nằm bên phải.
+
 ## [0.55.1] — 2027-01-01 21:30 +07
 
 ### Changed
