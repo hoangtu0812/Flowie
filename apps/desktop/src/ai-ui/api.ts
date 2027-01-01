@@ -207,7 +207,9 @@ export const api = {
       stopBuild: (id: string) => call<void>('daemon:call', 'flow.stopBuild', id),
       runs: () => call<RunView[]>('daemon:call', 'flow.runs'),
       start: (given: Record<string, unknown>) => call<RunView>('daemon:call', 'flow.start', given),
-      answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
+      // `words`: what must change, when the work goes back. VI: `words`: cần sửa gì, khi việc bị trả lại.
+      answer: (runId: string, askId: string, option: string, commit?: string, words?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit, words),
+      changes: (runId: string) => call<{ text: string; cut?: true }>('daemon:call', 'flow.changes', runId),
       stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
       // Words for a bot that has not begun; its brief takes them along. VI: Lời gửi một bot chưa bắt đầu; đề bài của nó mang theo.
       tell: (runId: string, step: string, text: string) => call<void>('daemon:call', 'flow.tell', runId, step, text),
@@ -230,7 +232,7 @@ export const api = {
       log: (desk: string, after: number) => call<RoomLine[]>('daemon:call', 'pm.log', desk, after),
       open: (desk: string) => call<{ chatId: string }>('daemon:call', 'pm.open', desk),
       // `shown`: the plan on the screen while the person wrote, when exactly one is open. VI: `shown`: kế hoạch đang hiện lúc người dùng gõ, khi chỉ có đúng một cái đang mở.
-      send: (desk: string, text: string, files: string[], shown?: PlanShown) => call<void>('daemon:call', 'pm.send', desk, text, files, shown),
+      send: (desk: string, text: string, files: string[], shown?: PlanShown, commands?: Commands) => call<void>('daemon:call', 'pm.send', desk, text, files, shown, commands),
       choose: (desk: string, agent: AgentId, model?: string) => call<void>('daemon:call', 'pm.choose', desk, agent, model),
       agree: (desk: string, shown: PlanShown, commands?: Commands) => call<void>('daemon:call', 'pm.agree', desk, shown, commands),
       drop: (desk: string, plan: string) => call<void>('daemon:call', 'pm.drop', desk, plan),

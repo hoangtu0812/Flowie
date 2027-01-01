@@ -10,5 +10,5 @@ const ordered = (_: string, value: unknown) =>
    value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).toSorted(([one], [other]) => (one < other ? -1 : 1))) : value;
 
 export const hashOf = ({ id, rev, task, goal, steps, files, after, todo, mind, newTask }: Omit<Plan, 'hash'>, flow: Flow) =>
-   // The last three are not in a plan from before 0.61.0, and left out of its text then, so its hash stays. VI: Ba mục cuối không có trong kế hoạch từ trước 0.61.0, và khi đó không nằm trong chuỗi, nên hash của nó giữ nguyên.
+   // The last three are not in a plan from before 0.62.0, and left out of its text then, so its hash stays. VI: Ba mục cuối không có trong kế hoạch từ trước 0.62.0, và khi đó không nằm trong chuỗi, nên hash của nó giữ nguyên.
    createHash('sha256').update(JSON.stringify({ id, rev, task, goal, steps, files, after, todo, mind, newTask, flow }, ordered)).digest('hex');

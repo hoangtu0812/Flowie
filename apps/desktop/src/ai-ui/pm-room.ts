@@ -2,7 +2,7 @@
 // pm-items.ts.
 // VI: Phòng PM của các dự án (DTD-2429) theo lời daemon, và những gì người dùng chưa gửi. Cửa sổ dựng gì từ một phòng thì nằm ở pm-items.ts.
 import { create } from 'zustand';
-import type { PmRoom, RoomLine } from '../ai/flow-plan';
+import type { Commands, PmRoom, RoomLine } from '../ai/flow-plan';
 import { api } from './api';
 
 export * from './pm-items';
@@ -13,8 +13,9 @@ export * from './pm-items';
 // VI: `rooms` là undefined tới khi daemon trả lời lần đầu; daemon chưa có phòng PM thì để trống và phòng cũ được hiện. `words`: chữ chưa gửi theo
 // VI: từng bàn, để task được giao ở nơi khác đặt vào đó. `call` yêu cầu phòng của một bàn hiện lên với ô nhập được chọn. `asking`: các chat
 // VI: có yêu cầu đang hiện trong một phòng trên màn hình, theo từng bàn, để góc không hiện lại chúng (ReplyCard.tsx).
-type Pm = { rooms?: PmRoom[]; lines: Record<string, RoomLine[] | undefined>; words: Record<string, string | undefined>; call?: string; asking: Record<string, string[]> };
-export const usePm = create<Pm>(() => ({ lines: {}, words: {}, asking: {} }));
+// `picked`: how commands run, chosen on the card of a first plan and not said to the daemon before the yes, by desk. VI: `picked`: cách chạy lệnh đã chọn trên thẻ kế hoạch đầu tiên, chưa báo daemon trước khi có lời đồng ý, theo từng bàn.
+type Pm = { picked: Record<string, Commands | undefined>; rooms?: PmRoom[]; lines: Record<string, RoomLine[] | undefined>; words: Record<string, string | undefined>; call?: string; asking: Record<string, string[]> };
+export const usePm = create<Pm>(() => ({ lines: {}, words: {}, asking: {}, picked: {} }));
 
 let asked = 0;
 export function refreshRooms(): Promise<void> {

@@ -100,6 +100,7 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
       note: (desk, line_) => all.notes.push(line_),
       log: (id, entries) => all.logged.push(...entries),
       resting: () => !!all.rests,
+      spoke: () => all.spoke,
       wake: (desk, why, text, job) => all.woken.push({ why, text, job }),
       hosting: async () => (all.none ? 'none' : undefined),
    };
@@ -206,7 +207,7 @@ test('Flowie opens each step with the PM’s brief, commits the work, sends a fa
    assert.deepEqual(all.leads, [], 'no lead is told what to do next');
    assert.deepEqual(all.notes.map(({ kind, what }) => what ?? kind), ['began', 'back', 'ask', 'answer', 'done']);
    // The room tells why the check sent it back, and which round begins. VI: Phòng nói vì sao bước kiểm trả lại, và vòng nào bắt đầu.
-   assert.deepEqual(all.notes[1], { kind: 'back', job: all.id, task: { identifier: 'KV-7', title: 'cancel an order' }, by: all.notes[1].by, why: 'order.ts:1 lacks a check.', round: 2, of: 3 });
+   assert.deepEqual(all.notes[1], { kind: 'back', job: all.id, task: { identifier: 'KV-7', title: 'cancel an order' }, by: all.notes[1].by, why: 'order.ts:1 lacks a check.', round: 2, of: 3, step: 'c1', to: { vi: 'Code', en: 'Code' } });
    assert.match(review.words, /one short sentence for a person who reads no code[^]*Orders can be cancelled/);
 });
 
@@ -580,6 +581,34 @@ test('a question the PM leaves open: it is called once more, then the person is 
    assert.deepEqual(all.logged.filter(({ kind }) => kind === 'say' || kind === 'said').map(({ kind, step, text, by, to }) => [kind, step, text, by ?? to]), [['said', 'c1', 'Which currency?', 'pm'], ['say', 'c1', 'Euro', 'pm'], ['said', 'c1', 'Which bank?', 'pm'], ['say', 'c1', 'Any bank', undefined]]);
 });
 
+test('a person the PM has asked gets the time to answer before Flowie asks for it, and the bot does not wait for ever (DTD-2444)', async (t) => {
+   const all = await begin(small());
+   const code = await all.bot('c1');
+   const now = Date.now;
+   let later = 0;
+   t.mock.method(Date, 'now', () => now() + later);
+   const asked = () => all.notes.filter(({ kind }) => kind === 'note').length;
+   all.rests = true;
+   all.it.asksPm(code.id, 'Which currency?');
+   await all.it.tick();
+   all.spoke = Date.now();
+   later = 14 * 60_000;
+   for (let at = 0; at < 2; at += 1) await all.it.tick();
+   all.open();
+   await all.it.ready;
+   await all.it.tick();
+   assert.deepEqual([all.woken.map(({ why }) => why), asked(), all.at('c1').state], [['question', 'unanswered'], 0, 'run'], 'asked by the PM only');
+   later = 16 * 60_000;
+   for (let at = 0; at < 2; at += 1) await all.it.tick();
+   assert.deepEqual([all.woken.length, asked(), all.at('c1').state], [2, 1, 'ask'], 'brought out once');
+   // Words from before the question asked nothing of it. VI: Lời viết trước câu hỏi thì chưa hỏi gì về nó.
+   await all.it.tell(all.id, 'c1', 'Euro', 'pm');
+   later = 17 * 60_000;
+   all.it.asksPm(code.id, 'Which bank?');
+   for (let at = 0; at < 2; at += 1) await all.it.tick();
+   assert.equal(asked(), 2);
+});
+
 test('after a restart a bot whose words are lost is given them again, and the person is asked when it stays still (DTD-2423)', async (t) => {
    const all = await begin(small());
    await all.bot('c1');
@@ -708,6 +737,27 @@ test('only the button merges, for the commit on the card; the deploy is asked ab
    await until(() => all.ask()?.deploy, 'the deploy is asked about by itself');
    assert.deepEqual(all.ask().options.map(({ id }) => id).filter((id) => id === 'yes' || id === 'pr'), ['yes'], 'its pull request is merged already');
    assert.equal(all.opened.some((one) => one.step === 'dep'), false);
+});
+
+test('what a job changed can be read before the merge and after it; sent back with words, its bot begins at once with them', async () => {
+   const all = await begin(plain(), { hosted: true });
+   await work(all);
+   const ask = await card(all);
+   assert.deepEqual(ask.merge, { into: 'main', plus: 1, minus: 0 });
+   const shown = await all.it.changes(all.id);
+   assert.match(shown.text, /^diff --git a\/order\.ts b\/order\.ts[\s\S]*\+one/);
+   assert.equal(shown.cut, undefined);
+   const woken = all.woken.length;
+   await all.it.answer(all.id, ask.id, 'back', ask.commit, undefined, ' Call it “two” ');
+   assert.match((await all.bot('c1', 2)).brief, /They wrote:\nCall it “two”/);
+   assert.equal(all.woken.length, woken, 'the PM has nothing to ask');
+   await work(all, 'order.ts', 'two\n', 2);
+   const next = await card(all, ask.commit);
+   await press(all);
+   await until(() => all.view().state === 'done', 'the end');
+   assert.equal(all.view().pull.into, 'main');
+   assert.ok(next.commit);
+   assert.match((await all.it.changes(all.id)).text, /\+two/, 'also once it is in the main branch');
 });
 
 test('a conflict with the main branch shows no button: the bot that wrote it settles it, and everything is checked again', async () => {

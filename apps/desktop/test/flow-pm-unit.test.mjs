@@ -83,6 +83,7 @@ function begin(more = {}) {
       deskOf: (desk) => desk,
       open: (chatId, desk, agent, model, folder) => all.chats.set(chatId, { desk, agent, model, ...(folder && { folder }) }),
       isOpen: (chatId) => all.chats.has(chatId),
+      wrote: () => all.wrote ?? '',
       send: async (chatId, card, text) => void all.sent.push({ chatId, card, text }),
       close: (chatId) => all.chats.delete(chatId),
       changed: () => {},
@@ -549,6 +550,24 @@ test('a start that failed but made its job is begun, and one that cannot be look
    assert.ok(!(await room.lines()).some(({ kind }) => kind === 'note'));
 });
 
+test('what the PM says before its plan stands above the card, once, and only the rest follows (DTD-2444)', async () => {
+   const room = begin();
+   await room.says('KV-152 please');
+   room.wrote = 'This is how.';
+   await room.propose();
+   await room.ends('This is how.');
+   const told = async () => (await room.lines()).flatMap(({ kind, text }) => (kind === 'said' ? [text] : kind === 'plan' ? ['(plan)'] : []));
+   assert.deepEqual(await told(), ['This is how.', '(plan)']);
+   // The same words in a later turn are words again. VI: Cùng câu đó ở lượt sau vẫn là lời mới.
+   await room.says('and the email?');
+   await room.ends('This is how.');
+   await room.says('change it');
+   room.wrote = 'Changed.';
+   await room.propose({ goal: 'Another goal' });
+   await room.ends('Changed.\nOne thing more.');
+   assert.deepEqual(await told(), ['This is how.', '(plan)', 'This is how.', 'Changed.', '(plan)', 'One thing more.']);
+});
+
 test('the PM rests only when no turn runs and nothing waits for one (DTD-2443)', async () => {
    const room = begin();
    assert.equal(room.it.resting(DESK), false, 'nobody to call');
@@ -564,8 +583,11 @@ test('the PM rests only when no turn runs and nothing waits for one (DTD-2443)',
    assert.equal(room.it.resting(DESK), false, 'the turn that was cut off still waits');
    room.it.tick();
    await soon();
+   assert.equal(room.it.spoke(DESK), undefined);
+   const before = Date.now();
    await room.ends();
    assert.equal(room.it.resting(DESK), true);
+   assert.ok(room.it.spoke(DESK) >= before, 'it wrote to the person');
    room.it.wake(DESK, 'unanswered', 'Code (c1) still stands still: which port?', 'j1');
    await soon();
    assert.match(room.sent.at(-1).text, /still waits for your answer[\s\S]*which port/);
@@ -672,7 +694,7 @@ test('the chat goes on within an hour, and is made again from the book after tha
    const room = begin();
    const { chatId } = await room.it.open(DESK);
    await room.says('KV-152 làm thế nào?');
-   assert.match(room.sent[0].text, /You are the PM[^]*Jobs \(at most 2 at once\): none[^]*the task KV-152, read from Flowie/);
+   assert.match(room.sent[0].text, /You are the PM[^]*as links with paths from the top of the project[^]*Jobs \(at most 2 at once\): none[^]*the task KV-152, read from Flowie/);
    await room.ends('Chỉ chạm trang Đơn hàng.', { context: 60_000 });
    await room.says('còn gì nữa?');
    assert.deepEqual([room.sent[1].chatId, room.sent[1].text.includes('You are the PM')], [chatId, false]);
@@ -925,6 +947,7 @@ test('the person wants no deploy: the gate and all that follows it go with it, i
    const room = begin();
    await room.start({ brief: BRIEFS.slice(0, 2), skip: 'dep: the person deploys on Friday' });
    assert.deepEqual(room.plans()[0].steps.map(({ id, skip }) => [id, skip?.en ?? skip]), [['c1', undefined], ['rc', undefined], ['dep', 'the person deploys on Friday']]);
+   assert.deepEqual(room.plans()[0].steps.map(({ rounds }) => rounds), [undefined, 3, undefined], 'the card says how often the check may send work back');
    const full = begin();
    await full.it.open(DESK);
    await full.propose({ flow: 'full', brief: ['c1: a', 'rc: b', 'rs: c'], skip: ['ba: clear', 'c2: one is enough', 'dep: not wanted'] });
