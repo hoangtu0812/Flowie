@@ -1824,7 +1824,7 @@ test('a bot that Flowie starts for a step: the access of the step, no word in th
 });
 
 test('the jobs and the team of a room are made from the runs, the queue and the flows (DTD-2427)', async () => {
-   const { jobsOf, jobNamed, teamOf } = await bundle('src/ai/flow-jobs.ts', 'flow-jobs');
+   const { jobsOf, jobNamed, oneName, teamOf } = await bundle('src/ai/flow-jobs.ts', 'flow-jobs');
    const step = (id, kind, state) => ({ id, kind, state, name: { vi: id, en: id }, icon: 'x', what: '', access: 'read' });
    const run = (id, more) => ({ id, rev: 1, flow: { name: 'F' }, task: { identifier: id.toUpperCase(), title: id }, worktreeId: 'w', desk: 'd', lead: 'pm', state: 'run', round: 1, startedAt: 1, links: [], asks: [], led: true, steps: [step('in', 'in', 'done'), step('one', 'code', 'done'), step('two', 'code', 'run')], ...more });
    const stuck = { id: 'q', step: 'two', at: 1, why: 'stuck', title: { vi: 'k', en: 'stuck' }, options: [{ id: 'again' }, { id: 'stop' }] };
@@ -1840,6 +1840,11 @@ test('the jobs and the team of a room are made from the runs, the queue and the 
    const team = teamOf([flow], jobs, { team: { code: { agent: 'codex' } }, commands: 'alone' });
    assert.deepEqual(team.map(({ id, agent, model, access, asks }) => [id, agent, model, access, asks]), [['code', 'codex', undefined, 'edit', undefined], ['code-2', 'opencode', undefined, 'edit', true], ['rc', 'claude', undefined, 'read', undefined]]);
    assert.deepEqual(team[1].jobs, ['kv-4', 'kv-2', 'kv-1', 'kv-6', 'kv-3']);
+   // A bot of two flows has one name, that of the main one; a gate keeps its own (DTD-2443). VI: Bot có ở hai quy trình thì một tên, theo quy trình chính; chốt giữ tên riêng (DTD-2443).
+   const step_ = (id, kind, name) => ({ id, kind, name, what: '' });
+   const two = [{ name: 'Full', steps: [step_('c1', 'code', 'Code 1'), step_('c2', 'code', 'Code 2'), step_('g', 'gate', 'Yes?')] }, { name: 'Short', main: true, steps: [step_('c', 'code', ''), step_('g', 'gate', 'Deploy?')] }];
+   assert.deepEqual(oneName(two).map(({ steps }) => steps.map(({ name }) => name)), [['', 'Code 2', 'Yes?'], ['', 'Deploy?']]);
+   assert.deepEqual(teamOf(two, [], { team: {} }).map(({ id, name }) => [id, name.en]), teamOf(oneName(two), [], { team: {} }).map(({ id, name }) => [id, name.en]));
 });
 
 test('the CLI passes the job a PM names', () => {

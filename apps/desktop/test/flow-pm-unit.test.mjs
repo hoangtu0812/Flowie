@@ -479,6 +479,28 @@ test('a start that failed but made its job is begun, and one that cannot be look
    assert.ok(!(await room.lines()).some(({ kind }) => kind === 'note'));
 });
 
+test('the PM rests only when no turn runs and nothing waits for one (DTD-2443)', async () => {
+   const room = begin();
+   assert.equal(room.it.resting(DESK), false, 'nobody to call');
+   await room.it.open(DESK);
+   await room.lines();
+   assert.equal(room.it.resting(DESK), true);
+   room.it.wake(DESK, 'question', 'Code (c1) asks: which port?', 'j1');
+   assert.equal(room.it.resting(DESK), false);
+   await soon();
+   assert.equal(room.it.resting(DESK), false, 'at work');
+   room.again();
+   await room.lines();
+   assert.equal(room.it.resting(DESK), false, 'the turn that was cut off still waits');
+   room.it.tick();
+   await soon();
+   await room.ends();
+   assert.equal(room.it.resting(DESK), true);
+   room.it.wake(DESK, 'unanswered', 'Code (c1) still stands still: which port?', 'j1');
+   await soon();
+   assert.match(room.sent.at(-1).text, /still waits for your answer[\s\S]*which port/);
+});
+
 test('a full book drops only wakes, and a turn that ends takes away just what it answered', async () => {
    const room = begin();
    await room.it.open(DESK);

@@ -448,6 +448,7 @@ export type PhoneJob = {
    place?: number;
    after?: string;
    problem?: Both;
+   starting?: true;
    steps: { id: string; role: string; kind: string; name: Both; state: PhoneFlowState }[];
    now?: { step: string; role: string; words: Both; since: number };
    asks: PhoneRoomAsk[];
@@ -493,8 +494,10 @@ export type PhoneJobLine = { n: number; at: number } & (
    | { kind: 'ask'; ask: PhoneRoomAsk }
    | { kind: 'answer'; ask: string; step: string; option: string; label?: Both; commit?: string; by: string }
    | { kind: 'gone'; ask: string }
-   | { kind: 'say' | 'said'; step?: string; text: string }
-   | { kind: 'unsent'; step: string; text: string }
+   // `by` and `to` are there in Flowie Desktop after 0.60.2: words of the PM to a bot, and a bot's question to the PM.
+   // VI: `by` và `to` có ở Flowie Desktop sau 0.60.2: lời của PM gửi một bot, và câu hỏi của một bot gửi PM.
+   | { kind: 'say' | 'said'; step?: string; text: string; by?: 'pm'; to?: 'pm' }
+   | { kind: 'unsent'; step: string; text: string; by?: 'pm' }
    | { kind: 'end'; how: 'done' | 'stopped' }
 );
 

@@ -283,7 +283,8 @@ export class FlowRooms {
       this.look();
    }
    /* ---- jobs that Flowie leads (DTD-2427) ---- */
-   waiting = (desk: string) => this.room(desk).queue.filter(({ id }) => !this.host.cameFrom(id));
+   // One that is being started has CUT on disk only for a close of Flowie half way, so that is not said of it now. VI: Việc đang được mở mang câu CUT trên đĩa chỉ để phòng khi Flowie đóng giữa chừng, nên lúc này không nói câu đó.
+   waiting = (desk: string): (Waiting & { starting?: true })[] => this.room(desk).queue.filter(({ id }) => !this.host.cameFrom(id)).map((item) => (this.starting.has(item.id) ? { ...item, problem: undefined, starting: true } : item));
    mostOf = (desk: string) => this.room(desk).most;
    // Lets a job go on: one that waits with a problem is tried again, one that is paused takes a place or waits for the next. VI: Cho một việc chạy tiếp: việc đang chờ vì lỗi được thử lại, việc đang tạm dừng nhận chỗ hoặc đợi chỗ kế tiếp.
    async resume(desk: string, id: string) {
