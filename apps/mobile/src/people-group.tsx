@@ -13,7 +13,7 @@ import { Found, openTalk } from './people-list';
 import { clock, dayMonth, othersIn, plain, shortName, titleOf, type Conversation, type IssueCard, type Known, type Member, type SentFile } from './people-text.generated';
 import { Pressable } from './press';
 import { question } from './question';
-import { back, backTo, navigate } from './store';
+import { back, backTo, navigate, toast } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { AnswerInput, Button, Empty, Group, Icon, IconButton, Screen, SearchField, Sheet, SheetRow, Skeleton, type IconName } from './ui';
@@ -322,6 +322,9 @@ export function TalkFindPage() {
    );
 }
 
+// The most letters the server takes in a message. VI: Số ký tự tối đa máy chủ nhận trong một tin.
+export const LONGEST = 10_000;
+
 // The names offered over the message box while "@" and a part of a name are typed; a pick writes the whole name and is told to that person.
 // VI: Các tên gợi ý trên ô soạn khi đang gõ "@" và một phần tên; chọn thì viết đủ tên và báo cho đúng người đó.
 export function useNames(id: string, text: string, pick: (text: string, person?: string) => void) {
@@ -331,14 +334,16 @@ export function useNames(id: string, text: string, pick: (text: string, person?:
    const at = Math.min(caret ?? text.length, text.length);
    const word = /(?:^|\s)@([^\s@]{0,30})$/.exec(text.slice(0, at))?.[1];
    const offered = word === undefined ? [] : toMention(id).filter(({ name }) => plain(name).includes(plain(word)));
-   const goTo = (where: number) => {
+   // The box itself stops only what is typed. VI: Ô soạn chỉ tự chặn phần được gõ.
+   const put = (next: string, where: number, person?: string) => {
+      if (next.length > LONGEST) return toast(t('A message holds at most 10,000 letters.'));
+      pick(next, person);
       setCaret(where);
       setMoveCaret(where);
    };
    const complete = ({ id: person, name }: Member) => {
       const start = at - word!.length - 1;
-      pick(`${text.slice(0, start)}@${name} ${text.slice(at)}`, person);
-      goTo(start + name.length + 2);
+      put(`${text.slice(0, start)}@${name} ${text.slice(at)}`, start + name.length + 2, person);
    };
    return {
       names: !!offered.length && (
@@ -357,10 +362,7 @@ export function useNames(id: string, text: string, pick: (text: string, person?:
       },
       moveCaret,
       // Writes at the caret. VI: Viết vào chỗ con trỏ.
-      insert: (words: string) => {
-         pick(text.slice(0, at) + words + text.slice(at));
-         goTo(at + words.length);
-      },
+      insert: (words: string) => put(text.slice(0, at) + words + text.slice(at), at + words.length),
    };
 }
 
