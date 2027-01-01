@@ -87,7 +87,15 @@ after(async () => {
 test('a PM that is not signed in says so and where to sign in, and one out of usage is known as that', async () => {
    await writeFile(refuses, 'Not logged in · Please run /login');
    await tell('Is anybody there?');
-   await room().getByText('The PM failed: Claude Code is not signed in. Open a Terminal tile, run `claude` and type `/login`. Your message is kept; write again to retry.').waitFor();
+   await room().getByText('The PM failed: Claude Code is not signed in. Open a Terminal tile, run `claude` and type `/login`. Your message is kept; press Try again or write a new one.').waitFor();
+   const bar = room().locator('[data-pm-bar="failed"]');
+   await bar.getByText('Claude is not signed in, so the PM cannot answer. Sign in, then press Try again.').waitFor();
+   await bar.getByRole('button', { name: 'Open a terminal', exact: true }).waitFor();
+   // Signed in meanwhile: the message that was kept is answered, and nothing has to be written again. VI: Trong lúc đó đã đăng nhập: tin được giữ lại có trả lời, không phải viết lại gì.
+   await rm(refuses);
+   await bar.getByRole('button', { name: 'Try again', exact: true }).click();
+   await until('it answers', async () => (await daemon('pm.rooms'))[0].pm.state === 'rest');
+   await bar.waitFor({ state: 'detached' });
    // Anything else is told in the agent's words, without a key that stands in them. VI: Lỗi khác thì báo bằng lời của agent, không kèm khoá nằm trong đó.
    await writeFile(refuses, 'The proxy said no to token=abcdef0123456789');
    await tell('And now?');

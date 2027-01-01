@@ -260,7 +260,8 @@ test('a phone merges only what it showed, once every check passed, on GitHub and
 });
 
 test('whether the main branch is closed to a direct push: yes, no, or not known, and never no when it could not be read', async () => {
-   const { protectionOf } = require('../dist/ai/hosting.js');
+   const guard = require('../dist/ai/hosting.js').protectionOf;
+   const protectionOf = async (...at) => (await guard(...at)).locked;
    const work = join(home, 'work');
    process.env.FLOWIE_GIT_HOSTING = 'github';
    process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
@@ -287,6 +288,34 @@ test('whether the main branch is closed to a direct push: yes, no, or not known,
    assert.equal(await azure({ isEnabled: true, isBlocking: false }, { isEnabled: false, isBlocking: true }), 'no');
    await writeFile(process.env.FAKE_AZ_STATE, '{}');
    assert.equal(await protectionOf(work, 'main'), 'unknown');
+
+   // What the person has to do first is told, and only that: a service that is away or refuses is no matter of this computer.
+   // VI: Nói điều người dùng phải làm trước, và chỉ điều đó: dịch vụ không tới được hay từ chối thì không phải chuyện của máy này.
+   const unready = async (answer) => {
+      await writeFile(process.env[process.env.FLOWIE_GIT_HOSTING === 'github' ? 'FAKE_GH_STATE' : 'FAKE_AZ_STATE'], JSON.stringify(answer));
+      const { locked, unready } = await guard(work, 'main');
+      assert.equal(locked, 'unknown');
+      return unready?.en;
+   };
+   assert.match(await unready({ refuses: "Please run 'az login' to setup account." }), /az\) is not signed in\. Run `az login`/);
+   assert.match(await unready({ refuses: "The command requires the extension azure-devops. Unable to prompt for extension install confirmation as no tty available.\nRun 'az extension add --name azure-devops' to install it." }), /lacks its Azure DevOps extension/);
+   assert.equal(await unready({ refuses: 'TF401019: The Git repository does not exist or you do not have permissions.' }), undefined);
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   assert.match(await unready({ signedOut: true }), /gh\) is not signed in\. Run `gh auth login`/);
+   assert.equal(await unready({ created: [] }), undefined);
+   // The person's own PATH is asked of their shell, except on Windows, so it is that answer which is empty here.
+   // VI: PATH của người dùng được hỏi từ shell của họ, trừ trên Windows, nên ở đây chính câu trả lời đó là rỗng.
+   const agents = require('../dist/ai/agents.js');
+   const [gh, path] = [process.env.FLOWIE_GH_PATH, agents.pathOfPerson];
+   process.env.FLOWIE_GH_PATH = '';
+   agents.pathOfPerson = async () => '';
+   try {
+      assert.match((await guard(work, 'main')).unready?.en ?? '', /gh\) is not installed\. Install it/);
+   } finally {
+      process.env.FLOWIE_GH_PATH = gh;
+      agents.pathOfPerson = path;
+   }
+
    git(work, 'remote', 'set-url', 'origin', origin);
    process.env.FLOWIE_GIT_HOSTING = 'none';
    assert.equal(await protectionOf(work, 'main'), 'unknown');
@@ -366,6 +395,20 @@ test('a job’s merge: that very commit is pushed and never into the main branch
    assert.deepEqual(await land(), { state: 'merged', pull: { number: 7, url: 'https://github.com/acme/web/pull/7' } });
    assert.equal((await read()).merged, undefined, 'one that is in is not merged again');
    assert.equal((await read()).created.length, 1);
+
+   // The service merged it and its answer was lost: it is in, and nobody is asked to merge it again (DTD-2453). VI: Dịch vụ đã gộp mà câu trả lời bị mất: nó đã vào, và không ai bị hỏi gộp lại (DTD-2453).
+   await github({ created, lost: 'connection reset by peer' });
+   assert.equal((await land()).state, 'merged');
+   await github({ lost: undefined });
+   // After the order a look that fails is only done again; before it the person is told. VI: Sau khi ra lệnh, lần xem bị lỗi chỉ được xem lại; trước đó thì báo cho người dùng.
+   const whole = await readFile(process.env.FAKE_GH_STATE, 'utf8');
+   await writeFile(process.env.FAKE_GH_STATE, '{');
+   const unread = await land(since, { asked: true });
+   assert.deepEqual([unread.state, unread.asked], ['wait', true]);
+   assert.match(unread.why.en, /could not be read yet/);
+   await assert.rejects(land(), /cannot be read or written/);
+   await writeFile(process.env.FAKE_GH_STATE, whole);
+   assert.equal((await land(since, { asked: true })).state, 'merged');
 
    // Without any check, after the time they take to appear. VI: Không có check nào, sau khoảng thời gian chúng cần để xuất hiện.
    await github({ checks: [], created });

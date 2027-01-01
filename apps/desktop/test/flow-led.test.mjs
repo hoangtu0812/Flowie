@@ -111,9 +111,13 @@ test('a bot asks, the person presses an answer, the PM passes it on, and a job c
    // Paused only once it goes on again. VI: Chỉ tạm dừng khi nó đã làm tiếp.
    const bot = async () => (await call('orch.workers'))[0];
    // By Flowie's words, by the answer that the restart cut off, or by both in one message. VI: Nhờ lời của Flowie, nhờ câu trả lời bị lần tắt cắt ngang, hoặc cả hai trong một tin.
-   const given = async () => (await call('chat.open', (await bot()).chatId, worktreeId, 'claude')).records.filter(({ kind, at }) => kind === 'orchestration' && at > closed);
+   // With its folder, as the app does: opened here first without one, the daemon takes the chat for open and its worktree for gone.
+   // VI: Kèm thư mục, như app vẫn làm: nếu ở đây mở trước mà thiếu nó, daemon coi chat đã mở và worktree đã mất.
+   const given = async () => (await call('chat.open', (await bot()).chatId, worktreeId, 'claude', worktreeId.split('::').at(-1))).records.filter(({ kind, at }) => kind === 'orchestration' && at > closed);
    await until('the bot goes on', async () => (await given()).length, 60_000);
-   assert.deepEqual([(await job()).id, await step('c1'), await workers(), (await given()).length], [id, 'run', 1, 1]);
+   // A step that is not at work here says why in the room. VI: Bước không chạy ở đây thì phòng có ghi vì sao.
+   const now = await job();
+   assert.deepEqual([now.id, await step('c1'), await workers(), (await given()).length], [id, 'run', 1, 1], JSON.stringify({ steps: now.steps.map((one) => [one.id, one.state, one.note?.en]), asks: now.asks.map(({ why, text }) => [why, text?.en]), notes: (await lines('note')).slice(-6).map(({ words }) => words?.en) }));
 
    await call('pm.pause', work.worktreeId, id);
    assert.deepEqual([(await job()).state, (await job()).paused], ['paused', 'person']);

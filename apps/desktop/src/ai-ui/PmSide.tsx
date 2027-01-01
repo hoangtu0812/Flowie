@@ -125,7 +125,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
                : waits ? <Press small disabled={busy} onClick={() => go(api.pm.first(room.desk, id))}>{say({ vi: 'Cho chạy trước', en: 'Put it first' })}</Press>
                : job.state === 'broken' ? !job.asks.length && <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Chạy lại', en: 'Run again' })}</Press>
                : <Press small disabled={busy} onClick={() => go(api.pm.pause(room.desk, id))}>{say({ vi: 'Tạm dừng', en: 'Pause' })}</Press>)}
-            {!over && (lead || waits || job.state === 'paused' || job.state === 'broken') && <Press small disabled={busy} onClick={() => (waits ? go(api.flows.unqueue(room.desk, id)) : setGiving(true))}>{lead && !waits ? say({ vi: 'Dừng', en: 'Stop' }) : say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>}
+            {!over && <Press small disabled={busy} onClick={() => (waits ? go(api.flows.unqueue(room.desk, id)) : setGiving(true))}>{lead && !waits ? say({ vi: 'Dừng', en: 'Stop' }) : say({ vi: 'Bỏ việc', en: 'Give up' })}</Press>}
          </Top>
          {view === 'chart' && (run ? <PmChart tab={tab} run={run} job={job} steps={members} /> : (
             <p className="m-auto px-6 text-center text-muted-foreground">{over ? say({ vi: 'Việc đã qua chỉ còn phần trao đổi.', en: 'Of a job that is over only the messages are kept.' }) : say({ vi: 'Việc chưa bắt đầu nên chưa có sơ đồ.', en: 'It has not begun, so there is no chart yet.' })}</p>
@@ -135,7 +135,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
             <div ref={inner} className="flex min-h-full flex-col gap-[15px]">
                {talks.map((talk) => <Message key={talk.key} talk={talk} steps={members} live={!over} fresh={talk.at > born.current} worktreeId={run?.worktreeId ?? past?.worktreeId ?? ''} bare name={named} />)}
                {log && !talks.length && <p className="m-auto text-center text-muted-foreground">{say({ vi: 'Chưa ai làm việc này.', en: 'Nobody has worked on this yet.' })}{waits && <><br />{words}{isFull(room) && say({ vi: '. Đổi số này ở bảng Đội.', en: '. The team panel changes that number.' })}</>}</p>}
-               {job?.state === 'run' && !job.waits && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span>{!job.now?.quiet && <Dots />}</div>}
+               {job?.state === 'run' && !job.waits && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span>{!job.now?.quiet && !job.asks.length && <Dots />}</div>}
                {job?.now?.quiet && <Stuck key={`${job.now.step} ${job.now.quiet}`} job={id} since={job.now.quiet} nameOf={(step) => say(room.team.find((one) => one.id === job.steps.find((at) => at.id === step)?.role)?.name ?? { vi: 'Bot', en: 'The bot' })} />}
                {job?.state === 'paused' && <Hint>{words}</Hint>}
                {job?.waits?.map((ask) => {
