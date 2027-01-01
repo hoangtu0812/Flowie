@@ -502,8 +502,8 @@ function serve(home: string, appKey: string, pipe: string) {
       if (!app) {
          return Promise.reject(
             new Problem(
-               'Hãy mở Flowie để tạo hoặc xem worktree.',
-               'Open Flowie to create or look at worktrees.'
+               'Cửa sổ Flowie trên máy tính đang đóng. Hãy mở Flowie rồi thử lại.',
+               'The Flowie window on the computer is closed. Open Flowie, then try again.'
             )
          );
       }
@@ -977,6 +977,8 @@ function serve(home: string, appKey: string, pipe: string) {
          return repo && sources.copyOf(repo);
       },
       taskProject: async (desk) => flowieOf(desk),
+      // The board a phone shows: every open task of the project this desk is linked to, read with the person's own connection. VI: Bảng mà điện thoại hiện: mọi task chưa xong của dự án mà bàn này liên kết, đọc bằng kết nối của chính người dùng.
+      tasks: async (desk) => (await ask('task.list', [projectOf(desk), false])) as PhoneTasks,
       makeTask: async (desk, task, key) => (await ask('task.create', [projectOf(desk), task, key])) as string | { refused: { vi: string; en: string } },
       isOpen: (chatId) => !!chats.stateOf(chatId),
       wrote: (chatId) => turnOf(chatId).reply,
@@ -1318,10 +1320,10 @@ function serve(home: string, appKey: string, pipe: string) {
             return heard;
          }
          // The PM plans and tells; whatever starts, sends or allows something is not its to run. VI: PM lập kế hoạch và báo lại; lệnh nào bắt đầu, gửi đi hay cho phép điều gì thì không phải của nó.
-         if (pm.deskOf(caller.chatId) && !/^(room|plan|job|skills)\./.test(String(command))) throw new Problem('PM không dùng được lệnh này.', 'The PM of a room cannot run this command. Propose a plan instead: flowie plan propose.');
+         if (pm.deskOf(caller.chatId) && !/^(room|task|plan|job|skills)\./.test(String(command))) throw new Problem('PM không dùng được lệnh này.', 'The PM of a room cannot run this command. Propose a plan instead: flowie plan propose.');
          if (/^automations\./.test(String(command))) return automations.command(String(command), options ?? {}, startOfCaller(caller));
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
-         if (/^(room|plan)\./.test(String(command))) return pm.command(String(command), options ?? {}, caller.chatId);
+         if (/^(room|task|plan)\./.test(String(command))) return pm.command(String(command), options ?? {}, caller.chatId);
          if (command === 'run.start') return flowAsk.start(options ?? {}, caller.chatId);
          if (/^browser\./.test(String(command))) return browser.run(String(command), options ?? {}, caller.chatId);
          // Reads this computer only, so any caller may ask. VI: Chỉ đọc máy này, nên ai gọi cũng được.
