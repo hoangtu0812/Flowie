@@ -101,6 +101,7 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
       note: (desk, line_) => all.notes.push(line_),
       log: (id, entries) => all.logged.push(...entries),
       resting: () => !!all.rests,
+      spoke: () => all.spoke,
       wake: (desk, why, text, job) => all.woken.push({ why, text, job }),
       hosting: async () => (all.none ? 'none' : undefined),
    };
@@ -606,6 +607,34 @@ test('a question the PM leaves open: it is called once more, then the person is 
    assert.deepEqual([all.woken.length, all.notes.filter(({ kind }) => kind === 'note').length, all.at('c1').state], [4, 1, 'run']);
    // The thread says who spoke. VI: Luồng việc ghi đúng ai đã nói.
    assert.deepEqual(all.logged.filter(({ kind }) => kind === 'say' || kind === 'said').map(({ kind, step, text, by, to }) => [kind, step, text, by ?? to]), [['said', 'c1', 'Which currency?', 'pm'], ['say', 'c1', 'Euro', 'pm'], ['said', 'c1', 'Which bank?', 'pm'], ['say', 'c1', 'Any bank', undefined]]);
+});
+
+test('a person the PM has asked gets the time to answer before Flowie asks for it, and the bot does not wait for ever (DTD-2444)', async (t) => {
+   const all = await begin(small());
+   const code = await all.bot('c1');
+   const now = Date.now;
+   let later = 0;
+   t.mock.method(Date, 'now', () => now() + later);
+   const asked = () => all.notes.filter(({ kind }) => kind === 'note').length;
+   all.rests = true;
+   all.it.asksPm(code.id, 'Which currency?');
+   await all.it.tick();
+   all.spoke = Date.now();
+   later = 14 * 60_000;
+   for (let at = 0; at < 2; at += 1) await all.it.tick();
+   all.open();
+   await all.it.ready;
+   await all.it.tick();
+   assert.deepEqual([all.woken.map(({ why }) => why), asked(), all.at('c1').state], [['question', 'unanswered'], 0, 'run'], 'asked by the PM only');
+   later = 16 * 60_000;
+   for (let at = 0; at < 2; at += 1) await all.it.tick();
+   assert.deepEqual([all.woken.length, asked(), all.at('c1').state], [2, 1, 'ask'], 'brought out once');
+   // Words from before the question asked nothing of it. VI: Lời viết trước câu hỏi thì chưa hỏi gì về nó.
+   await all.it.tell(all.id, 'c1', 'Euro', 'pm');
+   later = 17 * 60_000;
+   all.it.asksPm(code.id, 'Which bank?');
+   for (let at = 0; at < 2; at += 1) await all.it.tick();
+   assert.equal(asked(), 2);
 });
 
 test('after a restart a bot whose words are lost is given them again, and the person is asked when it stays still (DTD-2423)', async (t) => {

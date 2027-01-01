@@ -41,6 +41,11 @@ pull request and commit references, which are for us.
 - Flowie Desktop: a plan says in one to four lines what will be done and what to watch for, in the person's language. The room says why a check sent work back and which round begins, and the PM can leave the whole deploy out when the person wants none. Words of bots shown on the phone have keys and passwords hidden. (DTD-2444, #842)
   VI: Flowie Desktop: kế hoạch nói trong một đến bốn dòng sẽ làm gì và cần để ý gì, theo ngôn ngữ của người dùng. Phòng nói vì sao bước kiểm trả việc lại và vòng nào bắt đầu, và PM bỏ được trọn phần deploy khi người dùng không muốn. Lời của bot hiện trên điện thoại được che khoá và mật khẩu.
 
+### Fixed
+
+- Flowie Desktop: when the PM has asked you what a bot wants to know, Flowie gives you a quarter of an hour from the bot's question to answer before it asks the same itself, so nobody is asked twice and the bot still does not wait for ever. The newest main branch is no longer fetched once more right after it was read, and a Git older than 2.29 can bring it too. (DTD-2444, #843)
+  VI: Flowie Desktop: khi PM đã hỏi bạn điều bot cần biết, Flowie chờ bạn trả lời trong mười lăm phút kể từ câu hỏi của bot rồi mới tự hỏi lại điều đó, nên không ai bị hỏi hai lần mà bot cũng không đứng mãi. Nhánh chính mới nhất không còn bị lấy về thêm một lần ngay sau khi vừa đọc, và Git cũ hơn 2.29 cũng lấy về được.
+
 ## [0.52.0] — 2027-01-01 13:18 +07
 
 ### Added
