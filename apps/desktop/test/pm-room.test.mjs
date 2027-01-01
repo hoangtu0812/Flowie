@@ -1386,9 +1386,11 @@ test('what was sent back is shown with the words of the person, and a job is nam
       line(951, { kind: 'ask', ask: { ...merge, id: 'ask-951' } }), line(952, { kind: 'answer', ask: 'ask-951', label: w('Trả lại Code', 'Back to Code'), words: 'Use the words of the shop.', by: 'desktop' }),
       line(953, { kind: 'ask', ask: { ...merge, id: 'ask-953' } }), line(954, { kind: 'answer', ask: 'ask-953', label: w('Gộp', 'Merge'), by: 'desktop' }),
    ]);
-   await room().locator('[data-sent-words]').getByText('Use the words of the shop.', { exact: true }).waitFor();
-   await room().getByText('You pressed “Merge” · see the thread').last().waitFor();
-   assert.equal(await room().locator('[data-pm-feed]').getByText('About KV-140.').count(), 1);
+   // Only the two lines of this test are looked at, as the talk keeps those of the tests before. VI: Chỉ xem hai dòng của bài này, vì cuộc trò chuyện còn giữ dòng của các bài trước.
+   const [sent, next] = [/Use the words of the shop\./, /You pressed “Merge”/].map((words) => room().locator('article[data-line="ask"]').filter({ hasText: words }).last());
+   await sent.locator('[data-sent-words]').getByText('Use the words of the shop.', { exact: true }).waitFor();
+   await next.waitFor();
+   assert.deepEqual([await sent.getByText('About KV-140.').count(), await next.getByText('About KV-140.').count()], [1, 0]);
 });
 
 test('a plan that was dropped can still be read, and says that no code was touched', async () => {
