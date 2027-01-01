@@ -9,6 +9,7 @@ import { panelsGone } from './overlay';
 import { unsentIn, usePeople } from './people.generated';
 import { showProblem } from './people-calls';
 import { Face } from './people-face';
+import { useHere } from './people-group';
 import { cancel, connect, Problem, reopen, signOut } from './people-server';
 import { Pressable } from './press';
 import { question } from './question';
@@ -36,6 +37,7 @@ function SignedOut() {
    const { address, ended, wrong: why } = usePeople(({ state }) => state);
    const [typed, setTyped] = useState(address);
    const [busy, setBusy] = useState(false);
+   const here = useHere();
    const [wrong, setWrong] = useState(why && say(why));
    // It may be told a little later, as when the browser comes back. VI: Có thể được báo muộn hơn một chút, như khi trình duyệt quay về.
    useEffect(() => void (why && setWrong(say(why))), [why]);
@@ -44,7 +46,7 @@ function SignedOut() {
       if (busy || !typed.trim()) return;
       setBusy(true);
       setWrong(undefined);
-      void connect(typed).catch((cause) => (cause instanceof Problem ? setWrong(say(cause)) : showProblem(cause))).finally(() => setBusy(false));
+      void connect(typed, () => here.drawn).catch((cause) => (cause instanceof Problem ? setWrong(say(cause)) : showProblem(cause))).finally(() => setBusy(false));
    };
    return (
       <>

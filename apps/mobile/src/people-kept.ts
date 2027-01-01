@@ -59,7 +59,8 @@ function save() {
       const files = draft?.files.flatMap(({ key, file: { name, type, size }, done }) => (done ? [{ key, file: { name, type, size }, done }] : [])) ?? [];
       return draft && (draft.text.trim() || files.length || draft.replyTo) ? [[id, { ...draft, files }]] : [];
    });
-   const words = JSON.stringify({ owner, outgoing, drafts: Object.fromEntries(left) });
+   // Half an emoji at the end of a piece would be lost in the store, so each half is written as its number, which JSON reads back. VI: Nửa emoji ở cuối một phần sẽ bị mất trong kho, nên mỗi nửa được ghi bằng số, và JSON đọc lại được.
+   const words = JSON.stringify({ owner, outgoing, drafts: Object.fromEntries(left) }).replace(/[\ud800-\udfff]/g, (half) => `\\u${half.charCodeAt(0).toString(16)}`);
    void next(() => write(words)).catch(() => {});
 }
 
