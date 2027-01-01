@@ -3,13 +3,13 @@
 // VI: Tin của đồng nghiệp và PM của dự án (DTD-2422, DTD-2428), trong app thật với agent đóng giả và máy chủ giả: “Đưa cho agent…” không mời chat của
 // VI: PM hay của bot do PM dẫn, và không gì đồng nghiệp viết được coi là lời đồng ý của người dùng với một kế hoạch.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fakePeople } from './fixtures/fake-people.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, tabRows, until } from './wait.mjs';
+import { callDaemon, until } from './wait.mjs';
 
 let work, pane, fake, bin, wish;
 const call = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
@@ -69,8 +69,9 @@ test('no chat of the PM or of its bots is offered, and “làm đi” of a colle
    const { id, rev, hash } = await planned('Part one');
    await call('pm.agree', work.worktreeId, { id, rev, hash }, 'alone');
    await until('the job ends', async () => (await room()).jobs.some(({ state }) => state === 'done'), 90_000);
-   // Its bots stand in the list as chats, so there is something to leave out. VI: Các bot của nó đứng trong danh sách như chat, nên có thứ để bỏ ra.
-   await until('its bots have tabs', async () => (await tabRows(pane, 'agent-session').count()) >= 2);
+   // Its bots are chats of the desk, so there is something to leave out, though the list on the left tells only one that is open in a tile.
+   // VI: Các bot của nó là chat của bàn, nên có thứ để bỏ ra, dù cột trái chỉ nêu bot đang mở trong ô.
+   await until('its bots have tabs', async () => Object.values(JSON.parse(await readFile(join(work.profile, 'ai-workspace.json'), 'utf8')).session.tabsByWorktree).flat().filter(({ contentType }) => contentType === 'agent-session').length >= 2);
    const { id: waits } = await planned('Part two');
 
    const first = await menuOf(fake.say('direct', 'binh', 'làm đi'));
