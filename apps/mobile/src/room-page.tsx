@@ -457,8 +457,9 @@ export function RoomPage({ hostId, desk, job: first, card }: Omit<Extract<Route,
                </Here.Provider>
             </View>
          </SafeAreaInsetsContext.Provider>
+         {/* Beside the jobs, the thread leaves the talk as much as it takes: an iPad upright is just wide enough for all three. VI: Khi có cột việc, luồng chừa cho cuộc trò chuyện phần bằng nó: iPad dựng đứng chỉ vừa đủ rộng cho cả ba. */}
          {thread && (
-            <View style={{ width: Math.min(420, width * 0.46) + insets.right, paddingRight: insets.right, paddingTop: insets.top, borderLeftWidth: 1, borderColor: colors.border, backgroundColor: colors.page }}>
+            <View style={{ width: Math.min(420, listed ? (width - 340) / 2 : width * 0.46) + insets.right, paddingRight: insets.right, paddingTop: insets.top, borderLeftWidth: 1, borderColor: colors.border, backgroundColor: colors.page }}>
                <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingLeft: 16, paddingRight: 8, paddingBottom: 4 }}>
                   <View accessible accessibilityRole="header" style={{ flex: 1 }}>
                      <Text prose numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.text }}>{jobTitle(thread)}</Text>
