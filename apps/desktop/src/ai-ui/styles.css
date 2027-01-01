@@ -1870,6 +1870,20 @@ mark {
 }
 /* Its bars keep their own height in every layout. The column at the right leaves room for the window's own buttons where they lie over it.
    VI: Các thanh của nó giữ chiều cao riêng ở mọi bố cục. Cột bên phải chừa chỗ cho nút của cửa sổ khi chúng nằm đè lên. */
+/* The places in the code an answer rests on: quiet chips, as no answer is about its links. VI: Các chỗ trong mã làm căn cứ cho câu trả lời: nhãn nhỏ, màu nhẹ, vì câu trả lời không nói về liên kết. */
+[data-pm-feed] a[data-file-link] {
+   display: inline-block;
+   padding: 3px 8px;
+   border-radius: 7px;
+   background: color-mix(in oklab, var(--foreground) 6%, transparent);
+   color: var(--muted-foreground);
+   font: 12px/18px var(--font-mono);
+   text-decoration: none;
+}
+[data-pm-feed] a[data-file-link]:hover {
+   background: color-mix(in oklab, var(--foreground) 10%, transparent);
+   color: var(--foreground);
+}
 .tile [data-tile-bar].team-head {
    height: 60px;
    border-radius: 0;

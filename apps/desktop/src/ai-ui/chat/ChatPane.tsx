@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
+import { isShell } from '../../ai/shell-tool';
 import { CUT } from '../../ai/turn';
 import { DESK, type AgentId, type AgentState, type ChatModel, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
 import { deskFor } from '../desk-of';
@@ -180,7 +181,7 @@ export function statusOf(
                ? 'Plan ready for review'
                : approval.toolName === 'AskUserQuestion'
                  ? questions?.[0]?.question
-                 : approval.toolName === 'Bash'
+                 : isShell(approval.toolName)
                    ? `Run a command? ${target}`
                    : ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'].includes(
                           approval.toolName

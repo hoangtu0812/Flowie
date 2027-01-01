@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, parse } from 'node:path';
-import { app, dialog, Menu, nativeTheme, net, safeStorage, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
+import { app, dialog, Menu, nativeTheme, net, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane, gitWriting } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
@@ -20,6 +20,7 @@ import { allowGuests } from './guests';
 import { startPeople } from './people';
 import { callsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
+import { seal, unseal } from './keychain';
 import type { ChatState, UpdateNotice } from './ai/types';
 import { cancelRestart, checkNow, downloadAvailable, isAgreed, isRestarting, keepRunning, relaunch, restart, restartNow, restartWhenIdle, showUpdatesIn, updateStatus } from './updates';
 import { readCrashes, recordCrash } from './crash-log';
@@ -200,8 +201,8 @@ function model() {
       (agent) => settings.get().settings.usage?.[agent] !== false
    );
    flowie ??= new FlowieLink(store, join(app.getPath('userData'), 'flowie-token'), (url, init) => net.fetch(url, init), {
-      seal: (text) => safeStorage.encryptStringAsync(text),
-      open: async (sealed) => (await safeStorage.decryptStringAsync(sealed)).result,
+      seal,
+      open: unseal,
    });
    return {
       store,

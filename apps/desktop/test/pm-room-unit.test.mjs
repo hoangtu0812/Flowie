@@ -24,30 +24,31 @@ before(async () => {
 after(() => rm(folder, { recursive: true, force: true }));
 const kinds = (items) => items.map(({ kind, open }) => (open === undefined ? kind : `${kind}${open ? '+' : '-'}`));
 
-test('the counts tell what runs from what there is', () => {
+test('the counts tell how much there is and how much waits for the person', () => {
    const { countsOf } = room;
    assert.equal(countsOf(ROOMS.first).en, 'free');
-   assert.equal(countsOf(ROOMS.working).vi, '3 việc, 2 đang chạy');
-   assert.equal(countsOf(ROOMS.working, ROOMS.approve).vi, '5 việc, 3 đang chạy, 1 chờ bạn', 'a desk with two repositories adds them up');
-   assert.equal(countsOf(ROOMS.working).en, '3 jobs, 2 running');
-   assert.equal(countsOf(ROOMS.approve).vi, '2 việc, 1 đang chạy, 1 chờ bạn');
+   assert.equal(countsOf(ROOMS.working).vi, '3 việc');
+   assert.equal(countsOf(ROOMS.working, ROOMS.approve).vi, '5 việc, 1 chờ bạn', 'a desk with two repositories adds them up');
+   assert.equal(countsOf(ROOMS.working).en, '3 jobs');
+   assert.equal(countsOf(ROOMS.approve).vi, '2 việc, 1 chờ bạn');
    assert.equal(countsOf(ROOMS.trouble).vi, '2 việc, 2 chờ bạn');
-   assert.equal(countsOf(ROOMS.paused).en, '3 jobs, 1 running');
+   assert.equal(countsOf(ROOMS.paused).en, '3 jobs');
+   assert.deepEqual(room.tallyOf([ROOMS.working, ROOMS.approve]), { all: 5, run: 3, wait: 1 });
 });
 
 test('the line under the name tells what the PM itself does, then its jobs', () => {
    const { countsOf } = room;
    const at = (state, of) => countsOf({ ...ROOMS[of], pm: { ...ROOMS[of].pm, state } });
    assert.deepEqual(at('work', 'first'), { vi: 'đang trả lời', en: 'answering' });
-   assert.equal(at('work', 'working').vi, 'đang trả lời, 3 việc, 2 đang chạy');
-   assert.deepEqual(at('limit', 'first'), { vi: 'hết hạn mức', en: 'out of usage' });
-   assert.equal(countsOf(ROOMS.pmLimit).en, 'out of usage, 3 jobs, 2 running');
-   assert.equal(at('failed', 'approve').vi, 'lượt vừa rồi bị lỗi, 2 việc, 1 đang chạy, 1 chờ bạn');
+   assert.equal(at('work', 'working').vi, 'đang trả lời, 3 việc');
+   assert.deepEqual(at('limit', 'first'), { vi: 'hết lượt dùng', en: 'out of usage' });
+   assert.equal(countsOf(ROOMS.pmLimit).en, 'out of usage, 3 jobs');
+   assert.equal(at('failed', 'approve').vi, 'lượt vừa rồi bị lỗi, 2 việc, 1 chờ bạn');
    assert.equal(at('rest', 'first').vi, 'đang rảnh');
-   assert.deepEqual(countsOf(ROOMS.twoPlans), { vi: 'có kế hoạch chờ bạn', en: 'a plan waits for you' });
-   assert.equal(countsOf(ROOMS.plan).en, 'a plan waits for you, 1 job, 1 running');
-   assert.equal(at('work', 'twoPlans').en, 'answering', 'what it does now comes first');
-   assert.equal(countsOf(ROOMS.working, { ...ROOMS.first, pm: { ...ROOMS.first.pm, state: 'work' } }).en, 'answering, 3 jobs, 2 running', 'one of two PMs answers');
+   assert.deepEqual(countsOf(ROOMS.twoPlans), { vi: '2 chờ bạn', en: '2 for you' });
+   assert.equal(countsOf(ROOMS.plan).en, '1 job, 1 for you');
+   assert.equal(at('work', 'twoPlans').en, 'answering, 2 for you', 'what it does now comes first');
+   assert.equal(countsOf(ROOMS.working, { ...ROOMS.first, pm: { ...ROOMS.first.pm, state: 'work' } }).en, 'answering, 3 jobs', 'one of two PMs answers');
 });
 
 test('the PM goes by the name it was given, and by its role without one', () => {
@@ -69,11 +70,24 @@ test('where each job stands', () => {
    assert.equal(words('mixed').at(-1), 'bắt đầu sau KV-131');
    const [job] = ROOMS.working.jobs;
    const at = (more) => room.standingOf({ ...job, ...more }, ROOMS.working).vi;
-   assert.equal(at({ state: 'ask', asks: [merge] }), 'chờ bạn cho gộp');
+   assert.equal(at({ state: 'ask', asks: [merge] }), 'chờ bạn gộp');
    assert.equal(at({ now: { step: 'flowie:merge', role: 'gate', words: { vi: 'Đang đẩy nhánh và mở pull request', en: '' }, since: 1 } }), 'đang gộp · đang đẩy nhánh và mở pull request', 'the app merges, not the PM');
-   assert.equal(words('trouble')[0], 'Code hết hạn mức. Ai làm tiếp?');
+   assert.equal(words('trouble')[0], 'Code hết lượt dùng. Ai làm tiếp?');
    assert.equal(at({ state: 'queue', now: undefined, starting: true }), 'đang chuẩn bị nhánh');
    assert.equal(at({ now: { step: 'c1', role: 'code', words: { vi: 'PM chưa trả lời', en: '' }, since: 1 } }), 'Code PM chưa trả lời', 'a name in capitals is not cut to “pM”');
+});
+
+test('the step, the round and the minutes of a job, and no minutes for one that stands still', () => {
+   const now = Date.now();
+   const where = (job) => room.whereOf(job, now);
+   const [quiet, second] = ROOMS.quiet.jobs;
+   assert.deepEqual(where(quiet), { vi: 'bước 1/4 · vòng 2 · 22 phút', en: 'step 1 of 4 · round 2 · 22 min' });
+   assert.equal(where(second).en, 'step 2 of 4 · 4 min');
+   assert.equal(where({ ...second, steps: second.steps.map((step) => (step.id === 'dep' ? { ...step, state: 'skip' } : step)) }).en, 'step 2 of 3 · 4 min', 'a step left out is not counted');
+   assert.equal(where(ROOMS.approve.jobs[0]).en, 'step 3 of 4 · 3 min');
+   assert.deepEqual([where(ROOMS.working.jobs[2]), where(ROOMS.paused.jobs[1])], [undefined, undefined]);
+   assert.equal(room.standingOf(quiet, ROOMS.quiet, now).vi, 'Code im lặng 9 phút');
+   assert.deepEqual([30_000, 60 * 60_000, 125 * 60_000].map((ms) => room.tookWords(ms).en), ['1 min', '1 h', '2 h 5 min']);
 });
 
 test('a card has its buttons only while the room still has that very plan or question', () => {
@@ -115,13 +129,16 @@ test('the task in Flowie turned on or off leaves one card; a job sent back and i
    assert.deepEqual(itemsOf({ ...ROOMS.first, plans: [off] }, lines(off)).map(({ open }) => open), [true]);
    const other = { ...off, goal: 'Another goal' };
    assert.deepEqual(itemsOf({ ...ROOMS.first, plans: [other] }, lines(other)).map(({ open }) => open), [false, true]);
+   const made = { n: 9, at: 9, kind: 'task', plan: first.id, job: 'j', identifier: 'KV-9' };
+   const [given, ...rest] = itemsOf(ROOMS.first, [{ n: 1, at: 1, kind: 'plan', plan: first }, { n: 2, at: 2, kind: 'plan-end', plan: first.id, how: 'agreed' }, made]);
+   assert.deepEqual([given.how, given.made, rest], ['agreed', made, []], 'the task is told on the card of its plan');
    const notes = itemsOf(ROOMS.first, [
-      { n: 1, at: 1, kind: 'back', job: 'j', task: { title: 'x' }, by: { vi: 'Review', en: 'Review' }, why: 'Huỷ hai lần thì tính hai lần.', round: 2, of: 3 },
+      { n: 1, at: 1, kind: 'back', job: 'j', task: { title: 'x' }, by: { vi: 'Review', en: 'Review' }, why: 'Huỷ hai lần thì tính hai lần.', round: 2, of: 3, step: 'c1', to: { vi: 'Code', en: 'Code' } },
       { n: 2, at: 2, kind: 'task', plan: 'p', job: 'j', identifier: 'KV-9' },
       { n: 3, at: 3, kind: 'task', plan: 'p', job: 'j', why: { vi: 'Bạn không có quyền.', en: 'No right.' } },
    ]);
    assert.deepEqual(notes.map(({ kind, words }) => [kind, words.vi]), [
-      ['note', 'Review chưa cho qua: Huỷ hai lần thì tính hai lần. Đang sửa, vòng 2 trên 3.'],
+      ['note', 'Review chưa cho qua: Huỷ hai lần thì tính hai lần. Trả lại Code, vòng 2 trên 3.'],
       ['note', 'Đã tạo task KV-9 trong Flowie.'],
       ['note', 'Chưa tạo được task trong Flowie: Bạn không có quyền. Việc vẫn chạy, không cần mã.'],
    ]);
@@ -132,7 +149,7 @@ test('a job whose bot waits for the person comes first and is not counted as run
    const ask = { job: 'job-131', step: 'rc', chatId: 'c', agent: 'claude', approval: { id: 'a' }, words: { vi: 'xin chạy lệnh: npm test', en: 'asks to run: npm test' } };
    const now = withBots(ROOMS.working, [ask]);
    assert.deepEqual(now.jobs.map(({ id }) => id), ['job-131', 'job-140', 'job-152']);
-   assert.equal(countsOf(now).vi, '3 việc, 1 đang chạy, 1 chờ bạn');
+   assert.equal(countsOf(now).vi, '3 việc, 1 chờ bạn');
    assert.equal(standingOf(now.jobs[0], now).vi, 'Review code xin chạy lệnh: npm test');
    assert.equal(roleIn(now.jobs[0]), 'rc');
    assert.equal(now.jobs[0].steps[1].state, 'ask');

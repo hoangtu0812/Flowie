@@ -8,12 +8,14 @@ import { say } from './flows.ts';
 import { ACCESS_WORDS } from './flow-words.generated.ts';
 import { isCommand, needLine, repoOf } from './places.ts';
 export { isUsed } from './places.ts';
-import { itemsOf, liveIn, low, needsYou, pmName, shownFor, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
+import { countsIn, itemsOf, liveIn, low, needsYou, pmName, shownFor, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
 import type { Both, HomeView, NeedItem, PhonePlan, PhonePlanShown, PhoneRoom, PhoneRoomLine } from './protocol';
 import { cellOf, withLead, type Member, type Pose } from './team-room.generated.ts';
 import { language, t } from './words.ts';
 
 export * from './pm-items.generated.ts';
+// A phone says how many run too; this takes the place of Desktop's own. VI: Điện thoại nói cả số việc đang chạy; hàm này thế chỗ hàm của Desktop.
+export const countsOf = (...rooms: RoomNow[]) => countsIn(rooms, true);
 
 // Half of a card is seen, or it fills half of what is seen: with the keyboard up a long plan is taller than the list, and its middle above it.
 // VI: Thấy được nửa thẻ, hoặc thẻ chiếm nửa phần đang thấy: khi bàn phím mở, kế hoạch dài cao hơn danh sách và phần giữa của nó nằm phía trên.

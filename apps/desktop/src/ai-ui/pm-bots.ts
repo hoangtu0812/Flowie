@@ -5,6 +5,7 @@ import { useEffect, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { RunView } from '../ai/flow-runs';
 import type { PmRoom } from '../ai/flow-plan';
+import { isShell } from '../ai/shell-tool';
 import { askWords } from './chat/Approval';
 import { useFlows } from './flows';
 import { withBots, type BotAsk, type RoomNow } from './pm-room';
@@ -30,7 +31,7 @@ export function useBots(rooms: PmRoom[]): RoomNow[] {
          if (!approval) return [];
          const root = worktreeById(worktreeId)?.path;
          const words = askWords(approval, root);
-         const command = approval.toolName === 'Bash' && String(approval.input.command ?? '').trim().split('\n')[0];
+         const command = isShell(approval.toolName) && String(approval.input.command ?? '').trim().split('\n')[0];
          return [{ job, step, chatId, agent, root, approval, words: command ? { vi: `xin chạy lệnh: ${command}`, en: `asks to run: ${command}` } : { vi: `hỏi: ${words.vi}`, en: `asks: ${words.en}` } }];
       });
       return rooms.map((room) => withBots(room, asks));
