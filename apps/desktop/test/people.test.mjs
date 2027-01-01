@@ -434,6 +434,52 @@ test('a person picked after “@” is told, and only who was told has a colour'
    assert.equal(await bubble(plain.id).locator('[data-mention]').count(), 0, 'nobody was told of this one');
 });
 
+// A long conversation whose end was read, left at the message `at`, which quotes the message `to`. VI: Một cuộc trò chuyện dài đã đọc hết, đang dừng ở tin `at`, tin này trích dẫn tin `to`.
+const counted = () => page().getByRole('button', { name: /^\d+ new messages?$/ }).innerText({ timeout: 1000 }).catch(() => 'no count');
+const quoting = async (t, id, at, to) => {
+   t.after(async () => {
+      await row('group').click();
+      await words('Ready when you are').waitFor();
+      fake.conversations.delete(id);
+      fake.send({ type: 'chat.conversation.changed', conversationId: 'group' });
+      await row(id).waitFor({ state: 'detached' });
+   });
+   fake.add(id, 'direct', ['me', 'chi']);
+   for (let n = 1; n <= 200; n++) fake.say(id, 'chi', `${id} ${n}`, { createdAt: '2026-11-01T08:00:00', ...(n === at && { replyTo: { id: `${id}-m${to}`, seq: to, authorId: 'chi', authorName: 'Phạm Chi', excerpt: `${id} ${to}`, filename: null, deleted: false } }) });
+   fake.conversations.get(id).read.me = 200;
+   fake.send({ type: 'chat.conversation.changed', conversationId: 'group' });
+   await row(id).click();
+   await words(`${id} 200`).waitFor();
+   await words(`${id} ${at}`).scrollIntoViewIfNeeded();
+   await settled();
+   return async () => {
+      await page().getByRole('button', { name: `Phạm Chi ${id} ${to}`, exact: true }).click();
+      await bubble(`${id}-m${to}`).locator('.people-flash').waitFor();
+      await settled();
+   };
+};
+
+test('a quote that is pressed leaves the count of new messages alone', async (t) => {
+   const press = await quoting(t, 'near', 170, 165);
+   for (const n of [201, 202]) fake.say('near', 'chi', `near ${n}`);
+   await until('two are counted', async () => (await counted()) === '2 new messages');
+   await press();
+   assert.equal(await counted(), '2 new messages');
+   await page().getByRole('button', { name: '2 new messages' }).click();
+   await until('read', () => fake.conversations.get('near').read.me === 202);
+   assert.equal(await counted(), 'no count');
+});
+
+test('old messages that load below a quote are not counted as new', async (t) => {
+   const press = await quoting(t, 'deep', 170, 20);
+   await press();
+   await page().locator('[data-people-stream]').evaluate((one) => one.scrollTo({ top: one.scrollHeight - one.clientHeight - 200, behavior: 'instant' }));
+   await words('deep 60').waitFor({ state: 'attached' });
+   await settled();
+   assert.equal(await counted(), 'no count');
+   await page().getByRole('button', { name: 'Go to the latest message' }).waitFor();
+});
+
 test('files are chosen, dropped or pasted, wait until they are up, and go with the message', async () => {
    const chooser = page().locator('[data-people-chooser]');
    let open;
