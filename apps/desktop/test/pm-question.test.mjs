@@ -86,6 +86,8 @@ test('the question stands in the talk and in the thread, and the press of an ans
    const row = room().locator(`[data-job="${job}"]`);
    await row.getByText('Code 1 has a question for you', { exact: true }).waitFor();
    assert.match(await room().locator('[data-pm-counts]').innerText(), /1 job, 1 for you$/);
+   assert.equal(await room().locator('[data-head-bot="code"] [data-bot-picture="ask"]').count(), 1, 'the bot that asks is awake');
+   assert.equal(await feed().locator('[data-bot-picture="ask"]').count(), 1, 'the PM shows it once, at the card');
    await button('Answer KV-140', row).click();
    await until('the card has the keyboard', () => open.evaluate((node) => node === document.activeElement));
    await looks('cau-hoi', () => button('Như đất liền', open));

@@ -226,8 +226,10 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
    const pose: Pose = pm.state === 'limit' || pm.state === 'failed' ? 'back' : live.some(needsYou) || room.plans.length ? 'ask' : pm.state === 'work' ? 'talk' : 'wait';
    const words = say(countsOf(room));
    const label = say({ vi: 'Xem đội', en: 'See the team' });
+   // It stands still until the person answers it. VI: Bot đứng yên tới khi người dùng trả lời.
+   const asking = (job: JobNow) => !!job.waits || (job.state === 'ask' && !!choosing(job));
    // Five have room: those at work, and of the others the first ones, all in the order of the team. VI: Đủ chỗ cho năm bot: các bot đang làm, rồi những bot đầu trong số còn lại, đều theo thứ tự của đội.
-   const bots = teamOf(team).filter(({ kind }) => kind !== 'in').map((bot) => ({ ...bot, asks: live.some((job) => job.waits && roleIn(job) === bot.id), busy: live.some((job) => job.state === 'run' && (job.waits ? roleIn(job) : job.now?.role) === bot.id) }));
+   const bots = teamOf(team).filter(({ kind }) => kind !== 'in').map((bot) => ({ ...bot, asks: live.some((job) => asking(job) && roleIn(job) === bot.id), busy: live.some((job) => (asking(job) ? roleIn(job) : job.state === 'run' ? job.now?.role : undefined) === bot.id) }));
    const faces = new Set([...bots.filter(({ busy }) => busy), ...bots.filter(({ busy }) => !busy)].slice(0, 5));
    const toggle = (what: 'team' | 'past') => onOpen(open === what ? undefined : what);
    return (
@@ -375,7 +377,7 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: RoomNow; s
                const goes = !!before && before.kind !== 'me' && !next;
                // The PM is drawn at the first of its lines, so there it shows that the plan below waits. VI: PM được vẽ ở dòng đầu của nó, nên ở đó nó báo kế hoạch bên dưới đang chờ.
                const end = items.findIndex(({ kind }, at) => at > index && kind === 'me');
-               const waits = !goes && items.slice(index, end < 0 ? undefined : end).some((one) => (one.kind === 'plan' || one.kind === 'choices') && one.open);
+               const waits = !goes && items.slice(index, end < 0 ? undefined : end).some((one) => one.kind === 'plan' && one.open);
                return (
                   <div key={item.key} className={item.at && item.at > born.current ? 'team-new' : undefined}>
                      {!!next && <div className="flex justify-center pt-2 text-xs text-muted-foreground">{dayWords(next, lang)}</div>}
@@ -486,6 +488,8 @@ function BotAsks({ job, ask, room, steps, onOpen }: { job: JobNow; ask: BotAsk; 
             <p data-ask-job={job.id} className="m-0 max-w-full [overflow-wrap:anywhere]"><button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(job.id)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(job.task)}</button>: {name} {say(wants)}.</p>
             <BotCard ask={ask} steps={steps} role={role?.id} name={name} />
          </div>
+         {/* The place the time has beside the other cards, so all are as wide. VI: Chỗ của giờ bên cạnh các thẻ khác, để mọi thẻ rộng như nhau. */}
+         <span aria-hidden className="invisible text-[11.5px] tabular-nums">00:00</span>
       </article>
    );
 }

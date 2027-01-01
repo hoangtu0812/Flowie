@@ -134,7 +134,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
             <div ref={inner} className="flex min-h-full flex-col gap-[15px]">
                {talks.map((talk) => <Message key={talk.key} talk={talk} steps={members} live={!over} fresh={talk.at > born.current} worktreeId={run?.worktreeId ?? past?.worktreeId ?? ''} bare name={named} />)}
                {log && !talks.length && <p className="m-auto text-center text-muted-foreground">{say({ vi: 'Chưa ai làm việc này.', en: 'Nobody has worked on this yet.' })}{waits && <><br />{words}</>}</p>}
-               {job?.state === 'run' && !job.waits && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span><Dots /></div>}
+               {job?.state === 'run' && !job.waits && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span>{!job.now?.quiet && <Dots />}</div>}
                {job?.now?.quiet && <Stuck key={`${job.now.step} ${job.now.quiet}`} job={id} since={job.now.quiet} nameOf={(step) => say(room.team.find((one) => one.id === job.steps.find((at) => at.id === step)?.role)?.name ?? { vi: 'Bot', en: 'The bot' })} />}
                {job?.state === 'paused' && <Hint>{words}</Hint>}
                {job?.waits?.map((ask) => {
