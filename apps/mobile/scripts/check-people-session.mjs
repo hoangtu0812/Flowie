@@ -51,6 +51,8 @@ function madeUp() {
    return it;
 }
 
+// How long a request may take stays as it is; only the pauses in between are made short. VI: Thời hạn của một yêu cầu giữ nguyên; chỉ các khoảng chờ giữa chừng được rút ngắn.
+const LIMITS = [3000, 5000, 15_000, 30_000, 300_000];
 // One run of the app over a safe store that outlives it. VI: Một lần chạy của app trên kho an toàn còn lại sau nó.
 function run(it, store, browser = async () => new Promise(() => {})) {
    const heard = {};
@@ -76,7 +78,7 @@ function run(it, store, browser = async () => new Promise(() => {})) {
    const load = (file, name) => {
       const module = { exports: {} };
       made[name] = module.exports;
-      const later = (work, ms) => { const timer = setTimeout(work, Math.min(ms, 3)); timer.unref?.(); timers.add(timer); return timer; };
+      const later = (work, ms) => { const timer = setTimeout(work, LIMITS.includes(ms) ? ms : Math.min(ms, 3)); timer.unref?.(); timers.add(timer); return timer; };
       new Function('module', 'exports', 'require', 'setTimeout', 'setInterval', 'WebSocket', script(file))(module, module.exports, need, later, () => 0, Socket);
       return module.exports;
    };
