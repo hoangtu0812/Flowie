@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Phone app: start a chat with one person or a group from the list of chats, and open a chat's details to mute it, search in it, see its members, files and linked tasks, rename or leave a group, and add people or take them out. Typing @ in a message offers the names of the chat, and a button beside the box offers emoji. Not for use yet, as with the rest of Chat: a phone cannot sign in to Flowie for it. (DTD-2336)
+- Phone app: start a chat with one person or a group from the list of chats, and open a chat's details to mute it, search in it, see its members, files and linked tasks, rename or leave a group, and add people or take them out. Typing @ in a message offers the names of the chat, and a button beside the box offers emoji. Not for use yet, as with the rest of Chat: a phone cannot sign in to Flowie for it. (DTD-2336, #872)
   VI: App điện thoại: tạo chat với một người hoặc một nhóm từ danh sách chat, và mở thông tin cuộc trò chuyện để tắt báo, tìm trong đó, xem thành viên, tệp và task liên quan, đổi tên hoặc rời nhóm, thêm người hoặc đưa ra. Gõ @ trong tin thì có gợi ý tên, và nút cạnh ô soạn mở bảng biểu tượng cảm xúc. Chưa dùng được, như phần còn lại của Chat: điện thoại chưa đăng nhập Flowie được.
 - Phone app: holding a message to or from a colleague opens what can be done with it: react, reply, copy its text or a link to it, and for your own message edit or delete it. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #869)
   VI: App điện thoại: giữ lâu một tin với đồng nghiệp để thả cảm xúc, trả lời, sao chép nội dung hoặc link tới tin; với tin của bạn thì sửa hoặc xoá. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
