@@ -72,6 +72,8 @@ test('where each job stands', () => {
    assert.equal(at({ state: 'ask', asks: [merge] }), 'chờ bạn cho gộp');
    assert.equal(at({ now: { step: 'flowie:merge', role: 'gate', words: { vi: 'Đang đẩy nhánh và mở pull request', en: '' }, since: 1 } }), 'đang gộp · đang đẩy nhánh và mở pull request', 'the app merges, not the PM');
    assert.equal(words('trouble')[0], 'Code hết hạn mức. Ai làm tiếp?');
+   assert.equal(at({ state: 'queue', now: undefined, starting: true }), 'đang chuẩn bị nhánh');
+   assert.equal(at({ now: { step: 'c1', role: 'code', words: { vi: 'PM chưa trả lời', en: '' }, since: 1 } }), 'Code PM chưa trả lời', 'a name in capitals is not cut to “pM”');
 });
 
 test('the step, the round and the minutes of a job, and no minutes for one that stands still', () => {

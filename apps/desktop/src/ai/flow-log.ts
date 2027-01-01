@@ -25,10 +25,11 @@ export type FlowEntry = { n: number; at: number } & (
    | { kind: 'ask'; ask: Ask }
    | { kind: 'answer'; ask: string; step: string; option: string; label?: Words; commit?: string; by: string }
    | { kind: 'gone'; ask: string }
-   // Words of the person, and of a bot; without `step` to or from the lead. VI: Lời của người dùng, và của một bot; không có `step` thì là với trưởng nhóm.
-   | { kind: 'say' | 'said'; step?: string; text: string }
+   // Words of the person, and of a bot; without `step` to or from the lead. `by`: the PM of the room said it, not the person. `to`: the bot asked the PM.
+   // VI: Lời của người dùng, và của một bot; không có `step` thì là với trưởng nhóm. `by`: PM của phòng nói, không phải người dùng. `to`: bot hỏi PM.
+   | { kind: 'say' | 'said'; step?: string; text: string; by?: 'pm'; to?: 'pm' }
    // Words for a bot that never began, as the task ended first. VI: Lời gửi một bot chưa hề bắt đầu, vì task kết thúc trước.
-   | { kind: 'unsent'; step: string; text: string }
+   | { kind: 'unsent'; step: string; text: string; by?: 'pm' }
    | { kind: 'end'; how: 'done' | 'stopped' }
 );
 export type Bare<T> = T extends unknown ? Omit<T, 'n' | 'at'> : never;

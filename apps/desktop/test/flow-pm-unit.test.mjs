@@ -65,6 +65,7 @@ function begin(more = {}) {
       agents: async () => all.agents,
       resets: async () => all.resetsAt,
       ...(all.source && { source: async (_desk, again) => (all.looked.push(!!again), all.source) }),
+      copy: () => all.copy,
       taskProject: async () => all.project && { id: all.projectId ?? all.project, name: all.project },
       makeTask: async (desk, task, key) => {
          all.asked.push({ desk, task, key });
@@ -493,6 +494,28 @@ test('a start that failed but made its job is begun, and one that cannot be look
    await soon();
    assert.deepEqual([room.plans(), room.begun.length], [[], 1], 'found once, so it began');
    assert.ok(!(await room.lines()).some(({ kind }) => kind === 'note'));
+});
+
+test('the PM rests only when no turn runs and nothing waits for one (DTD-2443)', async () => {
+   const room = begin();
+   assert.equal(room.it.resting(DESK), false, 'nobody to call');
+   await room.it.open(DESK);
+   await room.lines();
+   assert.equal(room.it.resting(DESK), true);
+   room.it.wake(DESK, 'question', 'Code (c1) asks: which port?', 'j1');
+   assert.equal(room.it.resting(DESK), false);
+   await soon();
+   assert.equal(room.it.resting(DESK), false, 'at work');
+   room.again();
+   await room.lines();
+   assert.equal(room.it.resting(DESK), false, 'the turn that was cut off still waits');
+   room.it.tick();
+   await soon();
+   await room.ends();
+   assert.equal(room.it.resting(DESK), true);
+   room.it.wake(DESK, 'unanswered', 'Code (c1) still stands still: which port?', 'j1');
+   await soon();
+   assert.match(room.sent.at(-1).text, /still waits for your answer[\s\S]*which port/);
 });
 
 test('a full book drops only wakes, and a turn that ends takes away just what it answered', async () => {
@@ -1047,6 +1070,32 @@ test('the chat of the PM opens in its copy, so the first message goes to the cha
    assert.equal(room.chats.get(chatId).folder, 'C:/home/pm-source/1');
    await room.says('hello');
    assert.equal(room.chat(), chatId);
+});
+
+test('a slow remote is waited for only while the project has no copy; the chat opened meanwhile is the one that answers', async () => {
+   const source = { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() };
+   let came;
+   const slow = () => new Promise((done) => (came = () => done(source)));
+   const first = begin({ source: slow() });
+   let open;
+   const opens = first.it.open(DESK).then((one) => (open = one));
+   await soon();
+   assert.deepEqual([open, first.chats.size], [undefined, 0], 'a new project waits, and no chat is opened in the folder of the person');
+   came();
+   await opens;
+   assert.equal(first.chats.get(open.chatId).folder, source.folder);
+   await first.says('hello');
+   assert.equal(first.chat(), open.chatId);
+
+   const again = begin({ source: slow(), copy: source.folder });
+   const { chatId } = await again.it.open(DESK);
+   assert.equal(again.chats.get(chatId).folder, source.folder);
+   await again.it.send(DESK, 'hello', undefined, 'you');
+   await soon();
+   assert.equal(again.sent.length, 0, 'the turn itself waits for the newest files');
+   came();
+   await soon();
+   assert.deepEqual([again.sent.length, again.chat()], [1, chatId]);
 });
 
 test('the PM reads the copy of the newest main, is told which commit, and gets a new chat when the folder changes', async () => {

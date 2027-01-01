@@ -47,7 +47,7 @@ import { FLOW_HINT } from './ai/orchestration-guide';
 import { BUILDERS, propose, readGuides } from './ai/flow-propose';
 import { FlowLogs } from './ai/flow-log';
 import { FlowPm } from './ai/flow-pm';
-import { jobNamed, jobsOf, modelSaid, teamOf } from './ai/flow-jobs';
+import { jobNamed, jobsOf, modelSaid, oneName, teamOf } from './ai/flow-jobs';
 import type { Agreed, JobSide, Protection, RoomLine } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
@@ -739,6 +739,7 @@ function serve(home: string, appKey: string, pipe: string) {
       team: (desk) => rooms.teamOf(deskAt(desk)),
       note: (desk, line) => pm.note(deskAt(desk), line),
       wake: (desk, why, text, job) => pm.wake(deskAt(desk), why, text, job),
+      resting: (desk) => pm.resting(deskAt(desk)),
       hosting: hostingOf,
       main: async (folder) => {
          const found = await fetchedDefault(folder);
@@ -844,9 +845,12 @@ function serve(home: string, appKey: string, pipe: string) {
       const lead = pm.part(desk).pm.chatId;
       if (!lead) throw new Problem('Phòng này chưa có PM.', 'This room has no PM yet.');
       flows.mayLead({ ...agreed, flow }, desk);
-      const place = (await ask('worktree.create', [{ from: desk, name: [task.identifier, task.title].filter(Boolean).join(': ').slice(0, 60), fresh: true }])) as { id: string; path: string };
+      const place = (await ask('worktree.create', [{ from: desk, name: [task.identifier, task.title].filter(Boolean).join(': ').slice(0, 60), fresh: true }])) as { id: string; path: string; behind?: string };
       folders.set(place.id, place.path);
-      return flows.start({ flow, task, worktreeId: place.id, lead, desk, queued, agreed });
+      const run = await flows.start({ flow, task, worktreeId: place.id, lead, desk, queued, agreed });
+      // The remote did not answer in time (`create` in workspaces.ts). VI: Remote không trả lời kịp (`create` trong workspaces.ts).
+      if (place.behind) pm.note(desk, { kind: 'note', job: run.id, words: { vi: `Chưa lấy được bản mới nhất của ${place.behind} từ remote, nên việc này bắt đầu từ bản đang có trên máy, có thể cũ hơn.`, en: `The newest ${place.behind} could not be fetched from the remote, so this job starts from what this computer has, which may be older.` } });
+      return run;
    };
    // What the PM's half may ask of the jobs (flow-pm.ts), and the window and the PM's commands with it. VI: Những gì nửa phía PM được hỏi về các việc (flow-pm.ts), và qua đó là cửa sổ cùng các lệnh của PM.
    const jobsAt = (desk: string) => jobsOf(flows.views().filter((run) => deskAt(run.desk) === desk), rooms.waiting(desk));
@@ -902,7 +906,10 @@ function serve(home: string, appKey: string, pipe: string) {
       team: async (desk) => (await rooms.ready, rooms.teamOf(desk)),
       // shortcut: Flowie's own flows are named in Vietnamese, as the daemon does not know the window's language; take it from `pm.open` when that is asked for.
       // VI: shortcut: quy trình có sẵn của Flowie mang tên tiếng Việt, vì daemon không biết ngôn ngữ của cửa sổ; khi cần thì lấy nó từ `pm.open`.
-      flows: async (desk) => shelf.of(projectOf(desk), 'vi', await flowAgents()),
+      flows: async (desk) => {
+         const saved = await shelf.of(projectOf(desk), 'vi', await flowAgents());
+         return { ...saved, flows: oneName(saved.flows) };
+      },
       task: async (desk, identifier) => (await ask('task.read', [identifier, desk, true])) as TaskFacts | undefined,
       hosting: (desk) => hostingKnown(worktreePath(desk)),
       agents: () => flowAgents(),
@@ -915,6 +922,10 @@ function serve(home: string, appKey: string, pipe: string) {
          const source = await sources.of(repo, again);
          if (source.why !== 'local') lookAtLock(repo, source.branch, again);
          return source;
+      },
+      copy: (desk) => {
+         const repo = gitRepos().find(({ id }) => id === projectOf(desk));
+         return repo && sources.copyOf(repo);
       },
       taskProject: async (desk) => flowieOf(desk),
       makeTask: async (desk, task, key) => (await ask('task.create', [projectOf(desk), task, key])) as string | { refused: { vi: string; en: string } },

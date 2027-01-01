@@ -192,8 +192,11 @@ test('a slow remote holds the PM only so long, and the next turn has what came',
       git(main, 'config', 'credential.helper', '');
       git(main, 'remote', 'set-url', 'origin', `http://127.0.0.1:${server.address().port}/shop.git`);
       const sources = new PmSources(root, 200);
+      assert.equal(sources.copyOf(repo), undefined);
       const source = await sources.of(repo);
       assert.deepEqual([source.why, read(source)], ['offline', 'one\n']);
+      // After a new start the folder is known at once. VI: Sau một lần mở mới thì biết ngay thư mục.
+      assert.equal(new PmSources(root).copyOf(repo), source.folder);
       for (const answer of slow) answer.writeHead(404).end();
       slow = { push: (answer) => answer.writeHead(404).end() };
       for (const end = Date.now() + 10_000; (await sources.of(repo, true)).why !== 'failed' && Date.now() < end; );
