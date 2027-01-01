@@ -1475,6 +1475,7 @@ export const VI: Record<string, string> = {
    'Mention {0}': 'Nhắc {0}',
    'Add people': 'Thêm người',
    Emoji: 'Biểu tượng cảm xúc',
+   'A message holds at most 10,000 letters.': 'Một tin dài tối đa 10.000 ký tự.',
    'new message': 'tin mới',
    'Go to the latest message': 'Tới tin mới nhất',
    '{0} people are typing…': '{0} người đang nhập…',
