@@ -17,6 +17,8 @@ const body = async () => {
    await pressTop(/^Hạn/); await sleep(1200); shot('chon-han'); await pressTop(/^Ngày mai$/); await sleep(1200); check('the due date is shown', find(/Ngày mai/).length > 0, names()); shot('da-dien');
    const go = find(/^Tạo task$/).filter((n) => n.press).at(-1); check('the button is on the screen', go && go.box[3] <= H, JSON.stringify(go?.box)); tap(...middle(go)); await sleep(2500);
    check('back in the chat, with the task under the message', find(/^TASK-\d+ · To do$/).length > 0, names()); shot('task-duoi-tin');
+   await keyboardDown(); await tell({ says: ['release', 'an', 'Doi mau nut luu'] }); await sleep(1500); await hold(/^Doi mau nut luu$/); await pressTop(/^Tạo task$/); await sleep(1500); { const one = nodes().filter((n) => n.cls === 'EditText' && /^Doi mau nut luu$/.test(n.text)).at(-1); tap(...middle(one)); await sleep(2500); sh('input', 'keyevent', 'KEYCODE_MOVE_END'); sh('input', 'text', '%sgap'); await sleep(800); } await keyboardDown();
+   await tell({ deletes: 'release' }); await sleep(2000); shot('tin-goc-bi-xoa'); check('what was written stays when the message is deleted', nodes().some((n) => n.cls === 'EditText' && /^Doi mau nut luu gap$/.test(n.text)), names()); sh('input', 'keyevent', '4'); await sleep(1500); check('and the chat says it is deleted', find(/^Tin nhắn đã bị xoá\.$/).length > 0, names());
    check('the app never closed by itself', !/FATAL/.test(run('adb', ['logcat', '-d', '-s', 'AndroidRuntime:E']).toString()));
    console.log(`${bad} failed`); process.exit(bad ? 1 : 0);
 };

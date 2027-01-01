@@ -17,6 +17,8 @@ async function turn() {
    if (want.says) server.says(...want.says);
    if (want.next) server.next.push(...want.next);
    if (want.tells) server.tells(want.tells);
+   // Its writer deletes the last message. VI: Người viết xoá tin cuối.
+   if (want.deletes) { const one = usePeople.getState().threads[want.deletes].messages.at(-1); await server.do('remove', one.id); server.tells({ type: 'chat.message.updated', conversationId: want.deletes, messageId: one.id, seq: one.seq }); }
    if (want.people) { while (store.getState().stack.length > 1) store.back(); await new Promise((r) => setTimeout(r, 300)); store.navigate({ name: 'people' }); }
    if (want.agent) { while (store.getState().stack.length > 1) store.back(); await new Promise((r) => setTimeout(r, 300)); agent.openAgentChat(); }
    did = want.id;

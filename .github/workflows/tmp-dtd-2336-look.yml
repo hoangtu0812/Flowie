@@ -79,9 +79,6 @@ jobs:
           sleep 10
           adb install -r "$RUNNER_TEMP/apk/app-release.apk"
       - name: Try it
-        run: node trial/looks.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: task
-        if: ${{ !cancelled() }}
         run: node trial/task.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
       - name: hold
         if: ${{ !cancelled() }}
