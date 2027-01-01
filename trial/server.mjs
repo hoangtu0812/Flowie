@@ -254,6 +254,7 @@ export async function fakePeople() {
       if (site.away || site.gone || site.blind) return socket.destroy();
       const person = access.get(cookie(request, 'flowie_access'));
       line.handleUpgrade(request, socket, head, (one) => {
+         asked.push(person ? 'WS open' : 'WS 4401'); one.on('close', (code) => asked.push(`WS closed ${code}`));
          if (!person) return one.close(4401);
          one.person = person;
          one.on('message', () => site.mute || one.send('pong')).on('close', () => sockets.delete(one));

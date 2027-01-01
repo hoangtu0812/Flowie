@@ -12,8 +12,8 @@ permissions:
 
 env:
   # The run whose app is used again; empty builds it. VI: Lượt có bản app được dùng lại; để trống thì dựng mới.
-  FROM: '53203662261'
-  KINDS: iPhone
+  FROM: ''
+  KINDS: iPhone iPad
 
 concurrency:
   group: tmp-dtd-2336-ios
@@ -26,7 +26,7 @@ defaults:
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
