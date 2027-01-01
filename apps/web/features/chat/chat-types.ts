@@ -6,6 +6,8 @@ export type ChatMember = Person & {
 };
 export type Conversation = {
    id: string;
+   /** Set when it was asked for by the id of a chat merged into this one. VI: Có khi được hỏi bằng id của một cuộc đã nhập vào cuộc này. */
+   mergedIntoId?: string | null;
    /** The workspace it belongs to, which may not be the one that is open. VI: Workspace chứa nó, có thể khác workspace đang mở. */
    workspaceId: string;
    workspaceSlug: string;

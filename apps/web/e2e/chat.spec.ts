@@ -283,13 +283,18 @@ test('the id of a merged chat opens the kept one, and a chat nobody shares is re
       const id = await conversation(owner, [(await me(requester)).id]);
       const sent = await say(requester, id, `Kept ${stamp}`);
       const { id: messageId } = (await sent.json()).data;
-      // The server answers an old id with the chat it was merged into. VI: Máy chủ trả lời id cũ bằng cuộc mà nó đã nhập vào.
+      // As the server answers the id of a chat merged into another. VI: Đúng như máy chủ trả lời id của một cuộc đã nhập vào cuộc khác.
       await owner.route(`${api}/chat/conversations/old-id*/**`, (route) =>
          route.continue({ url: route.request().url().replace('old-id', id) })
       );
-      await owner.route(`${api}/chat/conversations/old-id`, (route) =>
-         route.continue({ url: route.request().url().replace('old-id', id) })
-      );
+      await owner.route(`${api}/chat/conversations/old-id`, async (route) => {
+         const response = await route.fetch({
+            url: route.request().url().replace('old-id', id),
+         });
+         const { data } = await response.json();
+         const merged = { ...data, id: 'old-id', mergedIntoId: id };
+         await route.fulfill({ response, json: { data: merged } });
+      });
       await owner.goto(`/${fixture.slug}/chat/old-id?message=${messageId}`);
       await expect(owner).toHaveURL(
          new RegExp(`/${fixture.slug}/chat/${id}\\?message=${messageId}$`)

@@ -540,7 +540,11 @@ async def test_a_direct_chat_is_shared_by_every_workspace_of_the_two(factory, se
     file = (await binh.call("POST", old + "/files", files={"file": ("a.txt", b"a", "text/plain")}))["data"]
     message = await binh.send(rows[1].id, "Qua id cũ", attachmentIds=[file["id"]])
     assert message["conversationId"] == room and {event["conversationId"] for event in an.take()} == {room}
-    assert (await an.call("GET", old))["data"]["id"] == room
+    # Apps keep what they show by the id they asked for, so the answer has that id and names the other.
+    # VI: App giữ những gì đang hiện theo id mà nó đã hỏi, nên câu trả lời mang id đó và nêu id kia.
+    for path, expected in ((old, (rows[1].id, room)), (f"/conversations/{room}", (room, None))):
+        data = (await an.call("GET", path))["data"]
+        assert (data["id"], data["mergedIntoId"]) == expected
     for path in ("/messages", "/files"):
         assert await an.call("GET", old + path) == await an.call("GET", f"/conversations/{room}{path}")
     found = (await an.call("GET", "/search", params={"workspaceId": ws, "q": "id cu", "conversationId": rows[1].id}))["data"]["messages"]

@@ -54,11 +54,10 @@ export function Chat() {
    }, [workspaceId, id, messageId, open]);
    // The id of a chat merged into another opens that one: go on under its own id, which live events carry.
    // VI: Id của cuộc đã nhập vào cuộc khác sẽ mở cuộc đó: dùng tiếp id của chính nó, là id mà sự kiện mang theo.
-   const realId = conversation?.id;
+   const realId = conversation?.mergedIntoId;
    useEffect(() => {
-      if (id && realId && realId !== id)
-         router.replace(`${base}/${realId}${messageId ? `?message=${messageId}` : ''}`);
-   }, [id, realId, messageId, base, router]);
+      if (realId) router.replace(`${base}/${realId}${messageId ? `?message=${messageId}` : ''}`);
+   }, [realId, messageId, base, router]);
    useEffect(() => setSearching(false), [id]);
    useEffect(() => {
       const refresh = () => refreshPresence(id);

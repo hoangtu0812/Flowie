@@ -47,7 +47,7 @@ SEAT = """JOIN LATERAL (SELECT place.workspace_id, (c.kind='group' OR EXISTS(SEL
         ORDER BY 2 DESC, (place.id=c.id) DESC, place.id LIMIT 1) seat ON true"""
 
 
-ACCESS_SELECT_CHAT_CONVERSATIONS = text(f"""SELECT c.*, m.muted, m.last_read_seq, seat.workspace_id AS seat_workspace_id, seat.shared
+ACCESS_SELECT_CHAT_CONVERSATIONS = text(f"""SELECT c.*, CAST(:id AS text) AS asked_id, m.muted, m.last_read_seq, seat.workspace_id AS seat_workspace_id, seat.shared
     FROM chat_conversations c
     JOIN chat_members m ON m.conversation_id=c.id AND m.user_id=:user
     {SEAT}

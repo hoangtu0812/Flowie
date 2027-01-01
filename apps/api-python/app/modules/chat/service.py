@@ -137,7 +137,14 @@ async def conversations(db: AsyncSession, user_id: str, clause: str, *, all_memb
 
 
 async def conversation_detail(db: AsyncSession, conversation: Any, user_id: str) -> dict[str, Any]:
-    return (await conversations(db, user_id, ONE, all_members=True, params={"id": conversation["id"]}))[0]
+    """One conversation, everyone in it included. Asked for by the id of a chat merged into it, it answers under
+    that id and names its own in `mergedIntoId`: apps keep what they show by the id they asked for.
+    VI: Một cuộc trò chuyện, đủ mọi người. Khi được hỏi bằng id của một cuộc đã nhập vào nó, câu trả lời mang id
+    VI: đó và nêu id thật ở `mergedIntoId`: app giữ những gì đang hiện theo id mà nó đã hỏi.
+    """
+    data = (await conversations(db, user_id, ONE, all_members=True, params={"id": conversation["id"]}))[0]
+    asked = conversation["asked_id"]
+    return {**data, "id": asked, "mergedIntoId": None if asked == data["id"] else data["id"]}
 
 
 def present_issue(row: Any) -> dict[str, Any]:
