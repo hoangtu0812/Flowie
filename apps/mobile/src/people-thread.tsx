@@ -9,6 +9,7 @@ import { openWritten } from './links';
 import { mix } from './palette';
 import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, markRead, openThread, react, retryMessage, seeThread, sendMessage, setDraft, usePeople, type Outgoing } from './people.generated';
 import { api } from './people-calls';
+import { NotOpen } from './people-door';
 import { ConversationFace, Dots, Face, Offline } from './people-face';
 import { AttachSheet, DraftFiles } from './people-files';
 import { EmojiSheet, LONGEST, useNames } from './people-group';
@@ -38,11 +39,25 @@ export function TalkPage() {
    // VI: Danh sách chỉ đánh dấu cuộc đang chọn khi nó còn mở. Trang chỉ được vẽ lại, như sau màn khoá hoặc khi đổi ngôn ngữ, thì vẫn giữ cuộc đó.
    useEffect(() => () => void (getState().stack.some(({ name }) => name === 'talk') || usePeople.setState({ chosen: undefined })), []);
    useEffect(() => (id && front ? seeThread(id) : undefined), [id, front]);
+   // Nothing is heard while the app sleeps: what comes meanwhile stands under the line of new messages, as its last read one is noted on the way out.
+   // VI: App ngủ thì không nghe được gì: tin tới trong lúc đó nằm dưới vạch "Tin mới", vì số đã đọc cuối cùng được ghi lại lúc rời đi.
+   useEffect(() => {
+      const leaves = AppState.addEventListener('change', (now) => {
+         if (now !== 'background' || !id) return;
+         usePeople.setState(({ threads }) => {
+            const one = threads[id];
+            return one?.status === 'ready' && !one.hasNewer ? { threads: { ...threads, [id]: { ...one, newAfter: one.conversation!.lastReadSeq } } } : {};
+         });
+      });
+      return () => leaves.remove();
+   }, [id]);
+   const open = usePeople(({ state }) => state.stage === 'open');
    const conversation = thread?.conversation;
    const other = conversation && othersIn(conversation, me)[0];
    const about = !conversation ? undefined
       : conversation.kind === 'group' ? t('{0} members · {1} online', conversation.memberCount, conversation.onlineCount)
       : other?.isOnline ? t('Online now') : other?.title || t('Not online');
+   if (!open) return <Screen page><NotOpen /></Screen>;
    return (
       <Screen page title={conversation && titleOf(conversation, me)} lead={conversation && <ConversationFace conversation={conversation} me={me} size={36} />} subtitle={about} right={conversation && <>{conversation.muted && <Icon name="BellOff" size={18} color={colors.muted} />}<IconButton name="Info" label={t('Details')} onPress={() => navigate({ name: 'people-info' })} /></>}>
          <Offline />

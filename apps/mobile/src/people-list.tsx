@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { briefOf, choose, findChat, loadList, usePeople } from './people.generated';
+import { NotOpen, OwnFace } from './people-door';
 import { ConversationFace, Face, Offline, Unread } from './people-face';
 import { listTime, oneLine, plain, shortName, titleOf, type Conversation, type Message } from './people-text.generated';
 import { Pressable } from './press';
@@ -28,14 +29,16 @@ export function PeoplePage() {
    const conversations = usePeople((state) => state.conversations);
    const failed = usePeople((state) => state.listFailed);
    const me = usePeople(({ state }) => state.me?.id);
+   const open = usePeople(({ state }) => state.stage === 'open');
    const [query, setQuery] = useState('');
    const [only, setOnly] = useState<'all' | 'unread' | 'groups'>('all');
    const pull = usePull(loadList);
    const words = query.trim();
    const unread = conversations?.filter((one) => one.unread).length ?? 0;
    const shown = conversations?.filter((one) => (only === 'unread' ? one.unread : only === 'groups' ? one.kind === 'group' : true));
+   if (!open) return <Screen><NotOpen /></Screen>;
    return (
-      <Screen>
+      <Screen right={<OwnFace />}>
          <Offline />
          <View style={{ gap: 8, paddingHorizontal: 14, paddingBottom: 8 }}>
             <SearchField label={t('Search people, groups, messages')} value={query} change={setQuery} />

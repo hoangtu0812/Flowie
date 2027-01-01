@@ -21,6 +21,8 @@ import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
 import { NewChat } from './new-chat';
 import { listenToPeople } from './people.generated';
+import './people-kept';
+import { signedIn } from './people-server';
 import { PickPage, TalkFindPage, TalkInfoPage } from './people-group';
 import { PeoplePage } from './people-list';
 import { TaskFromPage } from './people-task';
@@ -33,7 +35,7 @@ import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { askAll, back, checkUpdate, closeDrawer, closeProject, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
+import { askAll, back, checkUpdate, closeDrawer, closeProject, load, navigate, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
@@ -467,12 +469,14 @@ export function App() {
          share(url);
          paired(url);
          asked(url);
+         if (signedIn(url)) navigate({ name: 'people' });
       });
       void Linking.getInitialURL().then((url) => {
          if (url === startedWith) return;
          startedWith = url;
          if (url) share(url);
          if (url) asked(url);
+         if (url && signedIn(url)) navigate({ name: 'people' });
          try {
             if (url && pairingFrom(url)) paired(url);
          } catch {

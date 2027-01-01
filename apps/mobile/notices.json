@@ -79,6 +79,7 @@
   "expo-secure-store",
   "expo-splash-screen",
   "expo-status-bar",
+  "expo-web-browser",
   "fastdom",
   "flow-enums-runtime",
   "internmap",
@@ -969,6 +970,11 @@
   {
    "name": "androidx.databinding",
    "version": "8.5.2",
+   "text": 0
+  },
+  {
+   "name": "androidx.browser",
+   "version": "1.6.0",
    "text": 0
   },
   {

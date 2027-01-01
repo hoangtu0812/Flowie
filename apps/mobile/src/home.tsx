@@ -48,9 +48,6 @@ export function useSteps(hostId: string, on: boolean) {
 // The way to the chat between people, with what is not read of it. VI: Lối sang chat giữa người với người, kèm số tin chưa đọc.
 function ChatButton() {
    const unread = usePeople((state) => state.unread);
-   // Shown to everyone once there is a way to sign in. VI: Hiện cho mọi người khi đã có cách đăng nhập.
-   const off = usePeople(({ state }) => state.stage === 'off');
-   if (off) return null;
    return (
       <View>
          <IconButton name="MessagesSquare" label={unread ? t('Chat with people, {0} unread', unread) : t('Chat with people')} onPress={() => navigate({ name: 'people' })} />

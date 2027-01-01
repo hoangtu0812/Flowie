@@ -103,6 +103,29 @@ copied('ai-ui/people.ts', 'people.generated.ts', [
    ["import { closeTab, openContentTab, patchTab, placeOf, say as sayNow, showFailure, showProblem, useApp } from './store';", "import { addEventListener, api, Blob, closeTab, create, crypto, document, localStorage, matchMedia, openContentTab, patchTab, placeOf, say as sayNow, showFailure, showProblem, TextEncoder, useApp, type File, type Given, type PeopleState } from './people-calls';"],
 ]);
 
+// What may be asked of the server for it, and which address counts as one, are parts of two files of Desktop. What a computer does with a file is left out:
+// people-server.ts has the phone's own way. VI: Được xin máy chủ những gì, và địa chỉ nào được nhận, là hai phần trong hai file của Desktop. Những gì máy tính làm
+// VI: với tệp thì bỏ ra: people-server.ts có cách riêng của điện thoại.
+const part = (from, begin, end) => {
+   const text = readFileSync(new URL(`../../desktop/src/${from}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+   const at = text.indexOf(begin);
+   const to = text.indexOf(end, at);
+   if (at < 0 || to < 0) throw new Error(`${from} no longer has the part from: ${begin}`);
+   return text.slice(at, to);
+};
+let does = part('people.ts', 'const place = (value: unknown)', 'export async function doPeople');
+for (const name of ['upload', 'picture', 'words', 'save']) does = does.replace(new RegExp(`(?:^   //.*\\n)*^   ${name}: [^]*?\\n   },\\n`, 'm'), (found) => (found.length < 2000 ? '' : found));
+if (/^   (upload|picture|words|save): /m.test(does)) throw new Error('people.ts: what is done with a file could not be left out');
+writeFileSync(
+   new URL('../src/people-does.generated.ts', import.meta.url),
+   `// Copied from apps/desktop/src/people.ts and ai/flowie.ts by scripts/build-engines.mjs; do not edit.
+import { clipboard, shell } from './people-outside';
+import type { Conversation, Known, Person, TaskPlace } from './people-text.generated';
+import { ask, Problem, type Life } from './people-server';
+${does.replaceAll('${server}', '${one.address}').replace('const DOES:', 'export const DOES:')}
+${part('ai/flowie.ts', 'const HERE = [', '// How long an answer may take.')}`
+);
+
 // Credits and licences (DTD-2288). notices.json says what is in the app; the texts come from node_modules, so they are those of the
 // versions installed, and what the app shares with Desktop comes from Desktop's own file. Entries with the same text become one. A package
 // that is no longer there is left out here, so that installing goes on, and fails check-notices.mjs.

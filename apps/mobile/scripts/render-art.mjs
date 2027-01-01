@@ -14,10 +14,10 @@ const { AGENT_MARKS } = desktop('./src/ai-ui/agent-marks.ts');
 const browser = await chromium.launch({ headless: true, executablePath: process.argv[2] });
 try {
    const page = await browser.newPage({ viewport: { width: 1152, height: 1152 } });
-   async function draw(svg, name, size = 72) {
+   async function draw(svg, name, size = 72, height = size) {
       const path = fileURLToPath(new URL('../src/art/' + name + '.png', import.meta.url));
-      await page.setContent('<style>*{margin:0}svg{width:' + size + 'px;height:' + size + 'px}</style>' + svg);
-      await page.screenshot({ path, omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } });
+      await page.setContent('<style>*{margin:0}svg{width:' + size + 'px;height:' + height + 'px}</style>' + svg);
+      await page.screenshot({ path, omitBackground: true, clip: { x: 0, y: 0, width: size, height } });
    }
    for (const name of [
       'Activity',
@@ -141,6 +141,7 @@ try {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }
    for (const [name, svg] of Object.entries(AGENT_MARKS)) if (name !== 'terminal') await draw(svg, name);
+   await draw(readFileSync(new URL('faces.svg', import.meta.url), 'utf8'), 'faces', 468, 180);
    // The bots of the PM's room, all poses of all roles on one sheet, drawn large so a bot on the first page of a room keeps its hard edges.
    // VI: Các bot trong phòng PM, mọi dáng của mọi vai trên một tấm, vẽ lớn để bot ở trang chào của phòng vẫn sắc cạnh.
    await draw(readFileSync(new URL('../../desktop/src/ai-ui/bots.svg', import.meta.url), 'utf8'), 'bots', 1152);
