@@ -564,6 +564,15 @@ async function turn(prompt) {
          tell('flow', 'answer', 'g2', '--yes');
       }
       await say('Led on.');
+   } else if (/It may hang\. Do not run it the same way/.test(prompt)) {
+      // The command below was stopped by the person. VI: Lệnh ở dưới đã bị người dùng ngắt.
+      writeFileSync('built.md', 'x\n');
+      flowie('worker', 'done', '--summary', 'Built another way');
+      await say('Built.');
+   } else if (/You do the step "[\s\S]*Build it with the slow command/.test(prompt)) {
+      // A command that never comes back, until the turn is stopped. VI: Một lệnh không bao giờ xong, tới khi lượt bị dừng.
+      out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id: 'toolu_slow', name: 'Bash', input: { command: 'pnpm build --filter shop' } }] } });
+      while (!interrupted) await wait(100);
    } else if (/It is port 8080/.test(prompt) || /carry on from there\.[\s\S]*Ask which port first/.test(prompt)) {
       // That step with its answer (DTD-2427), also told to go on after a stop. It waits while the test holds it, and leaves its file for Flowie to commit.
       // VI: Bước đó khi đã có câu trả lời (DTD-2427), kể cả khi được bảo làm tiếp sau lần dừng. Nó chờ khi test đang giữ, và để file lại cho Flowie commit.

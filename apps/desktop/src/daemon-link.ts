@@ -684,6 +684,8 @@ const PANE_METHODS = new Set<string>([
    'flow.answer',
    'flow.stop',
    'flow.changes',
+   'flow.running',
+   'flow.unstick',
    // Words for a bot that has not begun. VI: Lời gửi một bot chưa bắt đầu.
    'flow.tell',
    'flow.untell',

@@ -79,11 +79,11 @@ before(async () => {
          if (method === 'pm.log') return { value: lines.filter(({ n }) => n > args[1]) };
          if (method === 'flow.runs') return { value: runs };
          if (method === 'flow.log') return { value: (logs[args[0]] ?? []).filter(({ n }) => n > args[1]) };
-         if (method.startsWith('pm.') || ['flow.answer', 'flow.changes', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
+         if (method.startsWith('pm.') || ['flow.answer', 'flow.changes', 'flow.running', 'flow.unstick', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
             globalThis.pm.asked.push([method, ...args]);
             if (method === 'pm.open' && globalThis.pm.hold) await new Promise((go) => void (globalThis.pm.release = go));
             if (globalThis.pm.fail === method) return { error: { vi: 'Không gửi được.', en: 'It could not be sent.' } };
-            return { value: method === 'pm.open' ? { chatId: 'pm-chat' } : method === 'flow.changes' ? globalThis.pm.changes : null };
+            return { value: method === 'pm.open' ? { chatId: 'pm-chat' } : method === 'flow.changes' ? globalThis.pm.changes : method === 'flow.running' ? (globalThis.pm.running ?? []) : null };
          }
          return own(event, method, ...args);
       });
@@ -313,6 +313,20 @@ test('a job says its step, round and minutes, and a bot with nothing new is said
    await room().locator('[data-quiet="job-140"]').getByText(/nothing new for/).waitFor();
    await button('Look at KV-140').click();
    await side().locator('[data-pm-thread="job-140"]').waitFor();
+   // No command is known to run, so none is shown and there is nothing to stop. VI: Không biết có lệnh nào đang chạy nên không hiện lệnh nào và không có gì để ngắt.
+   await told('flow.running');
+   assert.equal(await side().locator('[data-stuck]').count(), 0);
+   await side().getByRole('button', { name: 'Close' }).click();
+   await work.app.evaluate(() => void (globalThis.pm.running = [{ id: 'run-7', step: 'c1', command: 'pnpm build --filter shop', since: Date.now() - 9 * 60_000, last: 'Collecting page data…' }]));
+   await button('Look at KV-140').click();
+   const stuck = side().locator('[data-stuck="c1"]');
+   await stuck.getByText('pnpm build --filter shop', { exact: true }).waitFor();
+   assert.match(await stuck.innerText(), /^Running for (9|10) min\s+pnpm build --filter shop\s+Last line, (9|10) min ago: “Collecting page data…”\s+Stop it, have Code try another way$/);
+   await shot('5-lenh-dang-chay');
+   await stuck.getByRole('button').click();
+   assert.deepEqual(await told('flow.unstick'), ['job-140', 'c1', 'run-7']);
+   await stuck.waitFor({ state: 'detached' });
+   await work.app.evaluate(() => void (globalThis.pm.running = undefined));
    await side().getByRole('button', { name: 'Close' }).click();
 });
 

@@ -6,6 +6,9 @@
 // VI: cùng thời gian của nó thành dòng mà sidebar, danh sách "N workers running" và Activity hiện.
 import { browserStep } from '../../ai/local-page';
 import type { ChatRecord } from '../../ai/types';
+import { isCommand } from '../../ai/turn';
+
+export { isCommand };
 
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
 type Approval = Extract<ChatRecord, { kind: 'approval' }>;
@@ -13,9 +16,6 @@ export type WorkItem =
    | { kind: 'one'; record: ChatRecord }
    | { kind: 'steps'; records: ChatRecord[] }
    | { kind: 'updates'; records: ChatRecord[] };
-
-// Tools that run a command, by each agent's name for them. VI: Tool chạy lệnh, theo tên mỗi agent đặt.
-export const isCommand = (name: string) => /^(Bash|PowerShell|shell|local_shell|exec_command|run_command)$/i.test(name);
 
 // The tool call a request is about: Claude Code gives both the same id, the other agents the same words.
 // Those record the call and then ask, so it is the nearest one before the request: the same command may run again later, with another answer.

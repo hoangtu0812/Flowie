@@ -6,6 +6,9 @@ import type { ChatState } from './types';
 // VI: Lỗi của lượt bị ngắt vì phiên của nó kết thúc, như chat.ts ghi vào bản ghi; cửa sổ hiện nó bằng cả hai ngôn ngữ.
 export const CUT = { vi: 'Bị ngắt: phiên đã dừng trước khi lượt này xong.', en: 'Interrupted: the session stopped before this turn ended.' };
 
+// Tools that run a command, by each agent's name for them. VI: Tool chạy lệnh, theo tên mỗi agent đặt.
+export const isCommand = (name: string) => /^(Bash|PowerShell|shell|local_shell|exec_command|run_command)$/i.test(name);
+
 // What an agent says as its whole final message to stay silent, in a scheduled run. A message that is only this is never shown,
 // summarised or notified; one that merely contains it is an ordinary message.
 // VI: Câu agent nói làm toàn bộ tin cuối để im lặng, trong một lượt hẹn giờ. Tin chỉ có đúng câu này không bao giờ được hiện, tóm tắt hay

@@ -44,13 +44,13 @@ after(async () => {
 });
 
 // From words to the PM to the press that begins the job; `holds`: words the card must have. VI: Từ lời nhắn PM tới lần bấm cho việc bắt đầu; `holds`: chữ mà thẻ phải có.
-const give = async (app, holds) => {
+const give = async (app, holds, brief = 'It is port 8080') => {
    const { pane } = app;
    const here = pane.locator('[data-pm-room]:visible');
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    // This brief makes the played agent leave a file, so there is a commit to merge. VI: Đề bài này làm agent đóng giả để lại một file, nên có commit để gộp.
-   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" --flow "Đường ngắn" --brief "c1: It is port 8080" --brief "rc: Read them" --brief "dep: Open the pull request"');
+   await writeFile(wish, `flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" --flow "Đường ngắn" --brief "c1: ${brief}" --brief "rc: Read them" --brief "dep: Open the pull request"`);
    await here.locator('[data-pm-input]').click();
    await pane.keyboard.type('Please write the notes');
    await pane.keyboard.press('Enter');
@@ -127,6 +127,34 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
       await side.locator('[data-step][data-state="skip"]').getByText('The project is on neither GitHub nor Azure DevOps, so the job ends with its branch').waitFor();
    } finally {
       await alone.end();
+   }
+});
+
+test('a command that hangs is stopped from the thread, and its bot goes on another way', async () => {
+   const own = await openWorkspaceApp({
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_QUIET_MS: '2000' },
+      settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first');
+      },
+   });
+   try {
+      own.pane.setDefaultTimeout(30_000);
+      await contentSize(own.app, own.pane, 1440, 900);
+      await give(own, undefined, 'Build it with the slow command');
+      const here = own.pane.locator('[data-pm-room]:visible');
+      await here.locator('[data-quiet]').waitFor();
+      await here.locator('[data-job]').first().getByRole('button').first().click();
+      const stuck = own.pane.locator('[data-pm-side]:visible [data-stuck="c1"]');
+      await stuck.getByText('pnpm build --filter shop', { exact: true }).waitFor();
+      await stuck.getByRole('button', { name: 'Stop it, have Code 1 try another way' }).click();
+      await here.getByText('You stopped the command of Code 1. It will try another way.').waitFor();
+      const run = await until('the job goes on to its end', async () => (await callDaemon(own.profile, own.app, 'flow.runs')).find(({ endedAt }) => endedAt), 90_000);
+      assert.deepEqual([run.state, run.steps.find(({ id }) => id === 'c1').state], ['done', 'done']);
+   } finally {
+      await own.end();
    }
 });
 
