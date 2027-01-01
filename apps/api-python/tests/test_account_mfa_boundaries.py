@@ -224,7 +224,7 @@ async def verify_boundaries(monkeypatch):
             )
             result = await client.get("/api/v1/auth/microsoft/callback")
             assert result.status_code == 302 and result.headers["location"].endswith(
-                "/auth/mfa"
+                "/auth/mfa?next=%2Fsafe%2Fpath"
             )
             assert (
                 login.COOKIE in client.cookies
