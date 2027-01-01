@@ -228,7 +228,7 @@ async function run(name, held) {
    const outcome = await new Promise((done) => {
       const room = {
          state, records, session: { started: false },
-         cwd: async () => at.folder, env: () => env, rules: () => (held ? { readOnly: true, allow } : {}),
+         cwd: async () => at.folder, env: () => env, rules: () => (held ? { readOnly: true, allow } : {}), memory: () => '',
          add: (record) => {
             records.push(record);
             if (record.kind !== 'approval') return;

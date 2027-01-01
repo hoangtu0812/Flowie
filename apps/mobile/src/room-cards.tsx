@@ -14,7 +14,7 @@ import { mix } from './palette';
 import { askTitle, isCommand, isCut, isWhole, problemText } from './places';
 import { Pressable } from './press';
 import { CLOSED, type PhonePlan } from './protocol';
-import { botName, nameOfTask, rightsOf, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
+import { UNREVIEWED, botName, nameOfTask, rightsOf, unreviewed, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
 import { call, callOnce, newOnce, openPlace, refresh, toast, useStore } from './store';
 import { cellOf, type Member } from './team-room.generated';
 import { Text } from './text';
@@ -140,6 +140,7 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
                ))}
             </View>
          )}
+         {unreviewed(plan) && <Text style={{ fontSize: 13, color: colors.attention }}>{say(UNREVIEWED)}</Text>}
          {!!plan.mind?.length && (
             <View style={{ gap: 6, padding: 11, borderRadius: 12, backgroundColor: mix(colors.attention, colors.card, 0.07) }}>
                <Text prose style={{ fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.text }}>{t('Mind this')}</Text>

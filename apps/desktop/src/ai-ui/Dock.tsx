@@ -18,14 +18,14 @@ import { tabsByDesk } from './desk-of';
 import { useFinished } from './finished';
 import { NewChatButton } from './NewChat';
 import { projectsOf } from './project-desks';
-import { useDesks, useDeskStates, useShelved, useStates, useTabPlace } from './Desks';
+import { useBotTabs, useDesks, useDeskStates, useShelved, useStates, useTabPlace } from './Desks';
 import { hotkey } from './keys';
 import { glide, move, TIMES } from './motion';
 import { Opened } from './Palette';
 import { useRequests } from './ReplyCard';
 import { CloseAll, DeskQuestion, ProjectItems, type DeskAsk } from './Sidebar';
-import { AGENT_NAMES, closeTab, inSight, openActivity, openContentTab, openSettings, placeOf, rightShows, selectWorktree, SLIM, toggleRight, toggleSidebar, useApp, useSay, workOf } from './store';
-import { openIntoTile, splitTile, toggleOverview } from './tile-actions';
+import { AGENT_NAMES, inSight, openActivity, openContentTab, openSettings, placeOf, rightShows, selectWorktree, SLIM, toggleRight, toggleSidebar, useApp, useSay, workOf } from './store';
+import { leaveTab, openIntoTile, splitTile, toggleOverview } from './tile-actions';
 import { TabIcon, useTabName } from './Tile';
 import { isEmpty, leaves } from './tiles';
 import { useWindowWidth } from './TopBar';
@@ -286,7 +286,8 @@ function Desk({ id, name, on, here, tabs, all, onAsk }: { id: string; name: stri
    // VI: Tab trong ô thì luôn có, rồi tới các tab khác cho đủ bảy; worker nằm dưới chat của nó trong danh sách, chat đã xong thì được cất ở đó.
    const done = useFinished((state) => state.ids);
    const { nested } = useNest();
-   const others = all ? tabs.filter((tab) => !inTiles.has(tab.id) && !done.has(tab.id) && !nested.has(tab.id)).slice(0, Math.max(0, MOST_ICONS - inTiles.size)) : [];
+   const bots = useBotTabs();
+   const others = all ? tabs.filter((tab) => !inTiles.has(tab.id) && !done.has(tab.id) && !nested.has(tab.id) && !bots.has(tab.id)).slice(0, Math.max(0, MOST_ICONS - inTiles.size)) : [];
    const shownTabs = tabs.filter((tab) => inTiles.has(tab.id) || others.includes(tab));
    const away = new Set(useShelved(id).map(({ tab }) => tab.id));
    // A tab put away lands on its icon. VI: Tab vừa cất thì đáp xuống icon của nó.
@@ -348,7 +349,7 @@ function TabButton({ tab, away, front }: { tab: Tab; away: boolean; front: boole
          title={words}
          aria-label={state === 'waiting' ? `${words}, ${say(STATES.waiting)}` : words}
          onClick={leave(() => showTab(tab))}
-         onAuxClick={({ button }) => button === 1 && closeTab(tab)}
+         onAuxClick={({ button }) => button === 1 && leaveTab(tab)}
          className="dock-tab relative grid size-[27px] place-items-center rounded-[7px] text-foreground hover:bg-foreground/10"
       >
          <TabIcon tab={tab} />
@@ -370,7 +371,8 @@ const Rule = () => <hr className="my-1 border-border" />;
 
 function DeskMenu({ id, name, onAsk }: { id: string; name: string; onAsk: (ask: DeskAsk) => void }) {
    const say = useSay();
-   const tabs = useApp((state) => tabsByDesk(state)[id]) ?? NO_TABS;
+   const bots = useBotTabs();
+   const tabs = (useApp((state) => tabsByDesk(state)[id]) ?? NO_TABS).filter((tab) => !bots.has(tab.id));
    const away = new Set(useShelved(id).map(({ tab }) => tab.id));
    const project = useApp((state) => projectsOf(state.listings).find((one) => one.id === id));
    return (
@@ -389,7 +391,7 @@ function DeskTab({ tab, away }: { tab: Tab; away: boolean }) {
    return (
       <div className="flex items-center">
          <Line icon={<TabIcon tab={tab} />} onClick={leave(() => showTab(tab))} note={(away || state) && <span className="flex items-center gap-1.5">{away && say({ vi: 'đang cất', en: 'put away' })}{state && <StatusGlyph state={state} />}</span>}>{name}</Line>
-         <IconButton label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} className="size-6" onClick={() => closeTab(tab)}><X /></IconButton>
+         <IconButton label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} className="size-6" onClick={() => leaveTab(tab)}><X /></IconButton>
       </div>
    );
 }
