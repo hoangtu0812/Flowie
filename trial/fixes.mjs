@@ -4,7 +4,7 @@ const common = readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
 const body = async () => {
    const names = () => nodes().map((one) => one.text || one.what).filter(Boolean).join(' / ').slice(-1200);
    const middle = ({ box: [x, y, X, Y] }) => [Math.round((x + X) / 2), Math.round((y + Y) / 2)];
-   const hold = async (re) => { const one = find(re).at(-1); if (!one) { bad++; console.log(`FAIL nothing to hold: ${re} ${names()}`); return; } const [x, y] = middle(one).map(String); sh('input', 'swipe', x, y, x, y, '900'); await sleep(1800); };
+   const hold = async (re) => { let one; for (let i = 0; i < 5 && !(one = find(re).at(-1)); i++) await sleep(1000); if (!one) { bad++; console.log(`FAIL nothing to hold: ${re} ${names()}`); return; } const [x, y] = middle(one).map(String); sh('input', 'swipe', x, y, x, y, '900'); await sleep(1800); };
    const pressTop = async (re) => { for (let i = 0; i < 4; i++) { const all = find(re), one = all.filter((n) => n.press).at(-1) ?? all.at(-1); if (one) { tap(...middle(one)); await sleep(1500); return one; } await sleep(700); } bad++; console.log(`FAIL no ${re}: ${names()}`); };
    await tell({ settings: { language: 'vi', theme: 'light' }, people: true }); await pressTop(/^Phát hành app, /); await until((a) => a.read === 78, 'read to the end'); await sleep(1500);
    await tell({ settings: { language: 'en', theme: 'light' } }); await sleep(3000); shot('doi-ngon-ngu'); check('the chat is still open in another language', find(/^Message to Phát hành app$/).length > 0 && find(/^Chiều họp lúc 14 giờ/).length > 0, names());

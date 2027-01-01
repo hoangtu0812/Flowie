@@ -4,7 +4,7 @@ const common = readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
 const body = async () => {
    const names = () => nodes().map((one) => one.text || one.what).filter(Boolean).join(' / ').slice(-1200);
    const middle = ({ box: [x, y, X, Y] }) => [Math.round((x + X) / 2), Math.round((y + Y) / 2)];
-   const hold = async (re) => { const one = find(re).at(-1); if (!one) { bad++; console.log(`FAIL nothing to hold: ${re} ${names()}`); return; } const [x, y] = middle(one).map(String); sh('input', 'swipe', x, y, x, y, '900'); await sleep(1800); };
+   const hold = async (re) => { let one; for (let i = 0; i < 5 && !(one = find(re).at(-1)); i++) await sleep(1000); if (!one) { bad++; console.log(`FAIL nothing to hold: ${re} ${names()}`); return; } const [x, y] = middle(one).map(String); sh('input', 'swipe', x, y, x, y, '900'); await sleep(1800); };
    await tell({ settings: { language: 'vi', theme: 'light' }, people: true }); await press(/^Phát hành app, /); await sleep(2500);
    check('each message is one stop for a screen reader', find(/^Chiều họp lúc 14 giờ/).length === 1, JSON.stringify(find(/Chiều họp lúc 14 giờ/).map(({ text, what, cls }) => [text, what, cls])));
    await hold(/^Chiều họp lúc 14 giờ/); shot('bang-giu-tin'); check('the sheet of somebody else’s message', find(/^Trả lời$/).length > 0 && find(/^Sao chép nội dung$/).length > 0 && !find(/^Sửa$/).length && !find(/^Xoá$/).length, names());
