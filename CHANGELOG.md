@@ -30,6 +30,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a project whose folder has no Git now shows its PM in the list, marked needs Git. Pressing it says why, opens a terminal there, and checks again once you made the Git project and its first commit. You need not add the folder again. (DTD-2473)
+  VI: Flowie Desktop: dự án có thư mục không có Git nay vẫn hiện PM trong danh sách, kèm chữ cần Git. Bấm vào thì có lý do, nút mở Terminal ở thư mục đó, và nút kiểm tra lại sau khi bạn tạo dự án Git cùng commit đầu tiên. Bạn không phải thêm lại thư mục. (DTD-2473)
 - Flowie Desktop, the PM's room: a job no longer stops at its merge card when GitHub or Azure DevOps merged the pull request but the connection failed just then. Flowie looks again and goes on to the deploy by itself. (DTD-2453, #892)
   VI: Flowie Desktop, phòng PM: việc không còn đứng lại ở thẻ gộp khi GitHub hoặc Azure DevOps đã gộp pull request mà đúng lúc đó mất kết nối. Flowie tự xem lại rồi đi tiếp tới bước deploy.
 - Flowie Desktop, the PM's room: only what was merged can be deployed. When the worktree of a job has other files or commits after its merge, no bot is sent to work again and the deploy card goes; Flowie names what is not in the main branch and asks the person to check again or to stop. A job stopped there still counts as merged. The question can be answered on a phone too. (DTD-2453, #892)
