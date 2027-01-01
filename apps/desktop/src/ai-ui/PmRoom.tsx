@@ -6,7 +6,7 @@
 // VI: hoạch đang nằm trong tầm mắt, và daemon quyết định đó có phải lời đồng ý không.
 import { ArrowUp, Check, ChevronRight, CircleCheck, Clock, GitBranch, GitMerge, History, Info, Lock, MessageCircle, Paperclip, Pause, Rocket, ShieldCheck, TriangleAlert, Undo2, UserRound } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { KINDS, type Words } from '../ai/flow';
+import { KINDS, SMALL, type Words } from '../ai/flow';
 import { needsChoice, roleOf, type Commands, type Job, type Plan, type PlanStep, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
@@ -219,7 +219,7 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
    const nameOf = (desk: string) => listings.find(({ repo }) => repo.id === desk.split('::')[0])?.repo.displayName ?? worktreeById(desk)?.displayName ?? '';
    const { pm, team } = room;
    const live = liveIn(room);
-   const pose: Pose = pm.state === 'limit' || pm.state === 'failed' ? 'back' : live.some(needsYou) ? 'ask' : pm.state === 'work' ? 'talk' : 'wait';
+   const pose: Pose = pm.state === 'limit' || pm.state === 'failed' ? 'back' : live.some(needsYou) || room.plans.length ? 'ask' : pm.state === 'work' ? 'talk' : 'wait';
    const words = say(countsOf(room));
    const label = say({ vi: 'Xem đội', en: 'See the team' });
    const toggle = (what: 'team' | 'past') => onOpen(open === what ? undefined : what);
@@ -305,10 +305,10 @@ function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: RoomNow; 
                            {job.lead && !small && <small title={say({ vi: 'Do một chat riêng dẫn, từ trước khi có PM', en: 'Led by a chat of its own, from before the PM' })} className="shrink-0 rounded-md bg-foreground/7 px-1.5 text-[11.5px] leading-5 text-muted-foreground">{say({ vi: 'chat riêng dẫn', en: 'own chat leads' })}</small>}
                         </span>
                         <span className={cn('flex min-w-0 items-center', small ? 'gap-2 text-[12.5px] leading-[17px]' : 'flex-1 gap-3')}>
-                           <span title={words} className={cn('min-w-0 truncate', !small && 'flex-1', asks || quiet ? WARNS : 'text-muted-foreground')}>
+                           <span title={words} className={cn('min-w-0 truncate', !small && 'flex-1', asks ? WARNS : 'text-muted-foreground')}>
                               {words}{meets && <span data-meets title={job.overlaps!.flatMap(({ files }) => files).join('\n')} className="text-agent-question"> · {meets}</span>}
                            </span>
-                           {where && <span data-where className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">{say(where)}</span>}
+                           {where && <span data-where className={cn('shrink-0 text-[12.5px] tabular-nums', quiet ? WARNS : 'text-muted-foreground')}>{say(where)}</span>}
                         </span>
                      </span>
                      {job.state === 'run' && !asks && !quiet && <Dots />}
@@ -370,7 +370,7 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: PmRoom; st
                   </div>
                );
             })}
-            {quiet.map((job) => <div key={`quiet ${job.id}`} data-quiet={job.id} className="mt-3 pl-[53px]"><Hint icon={<Clock aria-hidden className="text-agent-question" />}><span className={WARNS}><button type="button" onClick={() => onOpen(job.id)} className="rounded-sm font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(job.task)}</button>: {say({ vi: `đã ${tookWords(now - job.now!.quiet!).vi} chưa có gì mới. Có thể nó đang chạy một lệnh lâu, có thể nó kẹt.`, en: `nothing new for ${tookWords(now - job.now!.quiet!).en}. It may be running something slow, or be stuck.` })}</span></Hint></div>)}
+            {quiet.map((job) => <div key={`quiet ${job.id}`} data-quiet={job.id} className="mt-3 pl-[53px]"><Hint icon={<Clock aria-hidden />}><span><button type="button" onClick={() => onOpen(job.id)} className="rounded-sm font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(job.task)}</button>: {say({ vi: `đã ${tookWords(now - job.now!.quiet!).vi} chưa có gì mới. Có thể nó đang chạy một lệnh lâu, có thể nó kẹt.`, en: `nothing new for ${tookWords(now - job.now!.quiet!).en}. It may be running something slow, or be stuck.` })}</span></Hint></div>)}
             {room.source?.why && ['offline', 'signin', 'denied', 'failed'].includes(room.source.why) && <div data-stale className="mt-3 pl-[53px]"><Hint icon={<TriangleAlert aria-hidden className="text-agent-question" />}><span className={WARNS}>{say({ vi: `Không lấy được ${room.source.branch} mới nhất. Việc mới sẽ bắt đầu từ bản đang có; trước khi gộp, Flowie kiểm lại với bản mới nhất.`, en: `The newest ${room.source.branch} could not be fetched. New jobs begin from the one that is here; before a merge Flowie checks against the newest again.` })}</span></Hint></div>}
             {room.pm.state === 'work' && <div data-pm-busy className="mt-5 flex items-center gap-[17px]"><Bot steps={steps} id={leadOf(steps)} pose="talk" /><Dots /><span className="sr-only">{say({ vi: `${pm.vi} đang trả lời`, en: room.pm.name ? `${pm.en} is answering` : 'The PM is answering' })}</span></div>}
          </div>
@@ -480,14 +480,14 @@ function against(now: string[], before?: string[]): { text?: string; was?: strin
    return [...now.map((text) => (before.includes(text) ? { text } : { text, fresh: true as const, was: gone.shift() })), ...gone.map((was) => ({ was, fresh: true as const }))];
 }
 // Who does it, in order, with the two things only the person does. VI: Ai làm, theo thứ tự, cùng hai việc chỉ người dùng làm.
-function whoOf(plan: Plan, hosted: boolean): { id: string; role?: string; name: Words }[] {
+function whoOf(plan: Plan, hosted: boolean): { id: string; role?: string; name: Words; rounds?: number }[] {
    const steps = plan.steps.filter(({ skip }) => !skip);
    const merge = { id: 'merge', name: { vi: 'Bạn gộp', en: 'You merge' } };
-   const all = steps.flatMap((step, at): { id: string; role?: string; name: Words }[] => {
+   const all = steps.flatMap((step, at): { id: string; role?: string; name: Words; rounds?: number }[] => {
       if (step.kind === 'dep') return [...(hosted ? [merge] : []), { id: step.id, name: { vi: 'Bạn cho deploy', en: 'You let it deploy' } }];
       // The gate right before a deploy is that same press. VI: Chốt ngay trước deploy chính là lần bấm đó.
       if (step.kind === 'gate') return steps[at + 1]?.kind === 'dep' ? [] : [{ id: step.id, name: { vi: 'Bạn duyệt', en: 'You approve' } }];
-      return [{ id: step.id, role: roleOf(plan, step), name: step.name }];
+      return [{ id: step.id, role: roleOf(plan, step), name: step.name, rounds: step.rounds }];
    });
    const writes = steps.some(({ kind, access }) => kind === 'code' || (access !== 'read' && kind !== 'dep' && kind !== 'gate'));
    const once = all.filter((one, at) => one.id !== 'merge' || all.findIndex(({ id }) => id === 'merge') === at);
@@ -523,14 +523,15 @@ function PlanBody({ plan, room, steps, marks, choose }: { plan: Plan; room: PmRo
             </ul>
          )}
          <div data-plan-who className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
-            <span className="text-muted-foreground">{say({ vi: 'Ai làm', en: 'Who' })}</span>
-            {whoOf(plan, !!room.source?.on).map(({ id, role, name }, at) => (
+            <span className="mr-1 text-muted-foreground">{say({ vi: 'Ai làm', en: 'Who' })}</span>
+            {whoOf(plan, !!room.source?.on).map(({ id, role, name, rounds }, at, all) => (
                <span key={id} className="inline-flex items-center gap-1.5">
-                  {at > 0 && <ChevronRight aria-hidden className="size-[13px] text-muted-foreground" />}
-                  {role ? <Bot steps={steps} id={role} className="size-5" /> : <span aria-hidden className="grid size-[22px] place-items-center rounded-[7px] bg-agent-question/14 text-agent-question"><UserRound className="size-3" /></span>}{say(name)}
+                  {role ? <Bot steps={steps} id={role} className="size-5" /> : <span aria-hidden className="grid size-[22px] place-items-center rounded-[7px] bg-agent-question/14 text-agent-question"><UserRound className="size-3" /></span>}{say(name)}{rounds && say({ vi: `, tối đa ${rounds} vòng`, en: `, at most ${rounds} ${rounds === 1 ? 'round' : 'rounds'}` })}
+                  {at < all.length - 1 && <ChevronRight aria-hidden className="size-[13px] text-muted-foreground" />}
                </span>
             ))}
          </div>
+         {Object.values(SMALL).includes(plan.flow) && !plan.steps.some(({ kind }) => kind === 'dep') && <div data-plan-small className="text-[13px] text-muted-foreground">{say({ vi: 'Việc nhỏ nên không có bước deploy. Muốn deploy thì nhắn mình.', en: 'A small job has no deploy. Write to me if you want one.' })}</div>}
          {(!!out.length || first || plan.after) && <div data-plan-out className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{[
             out.length && say({ vi: `Không có ${out.map(({ name }) => name.vi).join(', ')}: ${why}`, en: `Without ${out.map(({ name }) => name.en).join(', ')}: ${why}` }),
             plan.after && say({ vi: `Bắt đầu sau ${first ? nameOfTask(first.task) : 'việc khác'}`, en: `Begins after ${first ? nameOfTask(first.task) : 'another job'}` }),
@@ -734,7 +735,8 @@ export function AskCard({ desk, item: { ask, job, open, answer }, job: at, mark 
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
             {ask.merge && <Press disabled={busy} look="ask" onClick={merge}><GitMerge aria-hidden />{say({ vi: 'Gộp', en: 'Merge' })}</Press>}
             {ask.merge && onOpen && <Press data-see-changes onClick={() => onOpen('diff')}>{say({ vi: 'Xem thay đổi', en: 'See the changes' })}{ask.merge.plus !== undefined && <> <span className="text-added tabular-nums">+{ask.merge.plus}</span><span className="text-removed tabular-nums">−{ask.merge.minus}</span></>}</Press>}
-            {ask.options.map((one) => <Press key={one.id} disabled={busy} aria-expanded={one.id === 'back' && gate ? why !== undefined : undefined} look={one.main ? (gate ? 'ask' : 'main') : 'usual'} onClick={() => (one.id === 'back' && gate ? setWhy(why === undefined ? '' : undefined) : run(api.flows.answer(job, ask.id, one.id, ask.commit)))}>{one.main && ask.deploy && <Rocket aria-hidden />}{say(wordOf(one))}</Press>)}
+            {/* A merge has no end of the job beside it: its thread has that. VI: Cạnh nút gộp không có nút kết thúc việc: luồng việc có nút đó. */}
+            {ask.options.filter(({ id }) => !(ask.merge && id === 'stop')).map((one) => <Press key={one.id} disabled={busy} aria-expanded={one.id === 'back' && gate ? why !== undefined : undefined} look={one.main ? (gate ? 'ask' : 'main') : 'usual'} onClick={() => (one.id === 'back' && gate ? setWhy(why === undefined ? '' : undefined) : run(api.flows.answer(job, ask.id, one.id, ask.commit)))}>{one.main && ask.deploy && <Rocket aria-hidden />}{say(wordOf(one))}</Press>)}
             {gate && <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Lock aria-hidden className="size-[13px]" />{say({ vi: 'Chỉ bạn bấm được', en: 'Only you can press this' })}</span>}
          </div>
          {why !== undefined && (
@@ -795,7 +797,7 @@ function PmBar({ room: { desk, pm } }: { room: PmRoom }) {
          <TriangleAlert aria-hidden className="size-[15px] shrink-0 text-agent-question" />
          <span className="min-w-0 flex-1">{missing ? (other
             ? say({ vi: `${who} đang dùng ${name}, nhưng máy này chưa cài hoặc đã tắt nó.`, en: `${who} runs on ${name}, which is not installed here or is turned off.` })
-            : say({ vi: `${who} cần Claude Code hoặc Codex. Hãy cài hoặc bật một trong hai. Các việc đang có vẫn xem, trả lời và dừng được.`, en: `${who} needs Claude Code or Codex. Install or turn on one of them. Jobs already here can still be read, answered and stopped.` })) : pm.state === 'limit' ? say({ vi: `${who} hết hạn mức ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục.`, en: `${who} has no ${name} usage left${till && ` till ${till}`}. Running jobs go on.` }) : say({ vi: `Lượt vừa rồi của ${who} bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để ${who} thử lại.`, en: `${who}’s last turn failed. Running jobs go on. Write again to have it try once more.` })}</span>
+            : say({ vi: `${who} cần Claude Code hoặc Codex. Hãy cài hoặc bật một trong hai. Các việc đang có vẫn xem, trả lời và dừng được.`, en: `${who} needs Claude Code or Codex. Install or turn on one of them. Jobs already here can still be read, answered and stopped.` })) : pm.state === 'limit' ? say({ vi: `${who} hết hạn mức ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục, tin bạn gửi sẽ chờ.`, en: `${who} has no ${name} usage left${till && ` till ${till}`}. Running jobs go on, and what you write waits.` }) : say({ vi: `Lượt vừa rồi của ${who} bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để ${who} thử lại.`, en: `${who}’s last turn failed. Running jobs go on. Write again to have it try once more.` })}</span>
          {other && <Press look="main" small disabled={busy} onClick={() => run(opened(desk).then(() => api.pm.choose(desk, other)))}>{say({ vi: `Đổi ${who} sang ${agentWord(other)}`, en: `Run ${inWords(pmName({ pm })).en} on ${agentWord(other)}` })}</Press>}
          {missing && !other && <Press small onClick={() => openSettings('agents')}>{say({ vi: 'Mở Cài đặt', en: 'Open Settings' })}</Press>}
       </div>

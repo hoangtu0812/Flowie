@@ -238,7 +238,10 @@ test('a plan is read in a few lines, names who does it, and marks what changed s
    await put(ROOMS.small);
    const small = card('plan-160');
    assert.deepEqual(await small.locator('[data-plan-do] li').allInnerTexts(), ['Đổi chữ trên nút ở trang giỏ hàng']);
-   assert.match((await small.locator('[data-plan-who]').innerText()).replace(/\s+/g, ' '), /^Who .+ .+ You merge$/, 'no deploy in the small flow');
+   assert.match((await small.locator('[data-plan-who]').innerText()).replace(/\s+/g, ' '), /^Who .+ Quick review, at most 3 rounds You merge$/, 'no deploy in the small flow');
+   await small.getByText('A small job has no deploy. Write to me if you want one.', { exact: true }).waitFor();
+   assert.equal(await tabRows(work.pane, 'flow').first().locator('[data-pm-waits]').innerText(), '1 for you', 'a plan waits for the person too');
+   assert.equal(await room().locator('.team-head [data-bot-picture="ask"]').count(), 1);
    assert.equal(await small.locator('[data-plan-briefs]').evaluate((node) => node.open), false, 'what each bot is told is folded');
    const makes = small.getByRole('checkbox', { name: 'Create a Flowie task from this, project Shop' });
    assert.equal(await makes.isChecked(), true);
@@ -422,6 +425,7 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    assert.match(await jobs().first().innerText(), /waits for your merge/);
    assert.equal(await room().locator('[data-ask-job="job-140"]').innerText(), 'KV-140 waits for your merge.');
    await card(merge.id).getByText('Only you can press this', { exact: true }).waitFor();
+   assert.equal(await card(merge.id).getByRole('button', { name: 'Stop the flow' }).count(), 0, 'its thread has that');
    // Typed words are for the PM. VI: Lời gõ là gửi cho PM.
    await input().click();
    await work.pane.keyboard.type('merge it');
@@ -540,7 +544,7 @@ test('while it merges the room says what is waited for, and the thread has the p
    await link.click();
    assert.deepEqual(await told('opened'), [PULL.url]);
    await side().locator('[data-pm-now]').getByText('merging · pull request #12: waits for “build”').waitFor();
-   await side().getByRole('tab', { name: 'Chart' }).click();
+   await side().getByRole('tab', { name: 'Steps' }).click();
    await side().locator('[data-step="flowie:merge"][data-state="run"]').getByText('pull request #12: waits for “build”').waitFor();
    const [at, , more] = merging('done', { ...own, pull: { ...PULL, state: 'merged' } });
    await put(at, journal, more);
@@ -558,15 +562,15 @@ test('the thread has what the bots said and the chart, and Escape gives the keyb
    await side().getByText('Đã thêm nút Huỷ đơn và 6 test.').waitFor();
    await side().locator('[data-pm-now]').getByText(/Code review: reading the cancelling again/).waitFor();
    assert.equal(await side().getByText('Coder', { exact: true }).count(), 0, 'the bots go by the same names as in the strip');
-   await side().getByRole('tab', { name: 'Chart' }).click();
+   await side().getByRole('tab', { name: 'Steps' }).click();
    await side().locator('[data-step="rc"][data-state="run"]').getByText('reading the cancelling again').waitFor();
    assert.deepEqual(await side().locator('[data-step]').evaluateAll((all) => all.map(({ dataset }) => `${dataset.step} ${dataset.state}`)), ['c1 done', 'rc run', 'g1 idle', 'dep idle']);
    await side().getByRole('tab', { name: 'Messages' }).click();
-   await button('Stop', side()).click();
+   await button('Pause', side()).click();
    assert.deepEqual(await told('pm.pause'), [work.worktreeId, 'job-131']);
    // Drawn twice, so a button that lost the keyboard while it was under way would have lost it by now. VI: Đã vẽ hai lần, nên nút nào mất bàn phím trong lúc đang gửi thì tới đây đã mất.
    await work.pane.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-   assert.equal(await button('Stop', side()).evaluate((node) => node === document.activeElement), true, 'the button keeps the keyboard');
+   assert.equal(await button('Pause', side()).evaluate((node) => node === document.activeElement), true, 'the button keeps the keyboard');
    await work.pane.keyboard.press('Escape');
    await until('the thread is closed', async () => (await side().count()) === 0);
    await until('the keyboard is back on its line', () => line.evaluate((node) => node === document.activeElement));
@@ -590,7 +594,7 @@ test('the chart tells steps side by side, whom a step waits for and work that wa
    await put(...branching());
    await until('the only job', async () => (await jobs().count()) === 1);
    await jobs().first().getByRole('button').first().click();
-   await side().getByRole('tab', { name: 'Chart' }).click();
+   await side().getByRole('tab', { name: 'Steps' }).click();
    const step = (id) => side().locator(`[data-step="${id}"]`);
    await step('rc').getByText('sent back', { exact: true }).waitFor();
    assert.deepEqual(await side().locator('[data-step]').evaluateAll((all) => all.map(({ dataset }) => `${dataset.step} ${'beside' in dataset}`)), ['ba false', 'c1 true', 'c2 true', 'rc true', 'test true', 'g1 false']);
@@ -676,7 +680,7 @@ test('a bot that asks to run a command waits in the strip and is answered in its
 
 // A step that stopped twice.
 // VI: Một bước dừng hai lần.
-const STUCK = { id: 'ask-9', at: 1, step: 'c1', why: 'stuck', title: w('Code dừng hai lần. Làm gì tiếp?', 'Code stopped twice. What next?'), text: w('Phần đã làm còn nguyên.', 'What was done is still there.'), facts: [], options: [{ id: 'again', main: true, label: w('Chạy lại', 'Run it again') }, { id: 'agent:codex', label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'me', label: w('Tôi tự xử lý', 'I will deal with it') }, { id: 'stop', label: w('Dừng', 'Stop it') }] };
+const STUCK = { id: 'ask-9', at: Date.now(), step: 'c1', why: 'stuck', title: w('Code dừng hai lần. Làm gì tiếp?', 'Code stopped twice. What next?'), text: w('Phần đã làm còn nguyên.', 'What was done is still there.'), facts: [], options: [{ id: 'again', main: true, label: w('Chạy lại', 'Run it again') }, { id: 'agent:codex', label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'me', label: w('Tôi tự xử lý', 'I will deal with it') }, { id: 'stop', label: w('Dừng', 'Stop it') }] };
 const stopped = () => { const [job, ...rest] = ROOMS.working.jobs; return { ...ROOMS.working, jobs: [{ ...job, state: 'broken', now: undefined, asks: [STUCK], steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'fail' })) }, ...rest] }; };
 
 test('a step that stopped twice asks with the choices of the app', async () => {
@@ -711,6 +715,7 @@ test('questions are answered by their buttons, and a PM out of usage changes age
    await button('One more round for Code', card('ask-3')).click();
    assert.deepEqual((await told('flow.answer', answers + 1)).slice(0, 3), ['job-147', 'ask-3', 'more']);
    await put(ROOMS.pmLimit);
+   await room().locator('[data-pm-bar="limit"]').getByText(/what you write waits\.$/).waitFor();
    await room().locator('[data-pm-bar="limit"]').getByRole('button', { name: /^Run the PM on Codex/ }).click();
    assert.deepEqual((await told('pm.choose')).slice(0, 2), [work.worktreeId, 'codex']);
 });

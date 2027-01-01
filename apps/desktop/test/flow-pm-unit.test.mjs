@@ -872,6 +872,7 @@ test('the person wants no deploy: the gate and all that follows it go with it, i
    const room = begin();
    await room.start({ brief: BRIEFS.slice(0, 2), skip: 'dep: the person deploys on Friday' });
    assert.deepEqual(room.plans()[0].steps.map(({ id, skip }) => [id, skip?.en ?? skip]), [['c1', undefined], ['rc', undefined], ['dep', 'the person deploys on Friday']]);
+   assert.deepEqual(room.plans()[0].steps.map(({ rounds }) => rounds), [undefined, 3, undefined], 'the card says how often the check may send work back');
    const full = begin();
    await full.it.open(DESK);
    await full.propose({ flow: 'full', brief: ['c1: a', 'rc: b', 'rs: c'], skip: ['ba: clear', 'c2: one is enough', 'dep: not wanted'] });

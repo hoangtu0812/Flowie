@@ -121,7 +121,7 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
       await result.getByRole('button', { name: 'See the thread' }).click();
       assert.equal(await here.locator('[data-pm-counts]').innerText(), 'free');
       const side = alone.pane.locator('[data-pm-side]:visible');
-      await side.getByRole('tab', { name: 'Chart' }).click();
+      await side.getByRole('tab', { name: 'Steps' }).click();
       await side.locator('[data-step][data-state="skip"]').getByText('The project is on neither GitHub nor Azure DevOps, so the job ends with its branch').waitFor();
    } finally {
       await alone.end();

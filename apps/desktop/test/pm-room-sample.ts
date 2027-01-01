@@ -45,7 +45,7 @@ const rounds: Ask = {
 export const plan = (id: string, title: string, more: Partial<Plan> = {}): Plan => ({
    id: `plan-${id}`, rev: 1, hash: `hash-${id}-1`, at: ago(2), task: { identifier: `KV-${id}`, title }, goal: 'Thêm bộ lọc theo ngày vào trang Đơn hàng, giữ bộ lọc khi tải lại trang.', flow: 'Đường ngắn',
    todo: ['Thêm hai ô Từ ngày và Đến ngày trên bảng đơn', 'Ghi khoảng ngày vào địa chỉ trang để tải lại vẫn còn'],
-   steps: SHORT.map(([step, kind]) => ({ id: step, kind, name: nameOf({ kind, name: '' }), agent: KINDS[kind].agent, access: KINDS[kind].access, brief: kind === 'gate' ? '' : 'Đọc trang Đơn hàng rồi làm theo phạm vi đã nêu.' })),
+   steps: SHORT.map(([step, kind]) => ({ id: step, kind, name: nameOf({ kind, name: '' }), agent: KINDS[kind].agent, access: KINDS[kind].access, ...(kind === 'rc' && { rounds: 3 }), brief: kind === 'gate' ? '' : 'Đọc trang Đơn hàng rồi làm theo phạm vi đã nêu.' })),
    files: ['src/orders/list.tsx', 'src/orders/filter.ts'], state: 'open', ...more,
 });
 const room = (more: Partial<PmRoom>): PmRoom => ({ desk: 'repo::C:/work/shop', source: { branch: 'main', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', at: ago(4), locked: 'yes', on: 'github' }, pm: { chatId: 'pm-chat', agent: 'claude', state: 'rest' }, most: 2, commands: 'ask', team, plans: [], jobs: [], ...more });
@@ -66,7 +66,7 @@ export const ROOMS = {
    chooseCodex: choose({ agent: 'codex', access: 'ask', alone: 'edit' }),
    chooseAsks: choose({ agent: 'antigravity', asks: true }),
    // No task yet, and the small flow, which has no deploy. VI: Chưa có task, và quy trình nhỏ, vốn không có bước deploy.
-   small: room({ flowie: 'Shop', plans: [plan('160', 'Đổi chữ trên nút Đặt hàng', { task: { title: 'Đổi chữ trên nút Đặt hàng' }, goal: 'Nút Đặt hàng ghi “Mua ngay”.', todo: ['Đổi chữ trên nút ở trang giỏ hàng'], flow: 'Việc nhỏ', newTask: 'Shop', files: ['src/cart/button.tsx'], steps: plan('160', '').steps.slice(0, 2) })] }),
+   small: room({ flowie: 'Shop', plans: [plan('160', 'Đổi chữ trên nút Đặt hàng', { task: { title: 'Đổi chữ trên nút Đặt hàng' }, goal: 'Nút Đặt hàng ghi “Mua ngay”.', todo: ['Đổi chữ trên nút ở trang giỏ hàng'], flow: 'Việc nhỏ', newTask: 'Shop', files: ['src/cart/button.tsx'], steps: plan('160', '').steps.slice(0, 2).map((step) => (step.kind === 'rc' ? { ...step, name: { vi: 'Review nhanh', en: 'Quick review' } } : step)) })] }),
    // The second version of a plan: one line of work and the goal are new. VI: Bản thứ hai của một kế hoạch: một dòng việc và mục tiêu là mới.
    changed: room({ plans: [plan('152', 'Lọc đơn theo ngày', { rev: 2, hash: 'hash-152-2', goal: 'Thêm bộ lọc theo ngày đặt vào trang Đơn hàng.', mind: ['Đơn đặt trước 2026 chỉ có ngày, không có giờ.'], before: { goal: 'Thêm bộ lọc theo ngày vào trang Đơn hàng, giữ bộ lọc khi tải lại trang.', todo: ['Thêm hai ô Từ ngày và Đến ngày trên bảng đơn', 'Nhớ bộ lọc trên máy của người dùng'] } })] }),
    // Its bot has said nothing for a while, in the second round. VI: Bot của nó im lặng đã lâu, ở vòng hai.

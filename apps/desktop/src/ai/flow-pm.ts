@@ -744,7 +744,8 @@ export class FlowPm implements PmSide {
          if (why && !mayGo(flow, step) && !(none && last.includes(step.id))) throw new Problem(`Không được bỏ bước ${step.id}.`, `The step ${step.id} cannot be left out: this flow always takes it. Choose another flow if it fits better.`);
          if (gate && brief.has(step.id)) throw new Problem('Chốt duyệt không có đề bài.', `${step.id} is approved by the person and takes no brief.`);
          if (!gate && !why && !brief.has(step.id)) throw new Problem(`Thiếu đề bài cho bước ${step.id}.`, `No --brief for ${step.id} (${nameOf(step).en}). Every step needs one, except: ${steps.filter((one) => one.kind === 'gate').map(({ id }) => id).join(', ') || 'none'}. Steps: ${names}.`);
-         return { id: step.id, kind: step.kind, name: nameOf(step), ...rights(step.id, why), brief: why ? '' : (brief.get(step.id) ?? ''), ...(why && { skip: why.slice(0, 300) }) };
+         const rounds = why ? undefined : flow.links.find(({ a, kind }) => kind === 'fail' && a === step.id)?.rounds;
+         return { id: step.id, kind: step.kind, name: nameOf(step), ...rights(step.id, why), ...(rounds && { rounds }), brief: why ? '' : (brief.get(step.id) ?? ''), ...(why && { skip: why.slice(0, 300) }) };
       });
    }
 
