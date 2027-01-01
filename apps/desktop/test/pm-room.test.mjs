@@ -314,6 +314,8 @@ test('a job says its step, round and minutes, and a bot with nothing new is said
    await room().locator('[data-quiet="job-140"]').getByText(/nothing new for/).waitFor();
    await button('Look at KV-140').click();
    await side().locator('[data-pm-thread="job-140"]').waitFor();
+   await side().locator('[data-pm-now]').getByText(/quiet for/).waitFor();
+   assert.equal(await side().locator('[data-pm-now] .team-dots').count(), 0, 'nor does its thread');
    // No command is known to run, so none is shown and there is nothing to stop. VI: Không biết có lệnh nào đang chạy nên không hiện lệnh nào và không có gì để ngắt.
    await told('flow.running');
    assert.equal(await side().locator('[data-stuck]').count(), 0);
@@ -683,6 +685,15 @@ test('a command of PowerShell has the same card, and a yes that reaches further 
    await work.app.evaluate((_, request) => void (globalThis.pm.request = request), kept);
    await say('ai:chat:record', 'code-chat', REQUEST);
    await jobs().first().getByText(/Code asks to run: npm test -- orders/).waitFor();
+});
+
+test('the card of a command is as wide as a card of the PM in a narrow room', async () => {
+   const { at, more } = asking();
+   await put({ ...at, jobs: [ROOMS.approve.jobs[0], at.jobs[1]] }, JOURNAL, more);
+   await contentSize(work.app, work.pane, 620, 900);
+   const wide = async (id) => (await room().locator(`[data-pm-feed] [data-card="${id}"]`).boundingBox()).width;
+   await until('both are as wide', async () => Math.abs((await wide('run-1')) - (await wide('ask-1'))) < 2);
+   await contentSize(work.app, work.pane, 1440, 900);
 });
 
 test('a bot that asks to run a command is answered in the talk, or in its thread', async () => {

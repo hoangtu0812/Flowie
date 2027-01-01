@@ -811,6 +811,47 @@ test('a book or a journal changed by hand is refused', async () => {
    assert.ok(readdirSync(join(room.file, '..')).some((one) => one.includes('damaged')));
 });
 
+test('an answer pressed under a question is never a yes, whatever the PM wrote on it (DTD-2444)', async () => {
+   const room = begin();
+   await room.start();
+   const shown = room.shown();
+   const ask = { at: 1, title: { en: 'Merge KV-9?' }, deploy: true, merge: { into: 'main' } };
+   room.jobs = [{ id: 'job-1', task: { identifier: 'KV-9', title: 'x' }, state: 'ask', flow: 'x', steps: [], asks: [ask] }];
+   const words = ['làm đi', 'go ahead', 'gộp đi', 'deploy đi', 'triển khai đi', 'làm đi, cho chạy lệnh luôn'];
+   // With no choice of how commands run, and with one: then the same words, typed, are a yes. VI: Khi chưa chọn cách chạy lệnh, và khi đã chọn: lúc đó cùng chữ ấy mà gõ tay thì là đồng ý.
+   for (const commands of [undefined, 'ask']) {
+      room.commands = commands;
+      for (const text of words) {
+         // Even with all a yes needs beside it. VI: Kể cả khi kèm đủ mọi thứ một lời đồng ý cần.
+         await room.it.send(DESK, text, [], shown, 'alone', undefined, { id: 'card-1', about: 'It answers that question and nothing else.' });
+         await soon();
+         const { n: _n, at: _at, ...line } = (await room.lines()).at(-1);
+         assert.deepEqual(line, { kind: 'say', text, by: 'desktop', card: 'card-1' });
+         assert.match(room.sent.at(-1).text, new RegExp(`The person wrote:\n${text}\n\n\\(It answers that question and nothing else\\.\\)`));
+         await room.ends();
+         assert.deepEqual([room.begun, room.commands, room.plans().length, room.shown()], [[], commands, 1, shown], text);
+      }
+   }
+   await room.says('làm đi', shown);
+   assert.equal(room.begun.length, 1);
+});
+
+test('the card stands under what the PM wrote before it, and a chat made anew is told of it', async () => {
+   const room = begin();
+   await room.start();
+   await room.says('status?');
+   room.wrote = 'KV-9 needs you.';
+   room.it.asks(DESK, { kind: 'choices', job: 'job-1', task: { identifier: 'KV-9', title: 'x' }, by: { vi: 'Code', en: 'Code' }, card: 'card-1', text: 'Which port?', options: ['8080', '9090'] });
+   await room.ends('KV-9 needs you.');
+   assert.deepEqual((await room.lines()).slice(-2).map(({ kind }) => kind), ['said', 'choices']);
+   await room.it.send(DESK, '8080', [], undefined, undefined, undefined, { id: 'card-1', about: 'x' });
+   await soon();
+   await room.ends();
+   room.again();
+   await room.says('go on');
+   assert.match(room.sent.at(-1).text, /you asked the person for job job-1: "Which port\?"; answers to press: "8080", "9090"[^]*pressed under a bot's question\] 8080/);
+});
+
 test('a chat made anew is told the newest of a long talk, all of what the person asked, and what still waits however old', async () => {
    const room = begin();
    await room.start();
