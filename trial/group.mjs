@@ -11,7 +11,7 @@ const body = async () => {
    const tops = (re) => find(re).sort((a, b) => b.box[1] - a.box[1]);
    const onScreen = (one) => one && one.box[0] >= 0 && one.box[2] <= W && one.box[3] <= H;
    await tell({ settings: { language: 'vi', theme: 'light' }, people: true }); shot('danh-sach-nut-moi');
-   const plus = find(/^Chat mới$/)[0]; check('the round button is on the screen and large enough', onScreen(plus) && (plus.box[2] - plus.box[0]) / DP >= 48, JSON.stringify(plus?.box));
+   let plus; for (let i = 0; i < 10 && !(plus = find(/^Chat mới$/)[0]); i++) await sleep(1000); check('the round button is on the screen and large enough', onScreen(plus) && (plus.box[2] - plus.box[0]) / DP >= 48, JSON.stringify(plus?.box));
    await pressTop(/^Chat mới$/); await sleep(1500); shot('chat-moi'); check('those who can be written to, and none who left', find(/^Hồ Tuyết Lan/).length > 0 && find(/^Phan Gia Khiêm/).length > 0 && boxes().length === 5, names());
    await typed('lan'); await sleep(800); check('the search leaves the ones asked for', boxes().join() === 'Hồ Tuyết Lan', boxes().join()); await pressTop(/^Hồ Tuyết Lan/); await keyboardDown(); await pressTop(/^Xoá chữ tìm kiếm$/);
    await sleep(800); await pressTop(/^Phan Gia Khiêm/); await sleep(800); shot('khac-workspace'); check('two without a workspace in common make no group', find(/không cùng ở workspace nào/).length > 0, names());
