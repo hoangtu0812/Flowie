@@ -39,6 +39,14 @@ const body = async () => {
       }
       await scene(...one, 1); await start(); await pressTop(/^Mạc Kim Chi, /); await sleep(2000); await start(); await pressTop(/^Phát hành app, /); await sleep(2500); for (let i = 0; i < 4; i++) await pull(one[3] ? 0.75 : 0.5, 0.7, 0.3); await scene(...other, 1); await sleep(1000); const end = find(/^Chiều họp lúc 14 giờ/).filter(seen); check(`${what}: at the end it stays at the end`, end.length > 0, names().slice(-300));
    };
+   // Typing goes on while the people arrive. No dump before they do: the grey rows never stand still. VI: Vẫn gõ tiếp được khi danh sách người tới. Không dò màn hình trước lúc đó: các hàng xám luôn chuyển động.
+   for (const [size, mark] of [['2340x1080', 'ngang'], ['1080x2340', 'doc']]) {
+      const up = () => /mInputShown=true/.test(sh('dumpsys', 'input_method'));
+      await scene(size, 420, 1); await tell({ slow: 0 }); await start(); await pressTop(/^Chat mới$/); await sleep(1500); const spot = middle(nodes().filter((n) => n.cls === 'EditText').filter(seen).at(-1)); await start(); await tell({ slow: 25000 });
+      const from = Date.now(); await pressTop(/^Chat mới$/); tap(...spot); await sleep(3000); sh('input', 'text', 'la'); await sleep(1500); const early = up(), took = Date.now() - from; shot(`${mark}-dang-tai`); check(`${mark}: typing began before the people came`, early && took < 24000, `${took} ms`);
+      await sleep(Math.max(0, 30000 - (Date.now() - from))); const still = up(); sh('input', 'text', 'n'); await sleep(1500); shot(`${mark}-da-tai`); const field = nodes().filter((n) => n.cls === 'EditText').map(({ text }) => text); check(`${mark}: the keyboard stays and typing goes on`, still && field.includes('lan'), JSON.stringify({ still, field })); check(`${mark}: the people are there`, find(/^Hồ Tuyết Lan/).length > 0, names().slice(-200));
+      await keyboardDown(); await tell({ slow: 0 });
+   }
    await scene('2340x1080', 420, 1); await start(); await pressTop(/^Chat mới$/); await sleep(1500);
    const put = (all, re) => all.filter((n) => re.test(n.what || n.text)).map((n) => n.box.map((v) => Math.round(v / dp))).at(-1);
    const where = (what, hides) => { shot(what); const all = tree(), field = all.filter((n) => n.cls === 'EditText' && n.box[2] - n.box[0] > w * 0.8).map((n) => n.box.map((v) => Math.round(v / dp))).at(-1), button = put(all, /^(Nhắn tin|Tạo nhóm)$/); const up = /mInputShown=true/.test(sh('dumpsys', 'input_method')); check(`${what}: the box typed in is in sight, over the button`, field && button && field[3] <= button[1] && field[3] - field[1] >= 30 && (!hides || up), JSON.stringify({ field, button, up, list: all.filter((n) => n.scroll).map((n) => n.box.map((v) => Math.round(v / dp))).at(-1) })); };
