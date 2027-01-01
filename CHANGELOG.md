@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Phone app: a bot's question in the room of the PM is a card with the answers the PM suggests. A tap puts that answer into the message box, where you can change it and send it yourself. Words from the card never count as a yes to a plan, whatever they say and even when you change them. It needs Flowie Desktop 0.63.0 or newer on the computer; before that the question stays a line of text. (DTD-2451, #855)
+  VI: App điện thoại: câu hỏi của bot trong phòng PM là một thẻ kèm các câu trả lời PM gợi ý. Chạm vào một ý thì chữ được điền vào ô nhắn, bạn sửa nếu muốn rồi tự gửi. Chữ lấy từ thẻ không bao giờ tính là đồng ý một kế hoạch, dù ghi gì và dù bạn có sửa. Máy tính cần Flowie Desktop 0.63.0 trở lên; cũ hơn thì câu hỏi vẫn là một dòng chữ.
+
 ## [0.54.0] — 2027-01-01 18:04 +07
 
 ### Added
