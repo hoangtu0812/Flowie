@@ -85,6 +85,9 @@ services:
          AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
          AUTH_LOGIN_ACCOUNT_LIMIT: ${AUTH_LOGIN_ACCOUNT_LIMIT:-20}
          AUTH_LOGIN_IP_LIMIT: ${AUTH_LOGIN_IP_LIMIT:-300}
+         # Reverse proxies whose X-Forwarded-For Uvicorn believes; anyone else's is ignored.
+         # VI: Các reverse proxy mà Uvicorn tin X-Forwarded-For; từ nơi khác thì bị bỏ qua.
+         FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
          AUTH_MFA_ENCRYPTION_KEYS: ${AUTH_MFA_ENCRYPTION_KEYS:-}
          SMTP_HOST: ${SMTP_HOST:-}
          SMTP_PORT: ${SMTP_PORT:-587}

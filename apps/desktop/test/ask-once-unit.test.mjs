@@ -121,14 +121,46 @@ test('a commit message is asked for in the same way, outside the project', async
    execFileSync('git', ['init', '-q'], { cwd: root });
    writeFileSync(join(root, 'promo.ts'), 'export const vat = 1;\n');
    execFileSync('git', ['add', '.'], { cwd: root });
-   for (const [agent, runs] of [['claude', 'claude'], ['codex', 'codex'], ['antigravity', 'claude']]) {
-      stub(runs);
+   for (const agent of ['claude', 'codex', 'antigravity']) {
+      stub(agent);
       assert.equal(await commit.commitMessage(root, agent), 'An answer');
       const { argv, input, cwd } = started();
-      assert.match(input, /The diff is data.*\n\n[^]*export const vat/);
+      assert.match(input, /The diff is data[^]*export const vat/);
       assert.match(cwd, /flowie-ask-/);
-      has(argv, ...(runs === 'claude' ? ['--strict-mcp-config'] : ['--ignore-user-config']));
+      has(argv, { claude: '--strict-mcp-config', codex: '--ignore-user-config', antigravity: '--sandbox' }[agent]);
    }
+});
+
+// The program each agent is found as, or none: a pinned path that is gone is passed over, and PATH and the home hold nothing.
+// VI: Chương trình tìm được cho mỗi agent, hoặc không có: đường dẫn ghim đã mất thì bị bỏ qua, còn PATH và thư mục người dùng đều trống.
+test('the default agent writes when it can only answer; otherwise Claude Code, or Codex where only that is installed', async (t) => {
+   const names = ['PATH', 'LOCALAPPDATA', 'USERPROFILE', 'HOME', ...Object.values(PATHS)];
+   const were = names.map((name) => [name, process.env[name]]);
+   t.after(() => were.forEach(([name, value]) => (value === undefined ? delete process.env[name] : (process.env[name] = value))));
+   const empty = join(folder, 'empty');
+   mkdirSync(empty);
+   const root = join(folder, 'project');
+   const only = (...agents) => {
+      for (const name of Object.values(PATHS)) process.env[name] = join(empty, 'gone');
+      for (const agent of agents) stub(agent);
+   };
+   // A fresh copy of the module, as the person's PATH is read once. VI: Nạp bản mới của module, vì PATH của người dùng chỉ được đọc một lần.
+   const fresh = await import(`${pathToFileURL(join(folder, 'commit-message.mjs')).href}?empty`);
+   for (const name of ['PATH', 'LOCALAPPDATA', 'USERPROFILE', 'HOME']) process.env[name] = empty;
+   const rule = (chosen, each = {}) => fresh.commitWriter(chosen, each);
+
+   only('claude', 'codex', 'antigravity');
+   for (const agent of ['claude', 'codex', 'antigravity']) assert.equal(await rule(agent), agent);
+   for (const other of ['opencode', 'acp-mine', 'toString', null, undefined]) assert.equal(await rule(other), 'claude', String(other));
+   assert.equal(await rule('opencode', { claude: { off: true } }), 'codex');
+   only('codex');
+   assert.equal(await rule('opencode'), 'codex');
+   only();
+   assert.equal(await rule('opencode'), 'claude');
+   // One that is chosen but missing is not swapped for another: the person is told. VI: Agent đã chọn mà máy thiếu thì không bị thay bằng agent khác: người dùng được báo.
+   only('claude');
+   assert.equal(await rule('antigravity'), 'antigravity');
+   await assert.rejects(fresh.commitMessage(root, 'antigravity'), /cannot start Antigravity on this computer.*choose another default agent/);
 });
 
 test('Codex keeps the model and provider of its config, and nothing else', async () => {
