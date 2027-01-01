@@ -462,8 +462,9 @@ export type PhoneJob = {
 };
 export type PhoneRoom = {
    desk: string;
-   // `name`: what the person calls the PM, from 0.61.0 on. VI: `name`: tên người dùng đặt cho PM, từ bản 0.61.0.
-   pm: { agent: string; model?: string; name?: Both; state: 'new' | 'rest' | 'work' | 'limit' | 'failed'; resetsAt?: number };
+   // From 0.61.0 on, `name`: what the person calls the PM; `runs`: the model its chat said it runs, with none chosen.
+   // VI: Từ bản 0.61.0, `name`: tên người dùng đặt cho PM; `runs`: model mà chat của nó báo đang chạy, khi không chọn model nào.
+   pm: { agent: string; model?: string; name?: Both; runs?: string; state: 'new' | 'rest' | 'work' | 'limit' | 'failed'; resetsAt?: number };
    most: number;
    team: { id: string; kind: string; name: Both; icon: string; what: string; agent?: string; model?: string; access: string; asks?: true; jobs: string[] }[];
    plans: PhonePlan[];

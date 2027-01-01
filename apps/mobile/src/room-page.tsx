@@ -15,13 +15,12 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inWords, liveIn, linkJobs, nameOfTask, needsYou, poseOf, roleIn, roomOf, shownFor, standingOf, stripOf, timeOf, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, shownFor, standingOf, stripOf, timeOf, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
 import { AskCard, BotCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread } from './room-job';
 import type { PhonePlanShown } from './protocol';
 import { back, changeDraft, EMPTY_DRAFT, hostName, navigate, newOnce, readRoom, refresh, saidKey, sendMessage, useSide, useStore, type Route } from './store';
 import { Text } from './text';
-import { ACCESS_WORDS } from './flow-words.generated';
 import { STATE, useColors } from './theme';
 import { AGENT_NAMES, Button, Composer, Connection, Empty, Here, Icon, IconButton, Screen, Sheet, Skeleton, useTop, useTyping } from './ui';
 import { t, w } from './words';
@@ -65,14 +64,13 @@ function JobRow({ room, job, here, tall, open, answer }: { room: RoomNow; job: J
             <View style={{ flex: 1 }}>
                <Text prose numberOfLines={tall ? 2 : 1} style={{ fontSize: 14, lineHeight: 20, fontWeight: '500', color: colors.text }}><TaskName task={job.task} /></Text>
                <Text prose numberOfLines={tall ? 3 : 1} style={{ fontSize: 13, lineHeight: 18, color: waits ? colors.attention : colors.muted }}>{say(standingOf(job, room))}</Text>
-               {tall && !card && <View style={{ paddingTop: 7 }}><Pips job={job} /></View>}
             </View>
          </Pressable>
          {card ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`${gate ? t('Look') : t('Answer')}, ${nameOfTask(job.task)}`} hitSlop={{ top: 4, bottom: 4 }} onPress={answer} style={{ minHeight: 40, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 14, backgroundColor: colors.attention }}>
                <Text style={{ fontSize: 14, lineHeight: 21, fontWeight: '500', color: colors.page }}>{gate ? t('Look') : t('Answer')}</Text>
             </Pressable>
-         ) : !tall && <Pips job={job} />}
+         ) : <View style={tall && { alignSelf: 'flex-start', paddingTop: 8 }}><Pips job={job} /></View>}
       </View>
    );
 }
@@ -167,15 +165,16 @@ function TeamSheet({ room, project, open, close }: { room: RoomNow; project: str
       <Sheet title={t('The team of {0}', project)} open={open} close={close}>
          <View style={{ gap: 14, paddingHorizontal: 16, paddingBottom: 6 }}>
             <View style={{ gap: 4 }}>
-               {room.team.map(({ id, agent, model, access, asks }) => {
-                  const jobs = liveIn(room).filter((job) => job.state !== 'queue' && roleIn(job) === id);
-                  const rights = ACCESS_WORDS[access as keyof typeof ACCESS_WORDS]?.[0];
+               {[{ ...room.pm, id: undefined, model: room.pm.model ?? room.pm.runs }, ...room.team].map((role) => {
+                  const { id, agent, model } = role;
+                  const jobs = id ? liveIn(room).filter((job) => job.state !== 'queue' && roleIn(job) === id) : [];
+                  const rights = !('access' in role) ? t('Talks with you, hands out work. Reads only, writes no code.') : role.kind === 'dep' ? t('Runs only after you let the deploy go') : role.asks ? t('asks before each command') : rightsOf(role);
                   return (
-                     <View key={id} accessible style={{ flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 56, paddingVertical: 6 }}>
+                     <View key={id ?? 'pm'} accessible style={{ flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 56, paddingVertical: 6 }}>
                         <Bot cell={botIn(room, id, jobs.length ? 'work' : 'wait')} />
                         <View style={{ flex: 1 }}>
                            <Text prose style={{ fontSize: 16, lineHeight: 22, fontWeight: '500', color: colors.text }}>{say(botName(room, id))}</Text>
-                           <Text prose style={[small, { color: colors.muted }]}>{[agent && (AGENT_NAMES[agent] ?? agent), model, asks ? t('asks before each command') : rights && say(rights)].filter(Boolean).join(' · ')}</Text>
+                           <Text prose style={[small, { color: colors.muted }]}>{[agent && (AGENT_NAMES[agent] ?? agent), modelWord(model), rights && rights.charAt(0).toUpperCase() + rights.slice(1)].filter(Boolean).join(' · ')}</Text>
                            {!!jobs.length && <Text prose style={[small, { color: colors.attention }]}>{jobs.map(({ task }) => nameOfTask(task)).join(', ')}</Text>}
                         </View>
                      </View>
@@ -392,7 +391,8 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
 export function RoomPage({ hostId, desk, job: first, card }: Omit<Extract<Route, { name: 'room' }>, 'name'>) {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
-   const { below } = useContext(Here);
+   const here = useContext(Here);
+   const { below } = here;
    const window = useWindowDimensions();
    const [measured, setMeasured] = useState<number>();
    const width = measured ?? window.width;
@@ -451,7 +451,10 @@ export function RoomPage({ hostId, desk, job: first, card }: Omit<Extract<Route,
          )}
          <SafeAreaInsetsContext.Provider value={{ ...insets, left: listed ? 0 : insets.left, right: thread ? 0 : insets.right }}>
             <View style={{ flex: 1 }}>
-               <Room hostId={hostId} room={room} card={card} at={wide ? beside : undefined} listed={listed} open={open} toCard={toCard} />
+               {/* With the thread beside it the header is still that of the room. VI: Khi luồng đứng bên cạnh thì đầu trang vẫn là của phòng. */}
+               <Here.Provider value={{ ...here, route: { name: 'room', hostId, desk } }}>
+                  <Room hostId={hostId} room={room} card={card} at={wide ? beside : undefined} listed={listed} open={open} toCard={toCard} />
+               </Here.Provider>
             </View>
          </SafeAreaInsetsContext.Provider>
          {thread && (

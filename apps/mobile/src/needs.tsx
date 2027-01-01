@@ -150,13 +150,13 @@ function NeedCard({ hostId, need, place }: { hostId: string; need: NeedItem & { 
    return (
       <AskCard verdict={verdict} style={{ paddingHorizontal: 10, paddingBottom: 10 }}>
          <Pressable accessibilityRole="button" accessibilityHint={t('More answers')} onPress={card?.open ?? (() => ask(hostId, need))} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 }}>
-            <AgentIcon agent={need.agent} size={18} />
+            {card ? card.icon : <AgentIcon agent={need.agent} size={18} />}
             <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.text }}>
-               {place ? `${place} · ${title}` : title}
+               {place ? `${place} · ${card?.title ?? title}` : (card?.title ?? title)}
             </Text>
             <Text style={{ fontSize: 13, color: colors.muted }}>{ago(need.at)}</Text>
          </Pressable>
-         {where && <View style={{ paddingBottom: 6 }}><BranchLine {...where} /></View>}
+         {card ? <Text numberOfLines={1} style={{ paddingBottom: 6, fontSize: 13, lineHeight: 18, color: colors.muted }}>{card.about}</Text> : where && <View style={{ paddingBottom: 6 }}><BranchLine {...where} /></View>}
          <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text, backgroundColor: colors.subtle, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }}>{need.detail}</Text>
          {!!problem && <Text accessibilityLiveRegion="polite" style={{ paddingTop: 6, color: colors.error, fontSize: 13, lineHeight: 18 }}>{problem}</Text>}
          <View style={{ flexDirection: 'row', gap: 8, paddingTop: 8 }}>

@@ -132,7 +132,9 @@ export const cardIn = (item: Shown) => (item.kind === 'plan' ? (item.open ? item
 // What a bot of a plan may do. `auto` of Claude and `edit` of Codex are what the project chose with "run commands by themselves". While that is not
 // chosen yet nothing is said of it. VI: Bot trong một kế hoạch được làm gì. `auto` của Claude và `edit` của Codex chính là lựa chọn "tự chạy lệnh" của dự án. Khi dự án chưa
 // VI: chọn thì không nói gì về điều đó.
-export function rightsOf({ kind, agent, access }: PhonePlan['steps'][number], choose?: boolean) {
+// A model by its short name; one this does not know is shown as it is. VI: Model theo tên ngắn; không nhận ra thì hiện nguyên.
+export const modelWord = (id?: string) => id?.replace(/^claude-([a-z])([a-z]+)-(\d+)-(\d{1,2})(?!\d).*$/, (_, first: string, rest: string, major: string, minor: string) => `${first.toUpperCase()}${rest} ${major}.${minor}`);
+export function rightsOf({ kind, agent, access }: Pick<PhonePlan['steps'][number], 'kind' | 'agent' | 'access'>, choose?: boolean) {
    const runs = kind === 'code' || kind === 'test';
    if (choose && runs) return '';
    if (runs && ((agent === 'claude' && access === 'auto') || (agent === 'codex' && access === 'edit'))) return t('runs commands by itself in its own branch');

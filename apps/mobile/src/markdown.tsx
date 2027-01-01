@@ -20,7 +20,7 @@ export const Jump = createContext<((to: string) => boolean) | undefined>(undefin
 const Hold = createContext<(() => void) | undefined>(undefined);
 
 // `inside` a link the words are only drawn: a press goes where the link itself goes. VI: Khi nằm `inside` một liên kết thì chữ chỉ được vẽ: chạm vào là mở đích của chính liên kết đó.
-function Spans({ text, inside }: { text: string; inside?: boolean }) {
+export function Spans({ text, inside }: { text: string; inside?: boolean }) {
    const { colors } = useColors();
    const read = useReading();
    const files = useContext(FilesOf);

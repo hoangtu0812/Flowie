@@ -8,7 +8,7 @@ import { Bot, You } from './bot';
 import { MERGE } from './flow.generated';
 import { say, STEP_STATES } from './flows';
 import { openLink } from './links';
-import { Markdown } from './markdown';
+import { Markdown, Spans } from './markdown';
 import { useBeat, useMayMove } from './motion';
 import { Pressable } from './press';
 import type { PhoneFlowState } from './protocol';
@@ -44,7 +44,7 @@ function Said({ text, tone }: { text: string; tone?: string }) {
    const short = shortOf(text);
    return (
       <View style={{ gap: 4 }}>
-         {tone ? <Text prose selectable style={{ fontSize: 14, lineHeight: 20, color: tone }}>{all ? text : (short ?? text)}</Text> : <Smaller value={14 / 16}><Markdown selectable text={all ? text : (short ?? text)} /></Smaller>}
+         {tone ? <Text prose selectable style={{ fontSize: 14, lineHeight: 20, color: tone }}><Spans text={all ? text : (short ?? text)} /></Text> : <Smaller value={14 / 16}><Markdown selectable text={all ? text : (short ?? text)} /></Smaller>}
          {short !== undefined && (
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} hitSlop={{ top: 8, bottom: 8 }} onPress={() => setAll(!all)} style={{ alignSelf: 'flex-start', minHeight: 28, justifyContent: 'center' }}>
                <Text style={{ fontSize: 13, lineHeight: 18, color: colors.link }}>{all ? t('Show less') : t('Show all')}</Text>

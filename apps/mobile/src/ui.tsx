@@ -542,11 +542,12 @@ export function SearchField({ label, value, change, box, enter }: { label: strin
    );
 }
 
-// Whether the keyboard is on screen. VI: Bàn phím có đang hiện không.
+// Whether the keyboard is on screen. With a real keyboard attached, Android says it is shown but with no height.
+// VI: Bàn phím có đang hiện trên màn hình không. Khi gắn bàn phím rời, Android báo là có hiện nhưng không có chiều cao.
 export function useTyping() {
    const [typing, setTyping] = useState(false);
    useEffect(() => {
-      const on = [Keyboard.addListener('keyboardDidShow', () => setTyping(true)), Keyboard.addListener('keyboardDidHide', () => setTyping(false))];
+      const on = [Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) => setTyping(endCoordinates.height > 0)), Keyboard.addListener('keyboardDidHide', () => setTyping(false))];
       return () => on.forEach((one) => one.remove());
    }, []);
    return typing;
@@ -943,6 +944,9 @@ export function Button({
          accessibilityLabel={accessibilityLabel ?? label}
          accessibilityState={{ [radio ? 'checked' : 'selected']: selected, disabled: !!(disabled || busy) }}
          disabled={disabled || busy}
+         // Android fades the words and the fill apart without this, and the words of an off button can hardly be read. VI: Thiếu dòng này thì Android làm mờ chữ và nền riêng
+         // VI: rẽ, và chữ trên nút đang tắt rất khó đọc.
+         needsOffscreenAlphaCompositing={!!disabled}
          onPress={onPress}
          style={({ pressed }) => [
             styles.button,

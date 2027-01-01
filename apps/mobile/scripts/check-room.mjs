@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { botIn, botName, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf } from '../src/room.ts';
+import { botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -104,6 +104,7 @@ const shownAt = (home) => [desksOf('h', home).filter(({ id }) => id === 'r::main
 assert.deepEqual([bare(undefined), bare(fresh), bare(fresh, { plans: [plan('p')] })].map((home) => shownAt(home)), [[1, 0], [0, 1], [1, 0]]);
 assert.deepEqual(shownAt({ ...bare(undefined), rooms: undefined }), [0, 1], 'an older computer has no PM');
 assert.equal(countsOf(roomOf(bare(fresh, { plans: [plan('p')] }), 'r::main')).en, 'a plan waits for you');
+assert.deepEqual(['claude-opus-5-6', 'claude-haiku-4-5-20251001', 'gpt-5.6-codex', undefined].map(modelWord), ['Opus 5.6', 'Haiku 4.5', 'gpt-5.6-codex', undefined]);
 // The PM goes by the name the person gave it; a computer from before that sends none. VI: PM mang tên người dùng đặt; máy tính bản trước không gửi tên.
 assert.deepEqual([botName(five).en, botName({ ...five, pm: { ...five.pm, name: { vi: 'Nam', en: 'Nam' } } }, 'nobody').en], ['PM', 'Nam']);
 assert.equal(countsOf(five).en, '5 jobs, 2 running, 1 for you');

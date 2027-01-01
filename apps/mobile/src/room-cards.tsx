@@ -191,6 +191,8 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
    const yes = ask.options.find(({ id }) => id === 'yes');
    const notHere = barred(ask, 'yes', deploy);
    const commit = ask.commit?.slice(0, 7);
+   // Once merged, the commit is no longer only on the branch of the job. VI: Đã gộp thì commit không còn chỉ nằm trên nhánh của việc.
+   const on = job?.pull?.state === 'merged' ? undefined : job?.branch;
    const name = job ? nameOfTask(job.task) : '';
    const ended = !!answer && (
       <Hint icon="Check">
@@ -236,10 +238,10 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
          <Title>{say(ask.title)}</Title>
          {ask.merge || ask.deploy ? (
             <>
-               {(!!job?.branch || !!commit) && (
+               {(!!on || !!commit) && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                      <Icon name="GitBranch" size={16} color={colors.muted} />
-                     <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 18, color: colors.muted }}>{[job?.branch, commit].filter(Boolean).join(' · ')}</Text>
+                     <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 18, color: colors.muted }}>{[on, commit].filter(Boolean).join(' · ')}</Text>
                   </View>
                )}
             </>
@@ -250,7 +252,7 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
          <Sheet title={t('Deploy {0} to the live site?', name)} open={sure && item.open} close={() => setSure(false)}>
             <View style={{ gap: 14, paddingHorizontal: 16, paddingBottom: 6 }}>
                <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>
-                  {[t('People who use {0} see the change at once.', project), !!commit && (job?.branch ? t('Commit {0} on {1}.', commit, job.branch) : t('Commit {0}.', commit))].filter(Boolean).join(' ')}
+                  {[t('People who use {0} see the change at once.', project), !!commit && (on ? t('Commit {0} on {1}.', commit, on) : t('Commit {0}.', commit))].filter(Boolean).join(' ')}
                </Text>
                <Problem text={problem} />
                <View style={{ gap: 8 }}>

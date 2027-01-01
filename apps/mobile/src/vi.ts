@@ -47,6 +47,8 @@ export const VI: Record<string, string> = {
    'Write to the PM as to a person. It plans, hands out the work and reports here. Nobody changes code before you agree.': 'Nhắn PM như nhắn một người. PM lập kế hoạch, chia cho đội và báo lại ở đây. Chưa ai sửa code khi bạn chưa đồng ý.',
    'The team of {0}': 'Đội của {0}',
    'asks before each command': 'hỏi trước mỗi lệnh',
+   'Talks with you, hands out work. Reads only, writes no code.': 'Nói chuyện với bạn, chia việc. Chỉ đọc, không tự code.',
+   'Runs only after you let the deploy go': 'Chỉ chạy sau khi bạn cho deploy',
    'Agents, models and access of each bot are changed on the computer.': 'Đổi agent, model và quyền của từng bot trên máy tính.',
    Team: 'Đội',
    '“{0}” is not reached. This is how it was at {1}. The app connects again by itself.': 'Không tới được “{0}”. Đây là nội dung lúc {1}. App tự nối lại, bạn không cần làm gì.',
