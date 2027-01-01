@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Tests of Flowie Desktop only: the test that discards an unsent message of Chat and quits no longer fails when the app is gone before the click is reported. It took three more tests with it, on macOS. (DTD-2419, #826)
+  VI: Chỉ test của Flowie Desktop: bài thử bỏ tin Chat chưa gửi rồi thoát app không còn hỏng khi app đã đóng trước lúc cú bấm được báo xong. Trên macOS, lỗi này từng làm ba bài sau hỏng theo.
+
 ## [0.51.0] — 2027-01-01 05:30 +07
 
 ### Changed
