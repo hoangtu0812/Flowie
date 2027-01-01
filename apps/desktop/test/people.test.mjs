@@ -741,7 +741,9 @@ test('a conversation stands in a tile beside the desk’s own, and is there afte
    fake.asked.length = 0;
    await tile.getByRole('textbox', { name: /^Message / }).fill('given up');
    assert.deepEqual(await work.app.evaluate(keptByPages, { partition: PARTITION, url: fake.url, write: true }), ['localStorage', 'indexedDB', 'caches']);
-   await Promise.all([work.reopen(), pane.getByRole('button', { name: 'Discard', exact: true }).click()]);
+   // Pressed by the page once this call has its answer: the app quits on it, and a click cut off by that reads as failed.
+   // VI: Trang tự bấm sau khi lời gọi này đã có câu trả lời: app thoát ngay khi bấm, và cú bấm bị ngắt giữa chừng sẽ bị coi là hỏng.
+   await Promise.all([work.reopen(), pane.getByRole('button', { name: 'Discard', exact: true }).evaluate((button) => void setTimeout(() => button.click()))]);
    await stand();
    await pane.locator('[data-tab-kind="people"]:visible').getByText('from the tile').waitFor();
    assert.deepEqual(await windows(), [], 'with no new sign-in');
