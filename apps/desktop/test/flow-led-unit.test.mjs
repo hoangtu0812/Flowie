@@ -922,6 +922,23 @@ test('a merge that does not go through brings the card back with the reason; Flo
    assert.equal(all.landings.length, 3);
 });
 
+test('a service that is slow with the merge: the step says what it waits for, nobody is asked, and Flowie looks again by itself', async (t) => {
+   const all = await begin(plain(), { hosted: true });
+   await work(all);
+   await card(all);
+   const why = { vi: 'Chờ pull request nhận commit', en: 'Waits until the pull request has the commit' };
+   all.lands = async () => ({ state: 'wait', why });
+   await press(all);
+   await until(() => all.at(M).note?.en === why.en, 'it says what it waits for');
+   assert.deepEqual([all.at(M).state, all.view().asks.length], ['run', 0]);
+   all.lands = undefined;
+   const now = Date.now();
+   t.mock.method(Date, 'now', () => now + 16_000);
+   await all.it.tick();
+   await until(() => all.view().state === 'done', 'it is merged without another press');
+   assert.equal(all.landings.length, 2);
+});
+
 test('stopped while it was being merged: what went in is written down as merged, and the other job is brought up to date', async () => {
    const one = await begin(plain(), { hosted: true });
    const two = await begin(plain(), { hosted: true, beside: one });

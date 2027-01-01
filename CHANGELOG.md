@@ -19,6 +19,10 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)
+  VI: Bài thử Desktop: GitHub giả ghi trọn file trạng thái và báo rõ lý do khi không đọc được, thay vì chạy tiếp như thể file rỗng; trường hợp dịch vụ chậm lúc gộp có bài thử riêng. Không cần build lại gì.
 ## [0.54.1] — 2027-01-01 18:33 +07
 
 ### Added

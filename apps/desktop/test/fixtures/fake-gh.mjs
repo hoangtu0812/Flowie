@@ -5,21 +5,33 @@
 // `gh pr merge` and `gh run rerun` are recorded too. VI: `gh pr merge` và `gh run rerun` cũng được ghi lại.
 // With `real` in its state, a pull request is at the commit its branch has on origin. VI: Khi trạng thái có `real`, pull request nằm ở commit mà nhánh của nó đang có trên origin.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const file = process.env.FAKE_GH_STATE;
-// Another call can be writing it: read again until it is whole. VI: Lệnh gọi khác có thể đang ghi: đọc lại tới khi trọn vẹn.
-const state = (() => {
-   for (let turn = 0; turn < 20 && existsSync(file); turn += 1) {
+// Another call, or the test, can be at the file: tried again for half a second, then the call fails. VI: Lệnh gọi khác hoặc bài thử có thể đang dùng file: thử lại trong nửa giây, rồi lệnh gọi báo lỗi.
+const patient = (work) => {
+   for (let turn = 1; ; turn += 1) {
       try {
-         return JSON.parse(readFileSync(file, 'utf8'));
-      } catch {
+         return work();
+      } catch (cause) {
+         if (turn === 20) {
+            console.error(`fake gh: its state cannot be read or written: ${cause.message}`);
+            process.exit(1);
+         }
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
       }
    }
-   return { created: [] };
-})();
+};
+// Empty only before the first write: a broken one taken for empty would lose what the test set, and a merge would wait on without a word (DTD-2453).
+// VI: Chỉ rỗng trước lần ghi đầu: coi file hỏng là rỗng sẽ làm mất những gì bài thử đặt, và lần gộp cứ chờ mà không báo gì (DTD-2453).
+const state = existsSync(file) ? patient(() => JSON.parse(readFileSync(file, 'utf8'))) : { created: [] };
+// Whole or not at all, also with another call at work or when this one is ended in the middle. VI: Ghi trọn hoặc không ghi gì, kể cả khi có lệnh gọi khác đang chạy hay lệnh này bị tắt giữa chừng.
+const save = () => {
+   const next = `${file}.${process.pid}`;
+   writeFileSync(next, JSON.stringify(state));
+   patient(() => renameSync(next, file));
+};
 const flag = (name) => args[args.indexOf(name) + 1];
 
 if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
@@ -60,7 +72,7 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
       cwd: process.cwd(),
    };
    state.created.push(pr);
-   writeFileSync(file, JSON.stringify(state));
+   save();
    console.log(`https://github.com/acme/web/pull/${pr.number}`);
 } else if (args[0] === 'repo' && args[1] === 'view') {
    console.log(JSON.stringify({ mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false, viewerDefaultMergeMethod: 'SQUASH' }));
@@ -70,7 +82,7 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
 } else if (args[0] === 'pr' && args[1] === 'merge') {
    state.merged = args;
    state.created.find((one) => String(one.number) === args[2]).state = 'MERGED';
-   writeFileSync(file, JSON.stringify(state));
+   save();
 } else if (args[0] === 'workflow' && args[1] === 'list') {
    console.log(JSON.stringify(state.workflows ?? []));
 } else if (args[0] === 'run' && args[1] === 'list') {
@@ -96,11 +108,11 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
    process.stdout.write(state.log ?? '');
 } else if (args[0] === 'api') {
    state.asked = [...(state.asked ?? []), args];
-   writeFileSync(file, JSON.stringify(state));
+   save();
    console.log(JSON.stringify(args[1] === 'graphql' ? (args.some((arg) => arg.includes('fragment row')) ? state.rows : state.threads) : (state.annotations ?? [])));
 } else if (args[0] === 'run' && args[1] === 'rerun') {
    state.reruns = [...(state.reruns ?? []), args.slice(2)];
-   writeFileSync(file, JSON.stringify(state));
+   save();
 } else {
    console.error(`fake gh: unknown ${args.join(' ')}`);
    process.exit(1);
