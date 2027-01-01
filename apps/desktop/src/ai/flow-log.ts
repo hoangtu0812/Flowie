@@ -23,7 +23,7 @@ export type FlowEntry = { n: number; at: number } & (
    | { kind: 'broke' | 'limit' | 'skip' | 'redo' | 'again'; step: string; note?: Words }
    | { kind: 'back'; from: string[]; to: string[]; round: number }
    | { kind: 'ask'; ask: Ask }
-   | { kind: 'answer'; ask: string; step: string; option: string; label?: Words; commit?: string; by: string }
+   | { kind: 'answer'; ask: string; step: string; option: string; label?: Words; words?: string; commit?: string; by: string }
    | { kind: 'gone'; ask: string }
    // Words of the person, and of a bot; without `step` to or from the lead. `by`: the PM of the room said it, not the person. `to`: the bot asked the PM.
    // VI: Lời của người dùng, và của một bot; không có `step` thì là với trưởng nhóm. `by`: PM của phòng nói, không phải người dùng. `to`: bot hỏi PM.

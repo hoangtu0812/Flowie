@@ -249,7 +249,8 @@ export function useFlowAsks(): Waiting[] {
    const runs = useFlows((state) => state.runs);
    const rooms = usePm((state) => state.rooms);
    return [
-      ...runs.flatMap(({ id, desk, task, asks, steps }): Waiting[] => {
+      // A paused job waits for nobody: the person stopped it, and its room says what it will ask. VI: Việc đang tạm dừng không chờ ai: người dùng đã dừng nó, và phòng của nó nói nó sẽ hỏi gì.
+      ...runs.filter(({ paused }) => !paused).flatMap(({ id, desk, task, asks, steps }): Waiting[] => {
          const one = { task, place: desk, open: () => openFlow(desk, id) };
          return [
             ...asks.map((ask) => ({ ...one, id: ask.id, title: ask.title, agent: steps.find((step) => step.id === ask.step)?.agent, at: ask.at, approve: ask.why === 'gate' || ask.why === 'start' })),

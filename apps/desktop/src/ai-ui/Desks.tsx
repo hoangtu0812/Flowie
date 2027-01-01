@@ -3,14 +3,14 @@
 // VI: Những gì hiện ngoài các ô đang thấy (DTD-2080): khay ở đáy, có mọi tab đang mở mà không ô nào hiện, và toàn
 // VI: cảnh, có mọi bàn cùng các ô thu nhỏ. Cả hai đọc tab và ô như hiện có, không giữ thêm gì.
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Shown } from '../ai/orchestration';
 import { DESK, type AgentStatus, type Tab } from '../ai/types';
 import { runsAgent, useShells } from './commands';
 import { room } from './tile-actions';
 import { useFinished } from './finished';
 import type { RunView } from '../ai/flow-runs';
-import { pmRoomsAt, runsAt, useFlows } from './flows';
+import { pmRoomsAt, runsAt, useFlows, usePmChats } from './flows';
 import { usePm } from './pm-room';
 import { needsYou, useInbox, type InboxResult } from './inbox';
 import { glide } from './motion';
@@ -108,6 +108,22 @@ export const useTabPlace = (tab: Tab) => useApp((state) => labelOf(state.listing
 
 const TabName = ({ tab }: { tab: Tab }) => <>{useTabName(tab)}</>;
 
+// The tabs of the bots that work for a PM: the room tells their work and opens them, so they take no line of their own. One that waits for the
+// person keeps its line, and so does one the person has in a tile. Workers of any other chat are not among them.
+// VI: Tab của các bot làm việc cho PM: phòng đã kể việc của chúng và mở được chúng, nên chúng không chiếm dòng riêng. Bot đang chờ người dùng thì
+// VI: vẫn có dòng, tab người dùng đang để trong ô cũng vậy. Worker của các chat khác không thuộc nhóm này.
+export function useBotTabs(): Set<string> {
+   const bots = usePmChats();
+   const tabs = useApp((state) => state.tabsByWorktree);
+   const tiles = useApp((state) => state.tiles);
+   const { under } = useNest();
+   const ofAgent = useAgentStates();
+   const ids = bots.size ? Object.values(tabs).flat().filter((tab) => bots.has(tab.chatId ?? '') && ofAgent(tab) !== 'waiting' && !waitsUnder(tab.id, under, ofAgent)).map(({ id }) => id) : [];
+   const shown = ids.length ? new Set(Object.values(tiles).flatMap(({ root }) => leaves(root))) : undefined;
+   const list = ids.filter((id) => !shown!.has(id)).join();
+   return useMemo(() => new Set(list ? list.split(',') : []), [list]);
+}
+
 // The tabs of a desk that no tile shows, without the chats the list has put away; files and diffs, which pile up, come last.
 // VI: Các tab của bàn mà không ô nào hiện, trừ các chat danh sách đã cất; file và diff hay dồn lại nên đứng cuối.
 export function useShelved(place: string) {
@@ -116,8 +132,9 @@ export function useShelved(place: string) {
    const stateOf = useStates();
    const done = useFinished((state) => state.ids);
    const inTiles = new Set(tiles && leaves(tiles.root));
+   const bots = useBotTabs();
    const paper = ({ contentType }: Tab) => Number(contentType === 'file' || contentType === 'diff');
-   return !tiles ? [] : tabs.filter(({ id }) => !inTiles.has(id) && !done.has(id)).map((tab) => ({ tab, state: stateOf(tab) })).sort((a, b) => rank(a.state) - rank(b.state) || paper(a.tab) - paper(b.tab));
+   return !tiles ? [] : tabs.filter(({ id }) => !inTiles.has(id) && !done.has(id) && !bots.has(id)).map((tab) => ({ tab, state: stateOf(tab) })).sort((a, b) => rank(a.state) - rank(b.state) || paper(a.tab) - paper(b.tab));
 }
 
 // How many tabs the shelf shows until the rest are asked for: the list has them all. VI: Khay hiện bao nhiêu tab trước khi được yêu cầu hiện nốt: danh sách đã có đủ.

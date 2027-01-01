@@ -240,6 +240,7 @@ export class ClaudeEngine implements Engine {
       const { session, state } = room;
       const rules = room.rules();
       const append = (rules.readOnly ? [refused(rules.reader), 'Read CLAUDE.md and AGENTS.md in this folder first, when they are there.'] : [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, TODO_HINT, inWorktree(room.state.worktreeId) ? BROWSER_HINT : ''])
+         .concat(room.memory())
          .filter(Boolean)
          .join('\n\n');
       session.id ??= randomUUID();
