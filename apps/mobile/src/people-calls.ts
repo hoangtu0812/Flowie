@@ -12,8 +12,8 @@ export { say };
 // As in Desktop's ai/types.ts and ai/given.ts. VI: Như trong ai/types.ts và ai/given.ts của Desktop.
 export type PeopleState = { stage: 'off' | 'signing' | 'opening' | 'open' | 'failed' | 'stopped' | 'empty'; address: string; online: boolean; ended?: boolean; wrong?: { vi: string; en: string }; me?: { id: string; name: string; email?: string } };
 export type Given = { who: string; at: string; content: string; brief: string };
-// A file the person chose, as `File` of expo-file-system is. VI: Tệp người dùng đã chọn, như `File` của expo-file-system.
-export type File = { name: string; type: string; size: number; arrayBuffer: () => Promise<ArrayBuffer> };
+// A file the person chose, and where its picture is drawn from. VI: Tệp người dùng đã chọn, và nơi lấy hình của nó để vẽ.
+export type File = { name: string; type: string; size: number; uri?: string; arrayBuffer: () => Promise<ArrayBuffer> };
 
 export const api = { people: server };
 export const crypto = { randomUUID: newOnce };

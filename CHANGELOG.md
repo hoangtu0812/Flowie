@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864)
+  VI: App điện thoại: tin gửi đồng nghiệp mang được ảnh từ thư viện hoặc camera và tệp trên máy, tối đa 10 tệp, mỗi tệp 10 MB. Ảnh được thu nhỏ và bỏ thông tin nơi chụp. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
+
 ## [0.55.1] — 2027-01-01 21:30 +07
 
 ### Changed

@@ -2,7 +2,7 @@
 // src/people.ts, tells of changes as the real one does, and can be made to lose or refuse what is sent. Everyone in it is invented.
 // VI: Một máy chủ Flowie giả cho Chat giữa người với người: dành cho check-people.mjs và để xem các màn hình. Nó trả lời các hành động trong src/people.ts
 // VI: của Desktop, báo thay đổi như máy chủ thật, và có thể được bảo làm mất hoặc từ chối tin gửi đi. Mọi người trong đó đều là bịa.
-import type { Conversation, Member, Message, PeopleAnswer, PeopleEvent } from '../src/people-text.generated';
+import type { ChatFile, Conversation, Member, Message, PeopleAnswer, PeopleEvent } from '../src/people-text.generated';
 import type { PeopleState } from '../src/people-calls';
 
 const PAGE = 50;
@@ -88,6 +88,7 @@ export function fakeServer(now = Date.now()) {
    // Operations that get no answer until taken out. VI: Các hành động không được trả lời cho tới khi bỏ ra.
    const down: string[] = [];
    const calls: [string, ...unknown[]][] = [];
+   const files = new Map<string, ChatFile>();
    const next: ('lost' | 'off' | { status: number; message: string })[] = [];
    const answers: Record<string, (...given: any[]) => unknown> = {
       list: () => ({ data: all() }),
@@ -96,12 +97,18 @@ export function fakeServer(now = Date.now()) {
       messages: (id, page) => pageOf(id, page),
       message: (id) => ({ data: find(id) }),
       read: (id, seq) => ((read[id] = seq), { data: null }),
-      send: (id, { content, clientKey, mentionIds, replyToId }) => {
+      send: (id, { content, clientKey, mentionIds, replyToId, attachmentIds = [] }) => {
          const there = messages.get(id)!.find((message) => message.clientKey === clientKey);
          const quoted = replyToId && find(replyToId);
-         return { data: there ?? write(id, me, content, now - Date.now(), { clientKey, mentionIds, replyTo: quoted ? { id: quoted.id, authorId: quoted.author.id, authorName: quoted.author.name, excerpt: quoted.content, filename: null, deleted: false } : null }) };
+         return { data: there ?? write(id, me, content, now - Date.now(), { clientKey, mentionIds, attachments: attachmentIds.map((one: string) => files.get(one)!), replyTo: quoted ? { id: quoted.id, authorId: quoted.author.id, authorName: quoted.author.name, excerpt: quoted.content, filename: null, deleted: false } : null }) };
       },
       search: (words, id) => ({ data: { conversations: [], messages: [...messages.values()].flat().filter(({ content, conversationId }) => content.toLowerCase().includes(words.toLowerCase()) && (!id || id === conversationId)).slice(-20).reverse() }, meta: {} }),
+      upload: (_id, { name, type, bytes }) => {
+         const file = { id: `u${++made}`, filename: name, mimeType: type, size: bytes.length };
+         files.set(file.id, file);
+         return { data: file };
+      },
+      takeBack: (id) => (files.delete(id), { data: null }),
       picture: () => ({ data: PICTURE }),
       typing: () => ({ data: null }),
    };
