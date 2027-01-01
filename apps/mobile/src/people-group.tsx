@@ -2,7 +2,7 @@
 // chat, and looking for a message in it. Who may be written to, and what each change does, is Desktop's own rule (people.generated.ts).
 // VI: Ai ở trong một cuộc trò chuyện, trên điện thoại (DTD-2336), theo bản mẫu đã duyệt: chọn người cho chat mới hoặc cho nhóm, thông tin của một cuộc trò
 // VI: chuyện, và tìm tin trong đó. Nhắn được cho ai, và mỗi thay đổi làm gì, là đúng luật của Desktop (people.generated.ts).
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { panelsGone } from './overlay';
 import { mix } from './palette';
@@ -13,10 +13,10 @@ import { Found, openTalk } from './people-list';
 import { clock, dayMonth, othersIn, plain, shortName, titleOf, type Conversation, type IssueCard, type Known, type Member, type SentFile } from './people-text.generated';
 import { Pressable } from './press';
 import { question } from './question';
-import { back, backTo, navigate, toast } from './store';
+import { back, backTo, getState, navigate, toast } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
-import { AnswerInput, Button, Empty, Group, Icon, IconButton, Screen, SearchField, Sheet, SheetRow, Skeleton, type IconName } from './ui';
+import { AnswerInput, Button, Empty, Group, Icon, IconButton, Screen, SearchField, Sheet, SheetRow, Skeleton, useTop, type IconName } from './ui';
 import { many, t } from './words';
 
 const SMALL = { fontSize: 13, lineHeight: 18 } as const;
@@ -26,8 +26,23 @@ const LINE = { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 5
 // make a group, new each time.
 // VI: Chọn người: cho chat mới, hoặc để thêm vào nhóm `to`. Một người thì là chat riêng, máy chủ trả lại cuộc đã có nếu có; nhiều người thì là nhóm, mỗi
 // VI: lần một nhóm mới.
+// Whether the person is still on this page once the server has answered: `top` while nothing lies over it, `drawn` until it is left. Nothing may take them
+// from where they have gone since. VI: Người dùng còn ở trang này không khi máy chủ đã trả lời: `top` khi không có gì nằm trên nó, `drawn` tới khi rời trang.
+// VI: Không gì được kéo họ khỏi nơi họ đã đi tới trong lúc đó.
+function useHere() {
+   const top = useTop();
+   const here = useRef({ top, drawn: true }).current;
+   here.top = top;
+   useEffect(() => {
+      here.drawn = true;
+      return () => void (here.drawn = here.top = false);
+   }, []);
+   return here;
+}
+
 export function PickPage({ to }: { to?: string }) {
    const { colors } = useColors();
+   const here = useHere();
    const members = usePeople(({ threads }) => (to ? threads[to]?.conversation?.members : undefined));
    const [known, setKnown] = useState<{ people?: Known[]; failed?: 'all' | 'some' }>({});
    const [words, setWords] = useState('');
@@ -49,22 +64,28 @@ export function PickPage({ to }: { to?: string }) {
    const create = async () => {
       const answer = await api.people.do<Conversation>('create', picked.map(({ id }) => id), group ? name : '', shared?.[0]);
       if ('status' in answer) throw Object.assign(new Error(answer.message), { status: answer.status });
-      begun(answer.data);
-      openTalk();
+      return answer.data;
    };
    const go = async () => {
       if (busy || !picked.length || apart) return;
       setBusy(true);
       setWrong('');
       try {
-         if (to) {
-            await manage(to, 'add', picked.map(({ id }) => id));
-            back();
-         } else await create();
+         const made = to ? void (await manage(to, 'add', picked.map(({ id }) => id))) : await create();
+         if (here.top) {
+            if (!made) return void back();
+            begun(made);
+            return openTalk();
+         }
+         // It waits in the list for whoever went elsewhere meanwhile. VI: Ai đã đi chỗ khác trong lúc đó thì cuộc này chờ họ trong danh sách.
+         if (made) void loadList();
+         setPicked([]);
+         setBusy(false);
       } catch (cause) {
          const { status, message } = cause as Refused;
          // The group may be there all the same, so the list is read before anyone makes it twice. VI: Nhóm vẫn có thể đã được tạo, nên đọc lại danh sách trước khi có ai tạo lần nữa.
          if (status === 0 && !to) await loadList();
+         if (!here.drawn) return whyNot(cause);
          setWrong(status !== 0 ? message || t('It could not be done.') : group ? t('The server did not answer, so the group may or may not be there. Look in the list before you create it again.') : t('The server did not answer. Try again later.'));
          setBusy(false);
       }
@@ -161,15 +182,21 @@ export function TalkInfoPage() {
    const [person, setPerson] = useState<Member & { open: boolean }>();
    const closePerson = () => setPerson((now) => now && { ...now, open: false });
    const [naming, setNaming] = useState(false);
+   const saving = useRef(false);
+   const here = useHere();
+   const [lost, setLost] = useState(false);
+   const [attempt, setAttempt] = useState(0);
    const other = conversation?.kind === 'direct' ? othersIn(conversation, me)[0] : undefined;
    const ready = !!conversation;
    useEffect(() => {
       if (!id || !ready) return;
       let current = true;
-      void sentFiles(id).then((found) => current && setFiles(found), () => {});
-      void linkedTasks(id).then((found) => current && setTasks(found as (IssueCard & { messageId: string })[]), () => {});
+      setLost(false);
+      const failed = () => current && setLost(true);
+      void sentFiles(id).then((found) => current && setFiles(found), failed);
+      void linkedTasks(id).then((found) => current && setTasks(found as (IssueCard & { messageId: string })[]), failed);
       return () => void (current = false);
-   }, [id, ready, holds]);
+   }, [id, ready, holds, attempt]);
    useEffect(() => {
       if (other && id) void inCommon(other.id, id).then(setCommon, () => {});
    }, [other?.id]);
@@ -191,12 +218,12 @@ export function TalkInfoPage() {
       closePerson();
       await panelsGone();
       await writeTo(one, workspaceId);
-      if (usePeople.getState().chosen !== id) openTalk();
+      if (here.top && usePeople.getState().chosen !== id) openTalk();
    };
    const leave = () =>
       question(t('Leave {0}?', title), t('You stop seeing this chat, with its earlier messages and files.'), [
          { text: t('Cancel'), style: 'cancel' },
-         { text: t('Leave'), style: 'destructive', onPress: () => void leaveGroup(id).then(() => backTo('people'), whyNot) },
+         { text: t('Leave'), style: 'destructive', onPress: () => void leaveGroup(id).then(() => void (['talk', 'people-info'].includes(getState().stack.at(-1)?.name ?? '') && backTo('people')), whyNot) },
       ]);
    const row = ({ id: one, name, isOnline, active }: Member) => {
       const inside = (
@@ -214,6 +241,7 @@ export function TalkInfoPage() {
    };
    const papers = files?.files ?? [];
    const none = (words: string) => <Text prose style={{ padding: 16, fontSize: 14, lineHeight: 20, color: colors.muted }}>{words}</Text>;
+   const again = <View style={{ alignItems: 'flex-start', gap: 8, padding: 16 }}><Text prose accessibilityLiveRegion="polite" style={[SMALL, { color: colors.error }]}>{t('The server did not answer. Try again later.')}</Text><Button small label={t('Try again')} onPress={() => setAttempt((count) => count + 1)} /></View>;
    return (
       <Screen title={group ? t('Group details') : t('Details')}>
          <ScrollView contentContainerStyle={{ gap: 20, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 }}>
@@ -235,7 +263,7 @@ export function TalkInfoPage() {
             )}
             <Part title={`${t('Shared files')}${papers.length ? ` · ${papers.length}${files?.more ? '+' : ''}` : ''}`}>
                {files && !papers.length && none(t('No files yet.'))}
-               {!files && none(t('Loading…'))}
+               {!files && (lost ? again : none(t('Loading…')))}
                {(all.files ? papers : papers.slice(0, FEW.files)).map((file) => (
                   <Pressable key={file.id} accessibilityRole="button" accessibilityHint={t('Goes to that message')} android_ripple={{ color: colors.border }} onPress={() => openTalk(id, file.messageId)} style={LINE}>
                      <FileKind name={file.filename} />
@@ -249,7 +277,7 @@ export function TalkInfoPage() {
                : !!files?.more && <More label={t('Show more')} press={() => void sentFiles(id, papers.at(-1)!.id).then((next) => setFiles({ files: [...papers, ...next.files], more: next.more }), whyNot)} />}
             </Part>
             <Part title={`${t('Linked tasks')}${tasks?.length ? ` · ${tasks.length}` : ''}`}>
-               {!tasks ? none(t('Loading…')) : !tasks.length && none(t('No linked tasks yet.'))}
+               {!tasks ? (lost ? again : none(t('Loading…'))) : !tasks.length && none(t('No linked tasks yet.'))}
                {tasks?.map(({ id: task, identifier, accessible, title: name, status, messageId }) => (
                   <Pressable key={task ?? identifier} accessibilityRole="button" accessibilityHint={t('Goes to that message')} android_ripple={{ color: colors.border }} onPress={() => openTalk(id, messageId)} style={LINE}>
                      <View style={{ width: 10, height: 10, borderRadius: 999, backgroundColor: status?.color ?? colors.muted }} />
@@ -278,7 +306,7 @@ export function TalkInfoPage() {
                {person && ownerId === me && <SheetRow icon={<Icon name="LogOut" color={colors.error} />} label={t('Take out of the group')} ink={colors.error} onPress={() => (closePerson(), act('takeOut', person.id))} />}
             </Group>
          </Sheet>
-         <Sheet title={t('Rename group')} open={naming} close={() => setNaming(false)}>{naming && <Rename id={id} name={conversation.name ?? ''} done={() => setNaming(false)} />}</Sheet>
+         <Sheet title={t('Rename group')} open={naming} close={() => void (saving.current || setNaming(false))}>{naming && <Rename saving={saving} id={id} name={conversation.name ?? ''} done={() => setNaming(false)} />}</Sheet>
       </Screen>
    );
 }
@@ -290,15 +318,31 @@ function FileKind({ name }: { name: string }) {
    return <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: mix(ink, colors.card, 0.16) }}>{kind ? <Text maxFontSizeMultiplier={1} style={{ fontSize: 11 /* off the scale: the ending of a file in a 40 dp tile */, fontWeight: '600', color: ink }}>{kind.toUpperCase()}</Text> : <Icon name="FileText" size={18} color={ink} />}</View>;
 }
 
-function Rename({ id, name, done }: { id: string; name: string; done: () => void }) {
+// A name on its way to the server keeps the sheet, as a changed message does (people-hold.tsx). VI: Tên đang được lưu thì bảng ở lại, như khi sửa tin (people-hold.tsx).
+function Rename({ id, name, saving, done }: { id: string; name: string; saving: { current: boolean }; done: () => void }) {
    const { colors } = useColors();
    const [text, setText] = useState(name);
    const [busy, setBusy] = useState(false);
    const [wrong, setWrong] = useState('');
+   // The page may be left all the same. VI: Trang vẫn có thể bị rời đi.
+   const here = useRef(true);
+   useEffect(() => () => void (here.current = saving.current = false), []);
    const save = () => {
       if (busy) return;
-      setBusy(true);
-      void manage(id, 'rename', text).then(done, (cause: Error) => (setWrong(cause.message || t('The server did not answer. Try again later.')), setBusy(false)));
+      setBusy((saving.current = true));
+      setWrong('');
+      void manage(id, 'rename', text).then(
+         () => {
+            saving.current = false;
+            if (here.current) done();
+         },
+         (cause: Error) => {
+            saving.current = false;
+            if (!here.current) return whyNot(cause);
+            setWrong(cause.message || t('The server did not answer. Try again later.'));
+            setBusy(false);
+         }
+      );
    };
    return (
       <View style={{ gap: 12 }}>
