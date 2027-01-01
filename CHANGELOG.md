@@ -54,6 +54,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: kế hoạch nói trong một đến bốn dòng sẽ làm gì và cần để ý gì, theo ngôn ngữ của người dùng. Phòng nói vì sao bước kiểm trả việc lại và vòng nào bắt đầu, và PM bỏ được trọn phần deploy khi người dùng không muốn. Lời của bot hiện trên điện thoại được che khoá và mật khẩu.
 - Web: building the web no longer downloads fonts from Google, so a build cannot stop on an answer of Google's or on a closed network. The same typefaces now come from pinned npm packages; letters, weights and Vietnamese are as before. Rebuild `web`. (DTD-2447, #848)
   VI: Web: build web không còn tải font từ Google, nên build không bị dừng vì câu trả lời của Google hay vì mạng bị chặn. Các kiểu chữ cũ nay lấy từ gói npm đã ghim phiên bản; mặt chữ, độ đậm và tiếng Việt giữ như trước. Cần build lại `web`.
+- CI: when the Ubuntu server a browser test job downloads from is too slow, the install is cut after 5 minutes and goes on from another server, at most 3 tries, instead of using up the time of the whole job. Nothing to rebuild. (DTD-2452, #853)
+  VI: CI: khi máy chủ Ubuntu mà job thử trình duyệt tải gói quá chậm, bước cài bị cắt sau 5 phút rồi tải tiếp từ máy chủ khác, tối đa 3 lần, thay vì dùng hết thời gian của cả job. Không cần build lại gì.
 
 ### Fixed
 

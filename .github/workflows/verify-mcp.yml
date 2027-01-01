@@ -401,13 +401,30 @@ jobs:
       # three downloads for two it would never open.
       # VI: Chỉ trình duyệt mà job này chạy. Cài cả ba khiến mỗi job tải về ba
       # VI: bản cho hai bản nó không bao giờ mở tới.
-      # WebKit pulls well over a hundred apt packages; when the runner's Ubuntu mirror is slow
-      # that alone has taken more than 15 minutes, so allow 30 before calling it stuck.
-      # VI: WebKit kéo hơn một trăm gói apt; khi mirror Ubuntu của runner chậm, riêng bước này
-      # VI: đã mất hơn 15 phút, nên cho phép 30 phút trước khi coi là bị treo.
+      # WebKit pulls well over a hundred apt packages in well under a minute, but the
+      # runner's first Ubuntu mirror is sometimes so slow that this took 20 minutes and
+      # the job ran out of time. Every download from that mirror is slow then, so a try is
+      # cut after 5 minutes and the next one leaves the mirror out. Packages already
+      # fetched are kept, and dpkg and apt repair what the cut interrupted.
+      # VI: WebKit kéo hơn một trăm gói apt, thường chưa tới một phút, nhưng mirror Ubuntu
+      # VI: đầu tiên của runner có lúc chậm tới mức bước này mất 20 phút và job hết giờ.
+      # VI: Khi đó mọi lượt tải từ mirror ấy đều chậm, nên mỗi lần bị cắt sau 5 phút và lần
+      # VI: sau bỏ mirror đó ra. Gói đã tải được giữ lại, dpkg và apt sửa nốt phần bị ngắt.
       - name: Install browser test dependencies
-        timeout-minutes: 30
-        run: pnpm --filter @flowie/web exec playwright install --with-deps ${{ matrix.browser }}
+        timeout-minutes: 18
+        run: |
+          for try in 1 2 3; do
+            timeout --kill-after=10 300 pnpm --filter @flowie/web exec playwright install --with-deps ${{ matrix.browser }} && exit 0
+            echo "::warning::Browser install, try $try of 3, failed or took over 5 minutes"
+            # apt runs as root and outlives the cut. VI: apt chạy bằng root nên sống sót sau khi bị cắt.
+            sudo pkill -x apt-get || true
+            timeout 60 bash -c 'while pgrep -x "apt-get|dpkg" > /dev/null; do sleep 1; done' || true
+            sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt || true
+            sudo dpkg --configure -a || true
+            sudo timeout 120 apt-get install -y --fix-broken || true
+          done
+          echo "::error::The browser could not be installed in 3 tries; no test has run"
+          exit 1
       - name: Verify browser regression workflows
         run: |
           python scripts/seed-ui-regression.py
