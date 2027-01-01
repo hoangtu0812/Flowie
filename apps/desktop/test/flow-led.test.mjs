@@ -143,7 +143,9 @@ test('Flowie commits the work, the review follows, and only the person’s butto
    await assert.rejects(call('pm.merge', work.worktreeId, id, ask.id, 'a'.repeat(40)), /nothing was merged|chưa gộp gì/);
    assert.deepEqual(JSON.parse(await readFile(pulls, 'utf8')).created, []);
    await call('pm.merge', work.worktreeId, id, ask.id, ask.commit);
-   await until('it asks for the deploy', async () => (await job()).asks.some(({ deploy }) => deploy), 60_000);
+   await until('it asks for the deploy', async () => (await job()).asks.some(({ deploy }) => deploy), 60_000).catch(async (cause) => {
+      throw new Error(`${cause.message}\n${JSON.stringify({ job: await job(), runs: await call('flow.runs'), log: (await call('pm.log', work.worktreeId, 0)).slice(-4), pulls: await readFile(pulls, 'utf8') })}`);
+   });
    const { created, merged } = JSON.parse(await readFile(pulls, 'utf8'));
    assert.deepEqual([created.map(({ head, base }) => [head, base]), merged.at(-1)], [[[branch, 'main']], ask.commit]);
    assert.deepEqual([(await job()).pull.state, await workers()], ['merged', 2]);
