@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 const common = readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
 const body = async () => {
-   const { fakePeople, PEOPLE, tokens } = await import('./server.mjs');
+   const { readFileSync } = await import('node:fs'); const { fakePeople, PEOPLE, tokens } = await import('./server.mjs');
    const s = await fakePeople(); s.site.across = true;
    for (let i = 1; i <= 30; i++) s.say('group', i % 2 ? 'binh' : 'chi', `Viec so ${i}`);
    s.say('direct', 'binh', 'Chao ban');
@@ -41,7 +41,7 @@ const body = async () => {
    await sleep(1500); sh('input', 'keyevent', '3'); await sleep(3000); s.sockets.forEach((one) => one.terminate()); s.say('direct', 'binh', 'Luc ban di vang'); await sleep(2000); sh('am', 'start', '-n', `${P}/.MainActivity`); await until((a) => a.last === 'Luc ban di vang', 'what came meanwhile is there', 15000); await sleep(2500); shot('tro-lai'); check('under the line of new messages', find(/^Tin mới$/).length > 0, JSON.stringify(now));
 
    // The server away: a line after a while, and what is written waits. VI: Máy chủ vắng mặt: báo sau một lúc, và tin viết ra thì chờ.
-   s.site.away = true; s.drop(1001); await sleep(6000); check('said in the chat', find(/kết nối lại/i).length > 0, names()); await typed('gui khi co mang'); await pressTop(/^Gửi$/); await until((a) => a.outgoing.length === 1, 'it waits'); await typed('ban nhap dang viet'); await keyboardDown(); shot('mat-mang');
+   s.site.away = true; s.drop(1001); await sleep(6000); check('said in the chat', find(/kết nối lại/i).length > 0, names()); await typed('gui khi co mang'); await pressTop(/^Gửi$/); await until((a) => a.outgoing.length === 1, 'it waits'); await typed('ban nhap dang viet'); await keyboardDown(); shot('mat-mang'); sh('input', 'keyevent', '4'); await sleep(1500); shot('danh-sach-mat-mang'); check('the three filters are there without the network', ['Tất cả', 'Chưa đọc', 'Nhóm'].every((one) => nodes().some((n) => (n.what || n.text).startsWith(one) && n.press)), JSON.stringify(nodes().filter((n) => /^(Tất cả|Chưa đọc|Nhóm)/.test(n.what + n.text)).map((n) => [n.text, n.what, n.press, n.box])));
    // The system ends the app. VI: Hệ điều hành tắt app.
    await sleep(1500); sh('am', 'force-stop', P); s.site.away = false; await sleep(1000); sh('am', 'start', '-n', `${P}/.MainActivity`); await sleep(6000); await tell({ people: true }); await until((a) => a.stage === 'open' && !a.outgoing.length, 'signed in still, and what waited is sent', 40000);
    check('sent once', s.conversations.get('direct').messages.filter(({ content }) => content === 'gui khi co mang').length === 1); check('the draft is back', now.drafts.includes('ban nhap dang viet'), JSON.stringify(now.drafts)); shot('mo-lai');
