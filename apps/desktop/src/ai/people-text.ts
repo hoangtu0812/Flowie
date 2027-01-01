@@ -91,7 +91,8 @@ export function titleOf(conversation: Conversation, me?: string) {
 }
 
 export type Part = { kind: 'text' | 'bold' | 'code' | 'link' | 'mention'; text: string };
-const INLINE = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|(https?:\/\/[^\s<>"]+)/g;
+// A link ends before a character that is not seen or turns the writing round, so it opens what it shows. VI: Link kết thúc trước ký tự không nhìn thấy hoặc làm đảo chiều chữ, để nơi mở ra đúng như chữ hiện ra.
+const INLINE = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|(https?:\/\/[^\s<>"\p{Cc}\p{Cf}]+)/gu;
 // The few formats a message has; each part is drawn as text, so nothing in a message ever becomes HTML. A name counts as a mention only
 // with no letter or digit against it, and a longer name wins over one it begins with.
 // VI: Vài định dạng mà một tin có; mỗi phần được vẽ như chữ, nên không gì trong tin thành HTML. Tên chỉ được coi là nhắc khi không dính chữ hay

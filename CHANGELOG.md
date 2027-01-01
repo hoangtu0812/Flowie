@@ -19,6 +19,15 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop, Chat with colleagues: messages that came while the connection was poor are no longer skipped and counted as read when you send one of your own. Chat loads them first, or says that they could not be loaded. (DTD-2459, #866)
+  VI: Flowie Desktop, Chat với đồng nghiệp: tin tới lúc mạng chập chờn không còn bị bỏ qua và tính là đã đọc khi bạn gửi tin của mình. Chat tải các tin đó trước, hoặc báo là chưa tải được.
+- Flowie Desktop, Chat with colleagues: a chat you open again starts at its newest message, not at an old one you had searched for. "New messages" stands over what came while you were in another chat, and over nothing you have read. (DTD-2459, #866)
+  VI: Flowie Desktop, Chat với đồng nghiệp: chat mở lại thì bắt đầu ở tin mới nhất, không còn ở tin cũ bạn từng tìm. Vạch "Tin mới" nằm trên phần tới trong lúc bạn ở chat khác, và không nằm trên phần đã đọc.
+- Flowie Desktop, Chat with colleagues: pressing a quote whose message cannot be loaded now says so. A link in a message ends before a hidden character or one that reverses the text, so it opens the address you see. (DTD-2459, #866)
+  VI: Flowie Desktop, Chat với đồng nghiệp: bấm vào trích dẫn mà không tải được tin đó thì nay có báo. Liên kết trong tin kết thúc trước ký tự ẩn hoặc ký tự đảo chiều chữ, nên nơi mở ra đúng là địa chỉ bạn thấy.
+
 ## [0.55.0] — 2027-01-01 20:57 +07
 
 ### Added
