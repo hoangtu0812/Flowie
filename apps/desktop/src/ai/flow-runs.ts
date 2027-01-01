@@ -32,9 +32,11 @@ export type Ask = {
    title: Words;
    text: Words;
    // The branch it goes into. Only the window merges, with `pm.merge`; `options` has no such answer. VI: Nhánh sẽ nhận nó. Chỉ cửa sổ gộp được, bằng `pm.merge`; `options` không có câu trả lời đó.
-   merge?: { into: string };
+   // `plus` and `minus`: lines. VI: `plus` và `minus`: số dòng.
+   merge?: { into: string; plus?: number; minus?: number };
    // What Flowie checked itself, apart from `said`, the words of agents. VI: Điều Flowie tự kiểm, tách khỏi `said` là lời của agent.
-   facts: { ok: boolean; words: Words }[];
+   // `tech`: of use to someone who reads code, so the card keeps it folded. VI: `tech`: hữu ích cho người đọc được code, nên thẻ gấp nó lại.
+   facts: { ok: boolean; words: Words; tech?: true }[];
    said?: string;
    options: { id: string; label: Words; main?: boolean }[];
 };
@@ -239,6 +241,8 @@ const MOST_FILES = 40;
 const MOST_TOLD = 20;
 // A bot with nothing new for so long is said to be quiet. VI: Bot không có gì mới lâu chừng này thì được báo là im lặng.
 const QUIET = Number(process.env.FLOWIE_QUIET_MS) || 5 * 60_000;
+// How much of a job's changes the window is given, in letters. VI: Cửa sổ nhận tối đa bao nhiêu chữ trong phần thay đổi của một việc.
+const MOST_DIFF = 400_000;
 // The first sentence of a report that says something, without its marks. VI: Câu đầu tiên có nội dung của một báo cáo, bỏ các dấu định dạng.
 export function firstWords(report: string) {
    const lines = report.split('\n');
@@ -580,7 +584,7 @@ export class FlowRuns {
    // VI: `opened` là các bước deploy mà lời đồng ý cho đi: bước kiểm nằm sau câu hỏi này, trên đường tới chúng, được nói là chưa chạy; review bảo mật thì luôn được nói.
    private async factsFor(run: Run, step: FlowStep, commit: string, opened: FlowStep[]) {
       const facts: Ask['facts'] = [];
-      const add = (ok: boolean, vi: string, en: string) => facts.push({ ok, words: { vi, en } });
+      const add = (ok: boolean, vi: string, en: string, tech?: true) => facts.push({ ok, words: { vi, en }, ...(tech && { tech }) });
       if (!onCommit(run.flow, step)) return facts;
       const early = [...before(run.flow, step.id)].map((id) => find(run.flow, id)!);
       for (const one of early.filter((other) => checks(run.flow, other))) {
@@ -595,10 +599,10 @@ export class FlowRuns {
       for (const name of still.map(nameOf)) add(false, `${name.vi}: chưa chạy, chỉ chạy sau khi bạn duyệt`, `${name.en}: not done yet, it runs only after you approve`);
       if (![...early, ...still].some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
       const files = await this.files(run);
-      add(true, `${files.length} file đổi từ lúc bắt đầu`, `${files.length} ${files.length === 1 ? 'file' : 'files'} changed since the start`);
+      add(true, `${files.length} file đổi từ lúc bắt đầu`, `${files.length} ${files.length === 1 ? 'file' : 'files'} changed since the start`, true);
       const data = files.filter((file) => DATABASE.test(file));
       if (data.length) add(false, `Có đổi cơ sở dữ liệu: ${data.slice(0, 3).join(', ')}`, `The database changes: ${data.slice(0, 3).join(', ')}`);
-      else add(true, 'Không đổi cơ sở dữ liệu', 'The database does not change');
+      else add(true, 'Không đổi cơ sở dữ liệu', 'The database does not change', true);
       return facts;
    }
 
@@ -616,7 +620,8 @@ export class FlowRuns {
       const what = run.task.identifier ?? run.task.title;
       const facts = await this.factsFor(run, step, commit, opened);
       const merge = step.id === MERGE ? run.led!.merge! : undefined;
-      if (merge) facts.push(...(await this.mergeFacts(run, merge, commit)));
+      const merges = merge && (await this.mergeFacts(run, merge, commit));
+      if (merges) facts.push(...merges.facts);
       const target = this.returnTo(run, step.id);
       const analyst = why === 'gate' && early.length === 1 && early[0]!.when === 'lead' && !changes(early[0]!) && !checks(run.flow, early[0]!) ? early[0] : undefined;
       const said = early.map((one) => ({ name: nameOf(one).vi, summary: run.steps[one.id]!.summary })).filter(({ summary }) => summary);
@@ -636,7 +641,7 @@ export class FlowRuns {
             why,
             commit,
             ...(deploys && { deploy: true }),
-            ...(merge && { merge: { into: merge.into } }),
+            ...(merges && { merge: { into: merge.into, plus: merges.plus, minus: merges.minus } }),
             title: merge ? { vi: `Gộp ${what} vào ${merge.into}?`, en: `Merge ${what} into ${merge.into}?` }
                : deploys ? { vi: `Cho deploy ${what}?`, en: `Deploy ${what}?` }
                : analyst ? { vi: 'Yêu cầu này đúng ý bạn chưa?', en: 'Is this request what you mean?' }
@@ -1222,7 +1227,8 @@ export class FlowRuns {
    // An answer may wait here behind other work of the run. A phone taken off the list meanwhile has no say any more, so that is looked at when
    // the answer's turn comes and again when it is taken. VI: Câu trả lời có thể đợi ở đây sau việc khác của lần chạy. Điện thoại bị gỡ trong lúc đó không còn quyền
    // VI: quyết định, nên điều này được xem khi tới lượt câu trả lời và một lần nữa lúc nhận nó.
-   async answer(runId: string, askId: string, option: string, commit?: string, phone?: Answering) {
+   // `words`: what must change, with a `back`. VI: `words`: cần sửa gì, đi cùng `back`.
+   async answer(runId: string, askId: string, option: string, commit?: string, phone?: Answering, words = '') {
       const allowed = () => {
          if (phone && !phone.paired()) throw new Problem('Điện thoại này không còn được ghép với máy tính, nên câu trả lời không được tính.', 'This phone is no longer paired with the computer, so its answer does not count.');
       };
@@ -1257,7 +1263,7 @@ export class FlowRuns {
          run.asks = run.asks.filter((one) => one !== ask);
          const said = this.take(run, step, ask, option, phone);
          if (run.led && ask.why === 'stuck' && option === 'again') await this.onceMore(run, step);
-         else if (run.led) this.after(run, step, option, said);
+         else if (run.led) this.after(run, step, option, said, words.trim());
          await this.advance(run);
          this.save(run);
          this.tellLead(run, said, this.told(run));
@@ -1552,12 +1558,14 @@ export class FlowRuns {
    }
 
    // What the person's answer means when no lead is there to act on it. VI: Câu trả lời của người dùng nghĩa là gì khi không có trưởng nhóm để làm theo.
-   private after(run: Run, step: FlowStep, option: string, said: string) {
+   private after(run: Run, step: FlowStep, option: string, said: string, words = '') {
       const led = run.led!;
       const name = nameOf(step);
       if (option === 'original') led.left = [...(led.left ?? []), ...into(run.flow, step.id).map(({ a }) => a)];
       if (option === 'back') {
          const target = find(run.flow, run.back!.to[0]!)!;
+         // Said on the card itself, so nobody is asked and the bot begins at once. VI: Đã nói ngay trên thẻ, nên không hỏi ai và bot bắt đầu luôn.
+         if (words) return this.noteTo(run, target.id, `The person looked at it and sent it back. They wrote:\n${words}`);
          led.words = target.id;
          run.steps[target.id]!.note = { vi: 'Chờ bạn nói cần sửa gì', en: 'Waits for you to say what must change' };
          this.host.wake?.(run.desk ?? run.worktreeId, 'question', `The person sent ${this.nameOfTask(run)} back at "${name.en}". Ask them what must change, then: \`flowie job tell ${run.task.identifier ?? run.id} --step ${target.id} --text "<what they want>"\`. ${nameOf(target).en} waits for that.`, run.id);
@@ -1872,13 +1880,14 @@ export class FlowRuns {
 
    private async mergeFacts(run: Run, { into: main, tip, known, failed }: Merge, commit: string) {
       const facts: Ask['facts'] = [];
-      const add = (ok: boolean, vi: string, en: string) => facts.push({ ok, words: { vi, en } });
+      const add = (ok: boolean, vi: string, en: string, tech?: true) => facts.push({ ok, words: { vi, en }, ...(tech && { tech }) });
       if (failed) add(false, `Lần gộp trước chưa được: ${failed.vi}`, `The last try did not go through: ${failed.en}`);
       const lines = (await this.git(run, 'diff', '--numstat', `${tip}...${commit}`).catch(() => '')).split('\n').map((line) => line.split('\t').slice(0, 2).map((one) => Number(one) || 0));
-      add(true, `+${lines.reduce((all, [more = 0]) => all + more, 0)} −${lines.reduce((all, [, less = 0]) => all + less, 0)} dòng`, `+${lines.reduce((all, [more = 0]) => all + more, 0)} −${lines.reduce((all, [, less = 0]) => all + less, 0)} lines`);
+      const [plus, minus] = [lines.reduce((all, [more = 0]) => all + more, 0), lines.reduce((all, [, less = 0]) => all + less, 0)];
+      add(true, `+${plus} −${minus} dòng`, `+${plus} −${minus} lines`, true);
       if (known) add(true, `Không xung đột với ${main}`, `No conflict with ${main}`);
       else add(false, `Chưa biết có xung đột với ${main} không (cần Git 2.38 trở lên)`, `Not known whether it conflicts with ${main} (needs Git 2.38 or later)`);
-      return facts;
+      return { facts, plus, minus };
    }
 
    // The person pressed Merge, for the commit on the card. Only the daemon's window calls this. VI: Người dùng bấm Gộp, cho đúng commit trên thẻ. Chỉ cửa sổ của daemon gọi hàm này.
@@ -1926,7 +1935,7 @@ export class FlowRuns {
       const merge = run.led!.merge!;
       const at = run.steps[MERGE]!;
       if (got?.state === 'merged') {
-         Object.assign(merge, { commit: undefined, ...(got.pull && { pull: { ...got.pull, state: 'merged' } }) });
+         Object.assign(merge, { commit: undefined, ...(got.pull && { pull: { ...got.pull, state: 'merged', into: merge.into } }) });
          run.steps[MERGE] = { state: 'done', startedAt: at.startedAt, endedAt: Date.now(), commit, note: { vi: `Đã gộp vào ${merge.into}`, en: `Merged into ${merge.into}` } };
          this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'merged' });
          await this.advance(run);
@@ -2190,6 +2199,18 @@ export class FlowRuns {
    }
    // Whether the work a check sent back is still being put right. VI: Phần việc bị bước kiểm trả lại có còn đang được sửa không.
    private returning = (run: Run, id: string) => [...before(run.flow, id)].some((early) => changes(find(run.flow, early)!) && find(run.flow, early)!.kind !== 'in' && ['idle', 'run', 'limit', 'fail'].includes(run.steps[early]!.state));
+
+   // All that a job changed, as git tells it, for the person to read before they merge and after. Against the main branch it was brought up to date
+   // with, else against where it began. Cut when very long. VI: Mọi thứ một việc đã đổi, theo lời git, để người dùng đọc trước khi gộp và cả sau đó. So
+   // VI: với nhánh chính mà nó đã được cập nhật theo, không có thì so với chỗ nó bắt đầu. Quá dài thì cắt bớt.
+   async changes(runId: string): Promise<{ text: string; cut?: true }> {
+      await this.ready;
+      const run = this.runOf(runId);
+      const to = run.led?.merge?.commit ?? run.asks.find(({ commit }) => commit)?.commit ?? (run.branch ? `refs/heads/${run.branch}` : 'HEAD');
+      // The worktree of a job that is over may be gone; the project's own folder has the same commits. VI: Worktree của việc đã xong có thể không còn; thư mục của dự án có cùng các commit đó.
+      const text = await this.host.git(this.host.folderOf(run.desk ?? run.worktreeId), '-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', `${run.led?.merge?.tip ?? run.base}...${to}`, '--');
+      return text.length > MOST_DIFF ? { text: text.slice(0, text.lastIndexOf('\n', MOST_DIFF) + 1), cut: true } : { text };
+   }
 
    // The app made the task of a job that had none; its branch keeps its name. VI: App vừa tạo task cho một việc chưa có mã; nhánh của nó giữ nguyên tên.
    async named(runId: string, identifier: string) {

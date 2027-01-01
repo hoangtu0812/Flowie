@@ -665,6 +665,27 @@ test('only the button merges, for the commit on the card; the deploy is asked ab
    assert.equal(all.opened.some((one) => one.step === 'dep'), false);
 });
 
+test('what a job changed can be read before the merge and after it; sent back with words, its bot begins at once with them', async () => {
+   const all = await begin(plain(), { hosted: true });
+   await work(all);
+   const ask = await card(all);
+   assert.deepEqual(ask.merge, { into: 'main', plus: 1, minus: 0 });
+   const shown = await all.it.changes(all.id);
+   assert.match(shown.text, /^diff --git a\/order\.ts b\/order\.ts[\s\S]*\+one/);
+   assert.equal(shown.cut, undefined);
+   const woken = all.woken.length;
+   await all.it.answer(all.id, ask.id, 'back', ask.commit, undefined, ' Call it “two” ');
+   assert.match((await all.bot('c1', 2)).brief, /They wrote:\nCall it “two”/);
+   assert.equal(all.woken.length, woken, 'the PM has nothing to ask');
+   await work(all, 'order.ts', 'two\n', 2);
+   const next = await card(all, ask.commit);
+   await press(all);
+   await until(() => all.view().state === 'done', 'the end');
+   assert.equal(all.view().pull.into, 'main');
+   assert.ok(next.commit);
+   assert.match((await all.it.changes(all.id)).text, /\+two/, 'also once it is in the main branch');
+});
+
 test('a conflict with the main branch shows no button: the bot that wrote it settles it, and everything is checked again', async () => {
    const all = await begin(plain(), { hosted: true });
    all.onMain(undefined, { 'order.ts': 'theirs\n' });

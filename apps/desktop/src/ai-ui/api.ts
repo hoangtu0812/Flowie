@@ -207,7 +207,9 @@ export const api = {
       stopBuild: (id: string) => call<void>('daemon:call', 'flow.stopBuild', id),
       runs: () => call<RunView[]>('daemon:call', 'flow.runs'),
       start: (given: Record<string, unknown>) => call<RunView>('daemon:call', 'flow.start', given),
-      answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
+      // `words`: what must change, when the work goes back. VI: `words`: cần sửa gì, khi việc bị trả lại.
+      answer: (runId: string, askId: string, option: string, commit?: string, words?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit, words),
+      changes: (runId: string) => call<{ text: string; cut?: true }>('daemon:call', 'flow.changes', runId),
       stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
       // Words for a bot that has not begun; its brief takes them along. VI: Lời gửi một bot chưa bắt đầu; đề bài của nó mang theo.
       tell: (runId: string, step: string, text: string) => call<void>('daemon:call', 'flow.tell', runId, step, text),

@@ -54,9 +54,10 @@ const give = async (app, holds) => {
    await here.locator('[data-pm-input]').click();
    await pane.keyboard.type('Please write the notes');
    await pane.keyboard.press('Enter');
-   const yes = here.getByRole('button', { name: 'Go, run commands alone in its own branch' });
+   const yes = here.getByRole('button', { name: 'Go ahead', exact: true });
    await yes.waitFor();
-   if (holds) await here.getByText(holds).waitFor();
+   if (holds) await here.locator('[data-plan-out]').getByText(holds).waitFor();
+   await here.getByRole('radio', { name: 'Run by itself' }).check();
    // The PM is woken when a job ends and would propose it again. VI: PM được đánh thức khi việc kết thúc và sẽ đề nghị lại.
    await writeFile(wish, '');
    await here.getByText('Please write the notes', { exact: true }).first().waitFor();
@@ -70,8 +71,8 @@ test('a message, a plan, one press, and a job that runs until the merge, which t
    await jobs().first().waitFor();
    await until('it waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 for you', 90_000);
    assert.equal(await yes.count(), 0, 'the plan is not asked twice');
-   await room().getByText('Given out · Write the notes').waitFor();
-   assert.equal(await room().getByText('no longer holds').count(), 0, 'the choice of how commands run came with the yes');
+   await room().locator('[data-given]').getByText('You agreed · Write the notes').waitFor();
+   assert.equal(await room().getByText('replaced by the one below').count(), 0, 'the choice of how commands run came with the yes');
    const [run] = await callDaemon(work.profile, work.app, 'flow.runs');
    const [ask] = run.asks;
    assert.deepEqual(run.asks.map(({ merge }) => merge?.into), ['main']);
@@ -109,11 +110,15 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
    try {
       alone.pane.setDefaultTimeout(30_000);
       await contentSize(alone.app, alone.pane, 1440, 900);
-      await give(alone, 'left out: The project is on neither GitHub nor Azure DevOps, so the job ends with its branch');
+      await give(alone, 'The project is on neither GitHub nor Azure DevOps, so the job ends with its branch');
       const here = alone.pane.locator('[data-pm-room]:visible');
       const run = await until('it is over', async () => (await callDaemon(alone.profile, alone.app, 'flow.runs')).find(({ endedAt }) => endedAt), 90_000);
       assert.deepEqual([run.state, run.asks], ['done', []]);
-      await here.getByText(`Write the notes is done on the branch ${run.branch}`).click();
+      const result = here.locator(`[data-result="${run.id}"]`);
+      await result.getByText(`The work is on the branch ${run.branch}, not merged.`).waitFor();
+      await result.locator('[data-see-changes]').click();
+      await here.locator('[data-changed-file]').first().waitFor();
+      await result.getByRole('button', { name: 'See the thread' }).click();
       assert.equal(await here.locator('[data-pm-counts]').innerText(), 'free');
       const side = alone.pane.locator('[data-pm-side]:visible');
       await side.getByRole('tab', { name: 'Chart' }).click();

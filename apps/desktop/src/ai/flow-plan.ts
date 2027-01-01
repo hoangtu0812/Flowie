@@ -129,7 +129,8 @@ export function roleOf(flow: { steps: Pick<FlowStep, 'id' | 'kind'>[] }, step: P
 }
 
 /* ---- the room as it is shown ---- */
-export type Pull = { number: number; url: string; state: 'open' | 'merged' };
+// `into`: the branch it was merged into. VI: `into`: nhánh đã nhận nó.
+export type Pull = { number: number; url: string; state: 'open' | 'merged'; into?: string };
 // Two jobs that change the same files (DTD-2430). VI: Hai việc cùng sửa một số file (DTD-2430).
 // Files that would conflict if both branches were joined now, not every file both changed. VI: Các file sẽ xung đột nếu gộp hai nhánh lúc này, không phải mọi file cả hai cùng đổi.
 export type Overlap = { job: string; task: RoomTask; files: string[] };
@@ -201,7 +202,7 @@ export type PmRoom = {
    flowie?: string;
    pm: PmState;
    // Not there before the room was opened in this run of the app. VI: Không có trước khi phòng được mở trong lần chạy này của app.
-   source?: PmSource & { locked?: Protection };
+   source?: PmSource & { locked?: Protection; on?: 'github' | 'azure' };
    most: number;
    // Not there until the person chose. VI: Không có cho tới khi người dùng chọn.
    commands?: Commands;

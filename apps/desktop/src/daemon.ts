@@ -879,14 +879,15 @@ function serve(home: string, appKey: string, pipe: string) {
    // nothing waits for it. VI: Code mà mỗi PM đọc, và nhánh gốc của nó có nhận lệnh đẩy thẳng không (DTD-2444). Điều sau thỉnh thoảng mới hỏi dịch vụ, và
    // VI: không gì phải chờ nó.
    const sources = new PmSources(join(home, 'pm-source'));
-   const locks = new Map<string, { at: number; branch: string; locked?: Protection }>();
-   const lookAtLock = (repo: { id: string; path: string }, branch: string) => {
+   type Lock = { at: number; branch: string; locked?: Protection; on?: 'github' | 'azure' };
+   const locks = new Map<string, Lock>();
+   const lookAtLock = (repo: { id: string; path: string }, branch: string, again?: boolean) => {
       const last = locks.get(repo.id);
-      if (!branch || (last && last.branch === branch && Date.now() - last.at < 10 * 60_000)) return;
-      const entry: { at: number; branch: string; locked?: Protection } = { at: Date.now(), branch, locked: last?.locked };
+      if (!branch || (!again && last && last.branch === branch && Date.now() - last.at < 10 * 60_000)) return;
+      const entry: Lock = { at: Date.now(), branch, locked: last?.locked };
       locks.set(repo.id, entry);
-      void protectionOf(repo.path, branch).then((locked) => {
-         entry.locked = locked;
+      void Promise.all([protectionOf(repo.path, branch), hostingKnown(repo.path)]).then(([locked, on]) => {
+         Object.assign(entry, { locked, on: on === 'none' ? undefined : on });
          event('flow:changed');
       });
    };
@@ -912,7 +913,7 @@ function serve(home: string, appKey: string, pipe: string) {
       source: async (desk, again) => {
          const repo = gitRepos().find(({ id }) => id === projectOf(desk))!;
          const source = await sources.of(repo, again);
-         if (source.why !== 'local') lookAtLock(repo, source.branch);
+         if (source.why !== 'local') lookAtLock(repo, source.branch, again);
          return source;
       },
       taskProject: async (desk) => flowieOf(desk),
@@ -978,8 +979,8 @@ function serve(home: string, appKey: string, pipe: string) {
          const { name, ...facts } = await jobSide.facts(desk);
          const part = pm.part(desk);
          const runs = part.pm.model ? undefined : modelSaid(part.pm.chatId ? chats.stateOf(part.pm.chatId) : undefined, part.pm.agent);
-         const [locked, flowie] = [locks.get(projectOf(desk))?.locked, flowieOf(desk)];
-         return { desk, ...(flowie && { flowie }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
+         const [{ locked, on } = {} as Partial<Lock>, flowie] = [locks.get(projectOf(desk)), flowieOf(desk)];
+         return { desk, ...(flowie && { flowie }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }), ...(on && { on }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
       }));
    };
    const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
@@ -1322,7 +1323,8 @@ function serve(home: string, appKey: string, pipe: string) {
       'flow.stopBuild': (id) => builders.get(String(id))?.abort(),
       'flow.runs': () => flows.views(),
       'flow.start': (given) => startFlow((given ?? {}) as Record<string, unknown>),
-      'flow.answer': (runId, askId, option, commit) => flows.answer(String(runId), String(askId), String(option), typeof commit === 'string' ? commit : undefined),
+      'flow.answer': (runId, askId, option, commit, words) => flows.answer(String(runId), String(askId), String(option), typeof commit === 'string' ? commit : undefined, undefined, typeof words === 'string' ? words.slice(0, 6000) : ''),
+      'flow.changes': (runId) => flows.changes(String(runId)),
       'flow.stop': (runId) => flows.stop(String(runId)),
       'flow.tell': (runId, step, text) => flows.tell(String(runId), String(step), text),
       'flow.untell': (runId, id) => flows.untell(String(runId), String(id)),

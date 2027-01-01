@@ -6,7 +6,8 @@ import { KINDS, nameOf, type StepKind, type Words } from '../src/ai/flow';
 import type { Ask, StepState } from '../src/ai/flow-runs';
 import type { Job, Plan, PlanStep, PmRoom, Role, RoomLine } from '../src/ai/flow-plan';
 
-const NOW = Date.UTC(2026, 11, 31, 3, 0);
+// The cards tell how long ago, so the sample is as old as it says. VI: Thẻ ghi đã bao lâu, nên dữ liệu mẫu cũ đúng bằng mức nó nói.
+const NOW = Date.now();
 const ago = (minutes: number) => NOW - minutes * 60_000;
 const w = (vi: string, en: string): Words => ({ vi, en });
 const role = (id: string, kind: StepKind, more: Partial<Role> = {}): Role => ({ id, kind, name: nameOf({ kind, name: '' }), icon: KINDS[kind].icon, what: KINDS[kind].what.vi, agent: KINDS[kind].agent, access: KINDS[kind].access, jobs: [], ...more });
@@ -26,10 +27,10 @@ const deploy: Ask = {
 };
 // Only `pm.merge` answers it with a yes. VI: Chỉ `pm.merge` trả lời đồng ý được.
 export const merge: Ask = {
-   id: 'ask-3', at: ago(2), step: 'merge', why: 'gate', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', merge: { into: 'main' },
+   id: 'ask-3', at: ago(2), step: 'merge', why: 'gate', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', merge: { into: 'main', plus: 212, minus: 18 },
    title: w('Gộp KV-140 vào main?', 'Merge KV-140 into main?'),
    text: w('Commit 9b2d7c1. Chỉ nút Gộp trong Flowie trên máy tính này gộp được.', 'Commit 9b2d7c1. Only the Merge button in Flowie on this computer merges it.'),
-   facts: [{ ok: true, words: w('Review code: đạt ở 9b2d7c1', 'Code review: passed at 9b2d7c1') }, { ok: true, words: w('7 file đổi từ lúc bắt đầu', '7 files changed since the start') }, { ok: true, words: w('Không xung đột với main', 'No conflict with main') }],
+   facts: [{ ok: true, words: w('Review code: đạt ở 9b2d7c1', 'Code review: passed at 9b2d7c1') }, { ok: true, tech: true, words: w('7 file đổi từ lúc bắt đầu', '7 files changed since the start') }, { ok: true, tech: true, words: w('+212 −18 dòng', '+212 −18 lines') }, { ok: true, words: w('Không xung đột với main', 'No conflict with main') }],
    options: [{ id: 'back', label: w('Trả lại Code', 'Back to Code') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }],
 };
 const limit: Ask = {
@@ -43,10 +44,11 @@ const rounds: Ask = {
 
 export const plan = (id: string, title: string, more: Partial<Plan> = {}): Plan => ({
    id: `plan-${id}`, rev: 1, hash: `hash-${id}-1`, at: ago(2), task: { identifier: `KV-${id}`, title }, goal: 'Thêm bộ lọc theo ngày vào trang Đơn hàng, giữ bộ lọc khi tải lại trang.', flow: 'Đường ngắn',
+   todo: ['Thêm hai ô Từ ngày và Đến ngày trên bảng đơn', 'Ghi khoảng ngày vào địa chỉ trang để tải lại vẫn còn'],
    steps: SHORT.map(([step, kind]) => ({ id: step, kind, name: nameOf({ kind, name: '' }), agent: KINDS[kind].agent, access: KINDS[kind].access, brief: kind === 'gate' ? '' : 'Đọc trang Đơn hàng rồi làm theo phạm vi đã nêu.' })),
    files: ['src/orders/list.tsx', 'src/orders/filter.ts'], state: 'open', ...more,
 });
-const room = (more: Partial<PmRoom>): PmRoom => ({ desk: 'repo::C:/work/shop', pm: { chatId: 'pm-chat', agent: 'claude', state: 'rest' }, most: 2, commands: 'ask', team, plans: [], jobs: [], ...more });
+const room = (more: Partial<PmRoom>): PmRoom => ({ desk: 'repo::C:/work/shop', source: { branch: 'main', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', at: ago(4), locked: 'yes', on: 'github' }, pm: { chatId: 'pm-chat', agent: 'claude', state: 'rest' }, most: 2, commands: 'ask', team, plans: [], jobs: [], ...more });
 
 const working = [
    job('140', 'Bảng phí giao hàng theo vùng', { now: doing('c1', 'code', 'Đang sửa file', 'Changing files', 12), branch: 'kv-140-fee' }),
@@ -63,6 +65,15 @@ export const ROOMS = {
    // VI: Cũng vậy với Codex, khi đó nó hỏi cả lúc sửa file, và với một agent luôn hỏi dù chọn cách nào.
    chooseCodex: choose({ agent: 'codex', access: 'ask', alone: 'edit' }),
    chooseAsks: choose({ agent: 'antigravity', asks: true }),
+   // No task yet, and the small flow, which has no deploy. VI: Chưa có task, và quy trình nhỏ, vốn không có bước deploy.
+   small: room({ flowie: 'Shop', plans: [plan('160', 'Đổi chữ trên nút Đặt hàng', { task: { title: 'Đổi chữ trên nút Đặt hàng' }, goal: 'Nút Đặt hàng ghi “Mua ngay”.', todo: ['Đổi chữ trên nút ở trang giỏ hàng'], flow: 'Việc nhỏ', newTask: 'Shop', files: ['src/cart/button.tsx'], steps: plan('160', '').steps.slice(0, 2) })] }),
+   // The second version of a plan: one line of work and the goal are new. VI: Bản thứ hai của một kế hoạch: một dòng việc và mục tiêu là mới.
+   changed: room({ plans: [plan('152', 'Lọc đơn theo ngày', { rev: 2, hash: 'hash-152-2', goal: 'Thêm bộ lọc theo ngày đặt vào trang Đơn hàng.', mind: ['Đơn đặt trước 2026 chỉ có ngày, không có giờ.'], before: { goal: 'Thêm bộ lọc theo ngày vào trang Đơn hàng, giữ bộ lọc khi tải lại trang.', todo: ['Thêm hai ô Từ ngày và Đến ngày trên bảng đơn', 'Nhớ bộ lọc trên máy của người dùng'] } })] }),
+   // Its bot has said nothing for a while, in the second round. VI: Bot của nó im lặng đã lâu, ở vòng hai.
+   quiet: room({ jobs: [job('140', 'Bảng phí giao hàng theo vùng', { round: 2, now: { ...doing('c1', 'code', 'Đang sửa file', 'Changing files', 22)!, quiet: ago(9) } }), job('131', 'Khách huỷ được đơn trước khi giao', { steps: steps('done', 'run'), now: doing('rc', 'rc', 'Đang đọc lại phần huỷ đơn', 'Reading the cancelling again', 4) })] }),
+   done: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'done', goal: 'Khách tự huỷ đơn khi đơn chưa giao.', steps: steps('done', 'done', 'done', 'done'), round: 2, startedAt: ago(48), endedAt: ago(1), branch: 'kv-131-cancel', pull: { number: 12, url: 'https://github.com/acme/shop/pull/12', state: 'merged', into: 'main' } })] }),
+   stale: room({ source: { branch: 'main', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', at: ago(190), why: 'offline', locked: 'unknown', on: 'github' } }),
+   folder: room({ source: { branch: 'main', why: 'folder' }, plans: [plan('152', 'Lọc đơn theo ngày')] }),
    plan: room({ plans: [plan('152', 'Lọc đơn theo ngày')], jobs: working.slice(0, 1) }),
    twoPlans: room({ plans: [plan('152', 'Lọc đơn theo ngày'), plan('147', 'Trang đơn hàng mở chậm', { goal: 'Tải đơn theo trang, 50 đơn mỗi lần.' })] }),
    approve: room({ jobs: [job('131', 'Khách huỷ được đơn trước khi giao', { state: 'ask', steps: steps('done', 'done', 'ask'), asks: [deploy], branch: 'kv-131-cancel' }), working[0]!] }),

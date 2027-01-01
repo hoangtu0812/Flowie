@@ -74,6 +74,19 @@ test('where each job stands', () => {
    assert.equal(words('trouble')[0], 'Code hết hạn mức. Ai làm tiếp?');
 });
 
+test('the step, the round and the minutes of a job, and no minutes for one that stands still', () => {
+   const now = Date.now();
+   const where = (job) => room.whereOf(job, now);
+   const [quiet, second] = ROOMS.quiet.jobs;
+   assert.deepEqual(where(quiet), { vi: 'bước 1/4 · vòng 2 · 22 phút', en: 'step 1 of 4 · round 2 · 22 min' });
+   assert.equal(where(second).en, 'step 2 of 4 · 4 min');
+   assert.equal(where({ ...second, steps: second.steps.map((step) => (step.id === 'dep' ? { ...step, state: 'skip' } : step)) }).en, 'step 2 of 3 · 4 min', 'a step left out is not counted');
+   assert.equal(where(ROOMS.approve.jobs[0]).en, 'step 3 of 4 · 3 min');
+   assert.deepEqual([where(ROOMS.working.jobs[2]), where(ROOMS.paused.jobs[1])], [undefined, undefined]);
+   assert.equal(room.standingOf(quiet, ROOMS.quiet, now).vi, 'Code im lặng 9 phút');
+   assert.deepEqual([30_000, 60 * 60_000, 125 * 60_000].map((ms) => room.tookWords(ms).en), ['1 min', '1 h', '2 h 5 min']);
+});
+
 test('a card has its buttons only while the room still has that very plan or question', () => {
    const { itemsOf } = room;
    const agreed = itemsOf(ROOMS.approve, JOURNAL);
@@ -113,6 +126,9 @@ test('the task in Flowie turned on or off leaves one card; a job sent back and i
    assert.deepEqual(itemsOf({ ...ROOMS.first, plans: [off] }, lines(off)).map(({ open }) => open), [true]);
    const other = { ...off, goal: 'Another goal' };
    assert.deepEqual(itemsOf({ ...ROOMS.first, plans: [other] }, lines(other)).map(({ open }) => open), [false, true]);
+   const made = { n: 9, at: 9, kind: 'task', plan: first.id, job: 'j', identifier: 'KV-9' };
+   const [given, ...rest] = itemsOf(ROOMS.first, [{ n: 1, at: 1, kind: 'plan', plan: first }, { n: 2, at: 2, kind: 'plan-end', plan: first.id, how: 'agreed' }, made]);
+   assert.deepEqual([given.how, given.made, rest], ['agreed', made, []], 'the task is told on the card of its plan');
    const notes = itemsOf(ROOMS.first, [
       { n: 1, at: 1, kind: 'back', job: 'j', task: { title: 'x' }, by: { vi: 'Review', en: 'Review' }, why: 'Huỷ hai lần thì tính hai lần.', round: 2, of: 3 },
       { n: 2, at: 2, kind: 'task', plan: 'p', job: 'j', identifier: 'KV-9' },

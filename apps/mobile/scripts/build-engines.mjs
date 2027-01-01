@@ -55,7 +55,7 @@ copied('ai-ui/flow-layout.ts', 'flow-layout.generated.ts', [
 copied('ai-ui/pm-items.ts', 'pm-items.generated.ts', [
    ["'../ai/flow';", "'./flow.generated.ts';"],
    // A computer sends these two kinds of line to a phone as notes (mobile/rooms.ts). VI: Máy tính gửi hai loại dòng này cho điện thoại dưới dạng ghi chú (mobile/rooms.ts).
-   ["import { asWords } from '../ai/flow-plan';", "type OnlyDesk = { n: number; at: number; job: string; words: Words } & ({ kind: 'back' } | { kind: 'task' });\nconst asWords = ({ words }: OnlyDesk) => words;"],
+   ["import { asWords } from '../ai/flow-plan';", "type OnlyDesk = { n: number; at: number; job: string; plan?: string; words: Words } & ({ kind: 'back' } | { kind: 'task' });\nconst asWords = ({ words }: OnlyDesk) => words;"],
    ["import type { Job, Plan, PlanShown, PmRoom, RoomLine } from '../ai/flow-plan';", `import type { NeedItem, PhoneJob as Job, PhonePlan, PhonePlanShown as PlanShown, PhoneRoom, PhoneRoomLine } from './protocol';
 type Plan = Omit<PhonePlan, 'steps'> & { state?: 'open'; files?: string[]; job?: string; steps: (PhonePlan['steps'][number] & { alone?: string; asks?: true })[] };
 type RoomLine = PhoneRoomLine extends infer L ? (L extends { kind: 'plan' } ? Omit<L, 'plan'> & { plan: Plan } : L) | OnlyDesk : never;
