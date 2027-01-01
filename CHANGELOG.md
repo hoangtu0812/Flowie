@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336)
+- Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864)
   VI: App điện thoại: tin gửi đồng nghiệp mang được ảnh từ thư viện hoặc camera và tệp trên máy, tối đa 10 tệp, mỗi tệp 10 MB. Ảnh được thu nhỏ và bỏ thông tin nơi chụp. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
 - Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336, #862)
   VI: App điện thoại: Chat với đồng nghiệp có màn hình riêng, gồm danh sách, tìm kiếm, và khung chat có trích dẫn, ảnh, tệp, task và tin chưa đọc. App đọc và gửi theo đúng luật của Flowie Desktop và không cần máy tính nào đang bật. Chưa dùng được: phần đăng nhập làm tiếp theo.
