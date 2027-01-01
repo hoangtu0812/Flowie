@@ -434,7 +434,7 @@ export function App() {
          begun = true;
          void load();
          listenToPeople();
-         void startNotifications().then(startLive);
+         void startLive; void startNotifications;
       }
       // A function of its own: React Native keeps one entry for the same function, and the screens Android replaces would take
       // the new ones' away. VI: Một hàm riêng: React Native chỉ giữ một mục cho cùng một hàm, và các màn bị Android thay sẽ gỡ mất
