@@ -204,6 +204,8 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
    const placed = useRef(0);
    const last = useRef<{ first?: string; height: number }>({ height: 0 });
    const loading = useRef(false);
+   // Made anew when a page has come or failed. VI: Được tạo mới khi một trang đã về hoặc bị lỗi.
+   const [asked, setAsked] = useState<{ failed?: 'older' | 'newer' }>({});
    // What comes after this number while it is open rises into place. VI: Tin có số sau số này, tới khi đang mở, thì trượt lên chỗ của nó.
    const settled = useRef(0);
    const [away, setAway] = useState(false);
@@ -214,11 +216,14 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
    const read = useCallback(() => {
       if (stick.current && seen && looking() && !usePeople.getState().threads[id]?.hasNewer) void markRead(id);
    }, [id, seen]);
-   const load = (work: (id: string) => Promise<void>) => {
+   const load = (way: 'older' | 'newer') => {
       if (loading.current) return;
       loading.current = true;
-      // Scrolling again tries a failed page once more. VI: Cuộn tiếp sẽ thử lại trang bị lỗi.
-      void work(id).catch(() => {}).finally(() => (loading.current = false));
+      const done = (failed?: typeof way) => {
+         loading.current = false;
+         setAsked({ failed });
+      };
+      (way === 'older' ? loadOlder : loadNewer)(id).then(() => done(), () => done(way));
    };
    const onScroll = () => {
       const element = box.current!;
@@ -229,15 +234,19 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
       stick.current = below < NEAR_END && !now.hasNewer;
       setAway(now.hasNewer || below > 600);
       if (stick.current) setLeft(now.messages.at(-1)?.seq ?? 0);
-      if (element.scrollTop < 300 && now.hasOlder) load(loadOlder);
-      else if (below < 300 && now.hasNewer) load(loadNewer);
+      // One that failed waits for the person. VI: Trang bị lỗi thì chờ người dùng.
+      if (element.scrollTop < 300 && now.hasOlder && asked.failed !== 'older') load('older');
+      else if (below < 300 && now.hasNewer && asked.failed !== 'newer') load('newer');
       read();
    };
+   const look = useRef(onScroll);
+   look.current = onScroll;
    useLayoutEffect(() => {
       const element = box.current!;
       const { first, height } = last.current;
       if (placed.current !== opened) {
          placed.current = opened;
+         setAsked({});
          settled.current = messages.at(-1)?.seq ?? 0;
          setLeft(settled.current);
          const at = target && element.querySelector(`[data-message="${CSS.escape(target)}"]`);
@@ -257,12 +266,15 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
       last.current = { first: messages[0]?.id, height: element.scrollHeight };
       onScroll();
    }, [messages, waiting.length, opened, target]);
+   // A page that does not fill the room leaves nothing to scroll, so what follows is asked for here. VI: Trang chưa lấp đầy khung thì không có gì để cuộn, nên phần tiếp theo được xin ở đây.
+   useLayoutEffect(() => look.current(), [asked]);
    useEffect(() => {
       const element = box.current!;
       // The message box and the pane change the room without a new message. VI: Ô soạn và khung làm đổi khoảng trống dù không có tin mới.
       const observer = new ResizeObserver(() => {
          if (stick.current) element.scrollTop = element.scrollHeight;
          last.current.height = element.scrollHeight;
+         look.current();
       });
       observer.observe(element);
       observer.observe(content.current!);
@@ -317,6 +329,7 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
                         <span>{conversation.kind === 'group' ? say({ vi: 'Nhóm mới. Người vào sau vẫn đọc được mọi tin từ đầu.', en: 'A new group. People who join later can read everything from the start.' }) : say({ vi: 'Chưa có tin nhắn. Người kia chỉ thấy cuộc trò chuyện này khi bạn gửi tin đầu tiên.', en: 'No messages yet. The other person sees this chat once you send the first message.' })}</span>
                      </div>
                   )}
+                  {thread.hasOlder && <More failed={asked.failed === 'older'} onRetry={() => load('older')} />}
                   {/* One list, so a message keeps its place on the page as the server confirms it. VI: Một danh sách chung, để tin giữ nguyên chỗ trên trang khi máy chủ xác nhận nó. */}
                   {[...messages, ...waiting].map((one) => {
                      const sent = 'seq' in one ? one : undefined;
@@ -335,6 +348,7 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
                         </div>
                      );
                   })}
+                  {hasNewer && <More newer failed={asked.failed === 'newer'} onRetry={() => load('newer')} />}
                   {!!seenBy.length && (
                      <div data-people-seen className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground">
                         {say({ vi: 'Đã xem', en: 'Seen' })}
@@ -369,6 +383,21 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
             )}
          </div>
          {gone ? <p className="m-0 px-3.5 pb-[18px] text-center text-[12.5px] text-muted-foreground">{say({ vi: `${title} không còn trong workspace, nên không nhắn thêm được.`, en: `${title} is no longer in the workspace, so you cannot write here.` })}</p> : <Composer id={id} to={title} over={over} onSend={() => (stick.current = true)} />}
+      </div>
+   );
+}
+
+// Stands where more messages come in, always of one height, so nothing moves when it changes. VI: Nằm ở chỗ tin tiếp theo sẽ vào, luôn cùng chiều cao, để không gì xê dịch khi nó đổi.
+function More({ newer, failed, onRetry }: { newer?: boolean; failed: boolean; onRetry: () => void }) {
+   const say = useSay();
+   return (
+      <div role={failed ? 'alert' : 'status'} className="flex h-10 shrink-0 items-center justify-center gap-2 text-xs text-muted-foreground">
+         {failed ? (
+            <>
+               {newer ? say({ vi: 'Không tải được các tin mới hơn.', en: 'Newer messages could not be loaded.' }) : say({ vi: 'Không tải được các tin cũ hơn.', en: 'Older messages could not be loaded.' })}
+               <Button onClick={onRetry}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
+            </>
+         ) : newer ? say({ vi: 'Đang tải tin mới hơn…', en: 'Loading newer messages…' }) : say({ vi: 'Đang tải tin cũ hơn…', en: 'Loading older messages…' })}
       </div>
    );
 }
