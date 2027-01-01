@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Direct chats two people had in several workspaces become one, with every message in order of time, and its reactions, files and task cards. Old links, Inbox rows and open apps lead to it. A direct chat now belongs to every workspace the two opened it in: someone who has left one of them still reads it, messages from that time included, as long as they are active in another. Writing needs a workspace of the chat where both are active; otherwise it can only be read. Groups, files and tasks keep their rules, and administrators still read nothing. A few messages already read may show as unread again once. To deploy: back up the database, stop `api`, rebuild `migrate`, `api` and `web`, run `migrate`, then start `api` and `web`; the migration undoes itself when a count does not match, and the pull request has two read-only queries to compare before and after. (DTD-2434, #833)
+  VI: Các cuộc chat riêng mà hai người có ở nhiều workspace được nhập làm một, đủ mọi tin theo thứ tự thời gian, kèm cảm xúc, tệp và thẻ task. Link cũ, dòng trong Inbox và app đang mở đều dẫn tới cuộc đó. Chat riêng nay thuộc mọi workspace mà hai người từng mở nó: người đã rời một nơi vẫn đọc được, gồm cả tin thời ở đó, miễn là còn hoạt động ở nơi khác. Muốn nhắn thì phải có một workspace của cuộc chat mà cả hai đang hoạt động; không thì chỉ đọc. Nhóm, tệp và task giữ nguyên quy tắc, admin vẫn không đọc được gì. Một vài tin đã đọc có thể hiện lại là chưa đọc một lần. Khi triển khai: sao lưu cơ sở dữ liệu, dừng `api`, dựng lại `migrate`, `api` và `web`, chạy `migrate`, rồi mới chạy `api` và `web`; migration tự huỷ nếu số đếm không khớp, và pull request có hai câu truy vấn chỉ đọc để so trước và sau.
+
 ### Fixed
 
 - Chat on the web brings every older message. Loading stopped when the messages did not fill the window yet, a page that failed was passed over in silence, and messages were missing in the middle when a search result was opened while others were on their way. It now goes on by itself, says when it is loading, and offers Try again when it fails. Deploy: rebuild `web`; no migration. (DTD-2433, #835)

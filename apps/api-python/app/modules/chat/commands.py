@@ -16,6 +16,31 @@ CREATE_INSERT_CHAT_CONVERSATIONS = text("""INSERT INTO chat_conversations(id, wo
     VALUES (:id, :workspace, :kind, :name, :direct_key, :now, :user, :now)""")
 
 
+# The workspace a direct chat is opened from becomes one of its own; nothing when it already is.
+# VI: Workspace mà chat riêng được mở từ đó trở thành một nơi của nó; đã có rồi thì không làm gì.
+PLACE_INSERT_CHAT_CONVERSATIONS = text("""INSERT INTO chat_conversations(id, workspace_id, kind, direct_key, merged_into_id, last_message_at, created_by, created_at)
+    VALUES (:id, :workspace, 'direct', :direct_key, :conversation, :now, :user, :now)
+    ON CONFLICT (workspace_id, direct_key) DO NOTHING RETURNING id""")
+
+
+# Before a workspace is deleted, its direct chats that were opened elsewhere too move there with their files:
+# they would be lost with it. The row that stood for the other workspace goes first, as the two cannot share one.
+# VI: Trước khi xoá một workspace, các chat riêng của nó từng mở cả ở nơi khác được chuyển sang đó kèm tệp, vì nếu
+# VI: không sẽ mất theo. Dòng đại diện cho workspace kia được bỏ trước, vì hai dòng không thể chung một workspace.
+MOVE_DELETE_CHAT_CONVERSATIONS = text("""DELETE FROM chat_conversations gone USING (
+        SELECT DISTINCT ON (c.id) c.id AS conversation, place.id AS place FROM chat_conversations c
+        JOIN chat_conversations place ON place.merged_into_id=c.id WHERE c.workspace_id=:workspace ORDER BY c.id, place.id) chosen
+    WHERE gone.id=chosen.place RETURNING chosen.conversation AS id, gone.workspace_id AS workspace""")
+
+
+MOVE_UPDATE_CHAT_CONVERSATIONS = text("UPDATE chat_conversations SET workspace_id=:workspace WHERE id=:id")
+
+
+MOVE_UPDATE_ATTACHMENTS = text("""UPDATE attachments a SET workspace_id=:workspace
+    WHERE (a.entity_type='chat-message' AND a.entity_id IN (SELECT x.id FROM chat_messages x WHERE x.conversation_id=:id))
+    OR (a.entity_type='chat-draft' AND split_part(a.entity_id, ':', 1)=:id)""")
+
+
 # Whoever joins later starts with nothing unread but may read everything before.
 # VI: Người vào sau bắt đầu với 0 tin chưa đọc nhưng đọc được mọi tin trước đó.
 ADD_INSERT_CHAT_MEMBERS = text("""INSERT INTO chat_members(conversation_id, user_id, joined_at, last_read_seq)
@@ -40,7 +65,7 @@ READ_UPDATE_CHAT_MEMBERS = text("""UPDATE chat_members m SET last_read_seq=LEAST
 
 
 READ_UPDATE_NOTIFICATIONS = text("""UPDATE notifications SET read_at=:now
-    WHERE workspace_id=:workspace AND user_id=:user AND entity_type='chat' AND entity_id=:id AND read_at IS NULL""")
+    WHERE user_id=:user AND entity_type='chat' AND entity_id=:id AND read_at IS NULL""")
 
 
 NEXT_UPDATE_CHAT_CONVERSATIONS = text(
