@@ -16,6 +16,45 @@
    --font-mono: var(--font-geist-mono);
 }
 
+/* Arial in the size of each font, shown until its file arrives, so the page does not move then.
+ * VI: Arial theo cỡ của từng font, hiện cho tới khi file font về, để trang không xê dịch lúc đó. */
+@font-face {
+   font-family: 'Geist Fallback';
+   src: local('Arial');
+   ascent-override: 95.94%;
+   descent-override: 28.16%;
+   line-gap-override: 0%;
+   size-adjust: 104.76%;
+}
+@font-face {
+   font-family: 'Geist Mono Fallback';
+   src: local('Arial');
+   ascent-override: 74.67%;
+   descent-override: 21.92%;
+   line-gap-override: 0%;
+   size-adjust: 134.59%;
+}
+@font-face {
+   font-family: 'IBM Plex Sans Fallback';
+   src: local('Arial');
+   ascent-override: 101.32%;
+   descent-override: 27.18%;
+   line-gap-override: 0%;
+   size-adjust: 101.17%;
+}
+@font-face {
+   font-family: 'IBM Plex Mono Fallback';
+   src: local('Arial');
+   ascent-override: 76.16%;
+   descent-override: 20.43%;
+   line-gap-override: 0%;
+   size-adjust: 134.59%;
+}
+body {
+   --font-plex-sans: 'IBM Plex Sans Variable', 'IBM Plex Sans Fallback';
+   --font-plex-mono: 'IBM Plex Mono', 'IBM Plex Mono Fallback';
+}
+
 /* Light unless .dark is set: Astryx defaults to "light dark", which would paint native
  * controls dark on a dark OS while the app is light. VI: Mặc định light trừ khi có .dark:
  * VI: Astryx mặc định "light dark", khiến control native bị tối khi OS tối dù app đang light. */
