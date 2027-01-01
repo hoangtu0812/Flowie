@@ -72,6 +72,8 @@ test('a message, a plan, one press, and a job that runs until the merge, which t
    assert.equal(await yes.count(), 0, 'the plan is not asked twice');
    await room().getByText('Given out · Write the notes').waitFor();
    assert.equal(await room().getByText('no longer holds').count(), 0, 'the choice of how commands run came with the yes');
+   // The service the work is merged on is in the room, for the plan to name that step. VI: Phòng có dịch vụ nơi phần việc được gộp, để kế hoạch nêu bước đó.
+   await until('the room knows the service', async () => (await callDaemon(work.profile, work.app, 'pm.rooms'))[0].on === 'github');
    const [run] = await callDaemon(work.profile, work.app, 'flow.runs');
    const [ask] = run.asks;
    assert.deepEqual(run.asks.map(({ merge }) => merge?.into), ['main']);
@@ -112,7 +114,7 @@ test('in a project on neither GitHub nor Azure DevOps the job ends with its bran
       await give(alone, 'left out: The project is on neither GitHub nor Azure DevOps, so the job ends with its branch');
       const here = alone.pane.locator('[data-pm-room]:visible');
       const run = await until('it is over', async () => (await callDaemon(alone.profile, alone.app, 'flow.runs')).find(({ endedAt }) => endedAt), 90_000);
-      assert.deepEqual([run.state, run.asks], ['done', []]);
+      assert.deepEqual([run.state, run.asks, (await callDaemon(alone.profile, alone.app, 'pm.rooms'))[0].on], ['done', [], undefined]);
       await here.getByText(`Write the notes is done on the branch ${run.branch}`).click();
       assert.equal(await here.locator('[data-pm-counts]').innerText(), 'free');
       const side = alone.pane.locator('[data-pm-side]:visible');

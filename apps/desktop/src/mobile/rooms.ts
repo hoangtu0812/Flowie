@@ -75,10 +75,10 @@ export const roomCalls = ({ pm, roomAt, jobsAt, logOf, onJob }: RoomHost): Recor
       if (!jobs.some((one) => one.id === id)) throw new Problem('Không có việc này.', 'There is no such job.');
       return phoneTalk(lines, from, room, jobs);
    },
-   'mobile.tellPm': async ([desk, text, shown], by) => {
+   'mobile.tellPm': async ([desk, text, shown, commands], by) => {
       const room = roomAt(desk);
       await pm.open(room);
-      await pm.send(room, typeof text === 'string' ? text.slice(0, 100_000) : '', [], shown, by);
+      await pm.send(room, typeof text === 'string' ? text.slice(0, 100_000) : '', [], shown, commands, by);
    },
    'mobile.agreePlan': async ([desk, shown], by) => {
       const room = roomAt(desk);

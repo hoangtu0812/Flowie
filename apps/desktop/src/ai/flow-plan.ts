@@ -205,6 +205,8 @@ export type PmRoom = {
    // Not there before the room was opened in this run of the app. VI: Không có trước khi phòng được mở trong lần chạy này của app.
    source?: PmSource & { locked?: Protection };
    most: number;
+   // The service its origin is on, where the work is merged. VI: Dịch vụ giữ origin của nó, nơi phần việc được gộp.
+   on?: 'github' | 'azure';
    // Not there until the person chose. VI: Không có cho tới khi người dùng chọn.
    commands?: Commands;
    team: Role[];

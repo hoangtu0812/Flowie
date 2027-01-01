@@ -884,15 +884,32 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: không gì phải chờ nó.
    const sources = new PmSources(join(home, 'pm-source'));
    const locks = new Map<string, { at: number; branch: string; locked?: Protection }>();
-   const lookAtLock = (repo: { id: string; path: string }, branch: string) => {
+   const lookAtLock = (repo: { id: string; path: string }, branch: string, again?: boolean) => {
       const last = locks.get(repo.id);
-      if (!branch || (last && last.branch === branch && Date.now() - last.at < 10 * 60_000)) return;
+      if (!branch || (!again && last && last.branch === branch && Date.now() - last.at < 10 * 60_000)) return;
       const entry: { at: number; branch: string; locked?: Protection } = { at: Date.now(), branch, locked: last?.locked };
       locks.set(repo.id, entry);
       void protectionOf(repo.path, branch).then((locked) => {
          entry.locked = locked;
          event('flow:changed');
       });
+   };
+   // The service each project is on, as its own git says: asked beside, so a plan names the person's merge also while its code is still being fetched.
+   // VI: Dịch vụ của mỗi dự án, theo git của chính nó: hỏi song song, nên kế hoạch nói được bước người dùng gộp cả khi code còn đang được lấy về.
+   const services = new Map<string, { at: number; on?: 'github' | 'azure' }>();
+   const serviceOf = (desk: string) => {
+      const id = projectOf(desk);
+      const last = services.get(id);
+      if (last && Date.now() - last.at < 10 * 60_000) return last.on;
+      const entry: { at: number; on?: 'github' | 'azure' } = { at: Date.now(), on: last?.on };
+      services.set(id, entry);
+      void hostingKnown(worktreePath(desk)).then((on) => {
+         // Not known is no answer. VI: Không biết thì không phải là câu trả lời.
+         if (!on || (on === 'none' ? undefined : on) === entry.on) return;
+         entry.on = on === 'none' ? undefined : on;
+         event('flow:changed');
+      });
+      return entry.on;
    };
    const pruneSources = () => {
       const { repos } = savedWorkspace();
@@ -919,7 +936,7 @@ function serve(home: string, appKey: string, pipe: string) {
       source: async (desk, again) => {
          const repo = gitRepos().find(({ id }) => id === projectOf(desk))!;
          const source = await sources.of(repo, again);
-         if (source.why !== 'local') lookAtLock(repo, source.branch);
+         if (source.why !== 'local') lookAtLock(repo, source.branch, again);
          return source;
       },
       copy: (desk) => {
@@ -989,8 +1006,8 @@ function serve(home: string, appKey: string, pipe: string) {
          const { name, ...facts } = await jobSide.facts(desk);
          const part = pm.part(desk);
          const runs = part.pm.model ? undefined : modelSaid(part.pm.chatId ? chats.stateOf(part.pm.chatId) : undefined, part.pm.agent);
-         const [locked, flowie] = [locks.get(projectOf(desk))?.locked, flowieOf(desk)?.name];
-         return { desk, ...(flowie && { flowie }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
+         const [locked, on, flowie] = [locks.get(projectOf(desk))?.locked, serviceOf(desk), flowieOf(desk)?.name];
+         return { desk, ...(flowie && { flowie }), ...(on && { on }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
       }));
    };
    const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
@@ -1353,11 +1370,11 @@ function serve(home: string, appKey: string, pipe: string) {
       // The PM's part of the room (ai/flow-plan.ts, PM_CALLS). Only the window reaches these, never `flowie`: a yes here is the person's.
       // VI: Phần của PM trong phòng (ai/flow-plan.ts, PM_CALLS). Chỉ cửa sổ gọi được, không bao giờ là `flowie`: lời đồng ý ở đây là của người dùng.
       'pm.open': (desk) => pm.open(roomAt(desk)),
-      'pm.send': (desk, text, files, shown) => {
+      'pm.send': (desk, text, files, shown, commands) => {
          const room = roomAt(desk);
          const given = (Array.isArray(files) ? files : []).map((path) => ({ path, name: basename(String(path)).replace(/^[\da-f]{8}-/, '') }));
          const kept = attached.check(given, 'pm').map((one) => ({ ...one, mime: imageTypeOf(readFileSync(one.path)) ?? 'application/octet-stream' }));
-         return pm.send(room, String(text ?? '').slice(0, 100_000), kept, shown);
+         return pm.send(room, String(text ?? '').slice(0, 100_000), kept, shown, commands ?? undefined);
       },
       'pm.choose': (desk, agent, model) => pm.choose(roomAt(desk), agent, model),
       'pm.agree': (desk, shown, commands) => pm.agree(roomAt(desk), shown, commands ?? undefined),
@@ -2338,7 +2355,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') browser.messaged(String(args[0]));
          const room = method === 'chat.message' && pm.roomOf(String(args[0]));
-         if (room) return pm.send(room, String(args[1] ?? ''), images.take(args[0], args[2]), undefined, by);
+         if (room) return pm.send(room, String(args[1] ?? ''), images.take(args[0], args[2]), undefined, undefined, by);
          if (method === 'chat.message') flowAsk.sent(String(args[0]), String(args[1] ?? ''), Array.isArray(args[2]) && args[2].length > 0, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]), false, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);

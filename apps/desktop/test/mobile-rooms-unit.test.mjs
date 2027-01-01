@@ -138,6 +138,8 @@ test('a phone never chooses how commands run, and is told where to', async () =>
    assert.equal(plan.choose, true);
    for (const more of [[], ['alone'], ['ask']]) assert.match(await room.call('mobile.agreePlan', [DESK, shown, ...more]), /on the computer/);
    await assert.rejects(room.it.agree(DESK, shown, 'alone', { id: 'a', name: 'My phone', paired: () => true, mayDeploy: () => true }), /on the computer/);
+   for (const words of ['làm đi', 'chào']) assert.match(await room.call('mobile.tellPm', [DESK, words, shown, 'alone']), /on the computer/);
+   assert.ok((await room.it.log(DESK, 0)).every(({ kind }) => kind !== 'say'), 'refused whole');
    await room.call('mobile.tellPm', [DESK, 'làm đi', shown]);
    await soon();
    assert.deepEqual([room.begun.length, room.commands], [0, undefined]);
