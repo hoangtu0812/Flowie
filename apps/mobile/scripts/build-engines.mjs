@@ -40,6 +40,9 @@ const copied = (from, to, swaps) => {
       if (!text.includes(line)) throw new Error(`${from} no longer has: ${line}`);
       text = text.replace(line, own);
    }
+   // The engine the phone runs has none of these. VI: Bộ chạy của điện thoại không có các hàm này.
+   const missing = /\.(?:toSorted|toSpliced|toReversed)\(/.exec(text);
+   if (missing) throw new Error(`${from} uses ${missing[0]}), which the phone's engine does not have.`);
    writeFileSync(new URL(`../src/${to}`, import.meta.url), `// Copied from apps/desktop/src/${from} by scripts/build-engines.mjs; do not edit.\n${text}`);
 };
 copied('ai/flow.ts', 'flow.generated.ts', [
