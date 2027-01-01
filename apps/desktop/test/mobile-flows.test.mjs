@@ -225,4 +225,12 @@ test('“làm đi” from a phone reaches the PM and stands in the room, and is 
    assert.deepEqual(await given(), before, 'nothing began and nothing waits its turn');
    assert.deepEqual((await here()).plans.map(({ id, rev }) => [id, rev]), [[plan.id, plan.rev]], 'the plan still waits for the person');
    await daemon('pm.drop', main.id, plan.id);
+   // The PM goes on in another chat while the phone still holds this one. VI: PM chuyển sang chat khác trong lúc điện thoại còn giữ chat này.
+   await daemon('pm.choose', main.id, 'claude');
+   const heard = await said();
+   await daemon('pm.send', main.id, 'And now?', []);
+   await until('another chat answered', async () => (await here()).pm.chatId !== chatId && (await said()) > heard, 60_000);
+   await phone.call('chat.message', chatId, 'still here');
+   await work.pane.locator('[data-pm-room]:visible [data-line="me"]').filter({ hasText: 'still here' }).getByText('from the phone Test phone').waitFor();
+   await until('the PM answered the old chat too', async () => (await said()) > heard + 1, 60_000);
 });

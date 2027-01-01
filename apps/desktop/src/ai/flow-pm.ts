@@ -362,6 +362,11 @@ export class FlowPm implements PmSide {
    }
    // Whether this chat is or was last the PM of a desk. VI: Chat này có đang, hoặc vừa rồi, là PM của một bàn không.
    deskOf = (chatId?: string) => (chatId ? [...this.live].find(([, live]) => live.chatId === chatId)?.[0] ?? Object.keys(this.books).find((desk) => this.books[desk]!.chatId === chatId) : undefined);
+   // The room a message is for. A phone may still hold a chat that another one took the place of since Flowie started: that one is no PM any more, but what the
+   // person writes there is for the room. VI: Tin nhắn là gửi cho phòng nào. Điện thoại có thể còn giữ một chat đã bị chat khác thay từ lúc Flowie mở: chat đó
+   // VI: không còn là PM, nhưng lời người dùng viết ở đó vẫn là gửi cho phòng.
+   private past = new Map<string, string>();
+   roomOf = (chatId: string) => this.deskOf(chatId) ?? this.past.get(chatId);
 
    /* ---- the person ---- */
    async open(desk: string) {
@@ -742,6 +747,7 @@ export class FlowPm implements PmSide {
       if (folder) live.folder = folder;
       this.host.open(live.chatId, desk, book.agent, book.model, folder);
       this.live.set(desk, live);
+      if (book.chatId) this.past.set(book.chatId, desk);
       book.chatId = live.chatId;
       this.save();
       if (old && this.host.isOpen(old.chatId)) this.host.close(old.chatId);

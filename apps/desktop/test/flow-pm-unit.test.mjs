@@ -937,6 +937,21 @@ test('a job that could not begin keeps the task that was made for it', async () 
    assert.deepEqual([room.plans()[0].task, room.plans()[0].newTask], [{ identifier: 'KV-900', title: 'Fix the cancel button' }, undefined]);
 });
 
+test('a chat opened before the copy was ready gives way to another, and what a phone still writes in it is for the room', async () => {
+   const copy = { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() };
+   const room = begin({ source: copy });
+   room.source = undefined;
+   const { chatId } = await room.it.open(DESK);
+   assert.equal(room.chats.get(chatId).folder, undefined, 'the copy was not there yet');
+   room.source = copy;
+   await room.says('hello');
+   assert.notEqual(room.chat(), chatId);
+   assert.equal(room.chats.get(room.chat()).folder, copy.folder);
+   assert.equal(room.chats.has(chatId), false);
+   assert.deepEqual([room.it.roomOf(chatId), room.it.deskOf(chatId)], [DESK, undefined], 'its words are for the room, and it is no PM any more');
+   assert.equal(room.it.roomOf('another'), undefined);
+});
+
 test('the chat of the PM opens in its copy, so the first message goes to the chat the window and the phone were told of', async () => {
    const room = begin({ source: { folder: 'C:/home/pm-source/1', branch: 'main', commit: 'abcdef0123456789', at: Date.now() } });
    const { chatId } = await room.it.open(DESK);
