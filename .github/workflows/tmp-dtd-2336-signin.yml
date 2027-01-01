@@ -1,0 +1,88 @@
+name: tmp-dtd-2336-signin
+
+# Temporary, on this branch only: tries the chat between people on an emulator, with made-up data. Deleted with the branch.
+# VI: Tạm thời, chỉ trên nhánh này: chạy thử chat giữa người với người trên máy ảo, với dữ liệu bịa. Xoá cùng với nhánh.
+on:
+  push:
+    branches: [tmp/dtd-2336-signin]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-dtd-2336-signin-${{ github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { version: '9.15.9' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: pnpm install --frozen-lockfile
+        working-directory: apps/mobile
+      - run: pnpm exec expo prebuild --platform android --no-install
+        working-directory: apps/mobile
+      - run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon -q
+        working-directory: apps/mobile/android
+        env: { NODE_ENV: production }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-apk
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  android:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: phone, size: 1080x2340, density: 420 }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { name: trial-apk, path: '${{ runner.temp }}/apk' }
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"; image='system-images;android-35;google_apis;x86_64'
+          yes | "$tools/sdkmanager" --licenses > /dev/null || true
+          "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null
+          echo no | "$tools/avdmanager" create avd -n trial -k "$image" --force
+          config=$(find "$HOME/.android/avd" "$HOME/.config/.android/avd" -path '*trial.avd/config.ini' 2> /dev/null | head -n 1 || true); test -n "$config"; cat "$ANDROID_AVD_HOME/trial.ini"
+          sed -i '/^hw.lcd\./d; /^hw.keyboard/d; /^hw.ramSize/d' "$config"
+          printf 'hw.lcd.width=1800\nhw.lcd.height=1800\nhw.lcd.density=320\nhw.keyboard=no\nhw.ramSize=4096\n' >> "$config"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"; export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 400 adb wait-for-device || { tail -n 40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for i in $(seq 1 100); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+          sleep 10
+          adb install -r "$RUNNER_TEMP/apk/app-release.apk"
+      - run: mkdir ws && cd ws && npm init -y > /dev/null && npm install --ignore-scripts ws@8
+      - name: Try it
+        run: node trial/signin.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
+      - if: ${{ failure() }}
+        run: adb logcat -d -s ReactNativeJS:V AndroidRuntime:E | tail -n 80
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with: { name: 'shots-${{ matrix.name }}', path: '${{ runner.temp }}/shots', retention-days: 3 }
