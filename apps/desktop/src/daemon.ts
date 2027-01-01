@@ -41,7 +41,7 @@ import { clashesOf, fetchedDefault, gitWork, defaultBaseRef, git, listWorktrees,
 import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, type AutomationStart } from './ai/automations';
-import { checkFlow, FLOW_TOOL, leadName, sampleFlows } from './ai/flow';
+import { checkFlow, FLOW_TOOL, leadName, sampleFlows, type Words } from './ai/flow';
 import { FlowAsk, speaksOfFlow } from './ai/flow-ask';
 import { FLOW_HINT } from './ai/orchestration-guide';
 import { BUILDERS, propose, readGuides } from './ai/flow-propose';
@@ -49,7 +49,6 @@ import { FlowLogs } from './ai/flow-log';
 import { FlowPm } from './ai/flow-pm';
 import { jobNamed, jobsOf, modelSaid, oneName, teamOf } from './ai/flow-jobs';
 import type { Agreed, JobSide, Protection, RoomLine } from './ai/flow-plan';
-import type { Words } from './ai/flow';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
