@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336)
+  VI: App điện thoại: Chat với đồng nghiệp có màn hình riêng, gồm danh sách, tìm kiếm, và khung chat có trích dẫn, ảnh, tệp, task và tin chưa đọc. App đọc và gửi theo đúng luật của Flowie Desktop và không cần máy tính nào đang bật. Chưa dùng được: phần đăng nhập làm tiếp theo.
+
 ### Changed
 
 - Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)

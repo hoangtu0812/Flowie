@@ -71,6 +71,15 @@ export function shortName(name: string) {
    return words.slice(words.length > 2 && words.at(-1) === 'Anh' ? -2 : -1).join(' ') || name;
 }
 
+// A person as a round mark: the first letters of the first and the last word of the name, in a colour of their own.
+// VI: Một người thành dấu tròn: chữ đầu của từ đầu và từ cuối trong tên, với một màu riêng.
+const FACES = ['#2280a0', '#d0336f', '#1f8468', '#6d5fe0', '#b45f14', '#4a6fd4'];
+export const initials = (name: string) => {
+   const words = name.trim().split(/\s+/);
+   return `${words[0]?.[0] ?? '?'}${words.length > 1 ? words.at(-1)![0] : (words[0]?.[1] ?? '')}`.toUpperCase();
+};
+export const faceOf = (name: string) => FACES[[...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 0) % FACES.length];
+
 export const othersIn = ({ members }: Conversation, me?: string) => members.filter(({ id }) => id !== me);
 export function titleOf(conversation: Conversation, me?: string) {
    if (conversation.name) return conversation.name;

@@ -20,6 +20,9 @@ import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
 import { NewChat } from './new-chat';
+import { listenToPeople } from './people.generated';
+import { PeoplePage } from './people-list';
+import { TalkPage } from './people-thread';
 import { Pressable } from './press';
 import { ProjectPage } from './project';
 import { Covered, LEAVE, OPEN_MS, run, SETTLE, SPRING } from './motion';
@@ -71,6 +74,10 @@ function pageOf(route: Route) {
          return <FlowPage hostId={route.hostId} worktreeId={route.worktreeId} runId={route.runId} />;
       case 'room':
          return <RoomPage {...route} />;
+      case 'people':
+         return <PeoplePage />;
+      case 'talk':
+         return <TalkPage />;
       case 'files':
          return <FilesScreen hostId={route.hostId} worktreeId={route.worktreeId} />;
       case 'session':
@@ -426,6 +433,7 @@ export function App() {
       if (!begun) {
          begun = true;
          void load();
+         listenToPeople();
          void startNotifications().then(startLive);
       }
       // A function of its own: React Native keeps one entry for the same function, and the screens Android replaces would take
