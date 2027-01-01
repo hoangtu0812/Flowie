@@ -53,6 +53,7 @@ jobs:
       matrix:
         include:
           - { name: real, size: 1080x2340, density: 420 }
+          - { name: nosocket, size: 1080x2340, density: 420 }
           - { name: many, size: 1080x2340, density: 420 }
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +62,15 @@ jobs:
         with: { node-version: '22' }
       - uses: actions/download-artifact@v4
         with: { name: trial-apk, path: '${{ runner.temp }}/apk' }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24.8', cache: false }
+      - name: MinIO from its pinned source, as in scripts/verify-storage-acceptance.sh; its image cannot be pulled any more
+        run: |
+          revision=$(sed -n 's/^minio_revision="\(.*\)"/\1/p' scripts/verify-storage-acceptance.sh); mkdir -p "$RUNNER_TEMP/minio"
+          CGO_ENABLED=0 GOBIN="$RUNNER_TEMP/minio" go install "github.com/minio/minio@$revision"
+          printf '#!/bin/sh\nexit 0\n' > "$RUNNER_TEMP/minio/mc"; chmod +x "$RUNNER_TEMP/minio/mc"
+          printf 'FROM alpine:3\nCOPY minio mc /usr/bin/\nENTRYPOINT ["minio"]\n' > "$RUNNER_TEMP/minio/Dockerfile"
+          docker build -q -t minio/minio:latest "$RUNNER_TEMP/minio"
       - name: Flowie itself, from the images it is deployed with
         env:
           NEXT_PUBLIC_BASE_PATH: /flowie
@@ -70,7 +80,7 @@ jobs:
           AUTH_JWT_SECRET: for-this-run-only-0123456789abcdef0123456789
           FORWARDED_ALLOW_IPS: '*'
         run: |
-          docker pull -q postgres:16-alpine; docker pull -q minio/minio:latest; docker pull -q nginx:alpine
+          docker pull -q postgres:16-alpine; docker pull -q nginx:alpine
           docker compose --profile app build migrate api web > "$RUNNER_TEMP/build.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/build.log"; exit 1; }
           docker compose --profile app up -d postgres minio migrate api web || { docker compose --profile app ps -a; docker compose --profile app logs --tail 40; exit 1; }
           docker run -d --name gate --network host -v "$PWD/trial/real/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:alpine
