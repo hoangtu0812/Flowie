@@ -86,7 +86,7 @@ function begin(more = {}) {
       wrote: () => all.wrote ?? '',
       send: async (chatId, card, text) => void all.sent.push({ chatId, card, text }),
       close: (chatId) => all.chats.delete(chatId),
-      changed: () => {},
+      changed: () => void (all.changes = (all.changes ?? 0) + 1),
    };
    // As after Flowie was closed and opened. VI: Như sau khi Flowie đóng rồi mở lại.
    all.again = () => {
@@ -1210,8 +1210,11 @@ test('a slow remote is waited for only while the project has no copy; the chat o
    await again.it.send(DESK, 'hello', undefined, 'you');
    await soon();
    assert.equal(again.sent.length, 0, 'the turn itself waits for the newest files');
+   assert.equal(again.it.part(DESK).pm.state, 'work', 'and the room says that the PM is at it');
+   const { changes } = again;
    came();
    await soon();
+   assert.ok(again.changes > changes);
    assert.deepEqual([again.sent.length, again.chat()], [1, chatId]);
 });
 

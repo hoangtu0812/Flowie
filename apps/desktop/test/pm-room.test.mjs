@@ -589,6 +589,8 @@ test('while it merges the room says what is waited for, and the thread has the p
    await work.app.evaluate(({ shell }) => { shell.openExternal = async (url) => void globalThis.pm.asked.push(['opened', url]); });
    await link.click();
    assert.deepEqual(await told('opened'), [PULL.url]);
+   await room().locator('[data-merging]').getByRole('button', { name: 'Open pull request #12' }).click();
+   assert.deepEqual(await told('opened', 2), [PULL.url]);
    await side().locator('[data-pm-now]').getByText('merging · pull request #12: waits for “build”').waitFor();
    await side().getByRole('tab', { name: 'Chart' }).click();
    await side().locator('[data-step="flowie:merge"][data-state="run"]').getByText('pull request #12: waits for “build”').waitFor();
@@ -822,6 +824,17 @@ test('a step that stopped twice asks with the choices of the app', async () => {
    await button('Codex goes on', side().locator('[data-ask-card="ask-9"]')).click();
    assert.deepEqual((await told('flow.answer', answers + 1)).slice(0, 3), ['job-140', 'ask-9', 'agent:codex']);
    await side().getByRole('button', { name: 'Close' }).click();
+});
+
+test('a pull request the service keeps open is a press away, and nothing there merges it', async () => {
+   await work.app.evaluate(({ shell }) => { shell.openExternal = async (url) => void globalThis.pm.asked.push(['opened', url]); });
+   const ask = { id: 'ask-10', at: Date.now(), step: 'flowie:merge', why: 'stuck', facts: [], title: w('Pull request #12 vẫn chưa được gộp. Bạn xem giúp?', 'Pull request #12 is still not merged. Can you look?'), text: w('Mở nó để xem còn thiếu gì.', 'Open it to see what is missing.'), options: [{ id: 'again', label: w('Hiện lại thẻ gộp', 'Show the merge card again') }, { id: 'stop', label: w('Dừng luồng', 'Stop the flow') }] };
+   const [at, , of] = merging('ask', { pull: PULL, asks: [ask] });
+   const opens = (await asked('opened')).length;
+   await put(at, [...JOURNAL.slice(0, 2), { n: 3, at: JOURNAL[1].at, kind: 'ask', job: 'job-140', ask }], of);
+   await button('Open pull request #12', card('ask-10')).click();
+   assert.deepEqual(await told('opened', opens + 1), [PULL.url]);
+   assert.equal(await button('Merge', card('ask-10')).count(), 0);
 });
 
 test('questions are answered by their buttons, and a PM out of usage changes agent', async () => {
@@ -1292,6 +1305,19 @@ test('a press on a step that has begun opens its session beside the room', async
    assert.equal(await work.pane.locator('[data-tile][data-tab-kind="agent-session"]:visible').count(), 0);
    await side().locator('[data-step="c1"]').getByRole('button').click();
    await work.pane.locator('[data-tile][data-tab-kind="agent-session"]:visible').waitFor();
+   assert.equal(await room().count(), 1, 'the room stays');
+});
+
+// Also puts a tile beside the room. VI: Cũng đặt thêm một ô cạnh phòng.
+test('who deals with a job themselves opens its worktree from the card', async () => {
+   await side().getByRole('button', { name: 'Close' }).click();
+   const ready = { ...STUCK, id: 'ask-11', options: [{ id: 'ready', main: true, label: w('Tôi sửa xong, kiểm tiếp', 'I am done, go on') }] };
+   const now = stopped();
+   await put({ ...now, jobs: [{ ...now.jobs[0], worktreeId: work.worktreeId, asks: [ready] }] }, [{ n: 800, at: Date.now(), kind: 'ask', job: now.jobs[0].id, ask: ready }]);
+   const terminals = work.pane.locator('[data-tile][data-tab-kind="terminal"]:visible');
+   const before_ = await terminals.count();
+   await button('Open a terminal in the worktree', card('ask-11')).click();
+   await until('a terminal beside the room', async () => (await terminals.count()) === before_ + 1);
    assert.equal(await room().count(), 1, 'the room stays');
 });
 
