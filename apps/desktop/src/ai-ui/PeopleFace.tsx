@@ -1,8 +1,7 @@
 // The round faces of people and of their conversations (DTD-2419): the first letters of a name, in a colour of its own.
 // VI: Các mặt tròn của người và của cuộc trò chuyện (DTD-2419): chữ cái đầu của tên, mỗi tên một màu.
 import { MessagesSquare } from 'lucide-react';
-import { othersIn, type Conversation } from '../ai/people-text';
-import { faceOf, initials } from './GitView';
+import { faceOf, initials, othersIn, type Conversation } from '../ai/people-text';
 import { usePeople } from './people';
 import { cn } from './ui';
 
