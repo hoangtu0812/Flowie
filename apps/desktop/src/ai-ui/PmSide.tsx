@@ -1,7 +1,7 @@
 // What opens at the right of a PM's room (DTD-2429): the thread of one job with its chart, the team, or the jobs that are over.
 // VI: Phần mở bên phải phòng PM (DTD-2429): luồng của một việc kèm sơ đồ, đội, hoặc các việc đã qua.
 import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, TriangleAlert, Workflow, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { KINDS, type StepAccess } from '../ai/flow';
 import type { Job, RoleSet } from '../ai/flow-plan';
 import { isCustom } from '../ai/custom-agent';
@@ -11,12 +11,12 @@ import { ACCESS_WORDS } from './flow-words';
 import { readLog, useFlows, useLogs, useRoom } from './flows';
 import { AskCard, BotCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useFlash, useTail } from './PmRoom';
 import { PmChart } from './PmChart';
-import { liveIn, meetsOf, nameOfTask, opened, standingOf, type RoomNow } from './pm-room';
+import { liveIn, meetsOf, nameOfTask, opened, pmName, standingOf, type RoomNow } from './pm-room';
 import { agentWord, useApp, useSay, useUsableAgents } from './store';
 import { Bot, Dots } from './TeamBot';
 import { TeamComposer } from './TeamComposer';
 import { Broken, dayWords, Message } from './TeamRoom';
-import { flowName, ledRun, membersIn, standing, talksOf, type Member } from './team-room';
+import { flowName, ledRun, membersIn, standing, talksOf, type Member, type Naming } from './team-room';
 import { cn, Dialog, IconButton } from './ui';
 
 export type Open = { job: string } | 'team' | 'past';
@@ -77,13 +77,16 @@ function Thread({ tab, room, flash, job: id, visible, small, onClose }: Props & 
    const born = useRef(Date.now());
    const over = !job || job.state === 'done' || job.state === 'stopped';
    useEffect(() => void (visible && readLog(id)), [visible, id, news]);
-   const talks = useMemo(() => talksOf(log ?? [], flowName), [log]);
    const members = useMemo(() => (run ? ledRun(run).steps : membersIn(log ?? [])), [run, log]);
    const past = done.find((one) => one.id === id);
    const task = job?.task ?? run?.task ?? past?.task;
    const name = task ? nameOfTask(task) : '';
    // Led by its own chat, as before the PM: it is written to there and can only be ended. VI: Do chat riêng dẫn, như trước khi có PM: nhắn cho chat đó và chỉ kết thúc được.
    const lead = job?.lead ?? (job ? undefined : run?.lead);
+   // The PM's own jobs call it as the room does now; a chat that leads keeps the name its flow gives. VI: Việc của PM gọi PM như phòng đang gọi; chat tự dẫn thì giữ tên do quy trình đặt.
+   const own = lead ? undefined : room.pm.name;
+   const named = useCallback<Naming>((one) => (one.kind === 'in' && own ? own : flowName(one)), [own]);
+   const talks = useMemo(() => talksOf(log ?? [], named), [log, named]);
    const waits = job?.state === 'queue';
    const words = job && say(standingOf(job, room));
    return (
@@ -119,7 +122,7 @@ function Thread({ tab, room, flash, job: id, visible, small, onClose }: Props & 
          ))}
          <div ref={box} hidden={view !== 'log'} onScroll={onScroll} tabIndex={0} role="log" aria-label={say({ vi: `Trao đổi về ${name}`, en: `Messages about ${name}` })} data-pm-thread={id} className="min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-4 text-[13.5px] leading-[1.55] outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
             <div ref={inner} className="flex min-h-full flex-col gap-[15px]">
-               {talks.map((talk) => <Message key={talk.key} talk={talk} steps={members} live={!over} fresh={talk.at > born.current} worktreeId={run?.worktreeId ?? past?.worktreeId ?? ''} bare name={flowName} />)}
+               {talks.map((talk) => <Message key={talk.key} talk={talk} steps={members} live={!over} fresh={talk.at > born.current} worktreeId={run?.worktreeId ?? past?.worktreeId ?? ''} bare name={named} />)}
                {log && !talks.length && <p className="m-auto text-center text-muted-foreground">{say({ vi: 'Chưa ai làm việc này.', en: 'Nobody has worked on this yet.' })}{waits && <><br />{words}</>}</p>}
                {job?.state === 'run' && !job.waits && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span><Dots /></div>}
                {job?.state === 'paused' && <Hint>{words}</Hint>}
@@ -155,7 +158,7 @@ function Team({ room, steps, onClose, onSetup }: Props) {
    const { desk, pm, team, most } = room;
    const live = liveIn(room);
    const choices = (now: AgentId | undefined, all: AgentId[]) => (!now || all.includes(now) ? all : [now, ...all]).map((id) => <option key={id} value={id} className="bg-popover">{agentWord(id)}</option>);
-   const rows = [{ id: leadOf(steps), kind: 'in' as const, name: { vi: 'PM', en: 'PM' }, agent: pm.agent, model: pm.model, access: 'read' as StepAccess }, ...team.filter(({ kind }) => kind !== 'gate' && kind !== 'in')];
+   const rows = [{ id: leadOf(steps), kind: 'in' as const, name: pmName(room), agent: pm.agent, model: pm.model, access: 'read' as StepAccess }, ...team.filter(({ kind }) => kind !== 'gate' && kind !== 'in')];
    return (
       <>
          <Top title={say({ vi: `Đội của ${name}`, en: `The team of ${name}` })} onClose={onClose} />

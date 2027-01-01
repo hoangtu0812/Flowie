@@ -12,6 +12,7 @@ import { giveTask } from './flows';
 import { plain } from './palette-match';
 import { showFailure, showProblem, useSay } from './store';
 import { Bot } from './TeamBot';
+import { inWords } from './pm-room';
 import { addressed, teamName, teamOf } from './team-room';
 import { cn } from './ui';
 
@@ -41,6 +42,7 @@ export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: bo
       return chatId || !run.endedAt ? [{ id: step.id, step, chatId, name: say(teamName(step)) }] : [];
    });
    const lead = bots.find(({ step }) => step.kind === 'in')!;
+   const pm = inWords(teamName(lead.step));
    const { id, text: words } = addressed(text, bots);
    const to = bots.find((one) => one.id === id) ?? lead;
    const typed = shut ? undefined : /(?:^|\s)@([\p{L}\p{N} ]{0,24})$/u.exec(text.slice(0, caret))?.[1];
@@ -73,7 +75,7 @@ export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: bo
    };
    const send = async () => {
       if (busy || (!words && !attached.length)) return;
-      if (!to.chatId && attached.length) return showFailure({ vi: `${to.name} chưa bắt đầu nên chưa nhận được file. Bỏ file ra rồi gửi, hoặc gửi file cho PM.`, en: `${to.name} has not begun, so it cannot take a file yet. Send the words without it, or send the file to the PM.` });
+      if (!to.chatId && attached.length) return showFailure({ vi: `${to.name} chưa bắt đầu nên chưa nhận được file. Bỏ file ra rồi gửi, hoặc gửi file cho ${pm.vi}.`, en: `${to.name} has not begun, so it cannot take a file yet. Send the words without it, or send the file to ${pm.en}.` });
       setBusy(true);
       try {
          await (to.chatId ? api.chat.send(to.chatId, words, attached.map(({ file }) => file)) : api.flows.tell(run.id, to.id, words));
@@ -112,7 +114,7 @@ export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: bo
                aria-label={say({ vi: 'Tin nhắn', en: 'Message' })}
                aria-controls={options.length ? list : undefined}
                aria-activedescendant={options.length ? `${list}-${options[at]!.id}` : undefined}
-               placeholder={say({ vi: `Nhắn PM${of ? ` của ${of}` : ''}, @ để nhắn bot khác`, en: `Message the PM${of ? ` of ${of}` : ''}, @ for another bot` })}
+               placeholder={say({ vi: `Nhắn ${pm.vi}${of ? ` của ${of}` : ''}, @ để nhắn bot khác`, en: `Message ${pm.en}${of ? ` of ${of}` : ''}, @ for another bot` })}
                onChange={({ target }) => (setText(target.value), setCaret(target.selectionStart), setPick(0), setShut(false))}
                onSelect={({ currentTarget }) => setCaret(currentTarget.selectionStart)}
                onPaste={(event) => {

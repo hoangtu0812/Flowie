@@ -26,7 +26,7 @@ import { addProject, ProjectMenu, SharedMenu } from './Sidebar';
 import { deskFor, isAway, tabsByDesk } from './desk-of';
 import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, SLIM, toggleFolded, togglePin, useApp, useSay, worktreeById } from './store';
 import { PmPicture, RENAME, RenameBox, TabIcon, tabTitle, useTabName } from './Tile';
-import { useTabTasks } from './task-hands';
+import { takesTasks, useTabTasks } from './task-hands';
 import { useTasks } from './tasks';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
@@ -454,14 +454,14 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
    const task = facts.tasks[tab.id]?.at(-1);
    const near = facts.crowded.has(tab.id);
    const Mark = label?.gone ? TriangleAlert : near ? Users : GitBranch;
-   // In a project a chat says on its second line where it works; anything else only when that is not the main folder.
-   // VI: Trong dự án, chat cho biết ở dòng thứ hai nó làm ở đâu; thứ khác chỉ nói khi đó không phải thư mục chính.
-   const two = !side && !!label && !!tab.chatId;
+   // In a project an agent, in a chat or in a terminal, says on its second line where it works; anything else only when that is not the main folder.
+   // VI: Trong dự án, agent, ở chat hay trong terminal, cho biết ở dòng thứ hai nó làm ở đâu; thứ khác chỉ nói khi đó không phải thư mục chính.
+   const two = !side && !!label && takesTasks(tab);
    const place = label && (tab.chatId || tab.contentType === 'terminal' || !label.main) && (
-      <span data-branch={label.text} title={near ? say({ vi: `Một agent khác cũng đang làm ở ${label.text}`, en: `Another agent is at work on ${label.text} too` }) : label.text} className={cn('flex min-w-0 items-center gap-1.5 text-[11.5px] leading-4 [&_svg]:size-[11px] [&_svg]:shrink-0', near ? 'text-agent-question' : 'text-muted-foreground')}>
+      <span data-branch={label.text} title={near ? say({ vi: `Một agent khác cũng đang làm ở ${label.text}`, en: `Another agent is at work on ${label.text} too` }) : label.text} className={cn('flex min-w-0 items-center gap-1.5 overflow-hidden text-[11.5px] leading-4 [&_svg]:size-[11px] [&_svg]:shrink-0', near ? 'text-agent-question' : 'text-muted-foreground', !side && !two && 'max-w-1/2 shrink-0')}>
          <Mark aria-hidden className={cn(label.gone && 'text-destructive')} />
          <span className="min-w-0 truncate">{label.gone ? say({ vi: 'worktree không còn', en: 'worktree gone' }) : label.text}</span>
-         {task && !label.text.toLowerCase().includes(task.toLowerCase()) && <span className="shrink-0 text-muted-foreground">· {task}</span>}
+         {task && !label.text.toLowerCase().includes(task.toLowerCase()) && <span data-task className="max-w-full shrink-0 truncate text-muted-foreground">· {task}</span>}
       </span>
    );
    return (
@@ -493,7 +493,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
                onKeyDown={(event) => event.key === 'F2' && rename()}
                className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', !kids && 'group-hover/row:pr-11', side || two ? 'flex-col justify-center' : 'items-center gap-1.5')}
             >
-               <span className={cn('max-w-full shrink-0 truncate', side && 'font-medium')}>{name}</span>
+               <span className={cn('truncate', side || two ? 'max-w-full shrink-0' : 'min-w-0', side && 'font-medium')}>{name}</span>
                {jobs && <span className="sr-only">{say(countsOf(...pms))}</span>}
                {side && <span data-doing className="flex max-w-full min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">{place}{place && '·'}{whose && !label ? `${whose} · ` : ''}<span className="min-w-0 flex-1 truncate">{waiting || <Doing tab={tab} />}</span></span>}
                {two && <span className="flex max-w-full min-w-0 items-center gap-1.5">{place}{(waiting || (working && status.detail)) && <span className="min-w-0 truncate text-[11.5px] leading-4 text-muted-foreground">· {waiting || status!.detail}</span>}{cutOff}</span>}

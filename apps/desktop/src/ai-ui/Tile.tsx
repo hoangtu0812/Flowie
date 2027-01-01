@@ -7,7 +7,9 @@ import { cleanTitle, type Tab, type TabContent } from '../ai/types';
 import { deskOf, isAway, tabsByDesk } from './desk-of';
 import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, openOwnDesk, shelveTile, toggleTogether, zoomTile } from './tile-actions';
 import { MAC } from './keys';
+import type { PmRoom } from '../ai/flow-plan';
 import { pmRoomsAt, usePmRooms } from './flows';
+import { pmName } from './pm-room';
 import { glide } from './motion';
 import { peopleTitle, usePeople } from './people';
 import { PeopleIcon } from './PeopleFace';
@@ -32,9 +34,14 @@ export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; classNam
    return !Icon || tab.launchAgent ? <AgentLogo agent={tab.launchAgent} className={className} /> : <Icon className={cn(className, 'shrink-0')} />;
 }
 
+// The room of several projects has one name only when their PMs do. VI: Phòng của nhiều dự án chỉ có một tên khi các PM cùng tên.
+function pmTitle(rooms: PmRoom[]) {
+   const names = [...new Set(rooms.map((room) => pmName(room)[useApp.getState().lang]))];
+   return names.length > 1 ? 'PM' : names[0];
+}
 // What a tab is called: as the person named it, else by its program. VI: Tên của tab: theo người dùng đặt, không thì theo chương trình trong đó.
 export const tabTitle = (tab: Tab, status = useApp.getState().agentStatus[`${tab.id}:main`], named = agentsOf(useApp.getState().settings).nameTabs) =>
-   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? (pmRoomsAt(tab.worktreeId).length ? 'PM' : { vi: 'Đội', en: 'Team' }[useApp.getState().lang]) : tab.contentType === 'people' ? peopleTitle(tab.path) : tab.label);
+   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? (pmTitle(pmRoomsAt(tab.worktreeId)) ?? { vi: 'Đội', en: 'Team' }[useApp.getState().lang]) : tab.contentType === 'people' ? peopleTitle(tab.path) : tab.label);
 // Where a tab is searched for or closed by name: as it was opened, but the tiles whose name is looked up, a room and a conversation, by that one.
 // VI: Khi tìm hay đóng tab theo tên: dùng tên lúc mở, riêng ô có tên phải tra (phòng và cuộc trò chuyện) thì dùng tên tra được.
 export const plainTitle = (tab: Tab) => (tab.contentType === 'flow' || tab.contentType === 'people' ? tabTitle(tab) : (tab.customLabel ?? tab.label));
