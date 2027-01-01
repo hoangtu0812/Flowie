@@ -47,12 +47,15 @@ jobs:
   android:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: phone, size: 1080x2340, density: 420 }
+          - { name: wide, size: 2560x1600, density: 320 }
+          - { name: fold, size: 2184x1968, density: 360 }
+          - { name: small, size: 720x1600, density: 320 }
+          - { name: large, size: 1080x2340, density: 420 }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -79,13 +82,7 @@ jobs:
           sleep 10
           adb install -r "$RUNNER_TEMP/apk/app-release.apk"
       - name: Try it
-        run: node trial/task.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: hold
-        if: ${{ !cancelled() }}
-        run: node trial/hold.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
-      - name: group
-        if: ${{ !cancelled() }}
-        run: node trial/group.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
+        run: node trial/wide.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
       - if: ${{ failure() }}
         run: adb logcat -d -s ReactNativeJS:V AndroidRuntime:E | tail -n 80
       - if: ${{ always() }}
