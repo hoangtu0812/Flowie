@@ -9,6 +9,7 @@ import { useMove } from './chat-move';
 import { useSpot } from './desks';
 import { asText, clearErrors, errors, shareErrors } from './errors';
 import { statusColor, statusLine } from './hosts';
+import { ChatButton } from './home';
 import { useHardKeyboard } from './keyboard';
 import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
@@ -57,8 +58,9 @@ export function Pair({ code: given = '' }: { code?: string }) {
          });
    };
    return (
-      // The first screen of a new phone offers the settings, for its language. VI: Màn đầu tiên trên điện thoại mới có nút Cài đặt, để chọn ngôn ngữ.
-      <Screen right={first && <IconButton name="Settings" label={t('Settings')} onPress={() => navigate({ name: 'settings' })} />}>
+      // The first screen of a phone with no computer offers the chat between people, which needs none, and the settings, for its language.
+      // VI: Màn đầu tiên trên điện thoại chưa có máy tính nào có nút Chat với đồng nghiệp, vì chat không cần máy tính, và nút Cài đặt, để chọn ngôn ngữ.
+      <Screen right={first && <><ChatButton /><IconButton name="Settings" label={t('Settings')} onPress={() => navigate({ name: 'settings' })} /></>}>
          <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
             <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Work with the agents on your computer from here. End-to-end encrypted: only paired devices can connect.')}</Text>
             <Section>{t('On your computer')}</Section>

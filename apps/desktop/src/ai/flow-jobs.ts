@@ -13,7 +13,9 @@ const ORDER: Job['state'][] = ['ask', 'broken', 'run', 'paused', 'queue', 'done'
 function ofRun(run: RunView): Job {
    const at = run.steps.find(({ state }) => state === 'run' || state === 'limit') ?? run.steps.find(({ state }) => state === 'ask');
    const stuck = run.broken || (run.asks.length > 0 && run.asks.every(({ why, options }) => why === 'stuck' && options.some(({ id }) => id === 'again')));
-   const state = run.endedAt ? (run.state === 'stopped' ? 'stopped' : 'done') : run.paused ? 'paused' : stuck ? 'broken' : run.asks.length || run.steps.some((step) => step.state === 'ask') ? 'ask' : 'run';
+   // Every step that stopped goes on by itself, so the job does not wait for the person. VI: Mọi bước đang dừng đều sẽ tự đi tiếp, nên việc không chờ người dùng.
+   const alone = run.asks.length > 0 && run.asks.every(({ until }) => until) && run.steps.every((step) => step.state !== 'ask' || run.asks.some((ask) => ask.step === step.id));
+   const state = run.endedAt ? (run.state === 'stopped' ? 'stopped' : 'done') : run.paused ? 'paused' : alone ? 'run' : stuck ? 'broken' : run.asks.length || run.steps.some((step) => step.state === 'ask') ? 'ask' : 'run';
    const own = run.asks.find(({ step }) => step === at?.id);
    return {
       id: run.id, task: run.task, state, flow: run.flow.name,

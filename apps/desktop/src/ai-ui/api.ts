@@ -115,7 +115,7 @@ export const api = {
       // `forFlow` refuses a folder no flow can run in, before it becomes a project. VI: `forFlow` từ chối thư mục mà quy trình không chạy được, trước khi nó thành dự án.
       pick: (forFlow?: boolean) => call<Repo | undefined>('repos:pick', forFlow),
       gitName: (folder: string) => call<string | undefined>('repos:git-name', folder),
-      add: (folder: string) => call<Repo>('repos:add', folder),
+      add: (folder: string, forFlow?: boolean) => call<Repo>('repos:add', folder, forFlow),
       remove: (repoId: string) => call<void>('repos:remove', repoId),
       // Into the project of the other repository, or out into one of its own. VI: Vào dự án của repository kia, hoặc tách ra thành dự án riêng.
       project: (repoId: string, of?: string) => call<void>('repos:project', repoId, of),
