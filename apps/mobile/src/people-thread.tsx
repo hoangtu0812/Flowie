@@ -11,14 +11,15 @@ import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, mar
 import { api } from './people-calls';
 import { ConversationFace, Face } from './people-face';
 import { AttachSheet, DraftFiles } from './people-files';
+import { useNames } from './people-group';
 import { Held, HOLD_MS, MessageSheet, Replying, useHeld } from './people-hold';
 import { clock, dayLabel, dayMonth, fileSize, onlyEmoji, othersIn, partsOf, PICTURE, shortName, titleOf, together, type ChatFile, type Conversation, type IssueCard, type Message, type Quote } from './people-text.generated';
 import { Pressable } from './press';
 import { Arrive } from './rows';
-import { useSide } from './store';
+import { navigate, useSide } from './store';
 import { Text, useReading } from './text';
 import { MONO, useColors } from './theme';
-import { Button, Composer, Empty, Icon, Screen, Skeleton, useTop } from './ui';
+import { Button, Composer, Empty, Icon, IconButton, Screen, Skeleton, useTop } from './ui';
 import { language, many, t } from './words';
 
 // Closer to the end than this counts as reading the newest message. VI: Cách cuối ít hơn mức này được coi là đang đọc tin mới nhất.
@@ -43,7 +44,7 @@ export function TalkPage() {
       : conversation.kind === 'group' ? t('{0} members · {1} online', conversation.memberCount, conversation.onlineCount)
       : other?.isOnline ? t('Online now') : other?.title || t('Not online');
    return (
-      <Screen page title={conversation && titleOf(conversation, me)} lead={conversation && <ConversationFace conversation={conversation} me={me} size={36} />} subtitle={about} right={conversation?.muted && <View style={{ padding: 12 }}><Icon name="BellOff" size={18} color={colors.muted} /></View>}>
+      <Screen page title={conversation && titleOf(conversation, me)} lead={conversation && <ConversationFace conversation={conversation} me={me} size={36} />} subtitle={about} right={conversation && <>{conversation.muted && <Icon name="BellOff" size={18} color={colors.muted} />}<IconButton name="Info" label={t('Details')} onPress={() => navigate({ name: 'people-info' })} /></>}>
          {!online && (
             <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.subtle }}>
                <Icon name="WifiOff" size={16} color={colors.muted} />
@@ -161,6 +162,7 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const typists = typing.flatMap((person) => members.find((member) => member.id === person)?.name ?? []).map(shortName);
    const gone = readOnly || (conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false);
    const title = titleOf(conversation, me);
+   const { names, ...carets } = useNames(id, draft.text, (text, person) => setDraft(id, { text, picked: [...draft.picked, person] }));
    const [attaching, setAttaching] = useState(false);
    const [held, setHeld] = useState<string>();
    const hold = useCallback((one: string) => (buzz(), setHeld(one)), []);
@@ -253,7 +255,7 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
             {/* Always there, so the talk does not move as somebody begins to type. VI: Luôn có chỗ sẵn, để cuộc trò chuyện không xê dịch khi có người bắt đầu gõ. */}
             {!side && <Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { minHeight: 20, paddingHorizontal: 8, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text>}
             {gone ? <Text prose style={[SMALL, { paddingVertical: 10, textAlign: 'center', color: colors.muted }]}>{readOnly ? t('You can only read this chat: the two of you no longer share a workspace.') : t('This person has left the workspace. You can still read the chat.')}</Text>
-            : <Composer row attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} above={draft.replyTo && <Replying to={draft.replyTo} me={me} />} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
+            : <Composer row attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} {...carets} above={names || (draft.replyTo && <Replying to={draft.replyTo} me={me} />)} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
                if (!ready) return;
                sendMessage(id);
                toEnd();
