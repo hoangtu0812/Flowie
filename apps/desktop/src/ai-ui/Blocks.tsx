@@ -11,7 +11,7 @@ import { focusTile, layEmpty, layOut, openIntoTile } from './tile-actions';
 import { MAC } from './keys';
 import { addRepo, AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, preferredAgent, say, selectWorktree, showFailure, showProblem, useApp, useSay, workOf, worktreeById } from './store';
 import { AgentLogo } from './ui';
-import { giveTaskHere, openFlow } from './flows';
+import { giveTaskHere, hasPm, openFlow } from './flows';
 import { openWorkers, startWorkerHere } from './workers';
 
 // `stays`: the menu waits for its answer, such as a project being added. VI: `stays`: menu chờ kết quả của nó, như khi đang thêm dự án.
@@ -39,7 +39,9 @@ function anywhere(place: string): Block[] {
       { id: 'terminal', card: 'Terminal', letter: 'T', group: 'now', name: say({ vi: 'Terminal mới', en: 'New terminal' }), what: place === DESK ? say({ vi: 'Shell ở thư mục nhà.', en: 'Your shell, in the home folder.' }) : say({ vi: 'Shell ngay trong worktree.', en: 'Your shell, in this worktree.' }), icon: <SquareTerminal />, run: () => void newTab(place).catch(showProblem) },
       { id: 'processes', card: 'Processes', letter: 'A', group: 'now', name: 'Processes', what: say({ vi: 'CPU, bộ nhớ, token.', en: 'CPU, memory, tokens.' }), icon: <Activity />, run: () => openContentTab(place, { contentType: 'processes' }) },
       { id: 'workers', card: 'Workers', group: 'now', name: 'Workers', what: say({ vi: 'Việc agent đã giao cho agent khác.', en: 'Work agents gave to other agents.' }), icon: <Network />, run: () => openWorkers(place) },
-      { id: 'flow', card: say({ vi: 'Đội', en: 'Team' }), group: 'now', name: say({ vi: 'Đội', en: 'Team' }), what: say({ vi: 'Phòng chat của các bot làm task theo quy trình.', en: 'The room of the bots that take your tasks through a flow.' }), icon: <Users />, run: () => openFlow(place) },
+      hasPm(place)
+         ? { id: 'flow', card: 'PM', group: 'now', name: 'PM', what: say({ vi: 'Nhắn PM của dự án, PM giao việc cho đội bot.', en: 'Talk to the PM of the project, who gives the work to the team of bots.' }), icon: <Users />, run: () => openFlow(place) }
+         : { id: 'flow', card: say({ vi: 'Đội', en: 'Team' }), group: 'now', name: say({ vi: 'Đội', en: 'Team' }), what: say({ vi: 'Phòng chat của các bot làm task theo quy trình.', en: 'The room of the bots that take your tasks through a flow.' }), icon: <Users />, run: () => openFlow(place) },
       { id: 'give-flow', group: 'now', name: say({ vi: 'Giao task cho quy trình…', en: 'Give a task to a flow…' }), what: say({ vi: 'Các agent làm theo từng bước, bạn duyệt trước khi deploy.', en: 'Agents take it step by step, and you approve before a deploy.' }), icon: <Workflow />, run: giveTaskHere },
       { id: 'tasks', card: 'Tasks', group: 'now', name: say({ vi: 'Task Flowie', en: 'Flowie tasks' }), what: say({ vi: 'Board, List và Gantt của dự án đã liên kết.', en: 'The linked project as a board, a list or a Gantt chart.' }), icon: <SquareKanban />, run: () => openContentTab(place, { contentType: 'tasks' }) },
       { id: 'start-worker', group: 'now', name: say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' }), what: say({ vi: 'Nó báo lại cho chat hoặc terminal đang ở trước.', en: 'It reports to the chat or terminal in front.' }), icon: <Network />, run: startWorkerHere },

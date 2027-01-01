@@ -183,6 +183,8 @@ export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
    const items: Item[] = [];
    for (const [index, line] of lines.entries()) {
       const base = { key: String(line.n), at: line.at };
+      // One that ended, was given back and ended again has its card at the last end. VI: Việc đã xong, được giao lại rồi lại xong thì thẻ nằm ở lần xong cuối.
+      if (line.kind === 'job' && line.what === 'done' && lines.slice(index + 1).some((one) => one.kind === 'job' && one.what === 'done' && one.job === line.job)) continue;
       if (line.kind === 'say') items.push({ ...base, kind: 'me', line });
       else if (line.kind === 'said') items.push({ ...base, kind: 'pm', text: line.text });
       else if (line.kind === 'task' && items.some((one) => one.kind === 'plan' && one.plan.id === line.plan)) Object.assign(items.findLast((one) => one.kind === 'plan' && one.plan.id === line.plan)!, { made: line });

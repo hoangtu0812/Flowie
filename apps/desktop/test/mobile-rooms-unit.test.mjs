@@ -154,7 +154,7 @@ test('a phone never chooses how commands run, and is told where to', async () =>
 
 test('a phone reaches no call of the window, and only pauses a job or lets it go on', async () => {
    const room = await begin();
-   for (const method of ['pm.merge', 'pm.mergeHere', 'pm.team', 'pm.commands', 'pm.agree', 'pm.send', 'pm.pick', 'pm.choose', 'flow.answer']) assert.equal(await room.call(method, [DESK]), 'Not allowed.');
+   for (const method of ['pm.merge', 'pm.mergeHere', 'pm.redoHere', 'pm.team', 'pm.commands', 'pm.agree', 'pm.send', 'pm.pick', 'pm.choose', 'flow.answer']) assert.equal(await room.call(method, [DESK]), 'Not allowed.');
    assert.equal(await room.call('mobile.pauseJob', [DESK, 'j']), 'ok');
    assert.equal(await room.call('mobile.resumeJob', [DESK, 'j']), 'ok');
    assert.deepEqual(room.did, [[DESK, 'j', 'pause'], [DESK, 'j', 'resume']]);

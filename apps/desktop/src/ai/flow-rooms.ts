@@ -269,6 +269,10 @@ export class FlowRooms {
       }
       const runs = this.host.runs();
       for (const room of Object.values(this.rooms)) {
+         // One that was over and goes on again is told anew when it ends. VI: Việc đã xong mà chạy lại thì được ghi lại khi nó kết thúc.
+         const over = room.done.filter(({ id }) => !runs.some((run) => run.id === id && !run.endedAt));
+         changed ||= over.length !== room.done.length;
+         room.done = over;
          // It has its place, or is gone. VI: Nó đã có chỗ, hoặc không còn.
          if (room.first && !room.queue.some(({ id }) => id === room.first && !this.host.cameFrom(id)) && !runs.some(({ id, paused }) => id === room.first && paused)) {
             room.first = undefined;

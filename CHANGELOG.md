@@ -28,6 +28,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop, the PM's room: when the merge on this computer meets a conflict, the card has a button that gives the job back to its bot. The bot settles it in the worktree of the job, and the job comes back to its card, where merging still takes your press. The menu of a tile now calls the PM's room "PM" instead of "Team", and a folded project in the list says how many jobs wait for you. (DTD-2460, #888)
+  VI: Flowie Desktop, phòng PM: khi gộp trên máy này gặp xung đột, thẻ có nút giao việc lại cho bot. Bot giải quyết trong worktree của việc, rồi việc trở lại thẻ của nó và vẫn chờ bạn bấm gộp. Menu của ô gọi phòng này là "PM" thay cho "Đội", và dự án đang thu gọn trong danh sách ghi rõ có mấy việc chờ bạn.
+- Flowie Desktop, the PM's room: the merge card of a paused job says that the job is paused and has a button to let it go on, instead of a Merge button that is then refused. The PM's first words speak of a deploy only in a project on GitHub or Azure DevOps. (DTD-2460, #888)
+  VI: Flowie Desktop, phòng PM: thẻ gộp của việc đang dừng nói rõ việc đang dừng và có nút cho làm tiếp, thay vì nút Gộp bấm vào mới bị từ chối. Lời chào của PM chỉ nhắc tới deploy ở dự án có GitHub hoặc Azure DevOps.
 - Phone app, Chat with colleagues (still hidden): on a phone on its side, the name of a new group can be seen while you type it. It was behind the button. The keyboard also stays open when the list of people arrives while you type. (DTD-2336, #891)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): khi để điện thoại nằm ngang, tên nhóm mới hiện ra trong lúc bạn gõ. Trước đây ô này bị nút che mất. Bàn phím cũng không còn đóng lại khi danh sách người tới trong lúc bạn đang gõ.
 - Phone app, Chat with colleagues (still hidden): on a tablet on its side, creating a task, starting a chat, a chat's details and the search in it stand in one column in the middle, like the chat itself, instead of across the whole width. (DTD-2336, #886)
