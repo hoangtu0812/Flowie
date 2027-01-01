@@ -4,7 +4,7 @@
 // VI: không thì ai/flow-pm.ts xét, với điện thoại cũng như với cửa sổ.
 import type { FlowEntry } from '../ai/flow-log';
 import type { FlowPm } from '../ai/flow-pm';
-import { needsChoice, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
+import { asWords, needsChoice, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Answering, RunView } from '../ai/flow-runs';
 import { Problem } from '../ai/git';
 import { HIDDEN, piecesOf } from '../ai/secrets';
@@ -14,19 +14,20 @@ import { newest } from './server';
 
 const MOST_LINES = 200;
 
-const phonePlan = ({ id, rev, hash, at, task, goal, flow, steps, after }: Plan, commands?: Commands): PhonePlan => ({
-   id, rev, hash, at, task, goal, flow, ...(after && { after }), ...(needsChoice(steps, commands) && { choose: true }),
+const phonePlan = ({ id, rev, hash, at, task, goal, todo, mind, newTask, flow, steps, after }: Plan, commands?: Commands): PhonePlan => ({
+   id, rev, hash, at, task, goal, ...(todo && { todo }), ...(mind && { mind }), ...(newTask && { newTask }), flow, ...(after && { after }), ...(needsChoice(steps, commands) && { choose: true }),
    steps: steps.map(({ id, kind, name, agent, access, brief, skip }) => ({ id, kind, name, agent, access, brief, ...(skip && { skip: true }) })),
 });
 const phoneJob = ({ flow: _flow, ...job }: Job): PhoneJob => job;
 
+// What the PM and the bots wrote may quote a file or a command, here as in the lines. VI: Chữ của PM và của các bot có thể trích file hay lệnh, ở đây cũng như trong các dòng.
 export const phoneRooms = (rooms: PmRoom[]): PhoneRoom[] =>
    rooms.map(({ desk, pm: { chatId: _chat, other: _other, ...pm }, most, commands, team, plans, jobs }) =>
-      unplaced({ desk, pm, most, team, plans: plans.map((plan) => phonePlan(plan, commands)), jobs: jobs.map(phoneJob) }, [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+      fit({ desk, pm, most, team, plans: plans.map((plan) => phonePlan(plan, commands)), jobs: jobs.map(phoneJob) }, desk, jobs));
 
 // A phone that opens the room gets its end; what it reads on from there is whole. VI: Điện thoại mở phòng thì nhận phần cuối; phần đọc tiếp từ đó thì trọn vẹn.
 export const phoneLines = (lines: RoomLine[], after: number, desk: string, jobs: Job[] = []): PhoneRoomLine[] =>
-   newest(unplaced((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line)), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+   newest(fit((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line) } : line)), desk, jobs));
 
 // What was said in a job. Bots quote output of commands and files there, so what looks like a key is hidden first, then the folders of this computer
 // go, and only then is a long text cut: a cut before that could leave half a key, or half a folder that no longer looks like one. A line never fails
@@ -40,13 +41,14 @@ function eachText<T>(value: T, change: (text: string) => string): T {
    if (Array.isArray(value)) return value.map((item) => eachText(item, change)) as T;
    return value && typeof value === 'object' ? (Object.fromEntries(Object.entries(value).map(([name, item]) => [name, eachText(item, change)])) as T) : value;
 }
-const withoutKey = (text: string) => piecesOf(text, [], HIDDEN.en).map((piece) => piece.text).join('');
+const withoutKeys = (text: string) => piecesOf(text, [], HIDDEN.en).map((piece) => piece.text).join('');
 const cut = (text: string) => (text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text);
+const fit = <T>(value: T, desk: string, jobs: Job[]): T => eachText(unplaced(eachText(value, withoutKeys), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)), cut);
 export const phoneTalk = (lines: FlowEntry[], after: number, desk: string, jobs: Job[] = []): PhoneJobLine[] => {
    const kept = after ? lines : lines.slice(-MOST_LINES);
    // The first line names the bots, without which none of the others can be read. VI: Dòng đầu nêu tên các bot, thiếu nó thì không đọc được dòng nào khác.
    const first = after || kept[0] === lines[0] ? [] : lines.filter(({ kind }) => kind === 'start').slice(0, 1);
-   return newest(eachText(unplaced(eachText([...first, ...kept], withoutKey), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)), cut));
+   return newest(fit([...first, ...kept], desk, jobs));
 };
 
 export type RoomHost = {
@@ -75,10 +77,10 @@ export const roomCalls = ({ pm, roomAt, jobsAt, logOf, onJob }: RoomHost): Recor
       if (!jobs.some((one) => one.id === id)) throw new Problem('Không có việc này.', 'There is no such job.');
       return phoneTalk(lines, from, room, jobs);
    },
-   'mobile.tellPm': async ([desk, text, shown], by) => {
+   'mobile.tellPm': async ([desk, text, shown, commands], by) => {
       const room = roomAt(desk);
       await pm.open(room);
-      await pm.send(room, typeof text === 'string' ? text.slice(0, 100_000) : '', [], shown, by);
+      await pm.send(room, typeof text === 'string' ? text.slice(0, 100_000) : '', [], shown, commands, by);
    },
    'mobile.agreePlan': async ([desk, shown], by) => {
       const room = roomAt(desk);

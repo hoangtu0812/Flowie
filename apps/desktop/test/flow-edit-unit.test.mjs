@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
-let folder, flow, edit, saved, asked;
+let folder, flow, edit, saved, asked, seals;
 before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-flow-edit-')));
    const electron = join(folder, 'electron.cjs');
@@ -21,7 +21,7 @@ before(async () => {
       await build({ entryPoints: [`src/ai/${name}.ts`], bundle: true, format: 'esm', platform: 'node', alias: { electron }, outfile: file, logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
       return import(pathToFileURL(file).href);
    };
-   [flow, edit, saved, asked] = [await load('flow'), await load('flow-edit'), await load('flow-saved'), await load('flow-propose')];
+   [flow, edit, saved, asked, seals] = [await load('flow'), await load('flow-edit'), await load('flow-saved'), await load('flow-propose'), await load('sealed')];
 });
 after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -152,11 +152,20 @@ test('each project saves its flows apart; what cannot run, comes late or was wri
    const file = join(folder, 'flows.json');
    const shelf = new saved.FlowShelf(file, Promise.resolve('key'.repeat(20)));
    const first = await shelf.of('one', 'en', AGENTS);
-   assert.deepEqual([first.rev, first.flows.map(({ name, main }) => [name, !!main])], [0, [['Full', true], ['Short', false]]]);
+   assert.deepEqual([first.rev, first.flows.map(({ name, main }) => [name, !!main])], [0, [['Full', true], ['Short', false], ['Small job', false]]]);
    const mine = [{ ...short(), main: true }, { ...full(), main: true }];
    const kept = await shelf.save('one', mine, 0);
    assert.deepEqual([kept.rev, kept.flows.map(({ main }) => !!main)], [1, [true, false]], 'one default');
    assert.deepEqual((await shelf.of('one', 'en', AGENTS)).flows, kept.flows);
+   // Flows saved before the one for small jobs was there get it too, once; taken out by a later save, it stays out.
+   // VI: Quy trình lưu từ trước khi có Việc nhỏ cũng có thêm nó, một lần; lần lưu sau đã bỏ nó thì nó không trở lại.
+   const old = JSON.stringify({ one: { flows: kept.flows, rev: 1 } });
+   const older = join(folder, 'flows-of-before.json');
+   writeFileSync(older, JSON.stringify({ flows: old, seal: seals.sealOf('key'.repeat(20), 'flows', old) }));
+   const before = new saved.FlowShelf(older, Promise.resolve('key'.repeat(20)));
+   assert.deepEqual((await before.of('one', 'en', AGENTS)).flows.map(({ name }) => name), [...kept.flows.map(({ name }) => name), 'Small job']);
+   await before.save('one', kept.flows, 1);
+   assert.deepEqual((await before.of('one', 'en', AGENTS)).flows, kept.flows);
    assert.equal((await shelf.of('two', 'vi', AGENTS)).flows[0].name, 'Đầy đủ');
    // The PM a task starts with is kept with the flows; a phone sends none and changes none, and one that cannot be is refused.
    // VI: PM mặc định của task được giữ cùng quy trình; điện thoại không gửi thì không đổi, và PM không thể có thì bị từ chối.

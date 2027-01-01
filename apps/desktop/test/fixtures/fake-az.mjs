@@ -27,6 +27,10 @@ if (command === 'repos pr list' && !args.includes('--source-branch')) {
             : []
       )
    );
+} else if (args[0] === 'repos' && args[1] === 'show' && state.guards) {
+   console.log(JSON.stringify({ id: `id of ${flag('--repository')}` }));
+} else if (command === 'repos policy list' && state.guards) {
+   console.log(JSON.stringify(state.guards[`${flag('--repository-id')} ${flag('--branch')}`] ?? []));
 } else if (command === 'repos pr policy') {
    console.log(
       JSON.stringify(state.policies ?? [

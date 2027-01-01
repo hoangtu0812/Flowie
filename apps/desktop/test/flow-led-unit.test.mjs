@@ -204,7 +204,39 @@ test('Flowie opens each step with the PM’s brief, commits the work, sends a fa
    assert.equal(all.view().state, 'done');
    assert.deepEqual(all.woken.map(({ why }) => why), ['ended']);
    assert.deepEqual(all.leads, [], 'no lead is told what to do next');
-   assert.deepEqual(all.notes.map(({ kind, what }) => what ?? kind), ['began', 'ask', 'answer', 'done']);
+   assert.deepEqual(all.notes.map(({ kind, what }) => what ?? kind), ['began', 'back', 'ask', 'answer', 'done']);
+   // The room tells why the check sent it back, and which round begins. VI: Phòng nói vì sao bước kiểm trả lại, và vòng nào bắt đầu.
+   assert.deepEqual(all.notes[1], { kind: 'back', job: all.id, task: { identifier: 'KV-7', title: 'cancel an order' }, by: all.notes[1].by, why: 'order.ts:1 lacks a check.', round: 2, of: 3 });
+   assert.match(review.words, /one short sentence for a person who reads no code[^]*Orders can be cancelled/);
+});
+
+test('the first sentence of a report, without its marks', () => {
+   for (const [report, said] of [
+      ['## Kết quả\n\n**Nút** không bấm được khi danh sách trống. Còn lại ổn.', 'Nút không bấm được khi danh sách trống.'],
+      ['## Not done', 'Not done.'],
+      ['- `a.ts:3` bỏ sót trường hợp danh sách trống. Xem thêm.', 'a.ts:3 bỏ sót trường hợp danh sách trống.'],
+      ['\n---\nlacks a check', 'lacks a check.'],
+      ['', ''],
+      ['x'.repeat(400), `${'x'.repeat(280)}…`],
+   ]) assert.equal(runs.firstWords(report), said);
+});
+
+test('a bot with nothing new for five minutes is said to be quiet, only while it works, and a job gets its task later', async () => {
+   const all = await begin(small());
+   const code = await all.bot('c1');
+   assert.equal(all.at('c1').quiet, undefined);
+   const since = Date.now() - 6 * 60_000;
+   all.workers.get(code.id).active = since;
+   assert.equal(all.at('c1').quiet, since);
+   all.workers.get(code.id).active = Date.now();
+   assert.equal(all.at('c1').quiet, undefined);
+   await all.it.named(all.id, 'KV-9');
+   assert.deepEqual(all.view().task, { identifier: 'KV-9', title: 'cancel an order' });
+   assert.deepEqual([all.view().goal, all.view().rounds], ['Orders can be cancelled.', 3]);
+   all.workers.get(code.id).active = since;
+   await all.done(code, 'Nothing to change');
+   await all.bot('rc');
+   assert.equal(all.at('c1').quiet, undefined);
 });
 
 test('no step that changes code begins without the person’s yes to this very plan, and without their choice of how commands run', async () => {
@@ -835,6 +867,19 @@ test('the card left the deploy out: the job runs to its end and nothing is said,
    assert.deepEqual([all.at('dep').state, all.at('dep').note, differs(all)], ['skip', plans.UNHOSTED, []]);
 });
 
+test('the person wants no deploy, in the PM’s words: the job is merged on the button and ends there', async () => {
+   const flow = ships();
+   const given = agree(flow);
+   const skip = 'The person deploys it on Friday.';
+   const gone = flowOf.deploying(flow);
+   const all = await begin(flow, { hosted: true, agreed: agree(flow, { steps: given.plan.steps.map((one) => (gone.includes(one.id) ? { ...one, brief: '', skip } : one)) }) });
+   await work(all);
+   await card(all);
+   await press(all);
+   await until(() => all.view().state === 'done', 'the end');
+   assert.deepEqual([all.landings.length, all.at('dep').state, all.opened.some(({ step: id }) => id === 'dep')], [1, 'skip', false]);
+});
+
 test('the place of the project is not what the card said: the room is told, and a deploy that was left out stays out', async () => {
    const gone = await begin(ships(), { start: false });
    gone.none = true;
@@ -855,4 +900,12 @@ test('only a deploy is left out for want of a service', async () => {
    const flow = small();
    const { plan } = agree(flow);
    await refused(begin(flow, { agreed: agree(flow, { steps: plan.steps.map((one) => (one.id === 'rc' ? { ...one, skip: plans.UNHOSTED } : one)) }) }), /cannot be passed over/);
+});
+
+test('a job whose task is made just while it is being opened begins with the id', async () => {
+   const all = await begin(flowOf.sampleFlows('en', ['claude', 'codex'])[1], { start: false });
+   const starts = all.start();
+   await all.it.named(all.id, 'KV-9');
+   await starts;
+   assert.equal(all.it.views().find(({ id }) => id === all.id).task.identifier, 'KV-9');
 });

@@ -440,6 +440,8 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
             <h3 className="m-0 text-sm leading-[1.45] font-semibold">{plan.task.identifier && <code className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{plan.task.identifier}</code>}{plan.task.title}</h3>
             <p className="m-0 [overflow-wrap:anywhere] select-text">{plan.goal}</p>
          </div>
+         {!!plan.todo?.length && <ul data-plan-do className="m-0 grid list-disc gap-0.5 pl-5">{plan.todo.map((one) => <li key={one} className="[overflow-wrap:anywhere] select-text">{one}</li>)}</ul>}
+         {!!plan.mind?.length && <div data-plan-mind className="grid gap-1"><b className="font-semibold">{say({ vi: 'Cần để ý', en: 'Mind this' })}</b>{plan.mind.map((one) => <Hint key={one} icon={<TriangleAlert aria-hidden />}>{one}</Hint>)}</div>}
          <ul className="m-0 grid list-none gap-1 p-0">
             {plan.steps.map((step, index) => (
                <li key={step.id} data-plan-step={step.id} className="flex min-h-7 items-start gap-2.5">
@@ -455,6 +457,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
             {say({ vi: `Quy trình ${plan.flow}`, en: `Flow: ${plan.flow}` })}{plan.after && ` · ${say({ vi: `bắt đầu sau ${first ? nameOfTask(first.task) : 'việc khác'}`, en: `begins after ${first ? nameOfTask(first.task) : 'another job'}` })}`}
             {!!plan.files.length && <details className="mt-0.5"><summary className="w-max cursor-pointer hover:text-foreground">{say({ vi: `Dự kiến sửa ${plan.files.length} file`, en: `Expects to change ${plan.files.length} ${plan.files.length === 1 ? 'file' : 'files'}` })}</summary>{plan.files.map((path) => <code key={path} className="block truncate font-mono text-xs" title={path}>{path}</code>)}</details>}
          </div>
+         {(plan.newTask || (!plan.task.identifier && room.flowie)) && <label className="flex w-max max-w-full cursor-pointer items-center gap-2"><input type="checkbox" checked={!!plan.newTask} disabled={busy} onChange={() => run(opened(room.desk).then(() => api.pm.newTask(room.desk, plan.id, !plan.newTask)))} />{say({ vi: `Tạo task Flowie từ nội dung này, dự án ${plan.newTask ?? room.flowie}`, en: `Create a Flowie task from this, project ${plan.newTask ?? room.flowie}` })}</label>}
          {choose && <Hint icon={<TriangleAlert aria-hidden />}>{say({ vi: 'Tự chạy thì bot có thể chạy cả lệnh ngoài ý muốn, nên khoá nhánh chính trên GitHub hoặc Azure DevOps. Chọn một lần cho dự án, đổi lại ở bảng Đội.', en: 'Alone, a bot may also run commands you did not want, so protect the main branch on GitHub or Azure DevOps. Chosen once for the project; the team panel changes it.' })}</Hint>}
          {codexAsks && <Hint icon={<Info aria-hidden />}>{say({ vi: 'Nếu chọn hỏi từng lệnh, Codex hỏi trước khi sửa file hoặc ra mạng. Lệnh chỉ đọc thì tự chạy trong vùng khoá.', en: 'If each command is asked, Codex asks before it changes files or reaches the network. Commands that only read run by themselves in a locked sandbox.' })}</Hint>}
          {asksOn && <Hint icon={<Info aria-hidden />}>{say({ vi: `${asksOn} vẫn hỏi từng lệnh dù bạn chọn tự chạy.`, en: `${asksOn} still asks before each command, even if you let the bots run them alone.` })}</Hint>}

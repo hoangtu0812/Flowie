@@ -39,7 +39,7 @@ for (const width of [336, 366, 640]) {
          assert.ok(rope.x >= 0 && rope.x <= width - 22 && rope.y < chart.height);
          assert.ok(chart.ropes.every((other) => other === rope || Math.abs(other.x - rope.x) >= 40 || Math.abs(other.y - rope.y) >= 26), `${rope.id} is covered`);
       }
-      assert.deepEqual(chart.ends.map(({ id }) => id), ['dep']);
+      assert.deepEqual(chart.ends.map(({ id }) => id), board.steps.some(({ id }) => id === 'dep') ? ['dep'] : ['rc']);
    }
 }
 

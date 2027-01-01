@@ -5,6 +5,7 @@
 // VI: chính app, không bao giờ từ lời agent viết. App điện thoại được dựng kèm một bản chép của file này (apps/mobile/scripts/build-engines.mjs),
 // VI: nên hai bên theo cùng một luật và ở đây không cần tới cửa sổ.
 import { MERGE, type Words } from '../ai/flow';
+import { asWords } from '../ai/flow-plan';
 import type { Job, Plan, PlanShown, PmRoom, RoomLine } from '../ai/flow-plan';
 import type { AgentId, ChatRecord } from '../ai/types';
 
@@ -119,6 +120,11 @@ function onlyChose(old: Plan, next: Plan) {
       && next.steps.every(({ access, alone, asks }, at) => !alone && !asks && [old.steps[at]!.access, old.steps[at]!.alone].includes(access));
 }
 
+const onlyTask = (old: Plan, next: Plan) => {
+   const rest = ({ id, task, goal, todo, mind, flow, files, after, steps }: Plan) => JSON.stringify([id, task, goal, todo, mind, flow, files, after, steps]);
+   return old.newTask !== next.newTask && rest(old) === rest(next);
+};
+
 export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
    const openPlan = (plan: PlanShown) => room.plans.find((one) => one.state === 'open' && sameCard(one, plan));
    const openAsk = (job: string, ask: string) => room.jobs.find(({ id }) => id === job)?.asks.find(({ id }) => id === ask);
@@ -130,6 +136,7 @@ export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
       const base = { key: String(line.n), at: line.at };
       if (line.kind === 'say') items.push({ ...base, kind: 'me', line });
       else if (line.kind === 'said') items.push({ ...base, kind: 'pm', text: line.text });
+      else if (line.kind === 'back' || line.kind === 'task') items.push({ ...base, kind: 'note', words: asWords(line), job: line.job });
       else if (line.kind === 'note') items.push({ ...base, kind: 'note', words: line.words, job: line.job });
       else if (line.kind === 'plan') {
          const later = lines.slice(index + 1);
@@ -139,10 +146,12 @@ export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
          const open = openPlan(line.plan);
          const newer = later.find((one): one is Line<'plan'> => one.kind === 'plan' && one.plan.id === line.plan.id);
          const then = newer && later.find((one) => one.kind === 'plan-end' && one.plan === line.plan.id && one.n > newer.n);
+         // Only the task in Flowie was turned on or off: one card, where it is now. VI: Chỉ bật hoặc tắt việc tạo task trong Flowie: vẫn một thẻ, ở chỗ mới nhất.
+         if (!open && newer && onlyTask(line.plan, newer.plan)) continue;
          if (!open && newer && then?.kind === 'plan-end' && then.how === 'agreed' && onlyChose(line.plan, newer.plan)) continue;
          const end = later.find((one) => one.kind === 'plan-end' && one.plan === line.plan.id);
          const how = open ? undefined : newer ? 'changed' as const : end?.kind === 'plan-end' ? end.how : undefined;
-         const began = how === 'agreed' && end ? lines.find((one): one is Line<'job'> => one.kind === 'job' && one.n > end.n && (one.what === 'began' || one.what === 'waits') && one.task.identifier === line.plan.task.identifier && one.task.title === line.plan.task.title) : undefined;
+         const began = how === 'agreed' && end ? lines.find((one): one is Line<'job'> => one.kind === 'job' && one.n > end.n && (one.what === 'began' || one.what === 'waits') && (!line.plan.task.identifier || one.task.identifier === line.plan.task.identifier) && one.task.title === line.plan.task.title) : undefined;
          if (began) told.add(began.n);
          if (open) drawn.add(open.id);
          items.push({ ...base, kind: 'plan', plan: open ?? line.plan, open: !!open, how, job: line.plan.job ?? began?.job });

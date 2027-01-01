@@ -65,8 +65,12 @@ export const step = (kind: StepKind, id: string, lang: keyof Words, more: Partia
 };
 export const line = (a: string, b: string, kind: FlowLink['kind'] = 'ok'): FlowLink => ({ id: `${a}-${b}`, a, b, kind, ...(kind === 'fail' && { rounds: 3 }) });
 
-// The two flows a project starts with, in the person's language. A role whose agent this computer does not have goes to the first
-// one it has. VI: Hai quy trình một dự án có lúc đầu, theo ngôn ngữ của người dùng. Vai có agent mà máy chưa cài thì giao cho agent
+// The flow for a small job (DTD-2444), and what its one check is told. VI: Quy trình cho việc nhỏ (DTD-2444), và lời giao cho bước kiểm duy nhất của nó.
+export const SMALL: Words = { vi: 'Việc nhỏ', en: 'Small job' };
+const QUICK: Words = { vi: 'Đọc phần vừa đổi một lượt: có đúng việc được giao không, có đụng gì khác không. Không cần đọc cả dự án', en: 'Read just what changed, once: is it what was asked, and does it touch anything else. The rest of the project need not be read' };
+
+// The flows a project starts with, in the person's language. A role whose agent this computer does not have goes to the first
+// one it has. VI: Các quy trình một dự án có lúc đầu, theo ngôn ngữ của người dùng. Vai có agent mà máy chưa cài thì giao cho agent
 // VI: đầu tiên máy có.
 export function sampleFlows(lang: keyof Words, installed: AgentId[]): Flow[] {
    const has = (agent?: AgentId) => (agent && !installed.includes(agent) ? (installed[0] ?? agent) : agent);
@@ -99,6 +103,13 @@ export function sampleFlows(lang: keyof Words, installed: AgentId[]): Flow[] {
          [step('code', 'c1', lang), step('rc', 'rc', lang), step('dep', 'dep', lang)],
          [line('c1', 'rc'), line('rc', 'dep'), line('rc', 'c1', 'fail')]
       ),
+      // Nothing is deployed, and Flowie adds the merge, which the person lets go. VI: Không deploy gì, và Flowie thêm bước gộp do người dùng cho phép.
+      flow(
+         SMALL,
+         { vi: 'Sửa một chữ, một dòng, việc ai xem cũng thấy ngay đúng hay sai. Không deploy', en: 'One word or one line, anything right or wrong at a glance. No deploy' },
+         [step('code', 'c1', lang), step('rc', 'rc', lang, { name: { vi: 'Review nhanh', en: 'Quick review' }[lang], what: QUICK[lang] })],
+         [line('c1', 'rc'), line('rc', 'c1', 'fail')]
+      ),
    ];
 }
 
@@ -106,6 +117,7 @@ export function sampleFlows(lang: keyof Words, installed: AgentId[]): Flow[] {
 // VI: Chữ do chính Flowie đặt vào quy trình đi theo ngôn ngữ của người dùng, đã lưu hay chưa; chữ người dùng hoặc agent viết thì giữ nguyên.
 const OWN_WORDS = new Map<string, Words>();
 for (const { what } of Object.values(KINDS)) for (const one of [what.vi, what.en]) if (one) OWN_WORDS.set(one, what);
+OWN_WORDS.set(QUICK.vi, QUICK).set(QUICK.en, QUICK);
 sampleFlows('vi', []).forEach((flow, index) => {
    const other = sampleFlows('en', [])[index]!;
    const texts = ({ name, use, steps }: Flow) => [name, use, ...steps.map((one) => one.name)];
@@ -197,6 +209,11 @@ const deploys = (flow: Flow) => {
    const first = flow.steps.filter(({ id }) => is(id) && ![...before(flow, id)].some(is)).map(({ id }) => id);
    const only = (id: string) => find(flow, id)!.kind === 'gate' && from(flow, id).every(({ b }) => first.includes(b));
    return { first, gates: [...new Set(first.flatMap((id) => into(flow, id).map(({ a }) => a)).filter(only))] };
+};
+// The first deploys with their gates: where a job ends when the person wants none. VI: Các bước deploy đầu tiên cùng chốt của chúng: chỗ việc dừng lại khi người dùng không muốn deploy.
+export const deployHeads = (flow: Flow) => {
+   const { first, gates } = deploys(flow);
+   return [...gates, ...first];
 };
 export const deploying = (flow: Flow) => {
    const { first, gates } = deploys(flow);
