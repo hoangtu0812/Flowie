@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Documentation: the nginx configuration for serving Flowie under a path now lets the WebSocket of notifications and Chat through, and says how to check it. Followed as it was, new messages came late. A proxy that already passes WebSockets needs no change. (DTD-2336, #895)
+  VI: Tài liệu: cấu hình nginx để chạy Flowie dưới một đường dẫn nay cho WebSocket của thông báo và Chat đi qua, kèm cách kiểm tra. Làm theo bản cũ thì tin mới tới chậm. Proxy đã cho WebSocket đi qua thì không cần đổi gì.
+
 ## [0.59.0] — 2027-01-02 02:49 +07
 
 ### Added
