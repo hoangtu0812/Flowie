@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Chat on the web brings every older message. Loading stopped when the messages did not fill the window yet, a page that failed was passed over in silence, and messages were missing in the middle when a search result was opened while others were on their way. It now goes on by itself, says when it is loading, and offers Try again when it fails. Deploy: rebuild `web`; no migration. (DTD-2433, #835)
+  VI: Chat trên web tải đủ mọi tin cũ. Trước đây việc tải dừng lại khi tin chưa đầy cửa sổ, trang bị lỗi thì im lặng bỏ qua, và thiếu tin ở giữa khi mở một kết quả tìm trong lúc tin khác đang về. Giờ app tự tải tiếp, báo khi đang tải, và có nút Thử lại khi lỗi. Triển khai: dựng lại `web`; không có migration.
 - Tests of Flowie Desktop only: the trial of an upgrade works when it starts from 0.60.0 or later, where two tasks of a project run at once by default. It now sets one at a time in the old version, as it goes by the order in which they begin, and gives a task without the form where the project has a PM. (DTD-2433, #836)
   VI: Chỉ test của Flowie Desktop: bài thử nâng cấp chạy được khi bắt đầu từ bản 0.60.0 trở đi, là các bản mặc định chạy hai task của một dự án cùng lúc. Bài thử nay đặt một task mỗi lượt ở bản cũ, vì nó xét theo thứ tự các task bắt đầu, và giao task không qua biểu mẫu khi dự án có PM.
 - Tests of Flowie Desktop only: the test of a phone's selection handles waits until the page has scrolled after the finger moved, where a busy Mac was a moment late. (DTD-2433, #836)

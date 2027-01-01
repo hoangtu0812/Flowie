@@ -580,6 +580,18 @@ test('the team turns one request into work, a repeat and an answer, and others r
    await expect(team.getByRole('button', { name: 'Save and publish' })).toBeVisible();
    await colleague.goto(portal);
    await expect(colleague.getByText(stamp)).toHaveCount(0);
+
+   // Other files count the team's tasks, whichever of them runs next. VI: Các file khác đếm task của team, dù file nào chạy kế tiếp.
+   const listed = await team.request.get(
+      `${api}/issues?workspaceId=${fixture.workspace_id}&limit=100`
+   );
+   const made = (await listed.json()).data.find(
+      (issue: { title: string }) => issue.title === stamp
+   );
+   const removed = await team.request.delete(
+      `${api}/issues/${made.id}?workspaceId=${fixture.workspace_id}`
+   );
+   expect(removed.ok(), await removed.text()).toBeTruthy();
 });
 
 test('an agent decides a request through MCP and a person approves its closing', async ({
