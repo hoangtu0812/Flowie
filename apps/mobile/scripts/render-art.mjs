@@ -129,6 +129,8 @@ try {
       'MessageCircle',
       'GitMerge',
       'MessagesSquare',
+      'Reply',
+      'Link',
       'BellOff',
       'ArrowDown',
    ]) {
