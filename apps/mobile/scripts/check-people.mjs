@@ -217,6 +217,8 @@ const require = createRequire(import.meta.url);
 const folder = { win32: 'win64-bin', darwin: 'osx-bin', linux: 'linux64-bin' }[process.platform];
 const hermesc = fileURLToPath(new URL(`hermesc/${folder}/hermesc${process.platform === 'win32' ? '.exe' : ''}`, `file:///${require.resolve('hermes-compiler/package.json').replaceAll('\\', '/')}`));
 for (const name of ['people-text', 'people']) execFileSync(hermesc, ['-dump-bytecode', '-'], { input: script(`src/${name}.generated.ts`), stdio: ['pipe', 'ignore', 'pipe'] });
+// A key made with `newOnce` may have a "/" in it, which makes two folders of one name, the first of them not there. VI: Khoá tạo bằng `newOnce` có thể chứa "/", khiến một tên thành hai thư mục mà thư mục đầu không có.
+assert.doesNotMatch(src('src/people-files.tsx'), /newOnce/);
 // A control: the same call refuses a pattern that is wrong. VI: Đối chứng: chính lệnh đó từ chối một mẫu sai.
 assert.throws(() => execFileSync(hermesc, ['-dump-bytecode', '-'], { input: 'const a = /\\p{Nothing}/u;', stdio: ['pipe', 'ignore', 'pipe'] }));
 console.log('ok check-people');

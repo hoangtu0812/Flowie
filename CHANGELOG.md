@@ -30,6 +30,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app, Chat with colleagues (still hidden): a file chosen from an Android phone is no longer refused now and then as one that could not be read. (DTD-2336, #872)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): tệp chọn từ máy Android không còn thỉnh thoảng bị báo là chưa đọc được.
 - Flowie Desktop: in the PM's room, a merge that GitHub or Azure DevOps has taken but not done says that it waits for them, with a button to open the pull request. After ten minutes it waits for you and no longer holds up the other jobs of the project. The order is given once for each press on Merge. (DTD-2460, #871)
   VI: Flowie Desktop: trong phòng PM, lần gộp mà GitHub hoặc Azure DevOps đã nhận nhưng chưa làm thì ghi rõ là đang chờ họ, kèm nút mở pull request. Sau mười phút, việc đó chuyển thành chờ bạn và không giữ các việc khác của dự án lại nữa. Mỗi lần bấm Gộp chỉ ra lệnh một lần.
 - Flowie Desktop: the room says that the PM is answering as soon as you send, also while the newest code is still being fetched, and what changes in the room shows at once, as reading it no longer runs a command of every agent. The tab of a project no longer shows a tick while a bot there is at work. (DTD-2460, #871)
