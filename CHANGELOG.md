@@ -26,6 +26,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop, Chat with colleagues: messages that came while the connection was poor are no longer skipped and counted as read when you send one of your own. Chat loads them first, or says that they could not be loaded. (DTD-2459)
+  VI: Flowie Desktop, Chat với đồng nghiệp: tin tới lúc mạng chập chờn không còn bị bỏ qua và tính là đã đọc khi bạn gửi tin của mình. Chat tải các tin đó trước, hoặc báo là chưa tải được.
+- Flowie Desktop, Chat with colleagues: a chat you open again starts at its newest message, not at an old one you had searched for. "New messages" stands over what came while you were in another chat, and over nothing you have read. (DTD-2459)
+  VI: Flowie Desktop, Chat với đồng nghiệp: chat mở lại thì bắt đầu ở tin mới nhất, không còn ở tin cũ bạn từng tìm. Vạch "Tin mới" nằm trên phần tới trong lúc bạn ở chat khác, và không nằm trên phần đã đọc.
+- Flowie Desktop, Chat with colleagues: pressing a quote whose message cannot be loaded now says so. A link in a message ends before a hidden character or one that reverses the text, so it opens the address you see. (DTD-2459)
+  VI: Flowie Desktop, Chat với đồng nghiệp: bấm vào trích dẫn mà không tải được tin đó thì nay có báo. Liên kết trong tin kết thúc trước ký tự ẩn hoặc ký tự đảo chiều chữ, nên nơi mở ra đúng là địa chỉ bạn thấy.
 - Web: text typed right after choosing a value in a list, such as the assignee of a new issue, is no longer lost. The list took the focus back to its button even when you had already moved to another field. Rebuild `web`. (DTD-2458, #863)
   VI: Web: chữ gõ ngay sau khi chọn một giá trị trong danh sách, ví dụ người được giao của task mới, không còn bị mất. Trước đây danh sách kéo con trỏ về nút của nó dù bạn đã chuyển sang ô khác. Cần build lại `web`.
 - Flowie Desktop: a job of the PM's room that cannot begin no longer stands still without a word. In a project without a commit the room says to make the first one; such a job counts as waiting for you, and one press tries it again, on the phone too. That press runs the plan you agreed to and agrees to nothing new. (DTD-2457, #860)
