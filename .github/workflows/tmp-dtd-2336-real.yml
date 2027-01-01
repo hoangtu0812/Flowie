@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: tmp-dtd-2336-real-${{ github.run_id }}
@@ -18,34 +19,7 @@ defaults:
     shell: bash
 
 jobs:
-  apk:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@v4
-        with: { version: '9.15.9' }
-      - uses: actions/setup-node@v4
-        with: { node-version: '22' }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - run: pnpm install --frozen-lockfile
-        working-directory: apps/mobile
-      - run: pnpm exec expo prebuild --platform android --no-install
-        working-directory: apps/mobile
-      - run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon -q
-        working-directory: apps/mobile/android
-        env: { NODE_ENV: production }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: trial-apk
-          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 1
-
   android:
-    needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -61,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - uses: actions/download-artifact@v4
-        with: { name: trial-apk, path: '${{ runner.temp }}/apk' }
+        with: { name: trial-apk, path: '${{ runner.temp }}/apk', run-id: '53189059645', github-token: '${{ github.token }}' }
       - uses: actions/setup-go@v5
         with: { go-version: '1.24.8', cache: false }
       - name: MinIO from its pinned source, as in scripts/verify-storage-acceptance.sh; its image cannot be pulled any more
@@ -93,6 +67,7 @@ jobs:
           # VI: WebSocket qua nginx khi có và không có các dòng dành cho nó: 101 hoặc 403 là trả lời từ socket của Flowie, 404 nghĩa là không tới được đó.
           for port in 18330 18331; do curl -s -o /dev/null --max-time 6 -w "a socket through $port: %{http_code}\n" --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1:$port/flowie/api/v1/notifications/stream?workspaceId=x" || true; done
           free -m | head -2
+          docker compose --profile app exec -T api python - < trial/real/slow.py || true
       - name: Start the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
