@@ -23,24 +23,49 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: two books of notes for every agent are kept on this computer, outside the project: SOUL.md for all projects and a MEMORY.md for each one. New chats, workers, read-only reviewers and the PM open with SOUL.md and the book of their own project, with Claude, Codex, Antigravity and OpenCode. Agents, the `flowie` command and the phone cannot change them, and a line that looks like a password is refused. There is no page for them yet, so nothing is written until one comes. A chat that goes on after the book changed is told of the new one once. (DTD-2466, #876)
   VI: Flowie Desktop: hai sổ nhớ cho mọi agent được giữ trên máy này, ngoài dự án: SOUL.md cho mọi dự án và mỗi dự án một MEMORY.md. Chat mới, worker, người rà soát chỉ đọc và PM mở ra là có SOUL.md cùng sổ của đúng dự án mình, với Claude, Codex, Antigravity và OpenCode. Agent, lệnh `flowie` và điện thoại không sửa được sổ, và dòng giống mật khẩu bị từ chối. Chưa có trang xem và sửa sổ, nên chưa có gì được ghi cho tới khi có trang đó. Chat được mở lại sau khi sổ đã đổi thì được báo bản mới một lần.
-- Phone app: holding a message to or from a colleague opens what can be done with it: react, reply, copy its text or a link to it, and for your own message edit or delete it. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #869)
+
+## [0.57.0] — 2027-01-01 23:48 +07
+
+### Added
+
+- Server and web: a page where you allow the Flowie app on your phone to sign in with the account in the phone's browser, Microsoft and two-step accounts included. The phone is a device of its own in Security & access and can be signed out there. For the next phone app; nothing in today's app opens it. To deploy: rebuild `migrate`, `api` and `web`, and run `migrate` before `api`; it adds one table. `APP_URL` must be the address people open. (DTD-2462, #873, c8db7d5e)
+  VI: Máy chủ và web: có trang để bạn cho phép app Flowie trên điện thoại đăng nhập bằng tài khoản đang dùng trong trình duyệt của điện thoại, kể cả tài khoản Microsoft và tài khoản hai lớp. Điện thoại là một thiết bị riêng trong Bảo mật và truy cập, và đăng xuất được tại đó. Dành cho bản app điện thoại kế tiếp; app hiện nay chưa mở trang này. Khi triển khai: dựng lại `migrate`, `api` và `web`, chạy `migrate` trước `api`; có thêm một bảng. `APP_URL` phải đúng là địa chỉ mọi người mở.
+- Desktop: the PM of a project answers how many tasks are open, which are late and what to do first. It reads the open tasks of the linked Flowie project itself, with the connection of the person on that computer, and can change none of them. Without a link, a valid token or a network it says which of these is missing instead of guessing. Asked from a phone, it no longer asks for a picture the phone cannot send. Works with the server as it is. (DTD-2463, #874, 90b7e53c)
+  VI: Desktop: PM của dự án trả lời được còn bao nhiêu task chưa làm, task nào quá hạn và nên làm việc nào trước. PM tự đọc các task chưa xong của dự án Flowie đã liên kết, bằng kết nối của người dùng trên máy đó, và không sửa được task nào. Chưa liên kết, token hết hạn hay mất mạng thì PM nói đúng lý do, không đoán số. Khi được hỏi từ điện thoại, PM không còn xin ảnh mà điện thoại không gửi được. Không cần cập nhật server.
+- Phone app: start a chat with one person or a group from the list of chats, and open a chat's details to mute it, search in it, see its members, files and linked tasks, rename or leave a group, and add people or take them out. Typing @ in a message offers the names of the chat, and a button beside the box offers emoji. Leaving a page while the server is still answering no longer moves you elsewhere, and a refusal is still told. Not for use yet, as with the rest of Chat: a phone cannot sign in to Flowie for it. (DTD-2336, #872, 5d6480a6)
+  VI: App điện thoại: tạo chat với một người hoặc một nhóm từ danh sách chat, và mở thông tin cuộc trò chuyện để tắt báo, tìm trong đó, xem thành viên, tệp và task liên quan, đổi tên hoặc rời nhóm, thêm người hoặc đưa ra. Gõ @ trong tin thì có gợi ý tên, và nút cạnh ô soạn mở bảng biểu tượng cảm xúc. Chưa dùng được, như phần còn lại của Chat: điện thoại chưa đăng nhập Flowie được.
+
+### Fixed
+
+- Web: a Microsoft sign-in that fails, and starting a two-step sign-in again, no longer lose the page you were going to. (DTD-2462, #873, c8db7d5e)
+  VI: Web: đăng nhập Microsoft bị lỗi, hoặc bắt đầu lại bước xác thực hai lớp, không còn làm mất trang bạn đang muốn tới.
+- Desktop: when the Flowie window on the computer is closed, a phone that asks for tasks or worktrees is told so, instead of a message about worktrees only. (DTD-2463, #874, 90b7e53c)
+  VI: Desktop: khi cửa sổ Flowie trên máy tính đang đóng, điện thoại hỏi task hay worktree được báo đúng điều đó, thay vì một câu chỉ nói về worktree.
+- Phone app, Chat with colleagues (still hidden): a file chosen from an Android phone is no longer refused now and then as one that could not be read. (DTD-2336, #872, 5d6480a6)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): tệp chọn từ máy Android không còn thỉnh thoảng bị báo là chưa đọc được.
+
+## [0.56.0] — 2027-01-01 23:12 +07
+
+### Added
+
+- Phone app: holding a message to or from a colleague opens what can be done with it: react, reply, copy its text or a link to it, and for your own message edit or delete it. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #869, 5ec3b00a)
   VI: App điện thoại: giữ lâu một tin với đồng nghiệp để thả cảm xúc, trả lời, sao chép nội dung hoặc link tới tin; với tin của bạn thì sửa hoặc xoá. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
-- Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864)
+- Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864, abc7c3be)
   VI: App điện thoại: tin gửi đồng nghiệp mang được ảnh từ thư viện hoặc camera và tệp trên máy, tối đa 10 tệp, mỗi tệp 10 MB. Ảnh được thu nhỏ và bỏ thông tin nơi chụp. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
 
 ### Fixed
 
-- Flowie Desktop: in the PM's room, a merge that GitHub or Azure DevOps has taken but not done says that it waits for them, with a button to open the pull request. After ten minutes it waits for you and no longer holds up the other jobs of the project. The order is given once for each press on Merge. (DTD-2460, #871)
+- Flowie Desktop: in the PM's room, a merge that GitHub or Azure DevOps has taken but not done says that it waits for them, with a button to open the pull request. After ten minutes it waits for you and no longer holds up the other jobs of the project. The order is given once for each press on Merge. (DTD-2460, #871, 5fbdfd04)
   VI: Flowie Desktop: trong phòng PM, lần gộp mà GitHub hoặc Azure DevOps đã nhận nhưng chưa làm thì ghi rõ là đang chờ họ, kèm nút mở pull request. Sau mười phút, việc đó chuyển thành chờ bạn và không giữ các việc khác của dự án lại nữa. Mỗi lần bấm Gộp chỉ ra lệnh một lần.
-- Flowie Desktop: the room says that the PM is answering as soon as you send, also while the newest code is still being fetched, and what changes in the room shows at once, as reading it no longer runs a command of every agent. The tab of a project no longer shows a tick while a bot there is at work. (DTD-2460, #871)
+- Flowie Desktop: the room says that the PM is answering as soon as you send, also while the newest code is still being fetched, and what changes in the room shows at once, as reading it no longer runs a command of every agent. The tab of a project no longer shows a tick while a bot there is at work. (DTD-2460, #871, 5fbdfd04)
   VI: Flowie Desktop: phòng báo PM đang trả lời ngay khi bạn gửi, kể cả khi còn đang lấy mã mới nhất, và thay đổi trong phòng hiện ngay vì việc đọc phòng không còn chạy lệnh của từng agent. Tab của dự án không còn hiện dấu xong khi ở đó vẫn có bot đang làm.
-- Flowie Desktop: after “I will deal with it”, the card has a button that opens a terminal in the worktree of that job. A bot whose program was shut down is told in words, not as an exit code. (DTD-2460, #871)
+- Flowie Desktop: after “I will deal with it”, the card has a button that opens a terminal in the worktree of that job. A bot whose program was shut down is told in words, not as an exit code. (DTD-2460, #871, 5fbdfd04)
   VI: Flowie Desktop: sau khi chọn “Tôi tự xử lý”, thẻ có nút mở terminal ở worktree của đúng việc đó. Bot bị tắt chương trình giữa chừng được báo bằng lời chứ không phải mã thoát.
-- Flowie Desktop, Chat with colleagues: pressing a quote no longer clears the count of new messages on the button at the bottom, and older messages that load afterwards are not counted as new. (DTD-2461, #870)
+- Flowie Desktop, Chat with colleagues: pressing a quote no longer clears the count of new messages on the button at the bottom, and older messages that load afterwards are not counted as new. (DTD-2461, #870, 85cccd74)
   VI: Flowie Desktop, Chat với đồng nghiệp: bấm vào một trích dẫn không còn làm mất số tin mới trên nút ở cuối khung chat, và tin cũ tải thêm sau đó không bị tính là tin mới.
-- Phone app, Chat with colleagues (still hidden): the count of new messages is kept when you press a quote, and the keyboard comes up after you choose Reply on Android. (DTD-2336, #869)
+- Phone app, Chat with colleagues (still hidden): the count of new messages is kept when you press a quote, and the keyboard comes up after you choose Reply on Android. (DTD-2336, #869, 5ec3b00a)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): số tin mới vẫn giữ khi bạn bấm vào một trích dẫn, và bàn phím tự bật sau khi chọn Trả lời trên Android.
-- Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336, #868)
+- Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336, #868, bd98573c)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): chat đang mở vẫn mở sau khi khoá rồi mở khoá app hoặc đổi ngôn ngữ. Nút tới tin mới nhất chỉ đếm tin tới từ lúc mở chat. Địa chỉ `localhost` được giải thích thay vì mở ra. Danh sách chat cũng báo khi chưa tới được máy chủ, tin dừng ở 10.000 ký tự, và hiện mặt những người đang gõ.
 
 ## [0.55.1] — 2027-01-01 21:30 +07

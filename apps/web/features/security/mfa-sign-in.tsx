@@ -4,6 +4,7 @@ import { messages } from '@/features/security/messages.vi';
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
@@ -13,11 +14,12 @@ import { AuthCard } from '@/features/identity/auth-card';
 import { responseData } from '@/lib/http';
 import { authApi } from './types';
 import { useFactorOptions, type FactorKind } from './mfa-client';
-import { withBasePath } from '@/lib/base-path';
+import { withBasePath, withNext } from '@/lib/base-path';
 
 export default function MfaSignIn() {
    const tx = useMessages(messages);
    const factorOptions = useFactorOptions();
+   const next = useSearchParams().get('next');
 
    const [kind, setKind] = useState<FactorKind>('AUTHENTICATOR'),
       [code, setCode] = useState(''),
@@ -56,7 +58,7 @@ export default function MfaSignIn() {
             'Enter a code from your authenticator app or one unused recovery code. This sign-in request expires after five minutes.'
          )}
          loading={busy}
-         footer={<Link href="/auth/login">{tx('Start sign-in again')}</Link>}
+         footer={<Link href={withNext('/auth/login', next)}>{tx('Start sign-in again')}</Link>}
       >
          <VStack as="form" onSubmit={submit} gap={4} width="100%">
             <Selector

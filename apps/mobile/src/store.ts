@@ -61,6 +61,10 @@ export type Route =
    // Chat between people: the list, and the conversation chosen in it (people.generated.ts). No computer has a part in it. VI: Chat giữa người với người: danh sách, và cuộc trò chuyện đang chọn trong đó (people.generated.ts). Không máy tính nào tham gia.
    | { name: 'people' }
    | { name: 'talk' }
+   // Of the conversation chosen: its details, and looking in it; and choosing people, for a new one or to add to the group `to`. VI: Của cuộc trò chuyện đang chọn: thông tin và tìm trong đó; và chọn người, cho cuộc mới hoặc để thêm vào nhóm `to`.
+   | { name: 'people-info' }
+   | { name: 'people-find' }
+   | { name: 'people-new'; to?: string }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
    // A run of CI as the list had it, and the log of one of its steps (checks.tsx); `repo` is the repository it is of.
@@ -526,6 +530,13 @@ export const back = () => {
    set((now) => ({ stack: now.stack.slice(0, -1), turn: undefined }));
    return true;
 };
+
+// Back to a page that is open further down; nothing happens when there is none. VI: Về một trang đang mở ở bên dưới; không có thì không làm gì.
+export const backTo = (name: Route['name']) =>
+   set(({ stack }) => {
+      const at = stack.findLastIndex((route) => route.name === name);
+      return at < 0 ? {} : { stack: stack.slice(0, at + 1), turn: undefined };
+   });
 
 // A pairing link fills the code in, on the pairing screen if it is there already. VI: Link ghép đôi điền sẵn mã, ngay trên màn ghép đôi nếu đang ở đó.
 export const pairWith = (code: string) => (touch(), state.stack.at(-1)?.name === 'pair' ? set((now) => ({ stack: [...now.stack.slice(0, -1), { name: 'pair', code }], turn: undefined })) : navigate({ name: 'pair', code }));
