@@ -67,6 +67,8 @@ type StepRun = {
    endedAt?: number;
    resetsAt?: number;
    resumeAt?: number;
+   // How often it was called since its usage is back. VI: Số lần đã gọi nó từ khi có lại hạn mức.
+   calls?: number;
    // Another agent took over after a usage limit. VI: Agent khác làm thay sau khi hết hạn mức.
    agent?: AgentId;
    // The lead judged the condition of its line met. VI: Trưởng nhóm xét điều kiện của dây tới nó là đúng.
@@ -233,6 +235,9 @@ export interface FlowHost {
    open?(prepared: Prepared, brief: string, lead: string): Promise<void>;
    // Words to a worker that was cut off, with its task once more. VI: Lời tới một worker vừa bị cắt ngang, kèm lại việc của nó.
    goOn?(workerId: string, text: string, restarted?: boolean): void;
+   // Takes back the messages this worker has not read yet, or only those whose text is in `only`, so they start no turn later. Gives back those Flowie wrote.
+   // VI: Rút lại các tin mà worker này chưa đọc, hoặc chỉ những tin có chữ nằm trong `only`, để chúng không mở lượt nào về sau. Trả về những tin do Flowie viết.
+   withdraw?(workerId: string, only?: readonly string[]): string[];
    // A commit or a merge with the hooks of the project, for a limited time (`gitWork`). VI: Một commit hoặc merge kèm hook của dự án, trong thời gian có hạn (`gitWork`).
    work?(folder: string, ...args: string[]): Promise<GitWork>;
    // Whether a file's name says it may hold secrets. VI: Tên file có cho thấy nó chứa bí mật không.
@@ -349,6 +354,15 @@ function changedIn(told: string): Changed | undefined {
 
 // How long a bot may stay still after Flowie was opened again: two askings of the app, which may each take a minute (ASK_MS). VI: Bot được đứng yên bao lâu sau khi Flowie mở lại: hai lần hỏi app, mỗi lần có thể mất một phút (ASK_MS).
 const STILL = 150_000;
+// How often a bot whose usage is back is called, `UNHEARD` apart, before the person is asked. VI: Bot đã có lại hạn mức được gọi bao nhiêu lần, cách nhau `UNHEARD`, trước khi hỏi người dùng.
+const CALLS = 3;
+// The words that only set a bot to work again. They hold for the moment they were sent in, so they are taken back when the step is paused, given up or done anew.
+// VI: Những lời chỉ để bot làm tiếp. Chúng chỉ đúng vào lúc được gửi, nên bị rút lại khi bước đó tạm dừng, bị bỏ hoặc làm lại.
+const BACK = 'Your usage is available again. Carry on with your task from where you stopped.';
+const UNPAUSED = 'This job was paused and goes on now. See what is done already, then carry on from there.';
+const REOPENED = 'Flowie was closed while you worked on this. See what is done already, then carry on from there.';
+const REOPENED_ASKING = 'Flowie was closed while you waited for the answer to your question. The question is kept and the answer comes as a message: end your turn and wait for it, unless it came already.';
+const ONWARD = [BACK, UNPAUSED, REOPENED, REOPENED_ASKING];
 
 export class FlowRuns {
    private runs: Run[] = [];
@@ -638,6 +652,7 @@ export class FlowRuns {
 
    private clear(run: Run, id: string, note?: Words) {
       const { workerId, agent, startedAt, endedAt } = run.steps[id]!;
+      if (workerId) this.host.withdraw?.(workerId, ONWARD);
       // The time it worked goes on counting where it stopped. VI: Thời gian đã làm được đếm tiếp từ chỗ dừng.
       run.steps[id] = { state: 'idle', workerId, agent, note, ...(startedAt && endedAt && { startedAt, endedAt }) };
       run.asks = run.asks.filter(({ step }) => step !== id);
@@ -1181,19 +1196,21 @@ export class FlowRuns {
    }
 
    private async askLimit(run: Run, step: FlowStep) {
-      const at = run.steps[step.id]!;
+      // Written down first, so a turn that begins during the wait below is seen (`resumed`) and not written over. VI: Ghi xuống trước, để lượt nào bắt đầu trong lúc chờ bên dưới được thấy (`resumed`) và không bị ghi đè.
+      const at: StepRun = (run.steps[step.id] = { ...run.steps[step.id]!, state: 'limit', endedAt: Date.now(), calls: undefined });
       const agent = at.agent ?? step.agent!;
       const name = nameOf(step);
       const other = this.standIn(run, step);
       const spare = other ? undefined : run.flow.steps.map((one) => one.agent).find((one) => one && one !== agent);
       // Only a time still to come can be waited for. VI: Chỉ chờ được một giờ còn ở phía trước.
       const known = await this.host.resets?.(agent);
+      if (run.steps[step.id] !== at) return;
       const resets = known && known > Date.now() ? known : undefined;
       const time = resets && clock(resets);
       // The person agreed to the plan, so it goes on by itself: the same bot with the same access. A deploy that stopped waits for their word.
       // VI: Người dùng đã đồng ý kế hoạch, nên nó tự đi tiếp: vẫn bot đó, vẫn mức quyền đó. Deploy bị dừng thì chờ lời của họ.
       const until = run.led && step.kind !== 'dep' && resets ? Math.max(resets, Date.now() + SOONEST) : undefined;
-      run.steps[step.id] = { ...at, state: 'limit', endedAt: Date.now(), resetsAt: resets, resumeAt: until, note: time ? { vi: `Hết lượt dùng tới ${time.vi}`, en: `Out of usage until ${time.en}` } : { vi: 'Hết lượt dùng', en: 'Out of usage' } };
+      run.steps[step.id] = { ...at, resetsAt: resets, resumeAt: until, note: time ? { vi: `Hết lượt dùng tới ${time.vi}`, en: `Out of usage until ${time.en}` } : { vi: 'Hết lượt dùng', en: 'Out of usage' } };
       run.asks = [
          ...run.asks.filter((one) => one.step !== step.id),
          {
@@ -1222,9 +1239,11 @@ export class FlowRuns {
       const found = this.byWorker(workerId);
       if (!found || found.at.verdict || !(['fail', 'limit'].includes(found.at.state) || this.stuckAt(found.run, found.step.id))) return;
       const { run, step, at } = found;
-      run.steps[step.id] = { ...at, state: 'run', note: undefined, endedAt: undefined, resumeAt: undefined };
+      run.steps[step.id] = { ...at, state: 'run', note: undefined, endedAt: undefined, resumeAt: undefined, calls: undefined };
       run.asks = run.asks.filter((one) => one.step !== step.id);
       this.save(run);
+      // Called before the pause and only awake now: it goes on with the others (`resume`). VI: Được gọi trước lúc tạm dừng và giờ mới dậy: nó đi tiếp cùng các bot khác (`resume`).
+      if (run.led?.paused) return this.host.interrupt(workerId);
       if (step.kind !== 'dep') return;
       void this.alone(run, async () => {
          const now = run.steps[step.id]!;
@@ -1412,6 +1431,7 @@ export class FlowRuns {
          run.steps[step.id] = { ...at, resumeAt: 1 };
          return `${name} is tried again now. Nothing to do.`;
       }
+      if (['limit', 'stuck'].includes(ask.why)) this.replaced(run, step.id);
       if (option.startsWith('agent:')) {
          this.clear(run, step.id);
          run.steps[step.id] = { ...run.steps[step.id]!, agent: option.slice(6) as AgentId };
@@ -1446,6 +1466,17 @@ export class FlowRuns {
       return `The person gives the work of ${name} to ${nameOf(other).en} (${other.id}). Start it with everything the earlier rounds found, and have it read from the start.`;
    }
 
+   // Someone else does this step now, in the same worktree: its bot stops, and no message still on its way starts it again. What the person wrote and it
+   // never read goes to whoever goes on. VI: Giờ người khác làm bước này, trong cùng worktree: bot của nó dừng lại, và không tin nào còn trên đường mở lại được nó.
+   // VI: Lời người dùng viết mà nó chưa đọc thì chuyển cho bên làm tiếp.
+   private replaced(run: Run, id: string) {
+      const { workerId } = run.steps[id]!;
+      if (!workerId) return;
+      const unread = this.host.withdraw?.(workerId) ?? [];
+      if (run.led) for (const words of unread) if (/^The (person|PM) /.test(words)) this.noteTo(run, id, words);
+      this.host.interrupt(workerId);
+   }
+
    private end(run: Run) {
       run.asks = [];
       run.endedAt = Date.now();
@@ -1455,6 +1486,7 @@ export class FlowRuns {
       const working = Object.values(run.steps).filter(({ state }) => state === 'run' || state === 'limit');
       for (const at of Object.values(run.steps)) if (['run', 'ask', 'limit'].includes(at.state)) Object.assign(at, { state: 'fail', endedAt: Date.now(), note: run.stopped });
       this.save(run);
+      for (const { workerId } of Object.values(run.steps)) if (workerId) this.host.withdraw?.(workerId, run.led ? undefined : ONWARD);
       for (const { workerId } of working) if (workerId) this.host.stop(workerId);
       this.tellLead(run, 'The person stopped this flow run. Start nothing more for it; what was done stays in the worktree.');
       return this.view(run);
@@ -1495,10 +1527,16 @@ export class FlowRuns {
                   await this.approveAnew(run, step);
                   continue;
                }
-               const words = 'Your usage is available again. Carry on with your task from where you stopped.';
+               at.calls = (at.calls ?? 0) + 1;
+               if (run.led && at.calls > CALLS) {
+                  this.host.withdraw?.(at.workerId, ONWARD);
+                  this.stuck(run, step, { vi: 'Đã có lại hạn mức nhưng chưa gọi được bot', en: 'Its usage is back, but the bot could not be woken' });
+                  this.save(run);
+                  continue;
+               }
                at.resumeAt = run.led ? now + UNHEARD : undefined;
-               if (run.led && this.host.goOn) this.host.goOn(at.workerId, words, true);
-               else this.host.tellWorker(at.workerId, words);
+               if (run.led && this.host.goOn) this.host.goOn(at.workerId, BACK, true);
+               else this.host.tellWorker(at.workerId, BACK);
                this.save(run);
             }
             const asks = run.asks;
@@ -1672,7 +1710,7 @@ export class FlowRuns {
             ],
          },
       ];
-      run.steps[step.id] = { ...run.steps[step.id]!, state: 'ask', note: why, endedAt: Date.now() };
+      run.steps[step.id] = { ...run.steps[step.id]!, state: 'ask', note: why, endedAt: Date.now(), resumeAt: undefined, calls: undefined };
    }
 
    // A worker stopped without a result; without `error` its session was closed, which only a person does. VI: Worker dừng mà không có kết quả; không có `error` nghĩa là phiên bị đóng, điều chỉ người dùng làm.
@@ -1894,7 +1932,11 @@ export class FlowRuns {
          run.led.paused = by;
          this.save(run);
          if (already) return;
-         for (const { state, workerId } of Object.values(run.steps)) if (state === 'run' && workerId) this.host.interrupt(workerId);
+         for (const { state, workerId } of Object.values(run.steps)) {
+            if (!workerId) continue;
+            this.host.withdraw?.(workerId, ONWARD);
+            if (state === 'run') this.host.interrupt(workerId);
+         }
          this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'paused' });
       });
    }
@@ -1912,9 +1954,12 @@ export class FlowRuns {
          for (const step of run.flow.steps) if (this.stuckAt(run, step.id)) await this.onceMore(run, step);
          if (run.led.paused) {
             run.led.paused = undefined;
-            for (const { state, workerId } of Object.values(run.steps)) {
+            for (const at of Object.values(run.steps)) {
+               const { state, workerId, resumeAt, resetsAt = 0 } = at;
+               // Its usage came back meanwhile: called with the next look. VI: Hạn mức đã có lại trong lúc đó: được gọi ở lần xem kế tiếp.
+               if (state === 'limit' && resumeAt && resetsAt <= Date.now()) at.resumeAt = 1;
                if (state !== 'run' || !workerId) continue;
-               this.host.goOn?.(workerId, 'This job was paused and goes on now. See what is done already, then carry on from there.');
+               this.host.goOn?.(workerId, UNPAUSED);
             }
             this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'on' });
          }
@@ -2019,7 +2064,7 @@ export class FlowRuns {
          else if (this.host.worker(workerId) && Date.now() - since > STILL) this.stuck(run, step, { vi: 'Chưa chạy tiếp được sau khi Flowie mở lại', en: 'It did not go on after Flowie was opened again' });
          else if (this.host.worker(workerId)) {
             this.cut.set(workerId, since);
-            this.host.goOn?.(workerId, run.steps[step.id]!.question ? 'Flowie was closed while you waited for the answer to your question. The question is kept and the answer comes as a message: end your turn and wait for it, unless it came already.' : 'Flowie was closed while you worked on this. See what is done already, then carry on from there.', true);
+            this.host.goOn?.(workerId, run.steps[step.id]!.question ? REOPENED_ASKING : REOPENED, true);
          }
          else this.again(run, step, { vi: 'Phiên cũ không còn', en: 'Its session is gone' }, 'Another agent began this and stopped. See what is in the worktree (`git status`, `git log`) before you go on.');
       }

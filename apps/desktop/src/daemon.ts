@@ -762,6 +762,7 @@ function serve(home: string, appKey: string, pipe: string) {
          await orchestration.openStep(prepared, brief, lead, place);
       },
       goOn: (id, text, restarted) => orchestration.goOn(id, text, restarted),
+      withdraw: (id, only) => orchestration.withdraw(id, only),
       lower: (id, mode) => {
          const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
          if (!chatId) return;
@@ -1051,8 +1052,9 @@ function serve(home: string, appKey: string, pipe: string) {
       if (what === 'tell') {
          const step = String(options.step ?? '');
          if (!job.steps.some(({ id }) => id === step)) throw new Problem('Không có bước này.', `Name the step with --step: ${job.steps.map(({ id }) => id).join(', ')}.`);
+         if (pm.overtaken(desk, job.id, step)) throw new Problem('Người dùng vừa tự trả lời bot này.', 'Not sent: the person answered this bot directly while you worked, so its question is over. If you pass on something else, run the command again.');
          await flows.tell(job.id, step, options.text, 'pm');
-         pm.answered(desk, job.id, step);
+         pm.answered(desk, job.id, step, options.text);
       } else if (what === 'ask') {
          return await flows.askPerson(job.id, String(options.step ?? ''), options.text, options.option, (line) => pm.asks(desk, line));
       } else if (what === 'pause' || what === 'resume' || what === 'first') await onJob(desk, job.id, what);

@@ -906,6 +906,20 @@ export class Orchestration {
          .finally(() => this.goingOn.delete(id));
    }
 
+   // Takes back mail a worker has not read, so it starts no turn later: all of it, or what Flowie wrote with one of these texts. Mail on its way counts too; a turn
+   // that has begun with it has to be stopped by the caller. Gives the texts that came from Flowie.
+   // VI: Rút lại thư mà worker chưa đọc, để nó không mở lượt nào về sau: tất cả, hoặc thư Flowie viết có một trong các chữ này. Thư đang trên đường cũng tính; lượt đã
+   // VI: bắt đầu với nó thì nơi gọi phải tự dừng. Trả về chữ của các thư do Flowie viết.
+   withdraw(id: string, only?: readonly string[]): string[] {
+      const chatId = this.saved.workers.find((one) => one.id === id)?.chatId;
+      const ours = ({ from, type }: Mail) => from === 'flowie' && type === 'flow';
+      const gone = this.saved.mail.filter((mail) => mail.to === `chat:${chatId}` && mail.wakes && !mail.read && (!only || (ours(mail) && only.includes(mail.text))));
+      if (!gone.length) return [];
+      this.saved.mail = this.saved.mail.filter((mail) => !gone.includes(mail));
+      this.save();
+      return gone.filter(ours).map(({ text: words }) => words);
+   }
+
    // Ends a worker as the person stopped its flow. VI: Kết thúc một worker khi người dùng dừng quy trình của nó.
    halt(id: string) {
       const worker = this.saved.workers.find((one) => one.id === id);
@@ -1029,7 +1043,10 @@ export class Orchestration {
    // Opens the chat of a worker that has none open, on its saved session. VI: Mở lại chat của worker chưa có chat mở, trên phiên đã lưu.
    private async reopen(worker: Worker) {
       const { worktreeId, chatId, agent, name } = worker;
+      const ends = this.ends.get(worker.id);
       const place = (await this.host.ask('worktree.show', [worktreeId])) as Place;
+      // Ended while the app was asked: it stays ended. VI: Bị kết thúc trong lúc hỏi app: nó vẫn là đã kết thúc.
+      if (this.ends.get(worker.id) !== ends) throw new Problem('Worker này vừa bị dừng.', 'This worker was just stopped.');
       worker.status = 'running';
       this.host.openChat(chatId, worktreeId, agent, place.path);
       this.host.emit('ai:orch:open', { worktreeId, chatId, agent, worker: name });
@@ -1241,7 +1258,9 @@ export class Orchestration {
    // opens it again on its saved session while its worktree is still there.
    // VI: Kết thúc worker ngay: agent dừng, tab đóng, và không còn được liệt kê là đang chạy. Thư mở lại nó trên phiên
    // VI: đã lưu khi worktree của nó vẫn còn.
+   private readonly ends = new Map<string, number>();
    private end(worker: Worker) {
+      this.ends.set(worker.id, (this.ends.get(worker.id) ?? 0) + 1);
       clearTimeout(this.timers.get(worker.id));
       this.timers.delete(worker.id);
       this.unwatch(worker.chatId);
@@ -1632,6 +1651,8 @@ export class Orchestration {
             this.sending.delete(mail.id);
             throw error;
          });
+         // Taken back meanwhile (`withdraw`). VI: Đã bị rút lại trong lúc đó (`withdraw`).
+         if (!this.saved.mail.includes(mail)) return void this.sending.delete(mail.id);
       } else if (target?.status === 'settled') {
          target.status = 'running';
          clearTimeout(this.timers.get(target.id));
