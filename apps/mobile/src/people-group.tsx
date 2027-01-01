@@ -324,18 +324,21 @@ export function TalkFindPage() {
 
 // The names offered over the message box while "@" and a part of a name are typed; a pick writes the whole name and is told to that person.
 // VI: Các tên gợi ý trên ô soạn khi đang gõ "@" và một phần tên; chọn thì viết đủ tên và báo cho đúng người đó.
-export function useNames(id: string, text: string, pick: (text: string, person: string) => void) {
+export function useNames(id: string, text: string, pick: (text: string, person?: string) => void) {
    const { colors } = useColors();
    const [caret, setCaret] = useState<number>();
    const [moveCaret, setMoveCaret] = useState<number>();
    const at = Math.min(caret ?? text.length, text.length);
    const word = /(?:^|\s)@([^\s@]{0,30})$/.exec(text.slice(0, at))?.[1];
    const offered = word === undefined ? [] : toMention(id).filter(({ name }) => plain(name).includes(plain(word)));
+   const goTo = (where: number) => {
+      setCaret(where);
+      setMoveCaret(where);
+   };
    const complete = ({ id: person, name }: Member) => {
       const start = at - word!.length - 1;
       pick(`${text.slice(0, start)}@${name} ${text.slice(at)}`, person);
-      setCaret(start + name.length + 2);
-      setMoveCaret(start + name.length + 2);
+      goTo(start + name.length + 2);
    };
    return {
       names: !!offered.length && (
@@ -353,5 +356,27 @@ export function useNames(id: string, text: string, pick: (text: string, person: 
          setMoveCaret(undefined);
       },
       moveCaret,
+      // Writes at the caret. VI: Viết vào chỗ con trỏ.
+      insert: (words: string) => {
+         pick(text.slice(0, at) + words + text.slice(at));
+         goTo(at + words.length);
+      },
    };
+}
+
+// The emoji of Desktop's message box. VI: Các biểu tượng cảm xúc ở ô soạn của Desktop.
+const EMOJI = '😀 😄 😂 🙂 😉 😍 😘 😎 🤔 😅 😢 😭 😡 😱 🥳 😴 👍 👎 👌 👏 🙌 🙏 💪 🤝 👋 ✌️ 👀 🫡 ❤️ 🧡 💚 💙 🎉 🔥 ⭐ ✅ ❌ ⚠️ ❓ ❗ 💡 📌 📎 📅 ⏰ ☕ 🍻 🎂 🚀'.split(' ');
+export function EmojiSheet({ open, close, pick }: { open: boolean; close: () => void; pick: (emoji: string) => void }) {
+   const { colors } = useColors();
+   return (
+      <Sheet title={t('Emoji')} open={open} close={close}>
+         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', paddingHorizontal: 8 }}>
+            {EMOJI.map((one) => (
+               <Pressable key={one} accessibilityRole="button" accessibilityLabel={one} onPress={() => (pick(one), close())} style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? colors.subtle : undefined })}>
+                  <Text prose allowFontScaling={false} style={{ fontSize: 24 /* off the scale: an emoji to press */, lineHeight: 30 }}>{one}</Text>
+               </Pressable>
+            ))}
+         </View>
+      </Sheet>
+   );
 }

@@ -1489,6 +1489,7 @@ export const VI: Record<string, string> = {
    'Due date': 'Hạn',
    'Everyone who can see the project can read the copied text, also people outside this chat.': 'Mọi người xem được dự án đều đọc được nội dung đã chép, kể cả người ngoài cuộc trò chuyện này.',
    'You cannot create tasks in any project here.': 'Bạn không tạo được task ở dự án nào tại đây.',
+   Emoji: 'Biểu tượng cảm xúc',
    'new message': 'tin mới',
    'Go to the latest message': 'Tới tin mới nhất',
    '{0} people are typing…': '{0} người đang nhập…',
