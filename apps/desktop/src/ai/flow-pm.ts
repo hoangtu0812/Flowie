@@ -42,8 +42,6 @@ const MOST_WAITING = 50;
 // Lines of a plan for the person, and how long its job waits for the task made on their yes. VI: Số dòng của kế hoạch dành cho người dùng, và việc chờ bao lâu để có task được tạo khi họ đồng ý.
 const MOST_DO = 4;
 const TASK_WAIT = 20_000;
-// How long the first opening waits for the code the PM reads. VI: Lần mở đầu tiên chờ code mà PM đọc bao lâu.
-const SOURCE_WAIT = 10_000;
 export const PM_AGENTS: readonly AgentId[] = ['claude', 'codex'];
 
 /* ---- the person's yes ---- */
@@ -225,6 +223,8 @@ export interface PmHost extends JobSide {
    deskOf(desk: string): string;
    // Brings the code the PM reads up to date, and says where it is (pm-source.ts). VI: Cập nhật code mà PM đọc, và cho biết nó ở đâu (pm-source.ts).
    source?(desk: string, again?: boolean): Promise<Source>;
+   // The folder of that code when an earlier start left it here, known without waiting for the remote. VI: Thư mục của code đó khi một lần mở trước đã để sẵn ở đây, biết được mà không phải chờ remote.
+   copy?(desk: string): string | undefined;
    // The project of Flowie that gets the tasks of this desk; nothing when it is linked to none. VI: Dự án Flowie nhận task của bàn này; không có gì khi chưa liên kết.
    taskProject?(desk: string): Promise<{ id: string; name: string } | undefined>;
    // Makes a task in that project and no other, and gives its id; once for each key. `refused`: it is certain that none was made. An error says nothing
@@ -378,9 +378,11 @@ export class FlowPm implements PmSide {
    async open(desk: string) {
       const book = await this.ensure(desk);
       await this.settle(desk, book);
-      // A chat keeps the folder it began in, so the copy comes first: otherwise the next turn needs another chat, and a phone that holds this one is refused.
-      // VI: Chat giữ thư mục lúc nó bắt đầu, nên bản chép phải có trước: nếu không, lượt sau cần chat khác, và điện thoại đang giữ chat này sẽ bị từ chối.
-      if (!this.sources.has(desk)) await Promise.race([this.look(desk), delay(SOURCE_WAIT, undefined, { ref: false })]);
+      // A chat keeps the folder it began in, so a project that has no copy yet waits until it is made, however slow the remote is: otherwise the next turn needs
+      // another chat, and a phone that holds this one is refused. A copy that is there is brought up to date behind the open chat, before the turn begins.
+      // VI: Chat giữ thư mục lúc nó bắt đầu, nên dự án chưa có bản chép thì chờ tới khi tạo xong, dù remote chậm tới đâu: nếu không, lượt sau cần chat khác, và
+      // VI: điện thoại đang giữ chat này sẽ bị từ chối. Bản đã có thì được cập nhật phía sau chat đang mở, trước khi lượt bắt đầu.
+      if (!this.live.has(desk) && !this.folderOf(desk)) await this.fetched(desk);
       const live = this.live.get(desk);
       const { chatId } = live && this.host.isOpen(live.chatId) ? live : this.renew(desk, book);
       this.apart(this.look(desk).then(() => this.wakeUp(desk)));
@@ -390,6 +392,7 @@ export class FlowPm implements PmSide {
    // Files change under it, so never while the PM is in a turn. VI: File sẽ đổi ngay dưới nó, nên không bao giờ làm khi PM đang trong lượt.
    // `waking`: a turn is about to begin, and has looked itself. VI: `waking`: một lượt sắp bắt đầu, và nó đã tự xem rồi.
    look = (desk: string, again = false): Promise<Source | undefined> => (this.waking.has(desk) || this.live.get(desk)?.busy ? Promise.resolve(this.sources.get(desk)) : this.fetched(desk, again));
+   private folderOf = (desk: string) => this.sources.get(desk)?.folder ?? this.host.copy?.(desk);
    private async fetched(desk: string, again = false): Promise<Source | undefined> {
       if (!this.host.source) return undefined;
       const source = await this.host.source(desk, again).catch((cause: unknown) => void console.error('[daemon] flow pm:', cause));
@@ -771,7 +774,7 @@ export class FlowPm implements PmSide {
    private renew(desk: string, book: Book): Live {
       const old = this.live.get(desk);
       const live: Live = { chatId: randomUUID(), lastAt: Date.now(), sent: [], upTo: 0, context: 0, tasks: new Map() };
-      const folder = this.sources.get(desk)?.folder;
+      const folder = this.folderOf(desk);
       if (folder) live.folder = folder;
       this.host.open(live.chatId, desk, book.agent, book.model, folder);
       this.live.set(desk, live);

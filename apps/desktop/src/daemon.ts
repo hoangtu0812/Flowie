@@ -915,6 +915,10 @@ function serve(home: string, appKey: string, pipe: string) {
          if (source.why !== 'local') lookAtLock(repo, source.branch);
          return source;
       },
+      copy: (desk) => {
+         const repo = gitRepos().find(({ id }) => id === projectOf(desk));
+         return repo && sources.copyOf(repo);
+      },
       taskProject: async (desk) => flowieOf(desk),
       makeTask: async (desk, task, key) => (await ask('task.create', [projectOf(desk), task, key])) as string | { refused: { vi: string; en: string } },
       isOpen: (chatId) => !!chats.stateOf(chatId),

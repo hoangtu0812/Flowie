@@ -48,6 +48,12 @@ export class PmSources {
 
    private nameOf = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 32);
 
+   // The folder of a copy that was finished before, whatever its age: the note is written last. VI: Thư mục của một bản đã làm xong trước đây, dù cũ tới đâu: ghi chú được ghi sau cùng.
+   copyOf({ id, path }: SourceRepo) {
+      const folder = join(this.root, this.nameOf(id));
+      return !linuxOf(path) && this.noteOf(folder) ? folder : undefined;
+   }
+
    // Brings the copy up to date. Never throws: what fails leaves the PM with what there is, and says so. The caller sees to it that no turn
    // of the PM is under way, as files change here. VI: Cập nhật bản riêng. Không bao giờ ném lỗi: hỏng thì PM dùng những gì đang có, và nói rõ. Bên gọi
    // VI: bảo đảm không có lượt nào của PM đang chạy, vì file ở đây thay đổi.
