@@ -30,7 +30,7 @@ import { createServer, type Socket } from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { app, nativeImage, Notification, powerMonitor, safeStorage } from 'electron';
+import { app, nativeImage, Notification, powerMonitor } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments, imageTypeOf } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
@@ -101,6 +101,7 @@ import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
 import { recordCrash } from './crash-log';
 import { watchFolder } from './watch-folder';
+import { seal, unseal } from './keychain';
 import { claim, clearSocket, daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
@@ -192,14 +193,19 @@ async function flowKey(file: string) {
    try {
       if (existsSync(file)) {
          try {
-            return (await safeStorage.decryptStringAsync(readFileSync(file))).result;
+            return await unseal(readFileSync(file));
          } catch (cause) {
             if (!/^Error while decrypting/.test((cause as Error).message)) throw cause;
          }
       }
       const key = randomBytes(32).toString('hex');
-      writeWhole(file, await safeStorage.encryptStringAsync(key));
+      writeWhole(file, await seal(key));
       return key;
+   } catch (cause) {
+      // The person reads only that the key is missing; the log says what the system answered, which never holds the key.
+      // VI: Người dùng chỉ đọc được là thiếu khoá; nhật ký ghi hệ thống đã trả lời gì, trong đó không bao giờ có khoá.
+      console.error('[daemon] no flow key:', (cause as Error).message);
+      throw cause;
    } finally {
       askingFlowKey = false;
    }
@@ -2372,12 +2378,12 @@ function serve(home: string, appKey: string, pipe: string) {
       // The private key is sealed with the system's keychain. VI: Khoá riêng được niêm bằng kho khoá của hệ thống.
       // Async, as in daemon-link.ts: the others would hold the daemon while macOS asks the person.
       // VI: Dùng hàm async, như daemon-link.ts: các hàm kia sẽ giữ cả daemon trong lúc macOS hỏi người dùng.
-      seal: async (text) => (await safeStorage.encryptStringAsync(text)).toString('base64'),
+      seal: async (text) => (await seal(text)).toString('base64'),
       // Electron words a refusal as "temporarily unavailable"; only this other message means the key itself is lost.
       // VI: Electron báo "temporarily unavailable" khi bị từ chối; chỉ thông điệp khác này mới là khoá đã hỏng hẳn.
       open: async (sealed) => {
          try {
-            return (await safeStorage.decryptStringAsync(Buffer.from(sealed, 'base64'))).result;
+            return await unseal(Buffer.from(sealed, 'base64'));
          } catch (cause) {
             if (/^Error while decrypting/.test((cause as Error).message)) return undefined;
             throw cause;

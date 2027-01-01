@@ -49,6 +49,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On a Mac where Flowie is opened for the first time, the PM's room, the flows and the phone connection work at once; before, one of them could stay on hold until Flowie was opened again. (DTD-2448, #849)
+  VI: Trên máy Mac mở Flowie lần đầu, phòng PM, quy trình và kết nối điện thoại dùng được ngay; trước đây có lúc một phần bị tạm dừng tới khi mở lại Flowie. (DTD-2448, #849)
 - Flowie Desktop: when the PM has asked you what a bot wants to know, Flowie gives you a quarter of an hour from the bot's question to answer before it asks the same itself, so nobody is asked twice and the bot still does not wait for ever. The newest main branch is no longer fetched once more right after it was read, and a Git older than 2.29 can bring it too. (DTD-2444, #843)
   VI: Flowie Desktop: khi PM đã hỏi bạn điều bot cần biết, Flowie chờ bạn trả lời trong mười lăm phút kể từ câu hỏi của bot rồi mới tự hỏi lại điều đó, nên không ai bị hỏi hai lần mà bot cũng không đứng mãi. Nhánh chính mới nhất không còn bị lấy về thêm một lần ngay sau khi vừa đọc, và Git cũ hơn 2.29 cũng lấy về được.
 - Phone app: on a tablet or an unfolded phone with a real keyboard attached, the app no longer behaves as if the keyboard on the screen were open, which folded the header and hid all but one job in the PM's room; the message box keeps its place too. An off button's words can be read on Android. (DTD-2431, #834)
