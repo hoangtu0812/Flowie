@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +47,12 @@ appendFileSync(process.env.FAKE_CLAUDE_LOG, \`opened \${JSON.stringify({ config,
       env: { ...(await claudeOnPath(bin)), FAKE_CLAUDE_LOG: log, FAKE_FLOW_PM: join(bin, 'wish') },
       settings: { defaultAgent: 'claude', usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       projects: ['stock'],
+      // Suggested before the app opened, so every test here runs with them waiting. VI: Được đề nghị trước khi app mở, nên mọi bài test ở đây chạy khi chúng đang chờ.
+      seed: async (profile) => {
+         await mkdir(join(profile, 'memory'), { recursive: true });
+         const one = { chatId: 'c', project: 'repo', book: 'project', at: 1 };
+         await writeFile(join(profile, 'memory', 'suggestions.json'), JSON.stringify({ waiting: [{ ...one, id: 'yes', text: 'Suggested line' }, { ...one, id: 'no', text: 'Unwanted line' }], dropped: [] }));
+      },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
          git('add', '-A');
@@ -102,7 +108,7 @@ test('no command of an agent and no other client reads or changes a book', async
       });
    });
    const before_ = await call('memory.read', 'soul');
-   for (const method of ['memory.read', 'memory.add', 'memory.edit', 'memory.remove']) assert.equal(await asCli(method, 'soul', before_.lines[0].id, 'x'), 'Unknown method.');
+   for (const method of ['memory.read', 'memory.add', 'memory.edit', 'memory.remove', 'memory.suggestions', 'memory.accept', 'memory.dismiss']) assert.equal(await asCli(method, 'soul', before_.lines[0].id, 'x'), 'Unknown method.');
    assert.ok(await asCli('orch.run', 'memory.add', { text: 'x' }, {}), 'refused');
    const cli = await new Promise((done) => execFile(process.execPath, [join(APP, 'dist', 'cli.js'), 'memory', 'add', 'x'], { env: { ...process.env, FLOWIE_HOME: work.profile } }, (error) => done(error)));
    assert.ok(cli, 'there is no such command');
@@ -147,4 +153,16 @@ test('Claude Code and OpenCode that Flowie opens in a terminal have the same not
    for (const id of terminals) assert.doesNotMatch(JSON.stringify(await call('pty.read', id, 200)), /(Soul|Shop|Stock|Newer) line/);
    for (const id of terminals) await call('pty.kill', id);
    for (const place of [work.worktreeId, stock]) assert.equal(execFileSync('git', ['status', '--porcelain', '--ignored'], { cwd: place.split('::')[1], encoding: 'utf8' }), '');
+});
+
+test('a suggested line waits for the person, and only what they save reaches the book and the agents', async () => {
+   assert.deepEqual((await call('memory.suggestions')).map(({ id }) => id), ['yes', 'no']);
+   assert.doesNotMatch(JSON.stringify(await call('memory.read', work.worktreeId)), /Suggested|Unwanted/);
+   assert.doesNotMatch(await chatAt(work.worktreeId), /Suggested|Unwanted/);
+   await call('memory.accept', 'yes', { text: 'Suggested line, as I want it', book: 'project', chat: 'Fix the cart' });
+   await call('memory.dismiss', 'no');
+   assert.deepEqual(await call('memory.suggestions'), []);
+   assert.deepEqual((await call('memory.read', work.worktreeId)).lines.filter(({ text }) => /Suggested|Unwanted/.test(text)).map(({ text, from }) => [text, from]), [['Suggested line, as I want it', 'Fix the cart']]);
+   assert.match(await chatAt(work.worktreeId), /- Suggested line, as I want it/);
+   await assert.rejects(call('memory.accept', 'no', { text: 'Unwanted line', book: 'project' }), /no longer waits/);
 });

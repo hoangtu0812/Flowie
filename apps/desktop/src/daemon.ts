@@ -53,6 +53,7 @@ import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
 import { Memory, type MemoryBook } from './ai/memory';
+import { Suggestions } from './ai/memory-suggestions';
 import { mergeHere } from './ai/merge-here';
 import { PmSources } from './ai/pm-source';
 import { Orchestration, type Caller } from './ai/orchestration';
@@ -395,6 +396,13 @@ function serve(home: string, appKey: string, pipe: string) {
    const memory = new Memory(join(home, 'memory'));
    const notes = new TerminalNotes(memory, join(home, 'terminal-notes'), (place) => bookOf(place));
    const noted = (book: MemoryBook) => (notes.changed(), book);
+   // A worker tells its coordinator; only a chat of the person and the PM suggest. VI: Worker thì báo cho agent điều phối; chỉ chat của người dùng và PM được đề nghị.
+   const suggestions = new Suggestions(memory, join(home, 'memory', 'suggestions.json'), {
+      chat: (chatId) => {
+         const state = chats.stateOf(chatId);
+         return state && { project: bookOf(state.worktreeId), may: !orchestration.workers().some((worker) => worker.chatId === chatId) };
+      },
+   });
    const chats: Chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
@@ -1417,6 +1425,9 @@ function serve(home: string, appKey: string, pipe: string) {
       'memory.add': (book, text, chat) => noted(memory.add(bookAsked(book), String(text ?? ''), typeof chat === 'string' ? chat : undefined)),
       'memory.edit': (book, id, text) => noted(memory.edit(bookAsked(book), String(id), String(text ?? ''))),
       'memory.remove': (book, id) => noted(memory.remove(bookAsked(book), String(id))),
+      'memory.suggestions': () => suggestions.list(),
+      'memory.accept': (id, given) => noted(suggestions.accept(String(id), given ?? {})),
+      'memory.dismiss': (id) => suggestions.dismiss(String(id)),
       'flow.saved': async (place, lang) => shelf.of(projectOf(place), lang === 'en' ? 'en' : 'vi', await flowAgents()),
       'flow.save': (place, given, rev, pm) => saveFlows(place, given, rev, pm),
       'flow.build': (id, place, given) => buildFlow(String(id), place, (given ?? {}) as Record<string, unknown>),
