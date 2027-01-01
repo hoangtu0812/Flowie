@@ -45,6 +45,8 @@ type Entry = {
    worktreeId: string;
    paneKey: string;
    agent?: AgentId;
+   // The agent Flowie opened this terminal for, if any: `agent` may also be one the person started. VI: Agent mà Flowie mở terminal này cho, nếu có: `agent` cũng có thể do người dùng tự mở.
+   openedFor?: AgentId;
    // Claude Code's hooks speak for the agent once one is heard. VI: Khi đã nghe hook của Claude Code thì hook quyết định.
    hooked?: AgentState;
    records: Map<string, AgentState>;
@@ -132,7 +134,7 @@ export class TerminalAgents {
    ) {}
 
    track(ptyId: string, worktreeId: string, paneKey: string, agent?: AgentId, sessionId?: string) {
-      this.all.set(ptyId, { ptyId, worktreeId, paneKey, agent, sessionId, records: new Map(), title: '', detail: '', rest: '', keys: 0, entered: 0, taken: 0 });
+      this.all.set(ptyId, { ptyId, worktreeId, paneKey, agent, openedFor: agent, sessionId, records: new Map(), title: '', detail: '', rest: '', keys: 0, entered: 0, taken: 0 });
       if (agent) this.publish(this.all.get(ptyId)!);
    }
 
@@ -244,6 +246,12 @@ export class TerminalAgents {
       const { state } = entry.last ?? {};
       if (state === 'working' || state === 'blocked') return 'later';
       return entry.keys === entry.taken ? 'yes' : 'typing';
+   }
+
+   // Where the terminal of an agent that Flowie opened is now. VI: Nơi terminal của agent do Flowie mở đang ở.
+   placeOf(ptyId: string | undefined, agent: AgentId) {
+      const entry = ptyId ? this.all.get(ptyId) : undefined;
+      return entry?.openedFor === agent ? entry.worktreeId : undefined;
    }
 
    sessionOf(ptyId: string) {
@@ -408,11 +416,11 @@ export class TerminalAgents {
 }
 
 // Claude Code's hooks, given with --settings when Flowie starts it in a terminal, so the person's own
-// settings files are never touched. Every hook runs `flowie hook claude`, which prints nothing and always
-// ends well, so it can neither slow nor block the agent.
+// settings files are never touched. Every hook runs `flowie hook claude`, which always ends well and soon, so
+// it can neither slow nor block the agent. It prints nothing but the person's notes when a session starts (terminal-notes.ts).
 // VI: Hook của Claude Code, đưa qua --settings khi Flowie mở nó trong terminal, nên file cài đặt của người dùng
-// VI: không bao giờ bị sửa. Mỗi hook chạy `flowie hook claude`, lệnh không in gì và luôn kết thúc êm, nên không thể
-// VI: làm chậm hay chặn agent.
+// VI: không bao giờ bị sửa. Mỗi hook chạy `flowie hook claude`, lệnh luôn kết thúc êm và nhanh, nên không thể làm
+// VI: chậm hay chặn agent. Lệnh không in gì ngoài sổ nhớ của người dùng khi một phiên bắt đầu (terminal-notes.ts).
 const CLAUDE_EVENTS = [
    'SessionStart',
    'UserPromptSubmit',

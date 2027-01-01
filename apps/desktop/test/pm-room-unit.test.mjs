@@ -96,6 +96,9 @@ test('the step, the round and the minutes of a job, and no minutes for one that 
 
 test('a card has its buttons only while the room still has that very plan or question', () => {
    const { itemsOf } = room;
+   // Done, given back and done again: one end. VI: Xong, được giao lại rồi lại xong: chỉ một dòng kết thúc.
+   const end = (n) => ({ n, at: n, kind: 'job', job: 'job-1', task: { title: 'x' }, what: 'done' });
+   assert.deepEqual(itemsOf(ROOMS.first, [end(1), { ...end(2), job: 'job-2' }, end(3)]).map(({ line }) => line.n), [2, 3]);
    const agreed = itemsOf(ROOMS.approve, JOURNAL);
    assert.deepEqual(kinds(agreed), ['me', 'pm', 'plan-', 'me', 'note', 'ask+'], 'the job of the plan is told by its card, not twice');
    assert.equal(agreed[2].how, 'agreed');

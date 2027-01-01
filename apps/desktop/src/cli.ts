@@ -289,14 +289,18 @@ export function hookFields(payload: Record<string, unknown>) {
 }
 
 // `flowie hook <agent> [<json>]`, run by an agent's hooks: Claude Code gives the payload on stdin, Codex's
-// notify as the last argument. It tells the daemon and prints nothing, and it always ends with 0 within a
-// few seconds, so a missing or busy daemon never slows or blocks the agent.
+// notify as the last argument. It tells the daemon, and prints only what the daemon gives for the agent: the
+// person's notes when Claude Code starts a session (ai/terminal-notes.ts). It always ends with 0 within a few
+// seconds, so a missing or busy daemon never slows or blocks the agent.
 // VI: `flowie hook <agent> [<json>]`, do hook của agent chạy: Claude Code đưa payload qua stdin, notify của Codex
-// VI: đưa ở tham số cuối. Lệnh báo cho daemon và không in gì, luôn thoát 0 trong vài giây, nên daemon vắng hay bận
-// VI: không bao giờ làm chậm hay chặn agent.
+// VI: đưa ở tham số cuối. Lệnh báo cho daemon, và chỉ in những gì daemon đưa cho agent: sổ nhớ của người dùng
+// VI: khi Claude Code bắt đầu một phiên (ai/terminal-notes.ts). Lệnh luôn thoát 0 trong vài giây, nên daemon vắng hay
+// VI: bận không bao giờ làm chậm hay chặn agent.
 async function hook(agent: string, given?: string) {
    const done = () => process.exit(0);
    setTimeout(done, 3000).unref();
+   const askedAt = Date.now();
+   process.stdout.on('error', done);
    const home = process.env.FLOWIE_HOME;
    const ptyId = process.env.FLOWIE_PTY_ID;
    if (!home || !ptyId) return done();
@@ -316,13 +320,21 @@ async function hook(agent: string, given?: string) {
       socket.setEncoding('utf8');
       socket.on('error', done);
       socket.on('connect', () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'cli' })}\n`));
+      let rest = '';
       socket.on('data', (chunk: string) => {
-         if (chunk.includes('"welcome"')) {
-            const call = { type: 'call', id: 1, method: 'orch.run', args: ['hook', { agent, payload }, { ptyId, token: process.env.FLOWIE_CALLER_TOKEN }] };
+         // The answer may come in pieces, and is used only when it is whole. VI: Câu trả lời có thể tới thành nhiều mảnh, và chỉ được dùng khi đã đủ.
+         const lines = (rest + chunk).split('\n');
+         rest = lines.pop()!;
+         const line = lines.find((one) => /"(welcome|result|error)"/.test(one));
+         if (!line) return;
+         if (line.includes('"welcome"')) {
+            const call = { type: 'call', id: 1, method: 'orch.run', args: ['hook', { agent, payload, askedAt }, { ptyId, token: process.env.FLOWIE_CALLER_TOKEN }] };
             socket.write(`${JSON.stringify(call)}\n`);
-         } else if (/"(result|error)"/.test(chunk)) {
+         } else {
             socket.end();
-            done();
+            const { value } = JSON.parse(line) as { value?: unknown };
+            if (typeof value === 'string') process.stdout.write(value, done);
+            else done();
          }
       });
    } catch {

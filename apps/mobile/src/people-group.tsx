@@ -13,7 +13,7 @@ import { Found, openTalk } from './people-list';
 import { clock, dayMonth, othersIn, plain, shortName, titleOf, type Conversation, type IssueCard, type Known, type Member, type SentFile } from './people-text.generated';
 import { Pressable } from './press';
 import { question } from './question';
-import { back, backTo, getState, navigate, toast } from './store';
+import { back, backTo, getState, navigate, toast, useSide } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { AnswerInput, Button, Empty, Group, Icon, IconButton, Screen, SearchField, Sheet, SheetRow, Skeleton, useTop, type IconName } from './ui';
@@ -41,6 +41,7 @@ export function useHere() {
 // VI: Chọn người: cho chat mới, hoặc để thêm vào nhóm `to`. Một người thì là chat riêng, máy chủ trả lại cuộc đã có nếu có; nhiều người thì là nhóm, mỗi
 // VI: lần một nhóm mới.
 export function PickPage({ to }: { to?: string }) {
+   const side = useSide();
    const { colors } = useColors();
    const here = useHere();
    const members = usePeople(({ threads }) => (to ? threads[to]?.conversation?.members : undefined));
@@ -90,6 +91,29 @@ export function PickPage({ to }: { to?: string }) {
          setBusy(false);
       }
    };
+   // On a phone on its side the keyboard leaves room for one line, so what stands over the list scrolls with it and the box being typed in comes into sight.
+   // VI: Điện thoại nằm ngang thì bàn phím chỉ chừa chỗ cho một dòng, nên phần phía trên danh sách cuộn cùng danh sách và ô đang gõ hiện ra.
+   const head = (
+      <View style={{ gap: 12, paddingHorizontal: 14, paddingBottom: 8 }}>
+         <SearchField label={t('Search people')} value={words} change={setWords} />
+         {!!to && <Text prose style={[SMALL, { paddingHorizontal: 4, color: colors.muted }]}>{t('New people can read every earlier message and file of the group.')}</Text>}
+         {!!picked.length && (
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8 }}>
+               {picked.map((one) => (
+                  <Pressable key={one.id} accessibilityRole="button" accessibilityLabel={t('Take out {0}', one.name)} onPress={() => turn(one)} style={{ width: 64, alignItems: 'center', gap: 4 }}>
+                     <Face name={one.name} size={44} />
+                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, maxWidth: '100%' }}>
+                        <Text prose numberOfLines={1} style={[SMALL, { flexShrink: 1, color: colors.muted }]}>{shortName(one.name)}</Text>
+                        <Icon name="X" size={12} color={colors.muted} />
+                     </View>
+                  </Pressable>
+               ))}
+            </ScrollView>
+         )}
+         {group && <AnswerInput prose accessibilityLabel={t('Group name (optional)')} placeholder={t('Group name (optional)')} placeholderTextColor={colors.muted} value={name} onChangeText={setName} send={() => void go()} maxLength={80} style={{ minHeight: 46, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, fontSize: 16, color: colors.text }} />}
+         {known.failed && <View style={{ gap: 8 }}><Text prose accessibilityLiveRegion="polite" style={[SMALL, { color: colors.error }]}>{known.failed === 'all' ? t('Could not load the people.') : t('The people of some workspaces could not be loaded.')}</Text><Button small label={t('Try again')} onPress={load} /></View>}
+      </View>
+   );
    return (
       <Screen
          subtitle={picked.length ? t('{0} selected', picked.length) : to ? undefined : t('One person makes a direct chat, two or more make a group.')}
@@ -100,48 +124,30 @@ export function PickPage({ to }: { to?: string }) {
             </View>
          }
       >
-         <View style={{ gap: 12, paddingHorizontal: 14, paddingBottom: 8 }}>
-            <SearchField label={t('Search people')} value={words} change={setWords} />
-            {!!to && <Text prose style={[SMALL, { paddingHorizontal: 4, color: colors.muted }]}>{t('New people can read every earlier message and file of the group.')}</Text>}
-            {!!picked.length && (
-               <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8 }}>
-                  {picked.map((one) => (
-                     <Pressable key={one.id} accessibilityRole="button" accessibilityLabel={t('Take out {0}', one.name)} onPress={() => turn(one)} style={{ width: 64, alignItems: 'center', gap: 4 }}>
-                        <Face name={one.name} size={44} />
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, maxWidth: '100%' }}>
-                           <Text prose numberOfLines={1} style={[SMALL, { flexShrink: 1, color: colors.muted }]}>{shortName(one.name)}</Text>
-                           <Icon name="X" size={12} color={colors.muted} />
-                        </View>
-                     </Pressable>
-                  ))}
-               </ScrollView>
-            )}
-            {group && <AnswerInput prose accessibilityLabel={t('Group name (optional)')} placeholder={t('Group name (optional)')} placeholderTextColor={colors.muted} value={name} onChangeText={setName} send={() => void go()} maxLength={80} style={{ minHeight: 46, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, fontSize: 16, color: colors.text }} />}
-            {known.failed && <View style={{ gap: 8 }}><Text prose accessibilityLiveRegion="polite" style={[SMALL, { color: colors.error }]}>{known.failed === 'all' ? t('Could not load the people.') : t('The people of some workspaces could not be loaded.')}</Text><Button small label={t('Try again')} onPress={load} /></View>}
-         </View>
-         {!shown ? !known.failed && <Skeleton rows={6} /> : (
-            <FlatList
-               data={shown}
-               extraData={picked}
-               keyExtractor={({ id }) => id}
-               keyboardShouldPersistTaps="handled"
-               style={{ flex: 1 }}
-               ListEmptyComponent={<Text prose style={{ padding: 24, textAlign: 'center', fontSize: 14, lineHeight: 20, color: colors.muted }}>{words.trim() ? t('Nothing found') : t('Nobody else can be added.')}</Text>}
-               renderItem={({ item: one }) => {
-                  const on = picked.some(({ id }) => id === one.id);
-                  return (
-                     <Pressable android_ripple={{ color: colors.border }} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={[one.name, one.title, one.isOnline && t('Online now')].filter(Boolean).join(', ')} onPress={() => turn(one)} style={LINE}>
-                        <Face name={one.name} size={40} online={one.isOnline} />
-                        <View style={{ flex: 1 }}>
-                           <Text prose numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: colors.text }}>{one.name}</Text>
-                           {!!one.title && <Text prose numberOfLines={1} style={[SMALL, { color: colors.muted }]}>{one.title}</Text>}
-                        </View>
-                        <View style={{ width: 22, height: 22, borderRadius: 6 /* off the scale: a tick box */, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: on ? colors.link : colors.muted, backgroundColor: on ? colors.link : undefined }}>{on && <Icon name="Check" size={14} color={colors.card} />}</View>
-                     </Pressable>
-                  );
-               }}
-            />
-         )}
+         {!side && head}
+         <FlatList
+            data={shown ?? []}
+            extraData={picked}
+            ListHeaderComponent={side ? head : undefined}
+            keyExtractor={({ id }) => id}
+            keyboardShouldPersistTaps="handled"
+            style={{ flex: 1 }}
+            // The list stands there before the people come, so that what is being typed over it is not drawn anew. VI: Danh sách có mặt từ trước khi có người, để ô đang gõ phía trên không bị dựng lại.
+            ListEmptyComponent={shown ? <Text prose style={{ padding: 24, textAlign: 'center', fontSize: 14, lineHeight: 20, color: colors.muted }}>{words.trim() ? t('Nothing found') : t('Nobody else can be added.')}</Text> : known.failed ? undefined : <Skeleton rows={6} />}
+            renderItem={({ item: one }) => {
+               const on = picked.some(({ id }) => id === one.id);
+               return (
+                  <Pressable android_ripple={{ color: colors.border }} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={[one.name, one.title, one.isOnline && t('Online now')].filter(Boolean).join(', ')} onPress={() => turn(one)} style={LINE}>
+                     <Face name={one.name} size={40} online={one.isOnline} />
+                     <View style={{ flex: 1 }}>
+                        <Text prose numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: colors.text }}>{one.name}</Text>
+                        {!!one.title && <Text prose numberOfLines={1} style={[SMALL, { color: colors.muted }]}>{one.title}</Text>}
+                     </View>
+                     <View style={{ width: 22, height: 22, borderRadius: 6 /* off the scale: a tick box */, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: on ? colors.link : colors.muted, backgroundColor: on ? colors.link : undefined }}>{on && <Icon name="Check" size={14} color={colors.card} />}</View>
+                  </Pressable>
+               );
+            }}
+         />
       </Screen>
    );
 }

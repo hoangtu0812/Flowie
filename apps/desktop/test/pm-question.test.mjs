@@ -68,8 +68,8 @@ before(async () => {
    work.pane.setDefaultTimeout(30_000);
    await work.theme('light', 'en');
    await contentSize(work.app, work.pane, 1440, 900);
-   await openMenu(work.pane, 'Team');
-   await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await openMenu(work.pane, 'PM');
+   await work.pane.locator('[data-launcher]').getByText('PM', { exact: true }).first().click();
    await call('pm.open', work.worktreeId);
 });
 after(async () => {
