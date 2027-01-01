@@ -68,6 +68,9 @@ importers:
       expo-status-bar:
         specifier: 58.0.5
         version: 58.0.5(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)
+      expo-web-browser:
+        specifier: 58.1.0
+        version: 58.1.0(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -1675,6 +1678,12 @@ packages:
     peerDependencies:
       expo: '*'
       react: '*'
+      react-native: '*'
+
+  expo-web-browser@58.1.0:
+    resolution: {integrity: sha512-WNMMTyrXkKQt6Id7u4GnwrWO8UFw/cVl7oSUUwyo1X14lKdc7uE+1poW9VCuXzOog7QOjmQytBclWdeDW75K1A==}
+    peerDependencies:
+      expo: '*'
       react-native: '*'
 
   expo@58.1.0:
@@ -4755,6 +4764,11 @@ snapshots:
     dependencies:
       expo: 58.1.0(@babel/core@7.29.20)(@expo/dom-webview@58.0.2)(react-native-webview@14.0.1(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       react: 19.3.1
+      react-native: 0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1)
+
+  expo-web-browser@58.1.0(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1)):
+    dependencies:
+      expo: 58.1.0(@babel/core@7.29.20)(@expo/dom-webview@58.0.2)(react-native-webview@14.0.1(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       react-native: 0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1)
 
   expo@58.1.0(@babel/core@7.29.20)(@expo/dom-webview@58.0.2)(react-native-webview@14.0.1(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)(typescript@5.9.3):
