@@ -165,7 +165,7 @@ function chat(Engine, permissionMode, env = {}) {
    const state = { permissionMode, model: 'default', effort: 'high', models: [], queued: [], status: 'idle' };
    const settle = (one, now) => (records.find((record) => record.id === one && record.state === 'pending').state = now);
    const room = {
-      state, records, session: { started: false }, ends: 0, rules, settle,
+      state, records, session: { started: false }, ends: 0, rules, settle, memory: () => 'NOTES',
       cwd: async () => folder,
       env: () => ({ FAKE_AGY_LOG: file, FAKE_OPENCODE_LOG: file, FAKE_CODEX_LOG: file, ...env }),
       add: (record) => {
@@ -211,6 +211,7 @@ test('Codex: an isolated session with one tool, and none at all where Codex does
       await one.ended();
       const start = one.log().find(({ method }) => method === 'thread/start').params;
       assert.deepEqual([start.isolatedDynamicTools, start.ephemeral, start.environments, start.dynamicTools.map(({ name }) => name), start.sandbox], [true, true, [], ['read_only_command'], 'read-only']);
+      assert.match(start.developerInstructions, /^Read AGENTS\.md[^]*\n\nNOTES$/, 'a reviewer has the person’s notes too');
       assert.equal(one.room.session.forgets, true);
       for (const [asked, answer] of [['git show HEAD:src/a.ts', 'true const tax = 0.1;'], ['touch x', `false ${REFUSED}`]]) {
          const ends = one.room.ends;
