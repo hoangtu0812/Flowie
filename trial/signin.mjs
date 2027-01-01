@@ -11,7 +11,9 @@ const body = async () => {
    const middle = ({ box: [x, y, X, Y] }) => [Math.round((x + X) / 2), Math.round((y + Y) / 2)];
    const pressTop = async (re) => { for (let i = 0; i < 6; i++) { const all = find(re), one = all.filter((n) => n.press).at(-1) ?? all.at(-1); if (one) { tap(...middle(one)); await sleep(1500); return one; } await sleep(1000); } bad++; console.log(`FAIL no ${re}: ${names()}`); };
    const top = () => sh('dumpsys', 'activity', 'activities').match(/topResumedActivity=.*/)?.[0] ?? '';
-   const allow = async () => { for (let i = 0; i < 20 && !find(/^Cho phep$/i).length; i++) { for (const re of [/^(Use without an account|Accept & continue|No thanks|Got it|No, thanks)$/]) if (find(re).length) await pressTop(re); await sleep(1500); } };
+   // The dump of Chrome leaves the button out now and then, so it is pressed where it stood before. VI: Bản dò của Chrome đôi khi bỏ sót nút, nên bấm vào chỗ nó đã đứng trước đó.
+   let button; const allow = async () => { for (let i = 0; i < 8; i++) { const seen = find(/^Cho phep$/i)[0]; if (seen) { button = middle(seen); return console.log('ok   seen the button', i); } for (const re of [/^(Use without an account|Accept & continue|No thanks|Got it|No, thanks)$/]) if (find(re).length) await pressTop(re); await sleep(1500); } console.log('ok   seen no button in the dump', names().slice(0, 300)); };
+   const yes = async () => { await allow(); if (!button) { bad++; return console.log('FAIL the button was never seen'); } tap(...button); await sleep(1500); };
    const clear = async () => { const b = box(); tap((b.box[0] + b.box[2]) / 2, (b.box[1] + b.box[3]) / 2); await sleep(2500); sh('input', 'keyevent', 'KEYCODE_MOVE_END'); sh('input', 'keyevent', ...Array(60).fill('67')); };
    const address = async (words) => { await clear(); sh('input', 'text', words); await sleep(1000); await keyboardDown(); };
    sh('sh', '-c', `'echo "_ --disable-fre --no-first-run --no-default-browser-check" > /data/local/tmp/chrome-command-line'`); sh('am', 'set-debug-app', '--persistent', 'com.android.chrome');
@@ -24,8 +26,8 @@ const body = async () => {
 
    // Going back gives it up. VI: Quay lại nghĩa là bỏ.
    sh('input', 'keyevent', '4'); await until((a) => a.stage === 'off', 'going back gives it up', 15000); check('nothing is said to be wrong', !now.wrong, now.wrong);
-   await pressTop(/^Đăng nhập bằng trình duyệt$/); await sleep(5000); await allow(); await pressTop(/^Cho phep$/i);
-   await until((a) => a.stage === 'open' && a.online, 'the phone is signed in', 40000); console.log('ok   seen', top(), JSON.stringify(now)); await sleep(2500); shot('danh-sach'); check('the chats of this account', find(/^Release room, /).length > 0 && find(/^Trần Bình, /).length > 0, names());
+   await pressTop(/^Đăng nhập bằng trình duyệt$/); await sleep(5000); await yes(); console.log('ok   seen asked', JSON.stringify(s.asked.slice(-6)));
+   await until((a) => a.stage === 'open' && a.online, 'the phone is signed in', 40000); console.log('ok   seen', top(), JSON.stringify(now)); await sleep(2500); shot('danh-sach'); check('the page was asked for in the language of the app', s.sought.some((one) => /auth\/app\?.*lang=vi/.test(one))); check('the chats of this account', find(/^Release room, /).length > 0 && find(/^Trần Bình, /).length > 0, names());
    check('the socket is open with the session', s.sockets.size === 1, `${s.sockets.size}`); check('no refresh token in a cookie, and a name of the app', !tokens.cookies && [...tokens.agents].filter((one) => one?.startsWith('Flowie AI, Android')).length === 1, JSON.stringify([...tokens.agents]));
 
    // A chat, both ways. VI: Một cuộc chat, hai chiều.
@@ -39,7 +41,7 @@ const body = async () => {
    await sleep(1500); sh('input', 'keyevent', '3'); await sleep(3000); s.sockets.forEach((one) => one.terminate()); s.say('direct', 'binh', 'Luc ban di vang'); await sleep(2000); sh('am', 'start', '-n', `${P}/.MainActivity`); await until((a) => a.last === 'Luc ban di vang', 'what came meanwhile is there', 15000); await sleep(2500); shot('tro-lai'); check('under the line of new messages', find(/^Tin mới$/).length > 0, JSON.stringify(now));
 
    // The server away: a line after a while, and what is written waits. VI: Máy chủ vắng mặt: báo sau một lúc, và tin viết ra thì chờ.
-   s.site.away = true; s.drop(1001); await sleep(6000); check('said in the chat', find(/Chưa kết nối|Mất kết nối|không kết nối/i).length > 0, names()); await typed('gui khi co mang'); await pressTop(/^Gửi$/); await until((a) => a.outgoing.length === 1, 'it waits'); await typed('ban nhap dang viet'); await keyboardDown(); shot('mat-mang');
+   s.site.away = true; s.drop(1001); await sleep(6000); check('said in the chat', find(/kết nối lại/i).length > 0, names()); await typed('gui khi co mang'); await pressTop(/^Gửi$/); await until((a) => a.outgoing.length === 1, 'it waits'); await typed('ban nhap dang viet'); await keyboardDown(); shot('mat-mang');
    // The system ends the app. VI: Hệ điều hành tắt app.
    await sleep(1500); sh('am', 'force-stop', P); s.site.away = false; await sleep(1000); sh('am', 'start', '-n', `${P}/.MainActivity`); await sleep(6000); await tell({ people: true }); await until((a) => a.stage === 'open' && !a.outgoing.length, 'signed in still, and what waited is sent', 40000);
    check('sent once', s.conversations.get('direct').messages.filter(({ content }) => content === 'gui khi co mang').length === 1); check('the draft is back', now.drafts.includes('ban nhap dang viet'), JSON.stringify(now.drafts)); shot('mo-lai');
@@ -47,7 +49,9 @@ const body = async () => {
    // A picture of a message, over the network. VI: Hình của một tin, qua mạng.
    s.files.set('pic1', { id: 'pic1', filename: 'nut-lech.png', mimeType: 'image/png', bytes: readFileSync(new URL('../apps/mobile/src/art/bots.png', import.meta.url)) }); s.say('group', 'chi', 'Hinh day', { attachments: [{ id: 'pic1', filename: 'nut-lech.png', mimeType: 'image/png', size: 1000 }] });
    await pressTop(/^Release room, /); await sleep(5000); shot('hinh'); check('the picture is asked for once', s.asked.filter((one) => one.startsWith('GET /api/v1/attachments/pic1')).length === 1, JSON.stringify(s.asked.filter((one) => /pic1/.test(one))));
-   sh('input', 'keyevent', '4'); await sleep(1500);
+   await pressTop(/^nut-lech\.png/); await sleep(5000); shot('mo-hinh'); console.log('ok   seen', top(), toasts.at(-1)); check('the picture opens in another app', !/flowie\.mobile/.test(top()), top()); for (let i = 0; i < 3 && !/flowie\.mobile/.test(top()); i++) { sh('input', 'keyevent', '4'); await sleep(1500); }
+   s.say('group', 'binh', 'Xem KV-1 nhe'); await sleep(2500); shot('the-task'); await pressTop(/Check the release/); await sleep(5000); shot('mo-task'); check('the task opens in the browser', s.asked.some((one) => /issue\/KV-1$/.test(one)), top() + JSON.stringify(s.asked.slice(-4))); for (let i = 0; i < 3 && !/flowie\.mobile/.test(top()); i++) { sh('input', 'keyevent', '4'); await sleep(1500); }
+   if (now.stack.at(-1) === 'talk') { sh('input', 'keyevent', '4'); await sleep(1500); }
 
    // The own face, and signing out. VI: Khuôn mặt của mình, và đăng xuất.
    await pressTop(/^Tài khoản của bạn, /); shot('tai-khoan'); check('whose account it is', find(/^Lê An$/).length > 0 && find(/^someone@example\.com$/).length > 0, names()); await pressTop(/^Đăng xuất$/); await sleep(1500); shot('hoi-dang-xuat'); check('it says what would be lost', find(/chưa gửi sẽ bị xoá/).length > 0, names());
