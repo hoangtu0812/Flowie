@@ -10,6 +10,7 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area
 import { Bot, You } from './bot';
 import { SendingMessages, useSending } from './chat-images';
 import { say } from './flows';
+import { leaveBox, useHardKeyboard } from './keyboard';
 import { Jump, Markdown } from './markdown';
 import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
@@ -210,6 +211,11 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
    const [all, setAll] = useState(false);
    const [team, setTeam] = useState(false);
    const [answering, setAnswering] = useState(false);
+   const hard = useHardKeyboard();
+   // Android keeps the caret in the box when Back puts the keyboard away. VI: Android vẫn giữ con trỏ trong ô khi nút Back cất bàn phím.
+   useEffect(() => {
+      if (answering && low && !typing) leaveBox();
+   }, [typing]);
    const [later, setLater] = useState<string[]>([]);
    const [ended, setEnded] = useState<{ ask: BotAsk; how: Ended; at: number }[]>([]);
    const [most, setMost] = useState(LINES);
@@ -351,7 +357,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
          subtitle={say(countsOf(room))}
          right={<IconButton name="Users" size={22} label={t('Team')} onPress={() => setTeam(true)} />}
          // A phone on its side has room for one box over its keyboard: the one typed in. VI: Điện thoại nằm ngang chỉ đủ chỗ cho một ô phía trên bàn phím: ô đang gõ.
-         footer={!(low && answering) &&
+         footer={!(low && answering && !hard) &&
             <View style={{ paddingHorizontal: 12, paddingBottom: low ? 4 : 8 }}>
                {!online && !!said?.at && <Bar icon="WifiOff">{t('“{0}” is not reached. This is how it was at {1}. The app connects again by itself.', hostName(host), timeOf(said.at))}</Bar>}
                {online && pm.state === 'limit' && <Bar icon="Clock">{pm.resetsAt ? t('The PM is out of usage until {0}, then answers by itself. The other bots go on. To give the PM another agent, use the computer.', timeOf(pm.resetsAt)) : t('The PM is out of usage. The other bots go on. To give the PM another agent, use the computer.')}</Bar>}

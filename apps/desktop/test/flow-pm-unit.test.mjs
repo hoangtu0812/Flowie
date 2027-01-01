@@ -1335,3 +1335,40 @@ test('the PM reads the copy of the newest main, is told which commit, and gets a
    await room.says('and now');
    assert.match(room.sent.at(-1).text, /could not be brought up to date: the server could not be reached/);
 });
+
+test('an answer the PM passed on before its turn failed is not given to it again, and one it may not have passed on stays (DTD-2473)', async () => {
+   const about = 'Pass it on: `flowie job tell KV-7 --step c1 --text "<answer>"`.';
+   const pressed = async (words) => {
+      const room = begin();
+      await room.start();
+      await room.it.send(DESK, 'Euro', [], undefined, undefined, undefined, { id: 'card', about, of: 'j1 c1' });
+      await soon();
+      if (words) room.it.answered(DESK, 'j1', 'c1', words);
+      const before = room.sent.length;
+      await room.ends('', { failed: true, error: 'You have hit your usage limit.' });
+      await room.it.choose(DESK, 'codex');
+      await soon();
+      return room.sent.slice(before).map(({ text }) => text);
+   };
+   assert.deepEqual(await pressed('euro '), []);
+   const [kept] = await pressed();
+   assert.match(kept, /The person wrote:\nEuro/);
+   assert.doesNotMatch(kept, /already|cut off/);
+   // Other words, so Flowie cannot know: kept, and the PM is told. VI: Lời khác nên Flowie không thể biết: giữ lại, và PM được cho biết.
+   const [unsure] = await pressed('Use the euro everywhere');
+   assert.match(unsure, /The person wrote:\nEuro[\s\S]*you told this bot: "Use the euro everywhere"\. If that was this answer, do not pass it on again/);
+});
+
+test('the PM hears once that the person answered the bot while it worked (DTD-2473)', async () => {
+   const room = begin();
+   await room.start();
+   room.it.told(DESK, 'j1', 'c1');
+   assert.equal(room.it.overtaken(DESK, 'j1', 'c1'), false, 'no turn ran, so the next one begins after the answer');
+   await room.says('hello');
+   room.it.told(DESK, 'j1', 'c1');
+   assert.deepEqual([room.it.overtaken(DESK, 'j1', 'c2'), room.it.overtaken(DESK, 'j1', 'c1'), room.it.overtaken(DESK, 'j1', 'c1')], [false, true, false]);
+   room.it.told(DESK, 'j1', 'c1');
+   await room.ends();
+   await room.says('and now');
+   assert.equal(room.it.overtaken(DESK, 'j1', 'c1'), false, 'a new turn knows it');
+});
