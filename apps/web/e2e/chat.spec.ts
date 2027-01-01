@@ -284,7 +284,13 @@ async function longChat(
    steer: (asked: URLSearchParams) => Promise<'fail' | void> | 'fail' | void = () => undefined
 ) {
    const stamp = Date.now();
-   const id = await conversation(page, [(await me(other)).id], `Long ${stamp}`);
+   // A group, because two people share one direct chat and every test would write to the same.
+   // VI: Dùng nhóm, vì hai người chỉ có một chat riêng nên mọi test sẽ cùng ghi vào một cuộc.
+   const people = (
+      await (await page.request.get(`${api}/users?workspaceId=${fixture.workspace_id}`)).json()
+   ).data as { id: string; email: string }[];
+   const third = people.find((one) => one.email === fixture.deskRequesterEmail)!;
+   const id = await conversation(page, [(await me(other)).id, third.id], `Long ${stamp}`);
    for (let index = 0; index < count; index++)
       expect(
          (await say(other, id, `line ${index} of${index === 5 ? ' needle' : ''} ${stamp}`)).ok()
