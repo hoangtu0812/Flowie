@@ -30,15 +30,26 @@ async def main() -> None:
     factory, engine = create_session_factory(Settings.from_environment())
     sql = str(queries.SEARCH_SELECT_CHAT_MESSAGES)
     assert OLD in sql
+    # The chats of the person first: words are compared only in those, whatever plan is chosen. VI: Lấy các cuộc của người tìm trước: chỉ so chữ trong đó, dù kế hoạch nào được chọn.
+    joined = "FROM chat_members m JOIN chat_messages x ON x.conversation_id=m.conversation_id "
+    assert joined in sql and "AND " + OLD in sql
+    own = sql.replace("    AND " + OLD + "\n", "").replace(joined, f"FROM chat_members m JOIN LATERAL (SELECT * FROM chat_messages x WHERE x.conversation_id=m.conversation_id AND x.deleted_at IS NULL AND {OLD} OFFSET 0) x ON true ")
+    assert OLD in own and own.count(":pattern") == 1
+    cte = sql.replace("    AND " + OLD + "\n", "").replace(joined, f"FROM chat_members m JOIN theirs x ON x.conversation_id=m.conversation_id ")
+    cte = "WITH theirs AS MATERIALIZED (SELECT x.* FROM chat_members m JOIN chat_messages x ON x.conversation_id=m.conversation_id WHERE m.user_id=:user AND x.deleted_at IS NULL) " + cte.replace("    ORDER BY x.created_at", f"    AND {OLD}\n    ORDER BY x.created_at")
+    assert OLD in cte
     ways = {
         "as it is": (sql, lambda q: {"pattern": literal_search(q), "accents": api.VIETNAMESE, "normalized": api.NORMALIZED}),
         "pattern": (sql.replace(OLD, "x.content ~ :pattern"), lambda q: {"pattern": regex(q)}),
+        "own cte": (cte, lambda q: {"pattern": literal_search(q), "accents": api.VIETNAMESE, "normalized": api.NORMALIZED}),
+        "own": (own, lambda q: {"pattern": literal_search(q), "accents": api.VIETNAMESE, "normalized": api.NORMALIZED}),
+        "own+patt": (own.replace(OLD, "x.content ~ :pattern"), lambda q: {"pattern": regex(q)}),
         "index": (sql.replace(OLD, FOLD + " LIKE :pattern ESCAPE '\\'"), lambda q: {"pattern": literal_search(q)}),
     }
 
-    async def measure(title: str, names: list[str]) -> None:
+    async def measure(title: str, names: list[str], who: str = "giang@example.test") -> None:
         async with factory() as db:
-            me = (await db.execute(text("SELECT id FROM users WHERE email='giang@example.test'"))).scalar()
+            me = (await db.execute(text("SELECT id FROM users WHERE email=:who"), {"who": who})).scalar()
             print("====", title, (await db.execute(text("SELECT count(*) FROM chat_messages"))).scalar(), "messages in all")
             for q in ("cuoc 321", "noi dung", "ke hoach", "so", "khong co dau"):
                 found = {}
@@ -53,14 +64,20 @@ async def main() -> None:
                     print(f"{q:14} {name:9} {median(took):8.1f} ms, {len(rows)} rows")
                 assert len({tuple(one) for one in found.values()}) == 1, "they do not find the same"
 
-    await measure("one busy person", ["as it is", "pattern"])
+    await measure("one busy person", ["as it is", "pattern", "own cte", "own", "own+patt"])
     async with factory() as db:
         for one in OTHERS.format(rooms=500).split(";\n"):
             await db.execute(text(one))
         await db.commit()
         await db.execute(text("ANALYZE"))
         await db.commit()
-    await measure("and everyone else", ["as it is", "pattern"])
+    await measure("and everyone else", ["as it is", "pattern", "own cte", "own", "own+patt"])
+    await measure("someone in few chats", ["as it is", "own", "own+patt"], "mu200@example.test")
+    await measure("someone in 500 more chats", ["as it is", "own", "own+patt"], "mu3@example.test")
+    async with factory() as db:
+        me = (await db.execute(text("SELECT id FROM users WHERE email='giang@example.test'"))).scalar()
+        way, params = ways["own+patt"]
+        print("\n".join(one[:150] for one in (await db.execute(text("EXPLAIN (ANALYZE, COSTS OFF) " + way), {"user": me, "id": None, "limit": 31, **params("cuoc 321")})).scalars().all()[:30]))
     async with factory() as db:
         at = time.perf_counter()
         await db.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
@@ -69,7 +86,7 @@ async def main() -> None:
         print(f"the index took {time.perf_counter() - at:.1f} s,", (await db.execute(text("SELECT pg_size_pretty(pg_relation_size('chat_messages_content_idx'))||' beside '||pg_size_pretty(pg_relation_size('chat_messages'))"))).scalar())
         await db.execute(text("ANALYZE chat_messages"))
         await db.commit()
-    await measure("with the index", ["pattern", "index"])
+    await measure("with the index", ["own", "own+patt", "index"])
     await engine.dispose()
 
 
