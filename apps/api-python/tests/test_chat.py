@@ -19,6 +19,7 @@ from app.modules.attachments import api as attachments_api
 from app.modules.chat import api as chat_api
 from app.modules.identity.auth import current_user
 from app.modules.notifications.outbox import process_one
+from app.modules.work_items.issue_search import NORMALIZED, VIETNAMESE
 from app.services.notification_events import notification_hub
 from tests.seeded_workspace import seeded_workspace
 
@@ -441,6 +442,17 @@ async def test_search_finds_people_groups_and_text_without_marks(_factory, seed,
     assert await search(binh, "de mai", conversationId=room) == (set(), ["Để mai anh xem 100%"])
     assert await search(chi, "de mai") == (set(), ["Để mai anh xem 100%"])
     assert (await search(chi, "0%"))[1] == ["Để mai anh xem 100%"] and (await search(chi, "9%"))[1] == []
+    # Every letter with every mark and in both cases, and signs that mean something in a pattern are only signs.
+    # VI: Mọi chữ với mọi dấu, cả hoa lẫn thường; các ký hiệu có nghĩa trong mẫu tìm thì vẫn chỉ là ký hiệu.
+    await an.send(room, VIETNAMESE)
+    assert (await search(an, NORMALIZED))[1] == (await search(an, VIETNAMESE.swapcase()))[1] == [VIETNAMESE]
+    signs = r"***:[a-z]+ (x|y)? \d{2} ^a.b$ _50% 'q' c:\temp\new-1 😀"
+    await an.send(room, signs)
+    for one in (signs, *signs.split(), "\\d", "[a-z]", ".b$", "_50%", "TEMP\\NEW"):
+        assert (await search(an, one))[1] == [signs], one
+    for one in ("[a-c]", "a.c", "x|z", "\\w", "axb$"):
+        assert (await search(an, one))[1] == [], one
+    assert (await search(an, "ạ" * 200))[1] == []
     # A read-only administrator chats like anyone else. VI: Admin chỉ đọc vẫn chat như mọi người.
     assert (await viewer.send((await group(viewer, ws, an))["id"], "Chào"))["seq"] == 1
 
@@ -651,6 +663,11 @@ async def test_a_direct_chat_outlives_one_of_its_workspaces(factory, seed, admin
     await membership(factory, ws, chi, status="SUSPENDED")
     assert (await an.call("GET", f"/conversations/{other}"))["data"]["readOnly"]
     await chi.call("GET", f"/conversations/{other}", 404)
+    # What was written with someone who left is still found, and not by the one who left.
+    # VI: Tin cũ với người đã rời vẫn tìm thấy, còn người đã rời thì không.
+    words = {"workspaceId": far, "q": "chao chi"}
+    assert [one["content"] for one in (await an.call("GET", "/search", params=words))["data"]["messages"]] == ["Chào Chi"]
+    assert (await chi.call("GET", "/search", params=words))["data"]["messages"] == []
     again = await open_in(chi, far, an)
     assert (again["id"], again["readOnly"], again["workspaceId"]) == (other, False, far)
     await chi.send(other, "Chào Ân")
