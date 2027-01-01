@@ -23,6 +23,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: a file you ticked as “Viewed” keeps its tick when the diff was read at the very moment the file was being written. It was lost at the next look though the text was the same. (DTD-2012, #828)
   VI: Flowie Desktop: file bạn đã đánh dấu Viewed giữ được dấu khi diff được đọc đúng lúc file đang được ghi. Trước đây dấu mất ở lần đọc kế tiếp dù nội dung vẫn vậy.
+- Tests of Flowie Desktop only: the test of a page that changed on disk before a task is ticked no longer fails when the page was just reading the file. No limit is wider. (DTD-2157, #828)
+  VI: Chỉ test của Flowie Desktop: bài thử trang đã đổi trên đĩa trước khi tích một việc không còn hỏng khi trang đang đọc dở file. Không giới hạn nào được nới.
 
 ## [0.51.1] — 2027-01-01 07:19 +07
 
