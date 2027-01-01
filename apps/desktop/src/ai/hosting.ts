@@ -425,11 +425,13 @@ export async function mergePullRequest(root: string, branch: string, head: strin
 // merged. Every part looks first at what is there, so one cut off in the middle is gone on with and nothing is made twice.
 // VI: Đưa một commit của nhánh vào nhánh khác qua pull request (DTD-2430), tới mức làm được lúc này: bên gọi hỏi lại tới khi gộp xong. Phần nào
 // VI: cũng xem hiện trạng trước, nên lần bị cắt giữa chừng thì làm tiếp được và không gì bị tạo hai lần.
-export type Landing = { branch: string; commit: string; into: string; title: string; body: string; since: number };
-export type Landed = { state: 'wait' | 'merged' | 'conflict'; why?: { vi: string; en: string }; pull?: { number: number; url: string } };
+// `asked`: the service was told to merge this commit. From then on it is only looked at: one press of the person is one order.
+// VI: `asked`: dịch vụ đã nhận lệnh gộp commit này. Từ đó chỉ xem chứ không ra lệnh nữa: một lần bấm của người dùng là một lệnh.
+export type Landing = { branch: string; commit: string; into: string; title: string; body: string; since: number; asked?: boolean };
+export type Landed = { state: 'wait' | 'merged' | 'conflict'; asked?: true; why?: { vi: string; en: string }; pull?: { number: number; url: string } };
 // A service lists the checks of a new commit only after a moment. VI: Dịch vụ chỉ liệt kê check của một commit mới sau một lúc.
 const CHECKS_COME = 60_000;
-export async function landBranch(root: string, { branch, commit, into, title, body, since }: Landing, now = Date.now()): Promise<Landed> {
+export async function landBranch(root: string, { branch, commit, into, title, body, since, asked }: Landing, now = Date.now()): Promise<Landed> {
    const read = async () => {
       const { pr, problem } = await pullRequestOf(root, branch);
       if (problem) throw new Error(problem);
@@ -438,7 +440,8 @@ export async function landBranch(root: string, { branch, commit, into, title, bo
    let pr = await read();
    if (pr?.state === 'merged' && pr.head === commit) return { state: 'merged', pull: { number: pr.number, url: pr.url } };
    const open = pr && (pr.state === 'open' || pr.state === 'draft') ? pr : undefined;
-   if (!open || open.head !== commit) {
+   if (asked && pr && !open) throw new Problem(`Pull request #${pr.number} đã bị đóng mà chưa gộp.`, `Pull request #${pr.number} was closed without being merged.`);
+   if (!asked && (!open || open.head !== commit)) {
       // This very commit, and never over another one. VI: Đúng commit này, và không bao giờ đè lên commit khác.
       const pushed = await gitWork(root, ['push', 'origin', `${commit}:refs/heads/${branch}`]);
       if (!pushed.ok) throw new Problem(`Chưa đẩy được nhánh lên: ${pushed.said.slice(-1500)}`, `The branch could not be pushed: ${pushed.said.slice(-1500)}`);
@@ -458,8 +461,11 @@ export async function landBranch(root: string, { branch, commit, into, title, bo
    const pending = pr.checks.find(({ state }) => state === 'pending');
    if (pending) return { state: 'wait', pull, why: { vi: `Pull request #${pr.number}: chờ “${pending.name}”`, en: `Pull request #${pr.number}: waits for “${pending.name}”` } };
    if (!pr.checks.length && now - since < CHECKS_COME) return { state: 'wait', pull, why: { vi: `Pull request #${pr.number}: chờ các check xuất hiện`, en: `Pull request #${pr.number}: waits for its checks to appear` } };
-   const after = await mergePullRequest(root, branch, commit, (await mergeWays(root))[0] ?? 'merge', true);
-   return { state: after.pr?.state === 'merged' ? 'merged' : 'wait', pull };
+   // A merge queue, a rule or a slow service keeps it open after the order. VI: Hàng chờ gộp, một quy tắc hoặc dịch vụ chậm có thể giữ nó mở sau khi đã nhận lệnh.
+   const after = asked ? undefined : await mergePullRequest(root, branch, commit, (await mergeWays(root))[0] ?? 'merge', true);
+   if (after?.pr?.state === 'merged') return { state: 'merged', pull };
+   const service = (await hostingOf(root)) === 'azure' ? 'Azure DevOps' : 'GitHub';
+   return { state: 'wait', asked: true, pull, why: { vi: `Đã gửi lệnh gộp. Chờ ${service} gộp pull request #${pr.number}`, en: `The merge is ordered. Waits for ${service} to merge pull request #${pr.number}` } };
 }
 
 export async function rerunFailed(root: string, branch: string) {

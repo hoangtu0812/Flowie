@@ -34,6 +34,16 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app, Chat with colleagues (still hidden): a file chosen from an Android phone is no longer refused now and then as one that could not be read. (DTD-2336, #872)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): tệp chọn từ máy Android không còn thỉnh thoảng bị báo là chưa đọc được.
+- Flowie Desktop: in the PM's room, a merge that GitHub or Azure DevOps has taken but not done says that it waits for them, with a button to open the pull request. After ten minutes it waits for you and no longer holds up the other jobs of the project. The order is given once for each press on Merge. (DTD-2460, #871)
+  VI: Flowie Desktop: trong phòng PM, lần gộp mà GitHub hoặc Azure DevOps đã nhận nhưng chưa làm thì ghi rõ là đang chờ họ, kèm nút mở pull request. Sau mười phút, việc đó chuyển thành chờ bạn và không giữ các việc khác của dự án lại nữa. Mỗi lần bấm Gộp chỉ ra lệnh một lần.
+- Flowie Desktop: the room says that the PM is answering as soon as you send, also while the newest code is still being fetched, and what changes in the room shows at once, as reading it no longer runs a command of every agent. The tab of a project no longer shows a tick while a bot there is at work. (DTD-2460, #871)
+  VI: Flowie Desktop: phòng báo PM đang trả lời ngay khi bạn gửi, kể cả khi còn đang lấy mã mới nhất, và thay đổi trong phòng hiện ngay vì việc đọc phòng không còn chạy lệnh của từng agent. Tab của dự án không còn hiện dấu xong khi ở đó vẫn có bot đang làm.
+- Flowie Desktop: after “I will deal with it”, the card has a button that opens a terminal in the worktree of that job. A bot whose program was shut down is told in words, not as an exit code. (DTD-2460, #871)
+  VI: Flowie Desktop: sau khi chọn “Tôi tự xử lý”, thẻ có nút mở terminal ở worktree của đúng việc đó. Bot bị tắt chương trình giữa chừng được báo bằng lời chứ không phải mã thoát.
+- Flowie Desktop, Chat with colleagues: pressing a quote no longer clears the count of new messages on the button at the bottom, and older messages that load afterwards are not counted as new. (DTD-2461, #870)
+  VI: Flowie Desktop, Chat với đồng nghiệp: bấm vào một trích dẫn không còn làm mất số tin mới trên nút ở cuối khung chat, và tin cũ tải thêm sau đó không bị tính là tin mới.
 - Phone app, Chat with colleagues (still hidden): the count of new messages is kept when you press a quote, and the keyboard comes up after you choose Reply on Android. (DTD-2336, #869)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): số tin mới vẫn giữ khi bạn bấm vào một trích dẫn, và bàn phím tự bật sau khi chọn Trả lời trên Android.
 - Phone app, Chat with colleagues (still hidden): an open chat stays open after the app is locked and unlocked or its language changes. The button to the newest message counts only what came since the chat was opened. An address on `localhost` is explained instead of opened. The list of chats also says when the server is not reached, a message stops at 10,000 letters, and the faces of those who are typing are shown. (DTD-2336, #868)
