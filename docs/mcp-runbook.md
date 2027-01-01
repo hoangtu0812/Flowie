@@ -199,7 +199,8 @@ server in the client after a change.
   - `list_intake_submissions` lists what waits, oldest first, with the rules for
     deciding a request. `get_intake_submission` returns one request with its
     pictures (6 at most, 5 MB together), conversation, earlier results, projects
-    and likely repeats. `search_intake_related` (also `issues:read`) finds issues
+    and likely repeats, and with the bug-report template while something is
+    undecided. `search_intake_related` (also `issues:read`) finds issues
     and public items a request may repeat.
   - `triage_intake_submission` (also `issues:read` and `issues:write`) decides
     every part at once: `create`, `duplicate` or `propose_close`. A proposed

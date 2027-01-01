@@ -25,6 +25,7 @@ export default function HeaderOptions({ cycleView }: { cycleView: CycleView }) {
          </div>
 
          <div className="flex items-center gap-1">
+            {cycle && !loading && !error && <IssueListActions />}
             <IssueFilterTrigger />
             <Button
                size="xs"
@@ -43,7 +44,6 @@ export default function HeaderOptions({ cycleView }: { cycleView: CycleView }) {
                <PanelRight className="size-4" />
             </Button>
             <DisplayOptions />
-            {cycle && !loading && !error && <IssueListActions />}
          </div>
       </div>
    );
