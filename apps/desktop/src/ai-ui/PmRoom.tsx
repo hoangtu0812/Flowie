@@ -520,7 +520,7 @@ function whoOf(plan: Plan, hosted: boolean): { id: string; role?: string; name: 
       if (step.kind === 'dep') return [...(hosted ? [merge] : []), { id: step.id, name: { vi: 'Bạn cho deploy', en: 'You let it deploy' } }];
       // The gate right before a deploy is that same press. VI: Chốt ngay trước deploy chính là lần bấm đó.
       if (step.kind === 'gate') return steps[at + 1]?.kind === 'dep' ? [] : [{ id: step.id, name: { vi: 'Bạn duyệt', en: 'You approve' } }];
-      return [{ id: step.id, role: roleOf(plan, step), name: shortName(step), rounds: step.rounds }];
+      return [{ id: step.id, role: roleOf(plan, step), name: shortName(step), ...(!Object.values(SMALL).includes(plan.flow) && { rounds: step.rounds }) }];
    });
    const writes = steps.some(({ kind, access }) => kind === 'code' || (access !== 'read' && kind !== 'dep' && kind !== 'gate'));
    const once = all.filter((one, at) => one.id !== 'merge' || all.findIndex(({ id }) => id === 'merge') === at);
@@ -544,7 +544,7 @@ function PlanBody({ plan, room, steps, marks, choose }: { plan: Plan; room: PmRo
       <>
          <div>
             <h3 className="m-0 text-[15px] leading-[1.45] font-semibold [overflow-wrap:anywhere]">{plan.task.identifier && <code className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{plan.task.identifier}</code>}{plan.task.title}</h3>
-            <p data-plan-goal className="m-0 text-sm leading-[1.55] [overflow-wrap:anywhere] select-text">{plan.goal}{before && before.goal !== plan.goal && <> <New /><Was>{before.goal}</Was></>}</p>
+            <p data-plan-goal className={cn('m-0 text-sm leading-[1.55] [overflow-wrap:anywhere] select-text', before && before.goal !== plan.goal && '-mx-[7px] my-0.5 rounded-[7px] bg-agent-working/11 px-[7px] py-0.5')}>{plan.goal}{before && before.goal !== plan.goal && <> <New /><Was>{before.goal}</Was></>}</p>
          </div>
          {!!plan.todo?.length && (
             <ul data-plan-do className="m-0 grid list-none gap-[3px] p-0">
@@ -829,9 +829,8 @@ export function BotCard({ ask: { chatId, approval, root, agent }, steps, role, n
    const why = runs ? String(approval.input.description || (agent === 'codex' && approval.description) || '').trim() : '';
    return (
       <div data-card={mark ? approval.id : undefined} data-bot-card={approval.id} role="group" tabIndex={-1} aria-label={say({ vi: `${name} chờ bạn`, en: `${name} waits for you` })} className={cn(CARD, ASKS)}>
-         <div className="flex items-center gap-3"><Bot steps={steps} id={role ?? leadOf(steps)} pose="ask" className="size-[30px]" /><b className="flex-1 font-semibold">{say({ vi: `${name} đang chờ bạn`, en: `${name} waits for you` })}</b><span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Lock aria-hidden className="size-[13px]" />{say({ vi: 'Chỉ bạn trả lời được', en: 'Only you can answer' })}</span></div>
-         {runs && <div data-bot-why className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{why && say({ vi: `${name} ghi: “${why}”. `, en: `${name} wrote: “${why}”. ` })}{say({ vi: 'Lệnh chạy trong nhánh riêng của việc này.', en: 'It runs in the branch of this job.' })}</div>}
-         <ApprovalCard floating chatId={chatId} approval={why && approval.description === why ? { ...approval, description: undefined } : approval} root={root} agentName={agentWord(agent)} />
+         {!runs && <div className="flex items-center gap-3"><Bot steps={steps} id={role ?? leadOf(steps)} pose="ask" className="size-[30px]" /><b className="flex-1 font-semibold">{say({ vi: `${name} đang chờ bạn`, en: `${name} waits for you` })}</b><span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Lock aria-hidden className="size-[13px]" />{say({ vi: 'Chỉ bạn trả lời được', en: 'Only you can answer' })}</span></div>}
+         <ApprovalCard floating chatId={chatId} approval={approval} root={root} agentName={agentWord(agent)} bot={runs ? { name, why: <div data-bot-why className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{why && say({ vi: `${name} ghi: “${why}”. `, en: `${name} wrote: “${why}”. ` })}{say({ vi: 'Lệnh chạy trong nhánh riêng của việc này.', en: 'It runs in the branch of this job.' })}</div> } : undefined} />
       </div>
    );
 }

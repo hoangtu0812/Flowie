@@ -43,15 +43,17 @@ export const inWords = ({ vi, en }: Words): Words => ({ vi, en: en === 'PM' ? 't
 const DOES: [PmRoom['pm']['state'], Words][] = [
    ['limit', { vi: 'hết lượt dùng', en: 'out of usage' }], ['failed', { vi: 'lượt vừa rồi bị lỗi', en: 'the last turn failed' }], ['work', { vi: 'đang trả lời', en: 'answering' }],
 ];
-export function countsOf(...rooms: RoomNow[]): Words {
-   const { all, wait } = tallyOf(rooms);
+// A phone also says how many run, as it has less room for the rows that show it. VI: Điện thoại nói thêm bao nhiêu việc đang chạy, vì nó có ít chỗ hơn cho các dòng thể hiện điều đó.
+export function countsIn(rooms: RoomNow[], running = false): Words {
+   const { all, run, wait } = tallyOf(rooms);
    const does = DOES.find(([state]) => rooms.some(({ pm }) => pm.state === state))?.[1];
    if (!does && !all && !wait) return { vi: 'đang rảnh', en: 'free' };
    return {
-      vi: [does?.vi, all && `${all} việc`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
-      en: [does?.en, all && `${all} ${all === 1 ? 'job' : 'jobs'}`, wait && `${wait} for you`].filter(Boolean).join(', '),
+      vi: [does?.vi, all && `${all} việc`, running && run && `${run} đang chạy`, wait && `${wait} chờ bạn`].filter(Boolean).join(', '),
+      en: [does?.en, all && `${all} ${all === 1 ? 'job' : 'jobs'}`, running && run && `${run} running`, wait && `${wait} for you`].filter(Boolean).join(', '),
    };
 }
+export const countsOf = (...rooms: RoomNow[]) => countsIn(rooms);
 
 // A name in capitals, such as PM or CI, stays as it is. VI: Tên viết hoa cả chữ, như PM hay CI, giữ nguyên.
 export const low = (words: string) => (/^\p{Lu}{2}/u.test(words) ? words : words.charAt(0).toLowerCase() + words.slice(1));

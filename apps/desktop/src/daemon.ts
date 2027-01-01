@@ -956,6 +956,7 @@ function serve(home: string, appKey: string, pipe: string) {
       taskProject: async (desk) => flowieOf(desk),
       makeTask: async (desk, task, key) => (await ask('task.create', [projectOf(desk), task, key])) as string | { refused: { vi: string; en: string } },
       isOpen: (chatId) => !!chats.stateOf(chatId),
+      wrote: (chatId) => turnOf(chatId).reply,
       send: (chatId, card, text, files) => chats.notify(chatId, card, text, undefined, [], files),
       close: (chatId) => chats.close(chatId),
       changed: () => event('flow:changed'),
