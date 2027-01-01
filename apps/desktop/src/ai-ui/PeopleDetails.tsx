@@ -11,14 +11,15 @@ import { Button, cn, Dialog, IconButton } from './ui';
 
 export const FIELD = 'h-8 w-full rounded-lg border border-border bg-transparent px-2.5 text-[13px] font-normal outline-none focus:border-ring';
 
-export function PeoplePicker({ picked, onPick, not = [] }: { picked: Known[]; onPick: (people: Known[]) => void; not?: string[] }) {
+// `from`: the conversation the people are chosen for, when there is one already. VI: `from`: cuộc trò chuyện mà người được chọn cho, nếu đã có.
+export function PeoplePicker({ picked, onPick, not = [], from }: { picked: Known[]; onPick: (people: Known[]) => void; not?: string[]; from?: string }) {
    const say = useSay();
    const [people, setPeople] = useState<Known[]>();
    const [failed, setFailed] = useState(false);
    const [words, setWords] = useState('');
    const load = () => {
       setFailed(false);
-      void knownPeople().then(setPeople, () => setFailed(true));
+      void knownPeople(from).then(setPeople, () => setFailed(true));
    };
    useEffect(load, []);
    const shown = useMemo(() => people?.filter((one) => !not.includes(one.id) && plain(one.name).includes(plain(words.trim()))), [people, words, not.join()]);
@@ -80,7 +81,7 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
       return () => void (current = false);
    }, [id, ready, holds]);
    useEffect(() => {
-      if (other) void inCommon(other.id).then(setCommon, () => {});
+      if (other) void inCommon(other.id, id).then(setCommon, () => {});
    }, [other?.id]);
    if (!conversation) return null;
    const { kind, members, ownerId, muted } = conversation;
@@ -108,7 +109,7 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
                </span>
                <div className="mt-2 flex gap-2">
                   <Button aria-pressed={muted} onClick={() => act('mute', !muted)}>{muted ? <Bell aria-hidden className="size-3.5" /> : <BellOff aria-hidden className="size-3.5" />}{muted ? say({ vi: 'Bật báo', en: 'Unmute' }) : say({ vi: 'Tắt báo', en: 'Mute' })}</Button>
-                  {group ? <Button onClick={() => setAsking('rename')}><Pencil aria-hidden className="size-3.5" />{say({ vi: 'Đổi tên', en: 'Rename' })}</Button> : other && <Button onClick={() => openProfile(other.id)}><ExternalLink aria-hidden className="size-3.5" />{say({ vi: 'Hồ sơ', en: 'Profile' })}</Button>}
+                  {group ? <Button onClick={() => setAsking('rename')}><Pencil aria-hidden className="size-3.5" />{say({ vi: 'Đổi tên', en: 'Rename' })}</Button> : other && <Button onClick={() => openProfile(other.id, id)}><ExternalLink aria-hidden className="size-3.5" />{say({ vi: 'Hồ sơ', en: 'Profile' })}</Button>}
                </div>
             </div>
             {group && (
@@ -121,7 +122,7 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
                         {person === ownerId && <span className="text-xs text-muted-foreground">{say({ vi: 'Chủ nhóm', en: 'Owner' })}</span>}
                         {person !== me && (
                            <span className="flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                              {active && <IconButton label={say({ vi: `Nhắn ${name}`, en: `Message ${name}` })} className="size-6 [&_svg]:size-3.5" onClick={() => void writeTo(person)}><MessageSquare /></IconButton>}
+                              {active && <IconButton label={say({ vi: `Nhắn ${name}`, en: `Message ${name}` })} className="size-6 [&_svg]:size-3.5" onClick={() => void writeTo(person, id)}><MessageSquare /></IconButton>}
                               {ownerId === me && <IconButton label={say({ vi: `Đưa ${name} ra khỏi nhóm`, en: `Remove ${name} from the group` })} className="size-6 [&_svg]:size-3.5" onClick={() => act('takeOut', person)}><UserMinus /></IconButton>}
                            </span>
                         )}
@@ -131,8 +132,8 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
             )}
             <Head>{say({ vi: 'Task liên quan', en: 'Linked tasks' })}{!!tasks?.length && ` · ${tasks.length}`}</Head>
             {tasks && !tasks.length && <None>{say({ vi: 'Chưa có task liên quan.', en: 'No linked tasks yet.' })}</None>}
-            {tasks?.map(({ identifier, accessible, title, status, assignee, messageId }) => (
-               <button key={identifier} type="button" onClick={() => (accessible ? openTask(identifier) : goTo(messageId))} className={cn(LINE, 'hover:bg-foreground/5')}>
+            {tasks?.map(({ id: task, workspaceSlug, identifier, accessible, title, status, assignee, messageId }) => (
+               <button key={task ?? identifier} type="button" onClick={() => (accessible ? openTask({ identifier, workspaceSlug }) : goTo(messageId))} className={cn(LINE, 'hover:bg-foreground/5')}>
                   <i aria-hidden className="size-[9px] shrink-0 rounded-full bg-muted-foreground" style={{ background: status?.color }} />
                   <span className="min-w-0 flex-1"><span className="block truncate">{identifier} {title}</span><small className="block truncate text-xs text-muted-foreground">{accessible ? [status?.name, assignee?.name].filter(Boolean).join(' · ') : say({ vi: 'Bạn không có quyền xem', en: 'No access' })}</small></span>
                </button>
@@ -189,7 +190,7 @@ function Ask({ what, conversation, onClose }: { what: 'add' | 'rename' | 'leave'
             <p className="m-0 text-[13px] text-muted-foreground">{say(about)}</p>
          </div>
          {what === 'rename' && <input autoFocus value={name} maxLength={80} onChange={({ target }) => setName(target.value)} aria-label={say({ vi: 'Tên nhóm', en: 'Group name' })} className={FIELD} />}
-         {what === 'add' && <PeoplePicker picked={picked} onPick={setPicked} not={members.map((one) => one.id)} />}
+         {what === 'add' && <PeoplePicker picked={picked} onPick={setPicked} not={members.map((one) => one.id)} from={id} />}
          {wrong && <p role="alert" className="m-0 text-[13px] text-removed">{wrong}</p>}
          <div className="flex justify-end gap-2">
             <Button autoFocus={what === 'leave'} onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>

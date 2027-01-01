@@ -201,6 +201,57 @@ test('a conversation opens at its end, loads older ones above, and is read only 
    }
 });
 
+test('older messages come until the room is full, one that failed is said and asked for again, and none are left out', async () => {
+   const stream = page().locator('[data-people-stream]');
+   const top = () => stream.evaluate((one) => one.scrollTo({ top: 0, behavior: 'instant' }));
+   const older = () => count('GET /api/v1/chat/conversations/old/messages');
+   fake.add('old', 'direct', ['me', 'chi']);
+   for (let n = 1; n <= 400; n++) fake.say('old', 'chi', `old ${n}`, { createdAt: '2026-11-01T08:00:00' });
+   fake.conversations.get('old').read.me = 400;
+   fake.send({ type: 'again' });
+
+   // Pages lower than the room: nothing can be scrolled, and the rest comes by itself. VI: Trang thấp hơn khung: không cuộn được gì, và phần còn lại tự tới.
+   fake.site.page = 4;
+   await row('old').click();
+   await words('old 400').waitFor();
+   await until('the room is full', () => stream.evaluate((one) => one.scrollHeight > one.clientHeight + 300));
+   await settled();
+   const asked = older();
+   await settled();
+   assert.equal(older(), asked, 'and no more than that');
+
+   // A page that fails at the top. VI: Trang bị lỗi khi đang ở đầu.
+   fake.site.page = 50;
+   fake.site.older = 'fail';
+   await top();
+   await page().getByRole('alert').getByText('Older messages could not be loaded.').waitFor();
+   const failed = older();
+   await settled(1500);
+   assert.equal(older(), failed, 'it is not asked again by itself');
+   fake.site.older = undefined;
+   await page().getByRole('button', { name: 'Try again', exact: true }).click();
+   await until('the page that failed', () => older() > failed);
+   await page().getByRole('alert').waitFor({ state: 'detached' });
+
+   // Opened elsewhere while an older page is on its way: that page belongs to what is gone. VI: Mở ở chỗ khác khi trang cũ còn trên đường: trang đó thuộc về phần đã bỏ đi.
+   let go;
+   fake.site.older = new Promise((done) => (go = done));
+   await until('asked for one more', async () => (await top(), older() > failed + 1));
+   fake.site.older = undefined;
+   await page().getByRole('button', { name: 'Search in this chat' }).click();
+   await page().getByRole('textbox', { name: 'Search in this chat' }).fill('old 90');
+   await words('old 90').waitFor();
+   go();
+   await settled();
+   const shown = async () => (await stream.locator('[data-message]').evaluateAll((all) => all.map((one) => Number(one.dataset.message.split('-m')[1]))));
+   const now = await shown();
+   assert.deepEqual(now, now.map((_, at) => now[0] + at), 'no message is left out between two');
+   await until('the first of all', async () => (await top(), (await words('old 1').count()) === 1));
+   await page().getByRole('button', { name: 'Close search' }).click();
+   fake.conversations.delete('old');
+   fake.send({ type: 'again' });
+});
+
 test('a message is drawn as text, and a link opens in the browser', async () => {
    await row('group').click();
    fake.say('group', 'chi', '<img src=x onerror="window.broken=1"> **now** `npm test` @Lê An http://localhost:9/doc. javascript:alert(1)');
@@ -573,6 +624,73 @@ test('a task is made from a message once, also when the answer is lost', async (
    assert.match(fake.site.tasks[0].description, /^Phạm Chi, .*\nSửa giá vận chuyển\. Gấp nhé$/);
 });
 
+test('a conversation of another workspace is listed, and everything asked from it is asked there', async () => {
+   // A server from before DTD-2434 lists one workspace only. VI: Máy chủ trước DTD-2434 chỉ liệt kê một workspace.
+   fake.add('far', 'group', ['me', 'binh', 'chi'], 'Far room', 'w2');
+   const { id } = fake.say('far', 'binh', 'Xem KV-1 giúp mình');
+   fake.conversations.get('far').read.me = 1;
+   await settled();
+   assert.equal(await row('far').count(), 0);
+   fake.site.across = true;
+   fake.conversations.get('far').messages[0].issues[0].workspaceSlug = 'w3-team';
+   fake.say('far', 'chi', 'heard here');
+   await row('far').click();
+   await bubble(id).waitFor();
+   await words('heard here').waitFor();
+   const there = async (what) => until(what, () => fake.sought.some((one) => one.startsWith(what) && one.includes('workspaceId=w2')));
+
+   await bubble(id).locator('[data-task-card]').click();
+   await until('its task', async () => (await opened()).includes(`${fake.url}/w3-team/issue/KV-1`));
+   await more(id, 'Copy link to message');
+   await until('its link', async () => (await work.app.evaluate(() => globalThis.copied)).includes(`${fake.url}/w2-team/chat/far?message=${id}`));
+   await page().getByRole('button', { name: 'Link a task' }).click();
+   await pane.getByRole('textbox', { name: 'Search tasks' }).fill('Check');
+   await there('GET /api/v1/search?');
+   await pane.keyboard.press('Escape');
+   await page().getByRole('button', { name: 'Search in this chat' }).click();
+   await page().getByRole('textbox', { name: 'Search in this chat' }).fill('giúp');
+   await there('GET /api/v1/chat/search?');
+   await page().getByRole('status').filter({ hasText: '1' }).first().waitFor();
+   await page().getByRole('button', { name: 'Close search' }).click();
+
+   await more(id, 'Create task…');
+   const dialog = pane.getByRole('dialog');
+   await there('GET /api/v1/issues/options?');
+   await until('the projects', async () => (await dialog.getByLabel('Project').locator('option').count()) === 2);
+   await dialog.getByLabel('Project').selectOption('p1');
+   await dialog.getByRole('button', { name: 'Create task' }).click();
+   await dialog.waitFor({ state: 'detached' });
+   assert.equal(fake.site.tasks.at(-1).workspaceId, 'w2');
+
+   const details = pane.locator('[data-people-details]');
+   if (!(await details.count())) await page().getByRole('button', { name: 'Details', exact: true }).click();
+   await details.getByRole('button', { name: 'Add', exact: true }).click();
+   await there('GET /api/v1/users?');
+   await pane.keyboard.press('Escape');
+   // Two people have one conversation, wherever it was begun; a new one begins where the group is. VI: Hai người có một cuộc trò chuyện, dù bắt đầu ở đâu; cuộc mới thì bắt đầu ở nơi có nhóm.
+   const write = async (person, name) => {
+      await row('far').click();
+      await details.locator(`[data-member="${person}"]`).hover();
+      await details.getByRole('button', { name: `Message ${name}` }).click();
+   };
+   await write('binh', 'Trần Bình');
+   await box().and(page().getByRole('textbox', { name: 'Message Trần Bình' })).waitFor();
+   const pair = (person) => [...fake.conversations.values()].filter(({ kind, members }) => kind === 'direct' && members.includes(person)).map(({ workspaceId }) => workspaceId);
+   assert.deepEqual(pair('binh'), ['w1']);
+   await write('chi', 'Phạm Chi');
+   await page().getByRole('textbox', { name: 'Message Phạm Chi' }).waitFor();
+   assert.deepEqual(pair('chi'), ['w2']);
+   await there('GET /api/v1/chat/conversations?');
+   await details.getByRole('button', { name: 'Profile' }).click();
+   await until('the profile', async () => (await opened()).includes(`${fake.url}/w2-team/profiles/chi`));
+
+   fake.site.across = false;
+   for (const [key, { workspaceId }] of fake.conversations) if (workspaceId === 'w2') fake.conversations.delete(key);
+   await row('group').click();
+   fake.send({ type: 'chat.conversation.changed', conversationId: 'group' });
+   await row('far').waitFor({ state: 'detached' });
+});
+
 test('leaving a group asks first, and the group is gone from the list', async () => {
    fake.add('left', 'group', ['binh', 'me'], 'To leave');
    fake.say('left', 'binh', 'hello');
@@ -626,7 +744,7 @@ test('with no line a message waits, and goes once when the line is back', async 
    fake.site.gone = false;
    await until('sent', () => fake.conversations.get('direct').messages.at(-1).content === 'written in the lift');
    await until('confirmed', async () => (await page().locator('[data-unsent]').count()) === 0);
-   assert.equal(await page().locator('[data-people-offline]').count(), 0);
+   await page().locator('[data-people-offline]').waitFor({ state: 'detached' });
    // The server took it, but its answer was lost: the same key makes it one. VI: Máy chủ đã nhận nhưng câu trả lời bị mất: cùng một khoá nên chỉ có một tin.
    fake.site.lose = /messages$/;
    await box().fill('answer lost');

@@ -183,7 +183,7 @@ export function Composer({ id, to, over, onSend }: { id: string; to: string; ove
             </Opens>
             <IconButton label={say({ vi: 'Nhắc ai đó', en: 'Mention someone' })} className={TOOL} onClick={() => typeWord(box.current!, '@')}><AtSign /></IconButton>
             <Opens label={say({ vi: 'Gắn task', en: 'Link a task' })} icon={<SquareKanban />} className="w-[320px]">
-               {(close) => <TaskFinder onPick={(identifier) => (close(), typeWord(box.current!, `${identifier} `))} />}
+               {(close) => <TaskFinder from={id} onPick={(identifier) => (close(), typeWord(box.current!, `${identifier} `))} />}
             </Opens>
             <Opens label={say({ vi: 'Gửi từ máy này', en: 'Send from this computer' })} icon={<Share2 />} className="w-[300px]">
                {(close) => <ShareFrom to={id} close={close} />}
@@ -238,7 +238,7 @@ function Thumb({ file }: { file: File }) {
 }
 
 // The code goes into the message, and the server turns it into a card. VI: Mã task vào tin nhắn, và máy chủ đổi nó thành thẻ.
-function TaskFinder({ onPick }: { onPick: (identifier: string) => void }) {
+function TaskFinder({ from, onPick }: { from: string; onPick: (identifier: string) => void }) {
    const say = useSay();
    const [words, setWords] = useState('');
    const [found, setFound] = useState<{ words: string; tasks?: Awaited<ReturnType<typeof findTasks>> }>();
@@ -246,7 +246,7 @@ function TaskFinder({ onPick }: { onPick: (identifier: string) => void }) {
    useEffect(() => {
       if (!wanted) return;
       let current = true;
-      const timer = setTimeout(() => void findTasks(wanted).then((tasks) => current && setFound({ words: wanted, tasks }), () => current && setFound({ words: wanted })), 200);
+      const timer = setTimeout(() => void findTasks(wanted, from).then((tasks) => current && setFound({ words: wanted, tasks }), () => current && setFound({ words: wanted })), 200);
       return () => {
          current = false;
          clearTimeout(timer);

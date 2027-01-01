@@ -9,6 +9,8 @@ export const PEOPLE = { me: { id: 'me', name: 'Lê An' }, other: { id: 'other', 
 
 export async function fakePeople() {
    const asked = [];
+   // The same with what stands after the “?”. VI: Như trên, kèm phần sau dấu “?”.
+   const sought = [];
    const access = new Map();
    const refresh = new Map();
    const sockets = new Set();
@@ -16,15 +18,18 @@ export async function fakePeople() {
    // Uploaded files by id: what was sent, and the draft or message each belongs to. VI: Các tệp đã tải lên theo id: nội dung đã gửi, và nháp hay tin mà mỗi tệp thuộc về.
    const files = new Map();
    const TASKS = { 'KV-1': { id: 't1', accessible: true, title: 'Check the release', dueDate: '2027-01-05T00:00:00', status: { name: 'Todo', category: 'UNSTARTED', color: '#888888' }, assignee: PEOPLE.chi }, 'KV-9': { accessible: false } };
-   const cards = (content) => [...new Set(content.match(/\bKV-\d+\b/g) ?? [])].flatMap((identifier) => (TASKS[identifier] ? { identifier, ...TASKS[identifier] } : []));
+   const cards = (content) => [...new Set(content.match(/\bKV-\d+\b/g) ?? [])].flatMap((identifier) => (TASKS[identifier] ? { identifier, ...TASKS[identifier], ...(site.across && TASKS[identifier].accessible && { workspaceSlug: 'w3-team' }) } : []));
    let turn = 0;
+   let made = 0;
    // `away`: 502 to everything; `gone`: the line is cut; `gate`: a promise the paths that match wait for. VI: `away`: trả 502 cho mọi thứ; `gone`: đứt đường truyền; `gate`: lời hứa mà các đường dẫn khớp phải chờ.
+   // `page`: how many messages make a page; `older`: what the pages before a message wait for, or 'fail'. VI: `page`: một trang có bao nhiêu tin; `older`: thứ mà các trang trước một tin phải chờ, hoặc 'fail'.
+   // `across`: as since DTD-2434, every workspace at once, each named by its slug; its tasks are of a third one. VI: `across`: như từ DTD-2434, mọi workspace cùng lúc, có slug của từng cái; task thì thuộc một workspace thứ ba.
    // `web`: the pages of the web itself, for the version that still shows them. VI: `web`: các trang của chính web, cho bản còn hiện chúng.
-   const site = { web: undefined, away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'] };
+   const site = { web: undefined, away: false, gone: false, account: 'me', refuse: undefined, blind: false, start: undefined, gate: undefined, lose: undefined, revoked: [], tasks: [], workspaces: ['w1'], page: 50, older: undefined, across: false };
 
    const quote = (one) => (one ? { id: one.id, seq: one.seq, authorId: one.author.id, authorName: one.author.name, excerpt: one.content.slice(0, 200), filename: one.attachments[0]?.filename ?? null, deleted: !!one.deletedAt } : null);
    const person = (id) => ({ ...PEOPLE[id], avatarUrl: null });
-   const add = (id, kind, members, name = null) => conversations.set(id, { id, workspaceId: 'w1', kind, name, members, muted: false, messages: [], read: Object.fromEntries(members.map((one) => [one, 0])) });
+   const add = (id, kind, members, name = null, workspaceId = 'w1') => conversations.set(id, { id, workspaceId, kind, name, members, muted: false, messages: [], read: Object.fromEntries(members.map((one) => [one, 0])) });
    function say(conversationId, authorId, content, { clientKey = null, mentions = [], createdAt = new Date().toISOString(), ...more } = {}) {
       const conversation = conversations.get(conversationId);
       const seq = (conversation.messages.at(-1)?.seq ?? 0) + 1;
@@ -39,7 +44,7 @@ export async function fakePeople() {
       const last = one.messages.at(-1);
       const fresh = one.messages.filter(({ seq, author }) => seq > one.read[me] && author.id !== me);
       return {
-         id: one.id, workspaceId: 'w1', kind: one.kind, name: one.name, createdBy: 'me', ownerId: 'me', createdAt: '2026-12-01T00:00:00', lastMessageAt: last?.createdAt ?? '2026-12-01T00:00:00', lastSeq: last?.seq ?? 0,
+         id: one.id, workspaceId: one.workspaceId, ...(site.across && { workspaceSlug: `${one.workspaceId}-team` }), kind: one.kind, name: one.name, createdBy: 'me', ownerId: 'me', createdAt: '2026-12-01T00:00:00', lastMessageAt: last?.createdAt ?? '2026-12-01T00:00:00', lastSeq: last?.seq ?? 0,
          lastReadSeq: one.read[me], unread: fresh.length, mentioned: fresh.some(({ mentionIds }) => mentionIds.includes(me)), muted: one.muted, memberCount: one.members.length, onlineCount: 1,
          members: one.members.filter((id) => all || id !== me).slice(0, all ? 99 : 4).map((id) => ({ ...person(id), active: true, isOnline: id === 'binh', lastReadSeq: one.read[id] })),
          lastMessage: last ? { id: last.id, authorId: last.author.id, authorName: last.author.name, excerpt: last.content.slice(0, 200), filename: null, deleted: !!last.deletedAt, createdAt: last.createdAt } : null,
@@ -64,6 +69,7 @@ export async function fakePeople() {
       const body = raw.toString();
       const line = `${request.method} ${path}`;
       asked.push(line);
+      sought.push(line + url.search);
       if (site.gone) return request.socket.destroy();
       if (site.away || !url.pathname.startsWith('/flowie')) return answer.writeHead(502).end('bad gateway');
       const json = (data, meta, status = 200) => answer.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data, ...(meta && { meta }) }));
@@ -102,7 +108,7 @@ export async function fakePeople() {
       if (line === 'GET /api/v1/chat/search') {
          const wanted = plain(url.searchParams.get('q'));
          const only = url.searchParams.get('conversationId');
-         const messages = mine.filter(({ id }) => !only || id === only).flatMap(({ messages }) => messages).filter(({ content, deletedAt }) => !deletedAt && plain(content).includes(wanted)).sort((one, other) => other.createdAt.localeCompare(one.createdAt) || other.seq - one.seq);
+         const messages = mine.filter(({ id, workspaceId }) => (site.across || workspaceId === url.searchParams.get('workspaceId')) && (!only || id === only)).flatMap(({ messages }) => messages).filter(({ content, deletedAt }) => !deletedAt && plain(content).includes(wanted)).sort((one, other) => other.createdAt.localeCompare(one.createdAt) || other.seq - one.seq);
          return json({ conversations: [], messages }, { hasMore: false });
       }
       if (line === 'GET /api/v1/issues/options') return json({ projects: [{ id: 'p1', name: 'Storefront', teamId: 'team1' }, { id: 'p2', name: 'Only to look at', teamId: 'team2' }], members: [{ ...PEOPLE.me, teamRoles: { team1: 'MEMBER', team2: 'VIEWER' } }, { ...PEOPLE.chi, teamRoles: { team1: 'MEMBER' } }, { ...PEOPLE.binh, teamRoles: { team1: 'GUEST' } }] });
@@ -116,12 +122,14 @@ export async function fakePeople() {
          return setTimeout(() => request.socket.destroy(), 50);
       }
       const beside = url.searchParams.get('withUserId');
-      if (line === 'GET /api/v1/chat/conversations') return json(mine.filter(({ kind, members }) => !beside || (kind === 'group' && members.includes(beside))).map((one) => view(one, me)).sort((one, other) => other.lastMessageAt.localeCompare(one.lastMessageAt)));
+      if (line === 'GET /api/v1/chat/conversations') return json(mine.filter(({ workspaceId }) => site.across || workspaceId === url.searchParams.get('workspaceId')).filter(({ kind, members }) => !beside || (kind === 'group' && members.includes(beside))).map((one) => view(one, me)).sort((one, other) => other.lastMessageAt.localeCompare(one.lastMessageAt)));
       if (line === 'GET /api/v1/chat/unread') return json({ messages: mine.filter(({ muted }) => !muted).reduce((sum, one) => sum + view(one, me).unread, 0) });
       if (line === 'POST /api/v1/chat/conversations') {
-         const { userIds, name } = JSON.parse(body);
-         const id = `n${conversations.size}`;
-         add(id, userIds.length > 1 ? 'group' : 'direct', [me, ...userIds], name);
+         const { userIds, name, workspaceId } = JSON.parse(body);
+         const known = site.across && userIds.length === 1 && mine.find(({ kind, members }) => kind === 'direct' && members.includes(userIds[0]));
+         if (known) return json(view(known, me, true), { created: false });
+         const id = `n${++made}`;
+         add(id, userIds.length > 1 ? 'group' : 'direct', [me, ...userIds], name, workspaceId);
          if (site.lose?.test(path)) return request.socket.destroy();
          return json(view(conversations.get(id), me, true), { created: true }, 201);
       }
@@ -205,8 +213,9 @@ export async function fakePeople() {
          if (site.lose?.test(path)) return request.socket.destroy();
          return json(made, undefined, 201);
       }
-      const limit = Number(url.searchParams.get('limit') ?? 50);
+      const limit = Number(url.searchParams.get('limit') ?? site.page);
       const at = Object.fromEntries(['before', 'after', 'around'].map((key) => [key, url.searchParams.has(key) ? Number(url.searchParams.get(key)) : undefined]));
+      if (at.before !== undefined && (await site.older) === 'fail') return wrong(500);
       const all = one.messages;
       const from = at.after !== undefined ? all.findIndex(({ seq }) => seq > at.after) : at.around !== undefined ? Math.max(0, at.around - Math.floor(limit / 2)) : Math.max(0, (at.before ?? all.length + 1) - 1 - limit);
       const part = from < 0 ? [] : all.slice(from, at.before !== undefined ? Math.min(at.before - 1, from + limit) : from + limit);
@@ -230,7 +239,7 @@ export async function fakePeople() {
    add('group', 'group', ['me', 'binh', 'chi'], 'Release room');
    return {
       url: `http://127.0.0.1:${web.address().port}/flowie`,
-      asked, site, sockets, conversations, files, say, add,
+      asked, sought, site, sockets, conversations, files, say, add,
       send: (event) => sockets.forEach((one) => one.send(JSON.stringify(event))),
       drop: (code) => sockets.forEach((one) => one.close(code)),
       // As when 15 minutes have passed. VI: Như khi đã qua 15 phút.
