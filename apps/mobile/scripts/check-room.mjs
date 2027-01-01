@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, yesTo } from '../src/room.ts';
+import { botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -80,6 +80,21 @@ const feed = feedOf(open, lines);
 assert.deepEqual(feed.map(({ kind, open: isOpen, how }) => [kind, isOpen, how].filter((part) => part !== undefined).join(' ')), ['day', 'me', 'plan false changed', 'day', 'plan true', 'plan false dropped']);
 assert.deepEqual(feed.map(cardIn), [undefined, undefined, undefined, undefined, 'p', undefined]);
 assert.deepEqual([dayWords(noon, noon), dayWords(noon - day, noon)], ['Today', 'Yesterday']);
+
+// A bot's question with answers is a card while its job names it, then a line with what was pressed. An older computer sends none, and it stays a note.
+// VI: Câu hỏi của bot kèm câu trả lời là thẻ khi việc của nó còn nêu thẻ đó, sau đó là một dòng nói đã bấm gì. Máy tính cũ không gửi câu trả lời, và nó vẫn là ghi chú.
+const choices = { card: 'c1', by: both('Code'), text: 'Free above 500?', options: ['Go ahead', 'No'] };
+const question = { n: 1, at: noon, kind: 'note', job: 'KV-1', words: both('Code asks'), choices };
+const standing = roomOf(view([room({ jobs: [job('KV-1', 'ask', { steps: [{ ...code, card: 'c1' }] })] })]), 'r::main');
+const [, card] = feedOf(standing, [question]);
+assert.deepEqual([card.kind, card.open, card.line.text, card.line.options, card.line.task.identifier, cardIn(card)], ['choices', true, 'Free above 500?', ['Go ahead', 'No'], 'KV-1', 'c1']);
+assert.equal(cardOn(standing.jobs[0]), 'c1', 'the button of the job leads to it');
+const closed = roomOf(view([room({ jobs: [job('KV-1', 'run')] })]), 'r::main');
+const [, pressed] = feedOf(closed, [question, { n: 2, at: noon, kind: 'say', text: 'No', card: 'c1' }]);
+assert.deepEqual([pressed.open, pressed.chosen, cardIn(pressed)], [false, 'No', undefined]);
+assert.deepEqual([feedOf(room(), [question])[1].open, feedOf(closed, [{ ...question, choices: undefined }])[1].kind], [false, 'note']);
+// A tap takes the place of another suggestion and leaves the person's own words. VI: Chạm vào thì thay gợi ý khác và giữ chữ người dùng tự gõ.
+assert.deepEqual(['', ' ', 'No', 'But only inland. '].map((draft) => withAnswer(draft, choices.options, 'Go ahead')), ['Go ahead', 'Go ahead', 'Go ahead', 'But only inland. Go ahead']);
 
 // A message goes with a plan only when its card was in sight as it was begun and as it was sent, unchanged, and no other is open. VI: Tin nhắn chỉ đi kèm một kế hoạch khi thẻ của nó nằm trong tầm mắt cả lúc bắt đầu gõ
 // VI: lẫn lúc gửi, không đổi, và không còn kế hoạch nào khác đang mở.

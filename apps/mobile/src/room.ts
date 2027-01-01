@@ -8,7 +8,7 @@ import { say } from './flows.ts';
 import { ACCESS_WORDS } from './flow-words.generated.ts';
 import { isCommand, needLine, repoOf } from './places.ts';
 export { isUsed } from './places.ts';
-import { countsIn, itemsOf, liveIn, low, needsYou, pmName, shownFor, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
+import { choosing, countsIn, itemsOf, liveIn, low, needsYou, pmName, shownFor, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
 import type { Both, HomeView, NeedItem, PhonePlan, PhonePlanShown, PhoneRoom, PhoneRoomLine } from './protocol';
 import { cellOf, withLead, type Member, type Pose } from './team-room.generated.ts';
 import { language, t } from './words.ts';
@@ -95,7 +95,7 @@ export const isBotOfPm = (view: HomeView | undefined, chatId: string) =>
    roomsOf(view).some((room) => liveIn(room).some(({ id, lead }) => !lead && view!.flows?.runs.find((run) => run.id === id)?.steps.some((step) => step.chatId === chatId)));
 
 // The card a job waits with. VI: Thẻ mà một việc đang chờ cùng.
-export const cardOn = ({ asks, waits }: JobNow) => asks[0]?.id ?? waits?.[0]?.approval.approvalId;
+export const cardOn = (job: JobNow) => job.asks[0]?.id ?? job.waits?.[0]?.approval.approvalId ?? choosing(job)?.card;
 
 // More lines after those known. An answer on its way twice brings none twice. VI: Các dòng mới nối sau những dòng đã biết. Câu trả lời đến hai lần cũng không làm dòng nào có hai lần.
 export function readOn<T extends { n: number }>(had: T[] | undefined, more: T[]): T[] {
@@ -123,13 +123,23 @@ export function dayWords(at: number, now = Date.now()) {
    return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+// A bot's question comes as a note with its answers, so that an older phone still reads it; here it is the card again. The job of an open one is always there.
+// VI: Câu hỏi của bot tới dưới dạng ghi chú kèm các câu trả lời, để điện thoại cũ vẫn đọc được; ở đây nó lại là thẻ. Thẻ còn mở thì việc của nó luôn có trong phòng.
+function asCard({ jobs }: RoomNow, line: PhoneRoomLine): Parameters<typeof itemsOf>[1][number] {
+   if (line.kind !== 'note' || !line.choices || !line.job) return line;
+   const { n, at, job, words, choices } = line;
+   return { n, at, kind: 'choices', job, words, task: jobs.find(({ id }) => id === job)?.task ?? { title: '' }, ...choices };
+}
+// The message box after a tap on a suggested answer: another suggestion gives way, the person's own words stay. VI: Ô nhắn sau khi chạm vào một gợi ý: gợi ý khác thì nhường chỗ, còn chữ người dùng tự gõ thì giữ lại.
+export const withAnswer = (draft: string, options: string[], answer: string) => (!draft.trim() || options.includes(draft.trim()) ? answer : `${draft.trimEnd()} ${answer}`);
+
 // What the room shows from top to bottom: a day before its first line, and the request of each bot as the card it is answered on.
 // VI: Phòng hiện gì từ trên xuống: ngày đứng trước dòng đầu tiên của nó, và yêu cầu của mỗi bot là thẻ để trả lời.
 export type Shown = Item | { key: string; kind: 'day'; at: number } | { key: string; kind: 'bot'; ask: BotAsk };
 export function feedOf(room: RoomNow, lines: PhoneRoomLine[]): Shown[] {
    let day = 0;
    return [
-      ...itemsOf(room, lines).flatMap((item): Shown[] => {
+      ...itemsOf(room, lines.map((line) => asCard(room, line))).flatMap((item): Shown[] => {
          const next = item.at ? dayOf(item.at) : day;
          if (next === day) return [item];
          day = next;
@@ -139,7 +149,7 @@ export function feedOf(room: RoomNow, lines: PhoneRoomLine[]): Shown[] {
    ];
 }
 // The card an entry of the list is, by the id a button leads to. VI: Mục trong danh sách là thẻ nào, theo id mà một nút dẫn tới.
-export const cardIn = (item: Shown) => (item.kind === 'plan' ? (item.open ? item.plan.id : undefined) : item.kind === 'ask' ? (item.open ? item.ask.id : undefined) : item.kind === 'bot' ? item.ask.approval.approvalId : undefined);
+export const cardIn = (item: Shown) => (item.kind === 'plan' ? (item.open ? item.plan.id : undefined) : item.kind === 'ask' ? (item.open ? item.ask.id : undefined) : item.kind === 'choices' ? (item.open ? item.line.card : undefined) : item.kind === 'bot' ? item.ask.approval.approvalId : undefined);
 
 // What a bot of a plan may do. `auto` of Claude and `edit` of Codex are what the project chose with "run commands by themselves". While that is not
 // chosen yet nothing is said of it. VI: Bot trong một kế hoạch được làm gì. `auto` của Claude và `edit` của Codex chính là lựa chọn "tự chạy lệnh" của dự án. Khi dự án chưa

@@ -5,7 +5,7 @@
 // VI: và ô nhắn. Dòng nào được vẽ, thẻ nào còn mở là do room.ts xét, còn điện thoại được làm gì là do máy tính xét. Đủ rộng thì luồng của một việc đứng
 // VI: bên phải phòng, rộng hơn nữa thì mọi việc đứng bên trái.
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Animated, ScrollView, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bot, You } from './bot';
 import { SendingMessages, useSending } from './chat-images';
@@ -15,8 +15,8 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
-import { AskCard, BotCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
+import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inView, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, withAnswer, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { AskCard, BotCard, ChoicesCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread } from './room-job';
 import type { PhonePlanShown } from './protocol';
 import { back, changeDraft, EMPTY_DRAFT, hostName, navigate, newOnce, readRoom, refresh, saidKey, sendMessage, useSide, useStore, type Route } from './store';
@@ -277,6 +277,13 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
       else if (!draft.text) begun.current = cardInSight(room, inSight);
       changeDraft(hostId, box, () => ({ text }));
    };
+   // Words from a card are an answer to its question. With `begun` gone they name no plan, even when they say "go ahead"; only words typed into an emptied box may again.
+   // VI: Chữ lấy từ thẻ là câu trả lời cho câu hỏi của thẻ. Không còn `begun` thì chúng không nêu kế hoạch nào, kể cả khi ghi "làm đi"; chỉ chữ gõ vào ô đã xoá hết mới lại nêu được.
+   const choose = (options: string[], answer: string) => {
+      begun.current = undefined;
+      changeDraft(hostId, box, ({ text }) => ({ text: withAnswer(text, options, answer) }));
+      AccessibilityInfo.announceForAccessibility(t('In the message box: {0}', answer));
+   };
    const tell = (text: string, once = newOnce(), shown?: PhonePlanShown) => {
       now.current.atEnd = true;
       shownWith.set(once, shown);
@@ -321,6 +328,8 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
             return <PlanCard hostId={hostId} room={room} item={item} open={open} />;
          case 'ask':
             return <AskCard hostId={hostId} room={room} project={project} item={item} open={open} later={later.includes(item.ask.id)} setLater={(on) => setLater((had) => (on ? [...had, item.ask.id] : had.filter((one) => one !== item.ask.id)))} />;
+         case 'choices':
+            return <ChoicesCard room={room} item={item} off={!online} open={open} choose={(answer) => choose(item.line.options, answer)} />;
          case 'bot': {
             const { approvalId } = item.ask.approval;
             return <BotCard hostId={hostId} room={room} wait={item.ask} open={open} ended={ended.find(({ ask }) => ask.approval.approvalId === approvalId)?.how} end={(how) => setEnded((had) => [...had, { ask: item.ask, how, at: Date.now() }])} />;

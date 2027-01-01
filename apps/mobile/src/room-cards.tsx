@@ -286,11 +286,29 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
       </Card>
    );
 }
+// A bot's question with the answers the PM suggests. A tap only puts the words into the message box: the person sends them, and they agree to nothing.
+// VI: Câu hỏi của một bot kèm các câu trả lời PM gợi ý. Chạm vào chỉ điền chữ vào ô nhắn: người dùng tự gửi, và chữ đó không đồng ý điều gì.
+export function ChoicesCard({ room, item: { line, open: isOpen, chosen }, off, open, choose }: { room: RoomNow; item: Extract<Item, { kind: 'choices' }>; off: boolean; open: (job: string) => void; choose: (answer: string) => void }) {
+   const calm = useCalm(line.card);
+   const job = room.jobs.find(({ id }) => id === line.job);
+   if (!isOpen) return chosen === undefined ? <Hint icon="Undo2">{t('“{0}” is closed, and no answer was pressed.', line.text)}</Hint> : <Hint icon="Check">{`${line.text} ${chosen}`}</Hint>;
+   return (
+      <Card asks label={`${nameOfTask(line.task)}: ${t('Waiting for you')}`} calm={calm}>
+         <OfJob job={job} open={open} />
+         <Title>{line.text}</Title>
+         <Words>{t('{0} asks, as the plan does not say. The job stands still until you answer.', say(line.by))}</Words>
+         <View style={{ gap: 8 }}>
+            {line.options.map((answer) => <Option key={answer} label={answer} hint={t('Puts these words into the message box')} disabled={off} busy={false} press={() => choose(answer)} />)}
+         </View>
+         <Hint icon="MessageCircle">{t('Tap one to put it in the box below, then send it. Or write your own answer.')}</Hint>
+      </Card>
+   );
+}
 // An answer over the whole width, as long as its words need. VI: Một câu trả lời rộng hết thẻ, cao theo chữ của nó.
-function Option({ label, disabled, busy, press }: { label: string; disabled: boolean; busy: boolean; press: () => void }) {
+function Option({ label, hint, disabled, busy, press }: { label: string; hint?: string; disabled: boolean; busy: boolean; press: () => void }) {
    const { colors } = useColors();
    return (
-      <Pressable accessibilityRole="button" accessibilityState={{ disabled, busy }} disabled={disabled} onPress={press} style={{ minHeight: 46, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 15, paddingVertical: 10, backgroundColor: colors.subtle, opacity: disabled ? 0.5 : 1 }}>
+      <Pressable accessibilityRole="button" accessibilityHint={hint} accessibilityState={{ disabled, busy }} disabled={disabled} onPress={press} style={{ minHeight: 46, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 15, paddingVertical: 10, backgroundColor: colors.subtle, opacity: disabled ? 0.5 : 1 }}>
          <Text prose style={{ fontSize: 16, lineHeight: 21, fontWeight: '500', color: colors.text }}>{label}</Text>
       </Pressable>
    );
