@@ -228,6 +228,7 @@ model User {
   securityEvents           AccountSecurityEvent[]
   mfa                      AccountMfa?
   mfaChallenges            MfaChallenge[]
+  appSignInCodes           AppSignInCode[]
   issueSecretUnlock        IssueSecretUnlock?
   personalApiKeys          PersonalApiKey[]
   mcpConnections           McpConnection[]
@@ -330,12 +331,36 @@ model Session {
   authMethod       String    @default("LEGACY") @map("auth_method")
   mfaVerifiedAt    DateTime? @map("mfa_verified_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appSignInCodes AppSignInCode[]
 
   @@index([userId])
   @@index([userId, createdAt, id])
   @@index([expiresAt])
   @@map("sessions")
+}
+
+/// A code that the phone app exchanges once for a session of its own (DTD-2462). `session_id` is the
+/// browser session that allowed it: the code dies with that session. Only the hash of the code is kept.
+/// VI: Mã mà app điện thoại đổi một lần để lấy phiên riêng (DTD-2462). `session_id` là phiên trình duyệt
+/// VI: đã cho phép: phiên đó hết thì mã hỏng. Chỉ lưu dạng băm của mã.
+model AppSignInCode {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique @map("token_hash")
+  challenge   String
+  userId      String    @map("user_id")
+  sessionId   String    @map("session_id")
+  authVersion Int       @map("auth_version")
+  expiresAt   DateTime  @map("expires_at")
+  consumedAt  DateTime? @map("consumed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session     Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([expiresAt])
+  @@map("app_sign_in_codes")
 }
 
 model AccountSecurityEvent {

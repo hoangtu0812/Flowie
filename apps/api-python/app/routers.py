@@ -35,6 +35,7 @@ from .modules.developer_machines.api import router as developer_machines_router
 from .modules.emojis.api import router as emojis_router
 from .modules.identity.admin_api import router as admin_router
 from .modules.identity.api import router as password_reset_router
+from .modules.identity.app_sign_in import router as app_sign_in_router
 from .modules.identity.auth import router as auth_router
 from .modules.identity.preferences import router as preferences_router
 from .modules.identity.security.api import router as account_security_router
@@ -150,6 +151,7 @@ ROUTERS: list[APIRouter] = [
     reporting_router,
     account_security_router,
     mfa_router,
+    app_sign_in_router,
     issue_secrets_router,
     pulse_router,
     emojis_router,

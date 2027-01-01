@@ -13,7 +13,7 @@ import { P, phone as pair } from './phone.mjs';
 import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
-let work, flowie, bin, wish, refuses, notices, phone;
+let work, flowie, bin, wish, refuses, notices, log, phone;
 const room = () => work.pane.locator('[data-pm-room]:visible');
 const side = () => work.pane.locator('[data-pm-side]:visible');
 const counts = () => room().locator('[data-pm-counts]').innerText();
@@ -38,7 +38,7 @@ const tell = async (words) => {
 
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-pm-first-'));
-   [wish, refuses, notices] = ['wish', 'refuses', 'notices.log'].map((name) => join(bin, name));
+   [wish, refuses, notices, log] = ['wish', 'refuses', 'notices.log', 'claude.log'].map((name) => join(bin, name));
    const port = await freePort();
    await writeFile(wish, '');
    flowie = await fakeFlowie({
@@ -51,7 +51,7 @@ before(async () => {
       create_issue: ({ title }) => ({ data: { id: 'i9', identifier: 'SH-9', title } }),
    });
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_CLAUDE_REFUSES: refuses, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_NOTIFY_LOG: notices, FLOWIE_NOTIFY_GATHER_MS: '300', FLOWIE_NOTIFY_FOCUS: 'test', FLOWIE_MOBILE_PORT: String(port) },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FAKE_CLAUDE_REFUSES: refuses, FAKE_CLAUDE_LOG: log, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_NOTIFY_LOG: notices, FLOWIE_NOTIFY_GATHER_MS: '300', FLOWIE_NOTIFY_FOCUS: 'test', FLOWIE_MOBILE_PORT: String(port) },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       tabs: [{ contentType: 'tasks', label: 'Tasks' }],
       make: () => {},
@@ -96,6 +96,39 @@ test('a PM that is not signed in says so and where to sign in, and one out of us
    await tell('Once more?');
    await room().locator('[data-pm-bar="limit"]').waitFor();
    await rm(refuses);
+});
+
+test('asked from the computer and from a phone, the PM reads the open tasks of the linked project, and the reason when it cannot', async () => {
+   const empty = flowie.state.tools.search_issues;
+   const task = (id, category, more) => ({ id, identifier: `SH-${id}`, title: `Task ${id}`, priority: 'NONE', projectId: 'p1', teamId: 't1', statusName: category === 'STARTED' ? 'Doing' : 'Todo', category, dueDate: null, updatedAt: '2026-12-30T00:00:00', version: 1, ...more });
+   const board = [task(1, 'UNSTARTED'), task(2, 'UNSTARTED', { dueDate: '2026-12-01T00:00:00', priority: 'HIGH', assigneeId: 'u1' }), task(3, 'STARTED')];
+   flowie.state.tools.search_issues = ({ category }) => ({ items: board.filter((one) => one.category === category), nextCursor: null });
+   const ran = async () => (await readFile(log, 'utf8')).split('\n').filter((line) => line.startsWith('ran ')).map((line) => JSON.parse(line.slice(4)));
+   const before = flowie.state.asked.length;
+   const answers = async (count) => until('the PM has its answer', async () => {
+      const all = await ran();
+      return all.length >= count && (await daemon('pm.rooms'))[0].pm.state === 'rest' && all;
+   });
+   await writeFile(wish, 'flowie task list');
+   await tell('Còn bao nhiêu task chưa làm?');
+   const [first] = await answers(1);
+   assert.equal(first.failed, false, first.content);
+   assert.match(first.content, /project "Shop"[\s\S]*Open tasks: 3; past their due date: 1;[\s\S]*"Todo" 2, "Doing" 1[\s\S]*\n- SH-2 "Task 2": "Todo", priority high, due 2026-12-01 \(late\), for the person you talk to\n/);
+   await writeFile(wish, 'flowie task list --overdue');
+   await phone.call('mobile.tellPm', (await daemon('pm.rooms'))[0].desk, 'Task nào quá hạn?');
+   const late = (await answers(2))[1];
+   assert.match(late.content, /Of these, 1 past their due date/);
+   // The server is gone: the reason, and no number. VI: Không tới được máy chủ: có lý do, không có con số.
+   await flowie.stop();
+   await tell('Nên làm việc nào trước?');
+   const gone = (await answers(3))[2];
+   await flowie.start();
+   assert.deepEqual([gone.failed, /The server cannot be reached[\s\S]*do not guess a number/.test(gone.content), /Open tasks/.test(gone.content)], [true, true, false], gone.content);
+   const asked = flowie.state.asked.slice(before);
+   assert.ok(asked.filter(({ tool }) => tool === 'search_issues').every(({ args }) => args.projectId === 'p1'));
+   assert.deepEqual(asked.filter(({ tool }) => /^(create|update|add|finish|start|transition)_/.test(tool)), [], 'nothing is written');
+   flowie.state.tools.search_issues = empty;
+   await writeFile(wish, '');
 });
 
 test('a job that cannot begin says what to do, waits for the person and is tried again by one press, with its task made once', async () => {

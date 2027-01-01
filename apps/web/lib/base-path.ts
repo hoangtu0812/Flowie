@@ -12,6 +12,14 @@ export function withBasePath(path: string): string {
    return `${basePath}${path}`;
 }
 
+// Keeps the page to go to after signing in on a link between the sign-in pages. It is only carried here;
+// the API and the login page check it before anyone is sent there.
+// VI: Giữ trang cần tới sau khi đăng nhập trên link giữa các trang đăng nhập. Ở đây chỉ mang theo; API và
+// trang đăng nhập kiểm nó trước khi chuyển ai tới đó.
+export function withNext(path: string, next: string | null): string {
+   return next ? `${path}?${new URLSearchParams({ next })}` : path;
+}
+
 // window.location.pathname without the sub-path, so the first segment is the
 // workspace slug just like usePathname().
 // VI: window.location.pathname đã bỏ đường dẫn con, để đoạn đầu tiên là slug
