@@ -33,7 +33,7 @@ const alive = async (what) => { const { state } = await say({ do: 'state', app: 
 // What is drawn outside of the screen or under something else, and still read out. VI: Thứ nằm ngoài màn hình hoặc bị che mà vẫn được đọc.
 const below = async (what, re) => { const all = await see(); const left = all.filter((one) => re.test(one.said)); check(`${what}: VoiceOver gets nothing of the page below`, !left.length, left.slice(0, 4).map(({ said, box }) => [said, box.map(Math.round)])); return all; };
 try {
-   await launch(); await tell({ settings: { language: 'vi', theme: 'light' }, people: true });
+   await launch(); await tell({ settings: { language: 'vi', theme: 'light' } }); shot('ghep-doi'); await press(/^Chat với đồng nghiệp/); await until((a) => a.stack?.join() === 'pair,people', 'Chat opens from the first page of a phone with no computer', 5000);
    let all = await has(/^Đăng nhập Flowie để chat$/, 'the way in stands there'); console.log('ok   seen page:', names(all)); shot('chua-dang-nhap'); check('one form', find(all, /^Đăng nhập bằng trình duyệt$/).filter(({ kind }) => kind === 9).length === 1, '');
    const box = () => /^(Máy chủ|https:\/\/)$/; await write(box(), 'http://flowie.example\n'); await has(/HTTPS/, 'an address without HTTPS is refused in words'); shot('dia-chi-sai');
    { const one = pick(await see(), /^http:\/\/flowie\.example$/); await say({ do: 'tap', app: P, x: one ? one.box[2] - 12 : W / 2, y: one ? (one.box[1] + one.box[3]) / 2 : H / 2 }); await say({ do: 'type', app: P, text: '\b'.repeat(40).replaceAll('\b', '\u{8}') + 'http://127.0.0.1:18320/flowie' }); await sleep(800); all = await see(); check('the address is typed', find(all, /^http:\/\/127\.0\.0\.1:18320\/flowie$/).length > 0, names(all)); }
