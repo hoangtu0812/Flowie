@@ -36,7 +36,7 @@ on:
         type: boolean
         default: false
       files:
-        description: Only these test files, like test/bots.test.mjs / Chỉ các file test này
+        description: Only these test files, like test/git-tab.test.mjs / Chỉ các file test này
         type: string
         default: ''
       repeat:

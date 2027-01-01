@@ -102,7 +102,7 @@ export const AGENTS_TEXT = {
    hooks: { vi: 'Trạng thái agent trong terminal', en: 'Agent status in terminals' },
    hooksAbout: { vi: 'Dùng hook của Claude Code và Codex để biết agent đang chạy hay chờ bạn, và để nối lại phiên. Áp dụng cho terminal mở sau đó.', en: 'Uses the hooks of Claude Code and Codex to see whether an agent works or waits for you, and to resume its session. For terminals opened from then on.' },
    nameTabs: { vi: 'Tự đặt tên tab', en: 'Name tabs automatically' },
-   nameTabsAbout: { vi: 'Tên tab chat lấy từ yêu cầu gần nhất.', en: 'A chat tab is named after your latest request.' },
+   nameTabsAbout: { vi: 'Tên tab chat lấy từ yêu cầu đầu tiên.', en: 'A chat tab is named after your first request.' },
    cache: { vi: 'Đếm giờ prompt cache', en: 'Prompt cache timer' },
    cacheAbout: { vi: 'Hiện thời gian còn lại trước khi chat Claude phải đọc lại từ đầu, tốn nhiều token hơn.', en: 'Shows how long until a Claude chat must be read anew, which costs more tokens.' },
 } satisfies Record<string, Words>;

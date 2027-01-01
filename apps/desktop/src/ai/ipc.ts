@@ -4,7 +4,7 @@
 // VI: đặt tên theo kiểu `<namespace>:<verb>`. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
 import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { SessionReader } from './session-reader';
-import { commitMessage } from './commit-message';
+import { commitMessage, commitWriter } from './commit-message';
 import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineLog, pipelinePlan, pipelinesOf, pipelineSteps, pullRequestOf, pullRowsOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
 import { placesOf } from './chat-place';
@@ -444,9 +444,9 @@ export function answerPane(
       const { worktree } = await worktreeOf(id);
       return reviewNotes(worktree.path, worktree.branch);
    });
-   handle('git:generate', async (id) =>
-      commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')
-   );
+   const writer = () => commitWriter(store.get().settings.defaultAgent, agentsOf(store.get().settings).each);
+   handle('git:writer', writer);
+   handle('git:generate', async (id) => commitMessage((await worktreeOf(id)).worktree.path, await writer()));
    ipc.handle('files:open-chat', (_event, id, reference, lang, x, y) =>
       attempt(async () => {
          const rootOf = async () => (await worktreeOf(text(id))).worktree.path;
