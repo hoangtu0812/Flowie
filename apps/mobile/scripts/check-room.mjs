@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, yesTo } from '../src/room.ts';
+import { begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -81,6 +81,21 @@ assert.deepEqual(feed.map(({ kind, open: isOpen, how }) => [kind, isOpen, how].f
 assert.deepEqual(feed.map(cardIn), [undefined, undefined, undefined, undefined, 'p', undefined]);
 assert.deepEqual([dayWords(noon, noon), dayWords(noon - day, noon)], ['Today', 'Yesterday']);
 
+// A bot's question with answers is a card while its job names it, then a line with what was pressed. An older computer sends none, and it stays a note.
+// VI: Câu hỏi của bot kèm câu trả lời là thẻ khi việc của nó còn nêu thẻ đó, sau đó là một dòng nói đã bấm gì. Máy tính cũ không gửi câu trả lời, và nó vẫn là ghi chú.
+const choices = { card: 'c1', by: both('Code'), text: 'Free above 500?', options: ['Go ahead', 'No'] };
+const question = { n: 1, at: noon, kind: 'note', job: 'KV-1', words: both('Code asks'), choices };
+const standing = roomOf(view([room({ jobs: [job('KV-1', 'ask', { steps: [{ ...code, card: 'c1' }] })] })]), 'r::main');
+const [, card] = feedOf(standing, [question]);
+assert.deepEqual([card.kind, card.open, card.line.text, card.line.options, card.line.task.identifier, cardIn(card)], ['choices', true, 'Free above 500?', ['Go ahead', 'No'], 'KV-1', 'c1']);
+assert.equal(cardOn(standing.jobs[0]), 'c1', 'the button of the job leads to it');
+const closed = roomOf(view([room({ jobs: [job('KV-1', 'run')] })]), 'r::main');
+const [, pressed] = feedOf(closed, [question, { n: 2, at: noon, kind: 'say', text: 'No', card: 'c1' }]);
+assert.deepEqual([pressed.open, pressed.chosen, cardIn(pressed)], [false, 'No', undefined]);
+assert.deepEqual([feedOf(room(), [question])[1].open, feedOf(closed, [{ ...question, choices: undefined }])[1].kind], [false, 'note']);
+// A tap takes the place of another suggestion and leaves the person's own words. VI: Chạm vào thì thay gợi ý khác và giữ chữ người dùng tự gõ.
+assert.deepEqual(['', ' ', 'No', 'But only inland. '].map((draft) => withAnswer(draft, choices.options, 'Go ahead')), ['Go ahead', 'Go ahead', 'Go ahead', 'But only inland. Go ahead']);
+
 // A message goes with a plan only when its card was in sight as it was begun and as it was sent, unchanged, and no other is open. VI: Tin nhắn chỉ đi kèm một kế hoạch khi thẻ của nó nằm trong tầm mắt cả lúc bắt đầu gõ
 // VI: lẫn lúc gửi, không đổi, và không còn kế hoạch nào khác đang mở.
 const sees = () => true;
@@ -100,10 +115,13 @@ const makes = plan('p', { rev: 2, hash: 'i', newTask: 'Shop' });
 const yeses = [yesTo(makes), typedYes(roomOf(view([room({ plans: [makes] })]), 'r::main'), begun, sees)];
 assert.deepEqual(yeses, [{ ...begun, taskShown: true }, { ...begun, taskShown: true }]);
 assert.deepEqual([yesTo(plan('p', { rev: 2, hash: 'i' })), typedYes(open, begun, sees), typedYes(open, begun, () => false)], [begun, begun, undefined]);
-// A keyboard that corrects "lam" into "Lam" empties the box in between: words begun with the plan in sight keep it, and words begun without it get none.
-// VI: Bàn phím sửa "lam" thành "Lam" thì xoá trắng ô ở giữa chừng: chữ bắt đầu lúc kế hoạch đang hiện vẫn giữ kế hoạch, còn chữ bắt đầu không kèm kế hoạch thì vẫn không có.
+// "Go ahead" tapped on the card of a bot's question is no yes to the plan in sight, and neither is it once edited. The person's own words in an emptied box are.
+// VI: "Làm đi" chạm trên thẻ câu hỏi của bot không phải đồng ý kế hoạch đang hiện, và sửa rồi gửi cũng không. Chữ người dùng tự gõ vào ô đã xoá hết thì có.
 const begins = (drawn, kept, from) => typedYes(open, begunWith(drawn, kept, from, () => cardInSight(open, sees)), sees);
-assert.deepEqual([begins('', '', undefined), begins('lam', '', begun), begins('lam', '', undefined), begins('', 'lam', undefined)], [begun, begun, undefined, undefined]);
+assert.deepEqual([begins('Go ahead', 'Go ahead', undefined), begins('', 'Go ahead', undefined), begins('', '', undefined)], [undefined, undefined, begun]);
+// A keyboard that corrects "lam" into "Lam" empties the box in between: the person's words keep the plan, and a suggestion still gets none.
+// VI: Bàn phím sửa "lam" thành "Lam" thì xoá trắng ô ở giữa chừng: chữ người dùng tự gõ vẫn giữ kế hoạch, còn gợi ý vẫn không có.
+assert.deepEqual([begins('lam', '', begun), begins('Yes', '', undefined)], [begun, undefined]);
 
 // What a bot may do is said only once the project has chosen it. VI: Bot được làm gì chỉ được nói khi dự án đã chọn.
 const step = plan('p').steps[0];
