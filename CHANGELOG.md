@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Web: when the Flowie app on your phone opens the sign-in page, that page and every step of it are in the language of the app, for that visit. A language you have chosen in this browser stays. To deploy: rebuild `web`. (DTD-2462)
+- Web: when the Flowie app on your phone opens the sign-in page, that page and every step of it are in the language of the app, for that visit. A language you have chosen in this browser stays. To deploy: rebuild `web`. (DTD-2462, #883)
   VI: Web: khi app Flowie trên điện thoại mở trang đăng nhập, trang đó và mọi bước của nó hiện theo ngôn ngữ của app, trong lượt ấy. Ngôn ngữ bạn đã tự chọn trong trình duyệt này thì được giữ. Khi triển khai: dựng lại `web`.
 - Server and web: a page where you allow the Flowie app on your phone to sign in with the account in the phone's browser, Microsoft and two-step accounts included. The phone is a device of its own in Security & access and can be signed out there. For the next phone app; nothing in today's app opens it. To deploy: rebuild `migrate`, `api` and `web`, and run `migrate` before `api`; it adds one table. `APP_URL` must be the address people open. (DTD-2462, #873)
   VI: Máy chủ và web: có trang để bạn cho phép app Flowie trên điện thoại đăng nhập bằng tài khoản đang dùng trong trình duyệt của điện thoại, kể cả tài khoản Microsoft và tài khoản hai lớp. Điện thoại là một thiết bị riêng trong Bảo mật và truy cập, và đăng xuất được tại đó. Dành cho bản app điện thoại kế tiếp; app hiện nay chưa mở trang này. Khi triển khai: dựng lại `migrate`, `api` và `web`, chạy `migrate` trước `api`; có thêm một bảng. `APP_URL` phải đúng là địa chỉ mọi người mở.
