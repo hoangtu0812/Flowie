@@ -122,7 +122,8 @@ test('errors of the app, of a lost page and of the session daemon are in the sav
    await work.pane.getByRole('button', { name: 'Settings menu' }).click();
    await work.pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
    await work.pane.getByRole('button', { name: 'Save file…' }).click();
-   await until('the file', () => existsSync(saved));
+   // It is there, still empty, before its words are written. VI: File có mặt khi còn trống, rồi chữ mới được ghi vào.
+   await until('the file', () => existsSync(saved) && statSync(saved).size);
    await work.shot('settings-errors');
    const text = readFileSync(saved, 'utf8');
    assert.match(text, /^Flowie .* · Electron /);
