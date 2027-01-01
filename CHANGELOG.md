@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Behind a reverse proxy, the device list, the sign-in history and the hourly limits per address can use each person's own address instead of the proxy's. The person who runs the server sets `FORWARDED_ALLOW_IPS` to the address at which the API sees the proxy, then runs `docker compose --profile app up -d api`; nothing is rebuilt. Without the setting nothing changes. `docs/browser-session-security.md` says how to find the value and which values never to use. (DTD-2455, #PR)
+- Behind a reverse proxy, the device list, the sign-in history and the hourly limits per address can use each person's own address instead of the proxy's. The person who runs the server sets `FORWARDED_ALLOW_IPS` to the address at which the API sees the proxy, then runs `docker compose --profile app up -d api`; nothing is rebuilt. Without the setting nothing changes. `docs/browser-session-security.md` says how to find the value and which values never to use. (DTD-2455, #858)
   VI: Khi có reverse proxy, danh sách thiết bị, lịch sử đăng nhập và các giới hạn mỗi giờ theo địa chỉ dùng được địa chỉ của từng người thay cho địa chỉ của proxy. Người vận hành đặt `FORWARDED_ALLOW_IPS` bằng địa chỉ mà API thấy proxy gọi tới, rồi chạy `docker compose --profile app up -d api`; không cần build lại gì. Không đặt thì mọi thứ như cũ. `docs/browser-session-security.md` hướng dẫn cách tìm giá trị và những giá trị không được dùng.
 
 ### Changed
