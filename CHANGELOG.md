@@ -49,7 +49,7 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Phone app, Chat with colleagues (still hidden): it looks as its approved design. The filters of the list are separate buttons, dots move beside whoever is typing, a message you hold stands raised over its actions, and a task card shows the face of its assignee with the due date at the right. (DTD-2336)
+- Phone app, Chat with colleagues (still hidden): it looks as its approved design. The filters of the list are separate buttons, dots move beside whoever is typing, a message you hold stands raised over its actions, and a task card shows the face of its assignee with the due date at the right. (DTD-2336, #878)
   VI: App điện thoại, Chat với đồng nghiệp (vẫn đang ẩn): giống bản thiết kế đã duyệt. Bộ lọc của danh sách là các nút rời, có dấu chấm chuyển động cạnh người đang gõ, tin được giữ nổi lên trên các thao tác, và thẻ task có mặt người được giao, hạn nằm bên phải.
 
 ## [0.55.1] — 2027-01-01 21:30 +07
