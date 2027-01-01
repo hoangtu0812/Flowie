@@ -299,7 +299,8 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
    // One to a line, so an unchanged list does not draw the message again. VI: Mỗi dòng một tên, để danh sách không đổi thì không phải vẽ lại tin.
    const namesOf = (ids: string[]) => members.filter((member) => ids.includes(member.id)).map(({ name }) => name).join('\n');
    const title = titleOf(conversation, me);
-   const gone = conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false;
+   const { readOnly = false } = conversation;
+   const gone = readOnly || (conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false);
    let day = '';
    let author: string | undefined;
    return (
@@ -344,7 +345,7 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
                         <div key={one.clientKey ?? sent!.id} data-message={sent?.id} className={cn('flex flex-col', (!sent || sent.seq > settled.current) && 'people-fresh')}>
                            {newDay && <Rule>{label}</Rule>}
                            {isNew && <Rule hot>{say({ vi: 'Tin mới', en: 'New messages' })}</Rule>}
-                           {sent ? <Bubble message={sent} mine={by === me} me={me} called={`@${myName}`} first={first} names={namesOf(sent.mentionIds)} flash={flash === sent.id} /> : <Unsent message={one as Outgoing} me={me} names={namesOf((one as Outgoing).mentionIds)} first={first} online={online} />}
+                           {sent ? <Bubble message={sent} mine={by === me} me={me} called={`@${myName}`} first={first} names={namesOf(sent.mentionIds)} readOnly={readOnly} flash={flash === sent.id} /> : <Unsent message={one as Outgoing} me={me} names={namesOf((one as Outgoing).mentionIds)} first={first} online={online} />}
                         </div>
                      );
                   })}
@@ -382,7 +383,7 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
                </>
             )}
          </div>
-         {gone ? <p className="m-0 px-3.5 pb-[18px] text-center text-[12.5px] text-muted-foreground">{say({ vi: `${title} không còn trong workspace, nên không nhắn thêm được.`, en: `${title} is no longer in the workspace, so you cannot write here.` })}</p> : <Composer id={id} to={title} over={over} onSend={() => (stick.current = true)} />}
+         {gone ? <p className="m-0 px-3.5 pb-[18px] text-center text-[12.5px] text-muted-foreground">{readOnly ? say({ vi: 'Bạn chỉ đọc được cuộc trò chuyện này. Muốn nhắn tiếp, hãy tìm người này trong Chat: hai bạn cần cùng ở một workspace.', en: 'You can only read this chat. To write again, find this person in Chat: you need a workspace you are both in.' }) : say({ vi: `${title} không còn trong workspace, nên không nhắn thêm được.`, en: `${title} is no longer in the workspace, so you cannot write here.` })}</p> : <Composer id={id} to={title} over={over} onSend={() => (stick.current = true)} />}
       </div>
    );
 }

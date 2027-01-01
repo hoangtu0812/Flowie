@@ -78,6 +78,7 @@ export async function settleEdits(tabIds: string[], stopped = () => false) {
 
 // Messages of Chat are kept nowhere but here, so a quit or a sign-out asks before they go. True when nothing is left to lose.
 // VI: Tin của Chat không được giữ ở đâu ngoài chỗ này, nên thoát app hoặc đăng xuất thì hỏi trước khi bỏ. True khi không còn gì để mất.
+export const leaveChat = () => void settleUnsent().then((settled) => (settled ? api.people.signOut() : undefined)).catch(showProblem);
 export async function settleUnsent() {
    if (useQuestion.getState().answer) return false;
    const unsent = unsentIn(usePeople.getState());

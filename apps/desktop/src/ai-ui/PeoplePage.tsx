@@ -6,7 +6,7 @@ import type { Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { choose, usePeople } from './people';
 import { PeopleDetails } from './PeopleDetails';
-import { newChat, PeopleList, toProjects } from './PeopleList';
+import { Account, newChat, PeopleList, toProjects } from './PeopleList';
 import { PeopleThread } from './PeopleThread';
 import { showProblem, useApp, useSay } from './store';
 import { PaneBar } from './Tile';
@@ -140,6 +140,7 @@ function Waiting() {
             {icon}
             <b className="font-medium text-foreground">{say(title)}</b>
             <span>{say(more)}</span>
+            {stage === 'empty' && <Account />}
             <button type="button" onClick={() => void run().catch(showProblem)} className={cn(BUTTON, 'h-7 border border-border bg-background px-2.5 text-foreground hover:bg-accent')}>{say(button)}</button>
          </div>
       </div>
