@@ -22,10 +22,11 @@ type Book = 'soul' | 'project';
 // `old`: the line the agent says this one takes the place of. VI: `old`: dòng mà agent nói là câu này thay cho.
 type Kept = { id: string; chatId: string; project?: string; book: Book; text: string; old?: string; at: number };
 // `old` and `like` are read from the books as they are now. VI: `old` và `like` được đọc từ sổ ở thời điểm hiện tại.
-export type Suggestion = Omit<Kept, 'old'> & { old?: MemoryLine; like?: MemoryLine & { book: Book } };
+// `full`: the book it is for has no room for it, unless it takes the place of `old`; the person may choose the other one. VI: `full`: sổ nó nhắm tới không còn chỗ, trừ khi nó thay cho `old`; người dùng có thể chọn sổ kia.
+export type Suggestion = Omit<Kept, 'old'> & { old?: MemoryLine; like?: MemoryLine & { book: Book }; full?: true };
 export type Accepted = { text: string; book: Book; old?: { id: string; text: string }; chat?: string };
 
-// Where a chat works, and whether it may suggest at all. VI: Chat đang làm ở đâu, và nó có được đề nghị không.
+// Where a chat works, and whether it may suggest at all: only one that is known to be the person's, or the PM. VI: Chat đang làm ở đâu, và nó có được đề nghị không: chỉ chat biết chắc là của người dùng, hoặc PM.
 type Host = { chat(chatId: string): { project?: string; may: boolean } | undefined };
 
 const words = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -79,7 +80,8 @@ export class Suggestions {
       const into = this.bookOf(project, book);
       const old = given.old ? this.lineOf(into, String(given.old)) : undefined;
       if (given.old && !old) throw new Problem('Dòng cũ không có trong sổ.', 'The line to replace is not in that book. Give its words exactly as they stand in your notes.');
-      this.memory.checked(into, text, old);
+      // A full book is for the person to see on the card, so it refuses nothing yet. VI: Sổ đầy là điều để người dùng thấy trên thẻ, nên lúc này chưa từ chối.
+      this.memory.checked(into, text, old, false);
       if (old && clean(old.text) === text) throw new Problem('Dòng này đã có trong sổ.', 'This line is already in the book.');
       if (this.dropped.includes(same(project ?? '', text)) || this.dropped.includes(same('', text))) throw new Problem('Người dùng đã bỏ câu này.', 'The user has said no to this line before. Do not suggest it again.');
       const near = this.waiting.filter((one) => one.project === project);
@@ -98,7 +100,10 @@ export class Suggestions {
             .filter(({ id, score }) => score >= LIKE && id !== line?.id)
             .sort((a, b) => b.score - a.score)[0];
          const { score: _, ...found } = like ?? { score: 0 };
-         return { ...one, ...(line && { old: line }), ...(like && { like: found as NonNullable<Suggestion['like']> }) };
+         const { used, limit } = this.memory.book(into);
+         const more = one.text.length - (line?.text.length ?? 0);
+         const full = more > 0 && used + more > limit;
+         return { ...one, ...(full && { full }), ...(line && { old: line }), ...(like && { like: found as NonNullable<Suggestion['like']> }) };
       });
    }
 

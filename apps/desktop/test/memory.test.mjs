@@ -166,3 +166,15 @@ test('a suggested line waits for the person, and only what they save reaches the
    assert.match(await chatAt(work.worktreeId), /- Suggested line, as I want it/);
    await assert.rejects(call('memory.accept', 'no', { text: 'Unwanted line', book: 'project' }), /no longer waits/);
 });
+
+test('the chat the person writes in is known as theirs, and one that its agent started is not, even when they write there too', async () => {
+   const chatId = randomUUID();
+   const persons = async (id) => JSON.parse(await readFile(join(work.profile, 'ai-chats', `${id}.json`), 'utf8').catch(() => '{}')).persons;
+   await call('chat.open', chatId, work.worktreeId, 'claude', work.worktreeId.split('::')[1]);
+   await call('chat.message', chatId, 'start a background worker helper');
+   const helper = await until('the worker starts', async () => (await call('orch.workers')).find(({ name }) => name === 'helper'), 60_000);
+   await call('chat.message', helper.chatId, 'hello');
+   await until('the chat is kept', () => persons(chatId), 10_000);
+   await until('the worker has the message', async () => /"hello"/.test(await readFile(join(work.profile, 'ai-chats', `${helper.chatId}.json`), 'utf8').catch(() => '')), 60_000);
+   assert.equal(await persons(helper.chatId), undefined);
+});

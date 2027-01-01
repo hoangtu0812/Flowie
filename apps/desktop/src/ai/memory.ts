@@ -133,14 +133,14 @@ export class Memory {
    }
 
    // The words are never part of what is thrown: an error may end in a log. VI: Chữ không bao giờ nằm trong lỗi ném ra: lỗi có thể vào log.
-   checked(project: string | undefined, given: string, old?: MemoryLine) {
+   checked(project: string | undefined, given: string, old?: MemoryLine, fits = true) {
       const text = clean(given);
       if (!text) throw new Problem('Chưa có chữ nào.', 'Nothing was typed.');
       if (secret(given) || secret(text)) throw new Problem('Dòng này giống mật khẩu hoặc khoá nên không được lưu. Hãy để bí mật ở nơi riêng của nó; sổ chỉ ghi lấy ở đâu.', 'This line looks like a password or key, so it is not saved. Keep secrets where they belong; the book only says where to find them.');
       const { lines, used, limit } = this.book(project);
       if (lines.some((one) => one.id !== old?.id && clean(one.text) === text)) throw new Problem('Dòng này đã có trong sổ.', 'This line is already in the book.');
       const more = text.length - (old?.text.length ?? 0);
-      if (more > 0 && used + more > limit) throw new Problem('Sổ đầy. Hãy xoá hoặc gộp vài dòng rồi lưu lại.', 'The book is full. Delete or merge some lines, then save again.');
+      if (fits && more > 0 && used + more > limit) throw new Problem('Sổ đầy. Hãy xoá hoặc gộp vài dòng rồi lưu lại.', 'The book is full. Delete or merge some lines, then save again.');
       return text;
    }
 

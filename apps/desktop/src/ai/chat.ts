@@ -213,6 +213,8 @@ type Chat = {
    left: string[];
    owes?: string;
    telling?: boolean;
+   // The person wrote here themselves (see `wrote`). VI: Chính người dùng đã viết ở đây (xem `wrote`).
+   persons?: true;
 };
 // How many mail ids a journal keeps. VI: Journal giữ bao nhiêu mã thư.
 const MOST_SENT = 200;
@@ -237,6 +239,7 @@ type Saved = Pick<
    turnStartedAt?: number;
    left?: string[];
    owes?: string;
+   persons?: true;
    next?: ChatState['next'];
    // Why the last move did not go. One still being put back is not kept here: chat-move.ts has its own journal of it.
    // VI: Vì sao lần chuyển gần nhất không đi được. Lần chuyển còn đang trả lại không ghi ở đây: chat-move.ts có nhật ký riêng của nó.
@@ -390,6 +393,7 @@ export class Chats {
             sent: Array.isArray(saved.sent) ? saved.sent : [],
             left: Array.isArray(saved.left) ? saved.left : [],
             owes: typeof saved.owes === 'string' ? saved.owes : undefined,
+            persons: saved.persons === true || undefined,
          } as Omit<Chat, 'room'> as Chat;
          // What was still queued when the chat closed or the daemon ended waits again, as after Stop.
          // VI: Những gì còn xếp hàng khi chat đóng hay daemon dừng lại tiếp tục chờ, như sau Stop.
@@ -719,6 +723,18 @@ export class Chats {
    }
 
    // The live state of an open chat. VI: Trạng thái hiện tại của một chat đang mở.
+   // The person sends a message here, from the app or a phone. It is kept, as the chat itself does not tell it from one that Flowie or an agent sent:
+   // an agent can open a chat with words of its own, and an automation does. A chat that was given its work by another agent stays that one's.
+   // VI: Người dùng gửi tin ở đây, từ app hoặc điện thoại. Điều này được giữ lại, vì bản thân chat không phân biệt được với tin do Flowie hay agent gửi: agent
+   // VI: mở được chat bằng lời của chính nó, và automation cũng vậy. Chat được agent khác giao việc thì vẫn là của agent đó.
+   wrote(chatId: string) {
+      const chat = this.all.get(chatId);
+      if (!chat || chat.persons || chat.records.some((record) => record.kind === 'orchestration' && record.event === 'task')) return;
+      chat.persons = true;
+      this.save(chat);
+   }
+   isPersons = (chatId: string) => this.all.get(chatId)?.persons === true;
+
    stateOf(chatId: string) {
       return this.all.get(chatId)?.state;
    }
@@ -1614,6 +1630,7 @@ export class Chats {
          turnStartedAt: chat.state.turnStartedAt,
          left: chat.left.length ? chat.left : undefined,
          owes: chat.owes,
+         persons: chat.persons,
          next: chat.state.next,
          stuck: chat.state.stuck?.held ? undefined : chat.state.stuck,
          records: chat.records,

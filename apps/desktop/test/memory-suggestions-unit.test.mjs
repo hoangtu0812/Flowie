@@ -106,7 +106,7 @@ test('only chats of the person suggest, for their own project, and what was said
    assert.equal(JSON.parse(readFileSync(file, 'utf8')).dropped.length, 200);
 });
 
-test('a line that is nearly in a book says which, and a full book takes only what makes room', () => {
+test('a line that is nearly in a book says which, and a full one is told before the person saves', () => {
    const { memory, open } = fresh();
    const list = open();
    memory.add(undefined, 'Trả lời ngắn gọn bằng tiếng Việt.');
@@ -115,10 +115,19 @@ test('a line that is nearly in a book says which, and a full book takes only wha
    const [near, far] = list.list();
    assert.deepEqual([near.like.book, near.like.text, near.like.score], ['soul', 'Trả lời ngắn gọn bằng tiếng Việt.', undefined]);
    assert.equal(far.like, undefined);
+   assert.equal(far.full, undefined);
+   // A full book is told, not refused: the person clears it, or chooses the other. VI: Sổ đầy thì được báo, không bị từ chối: người dùng dọn sổ, hoặc chọn sổ kia.
    const long = 'y'.repeat(3990);
    memory.add('shop', long);
-   refused(() => list.suggest('chat', { text: 'A line with no room left', book: 'project' }), /full/);
-   assert.ok(list.suggest('chat', { text: 'A line with no room left', book: 'project', old: long }));
+   list.suggest('chat', { text: 'A line with no room left', book: 'project' });
+   list.suggest('chat', { text: 'A line with room in the place of another', book: 'project', old: long });
+   const [, , none, instead] = list.list();
+   assert.deepEqual([none.full, instead.full], [true, undefined]);
+   refused(() => list.accept(none.id, { text: none.text, book: 'project' }), /full/);
+   assert.equal(list.list().length, 4, 'it goes on waiting');
+   list.accept(none.id, { text: none.text, book: 'soul' });
+   list.accept(instead.id, { text: instead.text, book: 'project', old: { id: instead.old.id, text: instead.old.text } });
+   assert.deepEqual(texts(memory, 'shop'), ['A line with room in the place of another']);
 });
 
 test('hidden characters are refused from an agent and dropped from the person’s own, while emoji and Vietnamese stay', () => {
