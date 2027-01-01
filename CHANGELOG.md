@@ -32,6 +32,8 @@ pull request and commit references, which are for us.
   VI: Chỉ test của Flowie Desktop: bài thử nâng cấp chạy được khi bắt đầu từ bản 0.60.0 trở đi, là các bản mặc định chạy hai task của một dự án cùng lúc. Bài thử nay đặt một task mỗi lượt ở bản cũ, vì nó xét theo thứ tự các task bắt đầu, và giao task không qua biểu mẫu khi dự án có PM.
 - Tests of Flowie Desktop only: the test of a phone's selection handles waits until the page has scrolled after the finger moved, where a busy Mac was a moment late. (DTD-2433, #836)
   VI: Chỉ test của Flowie Desktop: bài thử tay nắm vùng chọn trên điện thoại chờ tới khi trang đã cuộn sau khi ngón tay di chuyển, vì máy Mac đang bận có lúc chậm một nhịp.
+- Tests only: the browser test of group chats waits for the "Seen by" line before it points at a message. The line moved the messages from under the resting pointer when it appeared, and the buttons of the message went away. (DTD-2434)
+  VI: Chỉ test: bài thử chat nhóm trên trình duyệt chờ dòng "Đã xem" hiện rồi mới trỏ vào tin. Trước đây dòng này hiện ra đẩy các tin khỏi con trỏ đang để yên, làm các nút của tin biến mất.
 
 ## [0.51.2] — 2027-01-01 09:45 +07
 
