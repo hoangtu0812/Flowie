@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Flowie Desktop: when the folder that holds a project's worktrees is refused as a link or not a folder, the log now says what Windows, macOS or Linux reported it to be, to find out why this was once seen with a folder Flowie had made itself. (DTD-2474)
+  VI: Flowie Desktop: khi thư mục chứa worktree của dự án bị từ chối vì là liên kết hoặc không phải thư mục, log giờ ghi hệ điều hành báo đó là loại gì, để tìm ra vì sao lỗi này từng xảy ra với chính thư mục Flowie tạo.
+
 ## [0.60.1] — 2027-01-02 05:07 +07
 
 ### Changed
