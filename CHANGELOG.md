@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: every project with Git shows its PM at the top of its part of the list on the left, under the name you gave it, before its room was ever opened. It says what waits for you, and a press opens the room. (DTD-2460, #884)
+  VI: Flowie Desktop: mỗi dự án có Git luôn có dòng PM, theo tên bạn đặt, ở đầu phần của nó trong danh sách bên trái, kể cả khi chưa mở phòng lần nào. Dòng này cho biết việc gì đang chờ bạn, và bấm vào là mở phòng.
 - Phone app and Flowie Desktop: in the PM's room on the phone you can read what a job changed, file by file, before you agree to a deploy and next to the card of a merge; files that may hold secrets are only counted. The card of a plan tells why a step is left out, which files are expected to change, what is new since the version before, and that the PM read a folder older than the main branch. A bot that asks to run a command is quoted with its reason. Needs the next Flowie Desktop; with an older one the room stays as it was. (DTD-2470, #885)
   VI: App điện thoại và Flowie Desktop: trong phòng PM trên điện thoại, bạn đọc được một việc đã đổi những gì, theo từng file, trước khi cho deploy và ngay cạnh thẻ gộp; file có thể chứa bí mật thì chỉ đếm số. Thẻ kế hoạch nói vì sao một bước bị bỏ, dự kiến sửa file nào, có gì mới so với bản trước, và việc PM đã đọc một thư mục cũ hơn nhánh chính. Bot xin chạy lệnh thì hiện lý do của nó dưới dạng lời trích. Cần bản Flowie Desktop kế tiếp; với bản cũ hơn, phòng vẫn như trước.
 - Web: when the Flowie app on your phone opens the sign-in page, that page and every step of it are in the language of the app, for that visit. A language you have chosen in this browser stays. To deploy: rebuild `web`. (DTD-2462, #883)
@@ -47,8 +49,13 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+<<<<<<< HEAD
 - Phone app, Chat with colleagues (still hidden): on a tablet on its side, creating a task, starting a chat, a chat's details and the search in it stand in one column in the middle, like the chat itself, instead of across the whole width. (DTD-2336)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): trên máy tính bảng nằm ngang, trang tạo task, chat mới, thông tin và tìm trong cuộc trò chuyện nằm trong một cột ở giữa như khung chat, không trải hết bề rộng.
+=======
+- Phone app, Chat with colleagues (still hidden): on a phone on its side, the name of a new group can be seen while you type it. It was behind the button. (DTD-2336)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): khi để điện thoại nằm ngang, tên nhóm mới hiện ra trong lúc bạn gõ. Trước đây ô này bị nút che mất.
+>>>>>>> claude/dtd-2336-sideways
 - Server: a phone that loses its connection just as it renews its sign-in is no longer signed out of Chat; it asks for the same answer again, however long it was away. A copied sign-in that is used ends the whole session of that phone. Web and Desktop sign-ins work as before. To deploy: rebuild `migrate` and `api`, and run `migrate` before `api`; it adds two columns. (DTD-2471, #881)
   VI: Máy chủ: điện thoại mất mạng đúng lúc làm mới đăng nhập không còn bị đăng xuất khỏi Chat; nó hỏi lại đúng câu trả lời đó, dù mất mạng bao lâu. Bản sao đăng nhập bị đem dùng thì cả phiên của điện thoại đó kết thúc. Đăng nhập trên web và Desktop giữ nguyên. Khi triển khai: dựng lại `migrate` và `api`, chạy `migrate` trước `api`; có thêm hai cột.
 - Phone app: "Stop the flow" asks once more before it ends a job for good, and a question on the merge step shows its answers unless it is the merge itself. Cards for a merge or a deploy show the goal and a link to the pull request. No newer Desktop is needed. (DTD-2469, #879)

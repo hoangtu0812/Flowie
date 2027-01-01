@@ -35,7 +35,7 @@ export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; classNam
 }
 
 // The room of several projects has one name only when their PMs do. VI: Phòng của nhiều dự án chỉ có một tên khi các PM cùng tên.
-function pmTitle(rooms: PmRoom[]) {
+export function pmTitle(rooms: PmRoom[]) {
    const names = [...new Set(rooms.map((room) => pmName(room)[useApp.getState().lang]))];
    return names.length > 1 ? 'PM' : names[0];
 }
