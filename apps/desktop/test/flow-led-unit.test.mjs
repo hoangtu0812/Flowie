@@ -1064,6 +1064,116 @@ test('two jobs that change the same lines are told of once, and nobody is stoppe
    assert.ok([one, two].every((all) => all.view().state === 'run'));
 });
 
+// What is merged is what may be deployed, and nothing else (DTD-2453). VI: Chỉ thứ đã gộp mới được deploy, không gì khác (DTD-2453).
+const bare = () => ({ ...ships(), steps: ships().steps.filter(({ id }) => id !== 'g'), links: [...ships().links.filter(({ a, b }) => a !== 'g' && b !== 'g'), line('rc', 'dep')] });
+const late = (all, ...names) => names.forEach((name) => writeFileSync(join(all.root, name), 'x\n'));
+const commits = (all, name) => (late(all, name), git(all.root, 'add', '-A'), git(all.root, 'commit', '-q', '-m', name));
+const strays = async (all, words) => {
+   await until(() => all.ask()?.why === 'stuck', `the person is asked about what was not merged ${JSON.stringify(all.view().steps.map((at) => [at.id, at.state, at.note?.en]))}`);
+   assert.match(all.ask().text.en, words);
+   assert.deepEqual(all.ask().options.map(({ id, main }) => [id, !!main]), [['again', false], ['stop', false]], 'two answers, and none is chosen for them');
+   assert.equal(all.view().asks.length, 1);
+   assert.ok(!all.ask().deploy && !all.ask().commit, 'it is no card of a deploy');
+};
+
+for (const [name, flow, at] of [['a gate before the deploy', ships, 'g'], ['a deploy that asks by itself', bare, 'dep']]) {
+   test(`the worktree changed while it was merged, with ${name}: no bot is sent there, and no deploy before it is as it was merged`, async () => {
+      const all = await begin(flow(), { hosted: true });
+      await work(all);
+      const { commit } = await card(all);
+      all.lands = () => late(all, 'hai ba.ts', 'một.ts', 'x.ts', 'y.ts');
+      await press(all);
+      await strays(all, /^Not committed: hai ba\.ts, một\.ts, x\.ts and 1 more\. This is not in main\./);
+      assert.equal(all.ask().step, at);
+      assert.deepEqual([all.at(M).state, all.opened.map(({ step }) => step)], ['done', ['c1', 'rc']]);
+
+      // Still there: asked again, and nothing of it was touched. VI: Vẫn còn: hỏi lại, và không có gì bị đụng tới.
+      const first = all.ask().id;
+      await all.it.answer(all.id, first, 'again');
+      await strays(all, /^Not committed/);
+      assert.notEqual(all.ask().id, first);
+      assert.equal(git(all.root, 'rev-parse', 'HEAD'), commit);
+      assert.ok(existsSync(join(all.root, 'y.ts')));
+      // Flowie looking by itself leaves the question as it is. VI: Flowie tự xem lại thì câu hỏi vẫn nguyên.
+      const second = all.ask().id;
+      await all.it.tick();
+      assert.equal(all.ask().id, second);
+
+      // Committed by the person is not merged either. VI: Người dùng tự commit thì cũng vẫn chưa được gộp.
+      git(all.root, 'add', '-A');
+      git(all.root, 'commit', '-q', '-m', 'late');
+      await all.it.answer(all.id, second, 'again');
+      await strays(all, /^1 commit is not in main\./);
+
+      git(all.root, 'reset', '-q', '--hard', commit);
+      await all.it.answer(all.id, all.ask().id, 'again');
+      await until(() => all.ask()?.deploy, 'the deploy is asked about');
+      assert.equal(all.ask().commit, commit);
+      await all.it.answer(all.id, all.ask().id, 'yes', commit);
+      await all.bot('dep');
+      assert.equal(git(all.root, 'rev-parse', 'HEAD'), commit);
+      assert.deepEqual([all.opened.map(({ step }) => step), all.landings.length], [['c1', 'rc', 'dep'], 1]);
+   });
+}
+
+test('the worktree changed after the merge and the person ends it: the job counts as merged, and the changes stay', async () => {
+   const all = await begin(ships(), { hosted: true });
+   await work(all);
+   await card(all);
+   all.lands = () => (commits(all, 'e.ts'), { state: 'merged', pull: { number: 7, url: 'https://example.com/7' } });
+   await press(all);
+   await strays(all, /^1 commit is not in main\./);
+   await all.it.answer(all.id, all.ask().id, 'stop');
+   const view = all.view();
+   assert.deepEqual([view.state, !!view.broken, view.pull.state, view.pull.into], ['done', false, 'merged', 'main']);
+   assert.ok(!view.steps.some(({ state }) => state === 'fail'));
+   assert.equal(all.notes.filter(({ kind }) => kind === 'job').at(-1).what, 'done');
+   assert.match(all.woken.at(-1).text, /merged into main by pull request #7\. The person ended it after the merge, so this was not done: /);
+   assert.ok(existsSync(join(all.root, 'e.ts')));
+});
+
+test('a yes to the deploy holds for the merged commit only, up to the moment it starts', async () => {
+   const all = await begin(ships(), { hosted: true });
+   await work(all);
+   await card(all);
+   await press(all);
+   await until(() => all.ask()?.deploy, 'the deploy is asked about');
+   const { id, commit } = all.ask();
+   // Changed while the card stood there. VI: Thay đổi trong lúc thẻ đang hiện.
+   late(all, 'f.ts');
+   await refused(all.it.answer(all.id, id, 'yes', commit), /changed after this was asked/);
+   await strays(all, /^Not committed: f\.ts\./);
+   rmSync(join(all.root, 'f.ts'));
+   await all.it.answer(all.id, all.ask().id, 'again');
+   await until(() => all.ask()?.deploy, 'it is asked about once more');
+   // Changed between the yes and the start of the bot. VI: Thay đổi ở giữa lúc đồng ý và lúc bot bắt đầu.
+   Object.defineProperty(all, 'fails', { configurable: true, get: () => void late(all, 'g.ts') });
+   await all.it.answer(all.id, all.ask().id, 'yes', commit);
+   await until(() => existsSync(join(all.root, 'g.ts')), 'the deploy is being opened');
+   delete all.fails;
+   await all.it.tick();
+   await strays(all, /^Not committed: g\.ts\./);
+   assert.ok(!all.opened.some(({ step }) => step === 'dep'));
+});
+
+test('a bot that wrote in a worktree of its own left something there after the merge: the person is asked about that branch', async () => {
+   const flow = twin();
+   const all = await begin({ ...flow, steps: [...flow.steps, step('dep', 'dep')], links: [...flow.links, line('rc', 'dep')] }, { hosted: true });
+   const [one, two] = [await all.bot('c1'), await all.bot('c2')];
+   writeFileSync(join(one.where, 'one.ts'), 'x\n');
+   await all.done(one);
+   writeFileSync(join(two.where, 'two.ts'), 'x\n');
+   await all.done(two);
+   await all.done(await all.bot('rc'), 'fine', 'pass');
+   await card(all);
+   const apart = [one, two].find(({ where }) => where !== all.root);
+   all.lands = () => writeFileSync(join(apart.where, 'late.ts'), 'x\n');
+   await press(all);
+   await strays(all, /^Not committed: late\.ts\./);
+   assert.ok(all.ask().text.en.includes(`the branch ${git(apart.where, 'branch', '--show-current')},`));
+   assert.equal(all.opened.length, 3);
+});
+
 test('a job that only waits until another one is deployed takes no place, and is asked about its own deploy after that', async () => {
    const one = await begin(ships(), { shared: true });
    const two = await begin(ships(), { shared: true, beside: one });

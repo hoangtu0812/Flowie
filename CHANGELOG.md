@@ -30,6 +30,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop, the PM's room: a job no longer stops at its merge card when GitHub or Azure DevOps merged the pull request but the connection failed just then. Flowie looks again and goes on to the deploy by itself. (DTD-2453, #892)
+  VI: Flowie Desktop, phòng PM: việc không còn đứng lại ở thẻ gộp khi GitHub hoặc Azure DevOps đã gộp pull request mà đúng lúc đó mất kết nối. Flowie tự xem lại rồi đi tiếp tới bước deploy.
+- Flowie Desktop, the PM's room: only what was merged can be deployed. When the worktree of a job has other files or commits after its merge, no bot is sent to work again and the deploy card goes; Flowie names what is not in the main branch and asks the person to check again or to stop. A job stopped there still counts as merged. The question can be answered on a phone too. (DTD-2453, #892)
+  VI: Flowie Desktop, phòng PM: chỉ thứ đã gộp mới được deploy. Khi worktree của một việc có thêm file hoặc commit sau khi gộp, bot không bị gọi làm lại và thẻ deploy được rút; Flowie nêu phần chưa nằm trong nhánh chính rồi hỏi người dùng muốn kiểm tra lại hay dừng. Việc dừng ở đó vẫn được ghi là đã gộp. Câu hỏi này cũng trả lời được trên điện thoại.
+- Desktop tests: the test that closes Flowie in the middle of a job opens the bot's chat as the app does, so it no longer fails now and then. (DTD-2453, #892)
+  VI: Bài thử Desktop: bài đóng Flowie giữa chừng một việc nay mở chat của bot đúng như app, nên không còn lúc đạt lúc trượt.
 - Flowie Desktop, the PM's room: when the merge on this computer meets a conflict, the card has a button that gives the job back to its bot. The bot settles it in the worktree of the job, and the job comes back to its card, where merging still takes your press. The menu of a tile now calls the PM's room "PM" instead of "Team", and a folded project in the list says how many jobs wait for you. (DTD-2460, #888)
   VI: Flowie Desktop, phòng PM: khi gộp trên máy này gặp xung đột, thẻ có nút giao việc lại cho bot. Bot giải quyết trong worktree của việc, rồi việc trở lại thẻ của nó và vẫn chờ bạn bấm gộp. Menu của ô gọi phòng này là "PM" thay cho "Đội", và dự án đang thu gọn trong danh sách ghi rõ có mấy việc chờ bạn.
 - Flowie Desktop, the PM's room: the merge card of a paused job says that the job is paused and has a button to let it go on, instead of a Merge button that is then refused. The PM's first words speak of a deploy only in a project on GitHub or Azure DevOps. (DTD-2460, #888)
