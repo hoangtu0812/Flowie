@@ -3,7 +3,7 @@
 // VI: Những việc làm với một tin giữa người với người (DTD-2336), theo bản mẫu đã duyệt: giữ tin thì mở bảng có cảm xúc, trả lời, sao chép, và với tin của
 // VI: mình thì sửa và xoá. Mỗi việc làm gì là đúng luật của Desktop (people.generated.ts).
 import * as Clipboard from 'expo-clipboard';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { panelsGone } from './overlay';
 import { briefOf, copyLink, editMessage, react, removeMessage, setDraft, whyNot } from './people.generated';
@@ -27,16 +27,29 @@ export function useHeld(id?: string) {
    return id ? { accessibilityActions: [{ name: 'more', label: t('Message actions') }], onAccessibilityAction: () => open(id) } : undefined;
 }
 
-export function MessageSheet({ message, me, readOnly, gone, close }: { message?: Message; me?: string; readOnly: boolean; gone: boolean; close: () => void }) {
+// What is pressed inside a message takes the touch from it, so it is held the same way. VI: Phần bấm được bên trong tin giữ lấy cú chạm, nên cũng phải nhận việc giữ lâu.
+export function useHoldOn(id?: string) {
+   const open = useContext(Held);
+   return id ? () => open(id) : undefined;
+}
+
+// `answer`: a reply was chosen, so the box is to be written in. VI: `answer`: đã chọn trả lời, nên đưa con trỏ vào ô soạn.
+export function MessageSheet({ message, me, readOnly, gone, close, answer }: { message?: Message; me?: string; readOnly: boolean; gone: boolean; close: () => void; answer: () => void }) {
    const { colors } = useColors();
    const [editing, setEditing] = useState(false);
    // It stays drawn while the sheet goes down. VI: Vẫn được vẽ trong lúc bảng trượt xuống.
    const [shown, setShown] = useState(message);
-   useEffect(() => {
-      if (!message) return;
-      setShown(message);
-      setEditing(false);
-   }, [message?.id]);
+   const [held, setHeld] = useState(message?.id);
+   // While it is drawn, so the box of the last one is never there for the next. VI: Làm ngay trong lúc vẽ, để ô sửa của tin trước không hiện ra ở tin sau.
+   if (message?.id !== held) {
+      setHeld(message?.id);
+      if (message) {
+         setShown(message);
+         setEditing(false);
+      }
+   }
+   // A change on its way to the server keeps the sheet: its words would be lost if it is refused. VI: Đang lưu thì bảng ở lại: nếu bị từ chối, chữ vừa sửa sẽ mất.
+   const saving = useRef(false);
    const one = message ?? shown;
    if (!one) return null;
    const mine = one.author.id === me;
@@ -52,8 +65,8 @@ export function MessageSheet({ message, me, readOnly, gone, close }: { message?:
          { text: t('Delete'), style: 'destructive', onPress: () => void removeMessage(one).catch(whyNot) },
       ]);
    return (
-      <Sheet title={editing ? t('Edit message') : mine ? t('Your message') : one.author.name} open={!!message} close={close}>
-         {editing ? <Edit message={one} done={close} /> : (
+      <Sheet title={editing ? t('Edit message') : mine ? t('Your message') : one.author.name} open={!!message} close={() => void (saving.current || close())}>
+         {editing ? <Edit message={one} saving={saving} done={close} /> : (
             <View style={{ gap: 12 }}>
                <Text prose numberOfLines={2} style={{ fontSize: 14, lineHeight: 20, color: colors.muted, paddingHorizontal: 4 }}>{briefOf(quoteOf(one))}</Text>
                {!readOnly && (
@@ -69,7 +82,7 @@ export function MessageSheet({ message, me, readOnly, gone, close }: { message?:
                   </View>
                )}
                <Group>
-                  {!gone && row('Reply', t('Reply'), after(() => setDraft(one.conversationId, { replyTo: one })))}
+                  {!gone && row('Reply', t('Reply'), after(() => (setDraft(one.conversationId, { replyTo: one }), answer())))}
                   {!readOnly && row('SquareKanban', t('Create task'), after(() => navigate({ name: 'people-task', messageId: one.id })))}
                   {!!one.content && row('Copy', t('Copy text'), () => (close(), void Clipboard.setStringAsync(one.content).then(() => toast(t('Copied')), whyNot)))}
                   {row('Link', t('Copy link to message'), () => (close(), copyLink(one)))}
@@ -86,23 +99,38 @@ export function MessageSheet({ message, me, readOnly, gone, close }: { message?:
    );
 }
 
-function Edit({ message, done }: { message: Message; done: () => void }) {
+function Edit({ message, saving, done }: { message: Message; saving: { current: boolean }; done: () => void }) {
    const { colors } = useColors();
    const [text, setText] = useState(message.content);
    const [busy, setBusy] = useState(false);
    const [wrong, setWrong] = useState('');
    const ready = !busy && !!(text.trim() || message.attachments.length);
+   // The page may be left all the same, as when a notice opens another one. VI: Trang vẫn có thể bị rời đi, ví dụ khi một thông báo mở trang khác.
+   const here = useRef(true);
+   useEffect(() => () => void (here.current = saving.current = false), []);
    const save = () => {
       if (!ready) return;
       if (text.trim() === message.content) return done();
-      setBusy(true);
-      void editMessage(message, text, []).then(done, (cause: Error) => (setWrong(cause.message || t('The server did not answer. Try again later.')), setBusy(false)));
+      setBusy((saving.current = true));
+      setWrong('');
+      void editMessage(message, text, []).then(
+         () => {
+            saving.current = false;
+            if (here.current) done();
+         },
+         (cause: Error) => {
+            saving.current = false;
+            if (!here.current) return whyNot(cause);
+            setWrong(cause.message || t('The server did not answer. Try again later.'));
+            setBusy(false);
+         }
+      );
    };
    return (
       <View style={{ gap: 12 }}>
          <AnswerInput prose autoFocus multiline accessibilityLabel={t('Edit message')} value={text} onChangeText={setText} send={save} maxLength={10_000} style={{ minHeight: 88, maxHeight: 220, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, fontSize: 16, lineHeight: 22, color: colors.text, textAlignVertical: 'top' }} />
          {!!wrong && <Text prose accessibilityLiveRegion="polite" style={{ fontSize: 13, lineHeight: 18, color: colors.error }}>{wrong}</Text>}
-         <Button label={t('Save')} disabled={!ready} onPress={save} />
+         <Button label={t('Save')} busy={busy} disabled={!ready} onPress={save} />
       </View>
    );
 }
