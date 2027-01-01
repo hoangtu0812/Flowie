@@ -495,9 +495,9 @@ export type PhoneRoomLine = { n: number; at: number } & (
    | { kind: 'job'; job: string; task: PhoneFlowRun['task']; what: 'began' | 'waits' | 'paused' | 'on' | 'done' | 'stopped' | 'merged' }
    | { kind: 'ask'; job: string; ask: PhoneRoomAsk }
    | { kind: 'answer'; job: string; ask: string; label?: Both; by: string }
-   // `choices`, in Flowie Desktop 0.62.0 and newer: a bot's question with the answers the PM suggests, which `words` say too. The card is open while a step of
+   // `choices`, in Flowie Desktop 0.63.0 and newer: a bot's question with the answers the PM suggests, which `words` say too. The card is open while a step of
    // its job names `card`; the `say` line with that `card` is the answer that was pressed. Only the computer has the buttons, so a phone answers in words.
-   // VI: `choices`, có từ Flowie Desktop 0.62.0: câu hỏi của một bot kèm các câu trả lời PM gợi ý, `words` cũng đã nói đủ. Thẻ còn mở khi một bước của việc còn
+   // VI: `choices`, có từ Flowie Desktop 0.63.0: câu hỏi của một bot kèm các câu trả lời PM gợi ý, `words` cũng đã nói đủ. Thẻ còn mở khi một bước của việc còn
    // VI: nêu `card`; dòng `say` mang `card` đó là câu trả lời đã bấm. Chỉ máy tính có nút, nên điện thoại trả lời bằng chữ.
    | { kind: 'note'; words: Both; job?: string; choices?: { card: string; by: Both; text: string; options: string[] } }
 );

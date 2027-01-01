@@ -297,6 +297,15 @@ jobs:
           pnpm --filter @flowie/web test:unit
           pnpm --filter @flowie/web build
           docker compose --profile app config --quiet
+      # `pnpm dev` reads the CSS with another parser than the build, so a page can
+      # build and still answer 500 there.
+      # VI: `pnpm dev` đọc CSS bằng bộ đọc khác với bản build, nên một trang có thể
+      # VI: build được mà vẫn trả 500 ở đó.
+      - name: Open the login page on the development server
+        run: |
+          pnpm --filter @flowie/web dev --port 3100 > "$RUNNER_TEMP/dev.log" 2>&1 &
+          curl -fsS -o /dev/null --max-time 90 --retry 5 --retry-delay 3 --retry-connrefused http://localhost:3100/auth/login \
+            || { cat "$RUNNER_TEMP/dev.log"; exit 1; }
 
   # Each browser's suite is split into three shards by spec file, every shard
   # with its own Postgres, so tests still run one at a time against a database
