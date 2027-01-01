@@ -215,7 +215,8 @@ export function useCovered() {
       const on = [Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) => setHeight(endCoordinates.height)), Keyboard.addListener('keyboardDidHide', () => setHeight(undefined))];
       return () => on.forEach((one) => one.remove());
    }, []);
-   return height === undefined ? 0 : Math.max(0, height + bottom);
+   // No height: a real keyboard is attached, and nothing is covered (`useTyping` in ui.tsx). VI: Không có chiều cao: đang gắn bàn phím rời, không có gì bị che (`useTyping` trong ui.tsx).
+   return height && height > 0 ? height + bottom : 0;
 }
 // A view down to the bottom edge of the window whose content stays above the keyboard. VI: View chạm mép dưới cửa sổ, có nội dung luôn nằm trên bàn phím.
 export function OverKeyboard({ enabled = true, ...props }: ViewProps & { enabled?: boolean }) {
