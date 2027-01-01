@@ -859,6 +859,11 @@ test('what a job changed can be read before the merge and after it; sent back wi
    const shown = await all.it.changes(all.id);
    assert.match(shown.text, /^diff --git a\/order\.ts b\/order\.ts[\s\S]*\+one/);
    assert.equal(shown.cut, undefined);
+   // File by file, for a phone, at the commit of the card. VI: Theo từng file, cho điện thoại, ở đúng commit của thẻ.
+   const list = await all.it.changedFiles(all.id);
+   assert.deepEqual(list, { commit: ask.commit, files: [{ status: 'A', path: 'order.ts', added: 1, removed: 0 }] });
+   assert.match(await all.it.changedFile(all.id, ask.commit, 'order.ts'), /^diff --git a\/order\.ts b\/order\.ts[\s\S]*\+one/);
+   for (const path of ['.', '', '*', 'README.md', '--stat']) await refused(all.it.changedFile(all.id, ask.commit, path), /did not change that file/);
    const woken = all.woken.length;
    await all.it.answer(all.id, ask.id, 'back', ask.commit, undefined, ' Call it “two” ');
    assert.match((await all.bot('c1', 2)).brief, /They wrote:\nCall it “two”/);
@@ -869,7 +874,8 @@ test('what a job changed can be read before the merge and after it; sent back wi
    await press(all);
    await until(() => all.view().state === 'done', 'the end');
    assert.equal(all.view().pull.into, 'main');
-   assert.ok(next.commit);
+   await refused(all.it.changedFile(all.id, ask.commit, 'order.ts'), /newer commit/);
+   assert.match(await all.it.changedFile(all.id, next.commit, 'order.ts'), /\+two/);
    assert.match((await all.it.changes(all.id)).text, /\+two/, 'also once it is in the main branch');
 });
 

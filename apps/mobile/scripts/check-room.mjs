@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { answersOf, resultOf, begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomNeeds, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
+import { against, answersOf, resultOf, begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomNeeds, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -176,4 +176,7 @@ const ends = (more, what = 'done') => resultOf({ ...room(), jobs: [job('KV-1', '
 const merged = { pull: { number: 1, url: 'u', state: 'merged' } };
 assert.deepEqual([ends(), ends({ state: 'stopped' }, 'stopped'), ends({ lead: 'own' }), ends({ goal: undefined }), ends({ state: 'stopped', ...merged }, 'stopped')], ['KV-1', undefined, undefined, undefined, 'KV-1']);
 assert.equal(resultOf(room(), { kind: 'job', job: 'KV-1', task: task('KV-1'), what: 'done' }), undefined);
+// A new line stands with the one it took the place of; the first version of a plan marks nothing. VI: Dòng mới đứng cùng dòng nó thay; bản đầu của kế hoạch thì không đánh dấu gì.
+assert.deepEqual(against(['a', 'b'], undefined), [{ text: 'a' }, { text: 'b' }]);
+assert.deepEqual(against(['a', 'c'], ['a', 'b', 'd']), [{ text: 'a' }, { text: 'c', fresh: true, was: 'b' }, { was: 'd', fresh: true }]);
 console.log('ok: room');
