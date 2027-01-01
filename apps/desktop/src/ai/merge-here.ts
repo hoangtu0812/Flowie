@@ -90,8 +90,10 @@ async function brought(folder: string, files: Change[]) {
       for (const file of plain) found.push(await one(file));
       return found;
    }) : [];
+   // Git stores a link with / on Windows too, where the system tells it with \. VI: Trên Windows git cũng lưu liên kết bằng dấu /, còn hệ điều hành trả về dấu \.
+   const target = (to: string) => Buffer.from(process.platform === 'win32' ? to.replaceAll('\\', '/') : to);
    const ours = new Set(plain.filter(({ blob }, index) => all[index] === blob).map(({ file }) => file));
-   for (const { file, blob } of files) if (at(folder, file)?.isSymbolicLink() && (await readlink(join(folder, file), 'buffer').then((to) => hash(['--stdin'], to)).catch(() => []))[0] === blob) ours.add(file);
+   for (const { file, blob } of files) if (at(folder, file)?.isSymbolicLink() && (await readlink(join(folder, file)).then((to) => hash(['--stdin'], target(to))).catch(() => []))[0] === blob) ours.add(file);
    return ours;
 }
 
