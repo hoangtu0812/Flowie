@@ -10,12 +10,14 @@ import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
+// What a phone reads of files stands beside calls that need the app; none of them is made here. VI: Phần đọc file cho điện thoại nằm cạnh các lệnh cần app; ở đây không gọi lệnh nào như vậy.
+const noElectron = { name: 'no-electron', setup: (made) => (made.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'none' })), made.onLoad({ filter: /./, namespace: 'none' }, () => ({ contents: 'module.exports = {};' }))) };
 let folder, pm, flow, logs, rooms, MobileServer;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-phone-room-'));
    const load = async (name) => {
       const file = join(folder, `${name.replace('/', '-')}.mjs`);
-      await build({ entryPoints: [`src/${name}.ts`], bundle: true, format: 'esm', platform: 'node', outfile: file, logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
+      await build({ entryPoints: [`src/${name}.ts`], bundle: true, format: 'esm', platform: 'node', outfile: file, logLevel: 'silent', plugins: [noElectron], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); const __dirname = import.meta.dirname;" } });
       return import(pathToFileURL(file).href);
    };
    [pm, flow, logs, rooms, { MobileServer }] = await Promise.all(['ai/flow-pm', 'ai/flow', 'ai/flow-log', 'mobile/rooms', 'mobile/server'].map(load));
@@ -27,7 +29,7 @@ const soon = () => new Promise((done) => setTimeout(done, 25));
 
 async function begin(commands = 'ask') {
    const home = await mkdtemp(join(folder, 'home-'));
-   const all = { commands, begun: [], jobs: [], did: [], made: [], home };
+   const all = { commands, begun: [], jobs: [], did: [], made: [], home, flows: { changedFiles: async (id) => all.changed[id], changedFile: async (...asked) => (all.asked.push(asked), all.diff) }, asked: [] };
    const chats = new Set();
    const key = Promise.resolve('k'.repeat(40));
    const it = (all.it = new pm.FlowPm(join(home, 'pm.json'), key, new logs.FlowLogs(join(home, 'logs'), key), {
@@ -42,7 +44,7 @@ async function begin(commands = 'ask') {
       open: (chatId) => chats.add(chatId), isOpen: (chatId) => chats.has(chatId), send: async () => {}, close: (chatId) => chats.delete(chatId), changed: () => {},
    }));
    const calls = rooms.roomCalls({
-      pm: it, jobsAt: () => all.jobs, logOf: async (id, from) => (all.talk?.[id] ?? []).filter(({ n }) => n > from), onJob: async (...what) => void all.did.push(what),
+      pm: it, flows: all.flows, jobsAt: () => all.jobs, logOf: async (id, from) => (all.talk?.[id] ?? []).filter(({ n }) => n > from), onJob: async (...what) => void all.did.push(what),
       roomAt: (desk) => {
          if (desk !== DESK) throw new Error('Only a Git project has a room with a PM.');
          return DESK;
@@ -152,7 +154,7 @@ test('a phone never chooses how commands run, and is told where to', async () =>
 
 test('a phone reaches no call of the window, and only pauses a job or lets it go on', async () => {
    const room = await begin();
-   for (const method of ['pm.merge', 'pm.team', 'pm.commands', 'pm.agree', 'pm.send', 'pm.pick', 'pm.choose', 'flow.answer']) assert.equal(await room.call(method, [DESK]), 'Not allowed.');
+   for (const method of ['pm.merge', 'pm.mergeHere', 'pm.team', 'pm.commands', 'pm.agree', 'pm.send', 'pm.pick', 'pm.choose', 'flow.answer']) assert.equal(await room.call(method, [DESK]), 'Not allowed.');
    assert.equal(await room.call('mobile.pauseJob', [DESK, 'j']), 'ok');
    assert.equal(await room.call('mobile.resumeJob', [DESK, 'j']), 'ok');
    assert.deepEqual(room.did, [[DESK, 'j', 'pause'], [DESK, 'j', 'resume']]);
@@ -244,6 +246,53 @@ test('a phone reads what was said in a job of that room only, without keys and f
    const [, across] = await room.call('mobile.job', [DESK, 'j', 0]);
    assert.match(across.text, /x shop-j\/s…$/);
    assert.doesNotMatch(across.text, /my/);
+});
+
+test('a phone reads what a job of that room changed, without files that may hold secrets, keys and folders', async () => {
+   const room = await begin();
+   const key = `ghp_${'a'.repeat(36)}`;
+   const file = (path) => ({ path, status: 'M', added: 1, removed: 0 });
+   room.jobs = [{ id: 'j', task: { title: 'x' }, state: 'ask', steps: [], asks: [], worktreeId: 'repo::C:/work/shop-j' }];
+   room.changed = { j: { commit: 'c1', files: [file('src/a.ts'), file('.env'), file('keys/server.pem')] }, other: { commit: 'c2', files: [file('b.ts')] } };
+   room.diff = `+const key = '${key}';\n+const place = 'C:/work/shop-j/src';\n`;
+   assert.deepEqual(await room.call('mobile.jobChanges', [DESK, 'j']), { commit: 'c1', files: [file('src/a.ts')], hidden: 2, more: 0 });
+   const { text } = await room.call('mobile.jobDiff', [DESK, 'j', 'c1', 'src/a.ts']);
+   assert.equal(text, "+const key = '[hidden]';\n+const place = 'shop-j/src';\n");
+   assert.deepEqual(room.asked, [['j', 'c1', 'src/a.ts']]);
+   assert.match(await room.call('mobile.jobDiff', [DESK, 'j', 'c1', '.env']), /may hold secrets/);
+   assert.equal(room.asked.length, 1, 'never read');
+   for (const method of ['mobile.jobChanges', 'mobile.jobDiff']) {
+      assert.match(await room.call(method, [DESK, 'other', 'c2', 'b.ts']), /no such job/);
+      assert.match(await room.call(method, ['elsewhere', 'j', 'c1', 'src/a.ts']), /Only a Git project/);
+   }
+   room.changed.j.files = Array.from({ length: 302 }, (_, at) => file(`${at}.ts`));
+   const { files, more } = await room.call('mobile.jobChanges', [DESK, 'j']);
+   assert.deepEqual([files.length, more], [300, 2]);
+});
+
+test('a phone is told why a step is left out, what changed in the plan, and that it was made from an older folder', async () => {
+   const room = await begin();
+   await room.propose();
+   const part = room.it.part(DESK);
+   const [plan] = part.plans;
+   const given = { ...plan, files: ['src/a.ts'], before: { goal: 'Before' }, steps: [...plan.steps.slice(0, -1), { ...plan.steps.at(-1), skip: 'Read C:/work/shop/a.ts' }] };
+   const shown = (source) => rooms.phoneRooms([{ desk: DESK, most: 2, team: [], jobs: [], ...part, plans: [given], source }])[0];
+   const { plans: [told], folder, changes } = shown({ branch: 'main', why: 'folder', behind: 3 });
+   assert.deepEqual([told.files, told.before, told.hash], [['src/a.ts'], { goal: 'Before' }, plan.hash]);
+   assert.deepEqual([told.steps.at(-1).skip, told.steps.at(-1).why, 'why' in told.steps[0]], [true, 'Read shop/a.ts', false]);
+   assert.deepEqual([folder, changes], [{ branch: 'main', behind: 3 }, true]);
+   assert.equal(shown({ branch: 'main', commit: 'c', why: 'offline' }).folder, undefined, 'only for the folder of the person');
+});
+
+test('the words of a bot for its command are told apart from it, without keys and folders', () => {
+   const why = (given, agent = 'claude') => rooms.whyOf({ toolName: 'Bash', input: {}, ...given }, agent, 'repo::C:/work/shop-j');
+   assert.equal(why({ input: { description: ` Test C:/work/shop-j/src with ghp_${'a'.repeat(36)} ` } }), 'Test shop-j/src with [hidden]');
+   assert.equal(why({ description: 'Needs the network' }, 'codex'), 'Needs the network');
+   // Claude's own sentence there is no word of the bot. VI: Với Claude, câu ở đó không phải lời của bot.
+   assert.equal(why({ description: 'This command requires approval' }), '');
+   assert.equal(why({ toolName: 'Edit', input: { description: 'x' } }), '');
+   assert.equal(why({ input: { description: { a: 1 } } }), '');
+   assert.equal(why({ input: { description: 'y'.repeat(900) } }).length, 401);
 });
 
 test('reading a room makes no chat, and the log holds no word the person wrote', async () => {

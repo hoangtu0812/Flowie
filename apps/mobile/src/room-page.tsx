@@ -192,7 +192,7 @@ function TeamSheet({ room, project, open, close }: { room: RoomNow; project: str
 
 // The room itself: header, jobs, talk and box. `at` is the job whose thread is open beside it, and `listed` leaves the jobs to the column at the left.
 // VI: Chính căn phòng: đầu trang, các việc, cuộc trò chuyện và ô nhắn. `at` là việc có luồng đang mở bên cạnh, và `listed` để các việc cho cột bên trái.
-function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string; room: RoomNow; card?: string; at?: string; listed: boolean; open: (job: string) => void; toCard: { current?: (card?: string) => void } }) {
+function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string; room: RoomNow; card?: string; at?: string; listed: boolean; open: (job: string, changes?: true) => void; toCard: { current?: (card?: string) => void } }) {
    const { colors } = useColors();
    const { desk } = room;
    const key = saidKey(hostId, desk);
@@ -321,7 +321,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
             return <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 7 }}><Icon name="Clock" size={16} color={colors.muted} /><Text prose style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}>{say(item.words)}</Text></View>;
          case 'job': {
             const done = resultOf(room, item.line);
-            if (done) return <ResultCard job={done} open={() => open(done.id)} />;
+            if (done) return <ResultCard job={done} changes={room.changes} open={(changes) => open(done.id, changes)} />;
             return (
                <Pressable accessibilityRole="button" accessibilityHint={t('Opens the thread of this job')} hitSlop={{ top: 12, bottom: 12 }} onPress={() => open(item.line.job)}>
                   <Hint icon={item.line.what === 'merged' ? 'GitMerge' : item.line.what === 'paused' ? 'Pause' : item.line.what === 'waits' ? 'Clock' : 'Check'}>{t(JOB_WORDS[item.line.what], nameOfTask(item.line.task))}</Hint>
@@ -419,7 +419,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
    );
 }
 
-export function RoomPage({ hostId, desk, job: first, card }: Omit<Extract<Route, { name: 'room' }>, 'name'>) {
+export function RoomPage({ hostId, desk, job: first, card, changes }: Omit<Extract<Route, { name: 'room' }>, 'name'>) {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
    const here = useContext(Here);
@@ -430,7 +430,8 @@ export function RoomPage({ hostId, desk, job: first, card }: Omit<Extract<Route,
    const view = useStore((state) => state.homes[hostId]);
    const online = useStore((state) => state.status[hostId] === 'online');
    const front = useTop();
-   const [beside, setBeside] = useState(first);
+   const [side, setSide] = useState<{ job?: string; changes?: true }>({ job: first, changes });
+   const beside = side.job;
    const toCard = useRef<(card?: string) => void>(undefined);
    const room = roomOf(view, desk);
    const jobs = useRef<JobNow[]>([]);
@@ -461,13 +462,13 @@ export function RoomPage({ hostId, desk, job: first, card }: Omit<Extract<Route,
       return (
          <View style={{ flex: 1 }} {...measure}>
             <Screen page subtitle={thread ? jobAbout(thread, room) : undefined}>
-               {thread ? <Thread hostId={hostId} room={room} job={thread} live={front} alone /> : <Empty title={t('This job is gone')}>{t('The computer no longer keeps it.')}</Empty>}
+               {thread ? <Thread hostId={hostId} room={room} job={thread} live={front} alone to={side} /> : <Empty title={t('This job is gone')}>{t('The computer no longer keeps it.')}</Empty>}
             </Screen>
          </View>
       );
    }
-   const open = (id: string) => (wide ? setBeside(id) : navigate({ name: 'room', hostId, desk, job: id }));
-   const close = () => (first && below?.name === 'room' ? back() : setBeside(undefined));
+   const open = (job: string, changes?: true) => (wide ? setSide({ job, changes }) : navigate({ name: 'room', hostId, desk, job, changes }));
+   const close = () => (first && below?.name === 'room' ? back() : setSide({}));
    const live = liveIn(room);
    const listed = width >= WIDEST && !!live.length;
    return (
@@ -498,7 +499,7 @@ export function RoomPage({ hostId, desk, job: first, card }: Omit<Extract<Route,
                   </View>
                   <IconButton name="X" size={22} label={t('Close')} onPress={close} />
                </View>
-               <Thread key={thread.id} hostId={hostId} room={room} job={thread} live={front} />
+               <Thread key={thread.id} hostId={hostId} room={room} job={thread} live={front} to={side} />
             </View>
          )}
       </View>

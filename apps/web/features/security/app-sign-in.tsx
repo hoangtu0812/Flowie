@@ -84,7 +84,11 @@ export default function AppSignIn() {
       >
          {reason && !sent && (
             <Text role="alert">
-               {tx(REASONS[reason as keyof typeof REASONS] ?? REASONS.refused)}
+               {tx(
+                  Object.hasOwn(REASONS, reason)
+                     ? REASONS[reason as keyof typeof REASONS]
+                     : REASONS.refused
+               )}
             </Text>
          )}
          {asked && !account && !failed && <Text role="status">{tx('Loading your account…')}</Text>}

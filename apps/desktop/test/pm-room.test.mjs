@@ -1009,6 +1009,39 @@ test('the line of the room in the list is the PM, with its dots and what waits',
    await told('pm.open', opens + 1);
 });
 
+test('a project shows its PM in the list before its room is open, and the room opens there', async () => {
+   const { pane } = work;
+   await put(ROOMS.approve, JOURNAL);
+   await openMenu(pane, 'Terminal');
+   await pane.locator('[data-launcher]').getByText('New terminal', { exact: true }).first().click();
+   await tabRows(pane, 'terminal').first().waitFor();
+   const row = tabRows(pane, 'flow').first();
+   await row.hover();
+   await row.getByRole('button', { name: 'Close PM' }).click();
+   // The tile slides out first. VI: Ô trượt ra trước đã.
+   await room().waitFor({ state: 'detached' });
+   const closed = pane.locator(`[data-pm-row="${work.worktreeId}"]`);
+   await closed.locator('[data-pm-waits]').getByText('1 for you', { exact: true }).waitFor();
+   assert.equal(await pane.locator('[data-pm-row]').count(), 1, 'the shared desk has none');
+   const top = (await closed.boundingBox()).y;
+   // Before the daemon told of the rooms the line is there too: one that came later would move the list under a press. VI: Trước khi daemon cho biết các phòng, dòng này cũng đã có: nếu hiện trễ, nó làm danh sách nhảy ngay lúc bấm.
+   await work.app.evaluate(() => void (globalThis.pm.room = undefined));
+   await say('flow:changed');
+   await closed.locator('[data-pm-waits]').waitFor({ state: 'detached' });
+   assert.equal((await closed.boundingBox()).y, top);
+   const named = structuredClone(ROOMS.approve);
+   await put({ ...named, pm: { ...named.pm, name: { vi: 'An', en: 'An' } } }, JOURNAL);
+   await closed.getByText(/^An\b/).first().waitFor();
+   await put(ROOMS.approve, JOURNAL);
+   await closed.getByText(/^PM\b/).first().waitFor();
+   await shot('pm-row-closed');
+   await closed.click();
+   await room().waitFor();
+   assert.equal(await closed.count(), 0);
+   assert.equal((await row.boundingBox()).y, top, 'above the terminal, where it stood');
+   await pane.getByRole('button', { name: /^Close Terminal/ }).first().click({ force: true });
+});
+
 test('after the daemon started again nothing is sent before the PM is open, and the words stay', async () => {
    // Its chat is known all the while. VI: Chat của phòng lúc nào cũng đã biết.
    await put(ROOMS.working, JOURNAL.slice(0, 2));
@@ -1275,6 +1308,27 @@ test('a job that is over names its branch only when a commit was made there', as
    assert.doesNotMatch(await line.innerText(), new RegExp(job.branch));
    await put(at, lines, { runs: [{ ...run, commit: '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567' }] });
    await line.getByText(job.branch).waitFor();
+});
+
+test('a job on no service is merged on this computer by the button of its result; why it was refused stays there', async () => {
+   const [job] = ROOMS.working.jobs;
+   const commit = '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567';
+   const over = { ...job, id: 'job-210', goal: 'Phí giao hàng theo vùng.', state: 'done', now: undefined, endedAt: job.startedAt + 1, steps: job.steps.map((step) => ({ ...step, state: 'done' })), here: { commit } };
+   const at = (here) => [{ ...ROOMS.working, jobs: [{ ...over, here }] }, [{ n: 205, at: Date.now(), kind: 'job', job: over.id, task: job.task, what: 'done' }], { runs: [{ ...runOf(over), state: 'done', commit }] }];
+   await put(...at({ commit }));
+   const result = room().locator('[data-result="job-210"]');
+   const go = button('Merge into main on this computer', result);
+   await result.getByText('Only you can press it. It changes the files in your own folder and pushes nothing.').waitFor();
+   await work.app.evaluate(() => void (globalThis.pm.fail = 'pm.mergeHere'));
+   await go.click();
+   await result.getByRole('alert').getByText('It could not be sent.').waitFor();
+   await work.app.evaluate(() => void (globalThis.pm.fail = undefined));
+   await shot('merge-here-refused');
+   await go.click();
+   assert.deepEqual(await told('pm.mergeHere', 2), [work.worktreeId, 'job-210', commit]);
+   await put(...at({ commit, done: { into: 'main', at: Date.now() } }));
+   await result.getByText(/^Into main on this computer at \d\d:\d\d\. It was pushed nowhere\.$/).waitFor();
+   assert.deepEqual([await go.count(), await result.getByRole('alert').count()], [0, 0]);
 });
 
 // Late in the file, as the window reads only lines after the last it knows. VI: Nằm gần cuối file, vì cửa sổ chỉ đọc các dòng sau dòng cuối nó đã biết.

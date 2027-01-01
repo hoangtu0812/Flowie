@@ -15,13 +15,13 @@ import { mix } from './palette';
 import { askTitle, isCommand, isCut, isWhole, problemText } from './places';
 import { Pressable } from './press';
 import { CLOSED, type PhonePlan } from './protocol';
-import { UNREVIEWED, answersOf, botName, nameOfTask, rightsOf, tookWords, unreviewed, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
+import { UNREVIEWED, against, answersOf, botName, nameOfTask, rightsOf, tookWords, unreviewed, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
 import { call, callOnce, newOnce, openPlace, refresh, toast, useStore } from './store';
 import { cellOf, type Member } from './team-room.generated';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
 import { AGENT_NAMES, Button, Disclosure, Icon, Sheet, useCalm, type IconName } from './ui';
-import { t } from './words';
+import { many, t } from './words';
 
 // Sends what a button asks for. An answer lost on the way is sent again as the same one, so two presses never count twice.
 // VI: Gửi điều mà một nút yêu cầu. Câu trả lời bị mất giữa đường thì gửi lại vẫn là chính nó, nên bấm hai lần không bao giờ tính hai lần.
@@ -118,6 +118,17 @@ function Words({ children }: { children: ReactNode }) {
    const { colors } = useColors();
    return <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>{children}</Text>;
 }
+// What was there before, and that it changed. VI: Trước đó ghi gì, và là phần đã đổi.
+function Changed({ was, gone }: { was?: string; gone?: boolean }) {
+   const { colors } = useColors();
+   return (
+      <Text prose style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>
+         <Text style={{ fontWeight: '600', color: colors.caution }}>{gone ? t('taken out') : t('just changed')}</Text>
+         {!!was && <>{' · '}<Text style={{ textDecorationLine: 'line-through' }}>{was}</Text></>}
+      </Text>
+   );
+}
+const SeeChanges = ({ press }: { press: () => void }) => <Button wide variant="secondary" icon="FileDiff" label={t('See the changes')} onPress={press} />;
 // Two answers in a row; very large letters put them one under the other. VI: Hai câu trả lời trên một hàng; chữ rất to thì chúng xếp chồng lên nhau.
 const Pair = ({ children }: { children: ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
 const FILLS = { flexGrow: 1, flexShrink: 1, flexBasis: 150 } as const;
@@ -134,37 +145,49 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
    const name = nameOfTask(plan.task);
    const first = room.jobs.find(({ id }) => id === plan.after);
    const drop = (style?: object) => <Button wide variant="secondary" label={say(NO_PLAN)} disabled={off} busy={busy === 'drop'} onPress={() => void act('drop', 'mobile.dropPlan', room.desk, plan.id)} style={style} />;
+   // What is new is told as on the computer, while the plan is open. VI: Phần mới được chỉ ra như trên máy tính, khi kế hoạch còn mở.
+   const before = item.open ? plan.before : undefined;
+   const folder = item.open ? room.folder : undefined;
    // A plan that no longer holds is a line; its words are above. VI: Kế hoạch không còn hiệu lực chỉ còn một dòng; lời của nó nằm ở trên.
    if (!item.open && item.how !== 'agreed' && item.how !== 'dropped') return <Hint icon="Undo2">{t('This plan for {0} no longer holds, as it changed.', name)}</Hint>;
    return (
       <Card label={t('The plan for {0}', name)} calm={calm}>
          <Text prose numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}><TaskName task={plan.task} /></Text>
          <Title>{plan.goal}</Title>
+         {!!before && before.goal !== plan.goal && <Changed was={before.goal} />}
          {!!plan.todo?.length && (
             <View style={{ gap: 4 }}>
-               {plan.todo.map((one, at) => (
+               {against(plan.todo, before && (before.todo ?? [])).map(({ text, was, fresh }, at) => (
                   <View key={at} accessible style={{ flexDirection: 'row', gap: 8 }}>
                      <Words>•</Words>
-                     <View style={{ flex: 1 }}><Words>{one}</Words></View>
+                     <View style={{ flex: 1 }}>
+                        {!!text && <Words>{text}</Words>}
+                        {fresh && <Changed was={was} gone={!text} />}
+                     </View>
                   </View>
                ))}
             </View>
          )}
          {unreviewed(plan) && <Text style={{ fontSize: 13, color: colors.attention }}>{say(UNREVIEWED)}</Text>}
-         {!!plan.mind?.length && (
+         {(!!plan.mind?.length || !!folder) && (
             <View style={{ gap: 6, padding: 11, borderRadius: 12, backgroundColor: mix(colors.attention, colors.card, 0.07) }}>
                <Text prose style={{ fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.text }}>{t('Mind this')}</Text>
-               {plan.mind.map((one, at) => (
+               {against(plan.mind ?? [], before && (before.mind ?? [])).filter(({ text }) => text).map(({ text, fresh }, at) => (
                   <View key={at} accessible style={{ flexDirection: 'row', gap: 8 }}>
                      <View style={{ paddingTop: 2 }}><Icon name="CircleAlert" size={16} color={colors.attention} /></View>
-                     <View style={{ flex: 1 }}><Words>{one}</Words></View>
+                     <View style={{ flex: 1 }}>
+                        <Words>{text}</Words>
+                        {fresh && <Changed />}
+                     </View>
                   </View>
                ))}
+               {!!folder && <Hint icon="GitBranch">{folder.behind ? t('The plan was made from your own folder, at least {0} behind {1}. The bots work on the newest {1}.', many(folder.behind, 'commit'), folder.branch) : t('The plan was made from your own folder, which may be behind the main branch. The bots work on the newest main branch.')}</Hint>}
             </View>
          )}
          {plan.steps.map((step) => {
             const rights = [step.agent && (AGENT_NAMES[step.agent] ?? step.agent), step.agent && rightsOf(step, plan.choose)].filter(Boolean).join(' · ');
-            const words = step.skip ? t('left out') : step.kind === 'gate' ? t('before it goes on') : step.brief;
+            const why = typeof step.why === 'object' ? say(step.why) : step.why;
+            const words = step.skip ? [t('left out'), why].filter(Boolean).join(': ') : step.kind === 'gate' ? t('before it goes on') : step.brief;
             return (
                <View key={step.id} style={{ flexDirection: 'row', gap: 11, opacity: step.skip ? 0.6 : 1 }}>
                   {step.kind === 'gate' ? <You size={26} /> : <Bot size={26} cell={cellOf(plan.steps as Member[], step.id, step.skip ? 'sleep' : 'wait')} />}
@@ -178,6 +201,7 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
                </View>
             );
          })}
+         {!!plan.files?.length && <Disclosure label={t('Expected to change: {0}', many(plan.files.length, 'file'))}>{plan.files.map((path) => <Text key={path} selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.muted }}>{path}</Text>)}</Disclosure>}
          {!!plan.after && <Hint icon="Clock">{t('begins after {0}', first ? nameOfTask(first.task) : t('another job'))}</Hint>}
          {!item.open ? (
             item.how === 'dropped' ? <Hint icon="Check">{t('This plan was dropped.')}</Hint>
@@ -211,7 +235,7 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
 
 // `later` folds a deploy on this phone only: the question stays open everywhere, and the card says so. VI: `later` chỉ gập thẻ deploy trên điện thoại này: câu hỏi vẫn
 // VI: mở ở mọi nơi, và thẻ nói rõ điều đó.
-export function AskCard({ hostId, room, project, item, open, later, setLater }: { hostId: string; room: RoomNow; project: string; item: Extract<Item, { kind: 'ask' }>; open?: (job: string) => void; later: boolean; setLater: (later: boolean) => void }) {
+export function AskCard({ hostId, room, project, item, open, later, setLater }: { hostId: string; room: RoomNow; project: string; item: Extract<Item, { kind: 'ask' }>; open?: (job: string, changes?: true) => void; later: boolean; setLater: (later: boolean) => void }) {
    const { colors } = useColors();
    const { busy, off, problem, act } = useAct(hostId);
    const deploy = useStore((state) => state.homes[hostId]?.flows?.deploy);
@@ -283,6 +307,7 @@ export function AskCard({ hostId, room, project, item, open, later, setLater }: 
             </>
          ) : !!say(ask.text) && <Words>{say(ask.text)}</Words>}
          {(ask.merge || ask.deploy || ask.step === MERGE) && !!job?.pull && <PullLink pull={job.pull} />}
+         {item.open && (ask.merge || ask.deploy) && room.changes && !!open && <SeeChanges press={() => open(item.job, true)} />}
          {item.open && ask.facts.map(({ ok, words }) => <Fact key={words.en} ok={ok}>{say(words)}</Fact>)}
          {item.open && !!ask.said && <Disclosure label={t('Read what the agent wrote')}><Markdown selectable text={ask.said} /></Disclosure>}
          {body()}
@@ -319,7 +344,7 @@ export function StopSheet({ name, branch, open, close, off, busy, problem, stop 
    );
 }
 // How a finished job ended: what it was for, where the work is, and whether people already have it. VI: Một việc đã xong kết thúc ra sao: làm để làm gì, phần việc nằm đâu, và người dùng đã có nó chưa.
-export function ResultCard({ job, open }: { job: JobNow; open: () => void }) {
+export function ResultCard({ job, changes, open }: { job: JobNow; changes?: boolean; open: (changes?: true) => void }) {
    const title = t('Done: {0}', [job.task.identifier, job.task.title].filter(Boolean).join(' '));
    const merged = job.pull?.state === 'merged' ? job.pull : undefined;
    const out = job.steps.some(({ kind, state }) => kind === 'dep' && state === 'done');
@@ -331,7 +356,8 @@ export function ResultCard({ job, open }: { job: JobNow; open: () => void }) {
          {merged ? <PullLink pull={merged} /> : !!job.branch && <Hint icon="GitBranch">{job.branch}</Hint>}
          {(out || !!merged) && <Hint icon={out ? 'Rocket' : 'Info'}>{out ? t('Deployed, as the Deploy bot reports') : t('Not deployed yet. What people use has not changed.')}</Hint>}
          {!!took && <Hint icon="Clock">{(job.round ?? 1) > 1 ? t('Took {0}, {1} rounds of review', took, job.round!) : t('Took {0}', took)}</Hint>}
-         <Button wide variant="secondary" label={t('See the thread')} onPress={open} />
+         <Button wide variant="secondary" label={t('See the thread')} onPress={() => open()} />
+         {changes && <SeeChanges press={() => open(true)} />}
       </Card>
    );
 }
@@ -396,6 +422,8 @@ export function BotCard({ hostId, room, wait, open, ended, end }: { hostId: stri
          <OfJob job={job} open={open} />
          <Title>{title}</Title>
          {!!approval.detail && <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.subtle, color: colors.text }}>{approval.detail}</Text>}
+         {/* The bot's own words, told as a quotation. VI: Lời của chính bot, hiện như lời trích. */}
+         {!!approval.why && <Hint icon="MessageCircle">{t('{0} wrote: “{1}”', name, approval.why)}</Hint>}
          {!!job?.branch && <Hint icon="GitBranch">{job.branch}</Hint>}
          {ended ? (
             <Hint icon="Check">{ended === 'allow' ? t('Allowed once.') : t('Denied.')}</Hint>

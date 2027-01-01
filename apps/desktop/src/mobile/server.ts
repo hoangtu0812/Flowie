@@ -177,6 +177,8 @@ const ALLOWED = new Set([
    'mobile.stopFlowBuild',
    'mobile.room',
    'mobile.job',
+   'mobile.jobChanges',
+   'mobile.jobDiff',
    'mobile.tellPm',
    'mobile.agreePlan',
    'mobile.dropPlan',
