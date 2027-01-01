@@ -32,6 +32,8 @@ pull request and commit references, which are for us.
   VI: App điện thoại: app không còn tự đóng khi một bot đang chờ bạn cho chạy lệnh. Việc xếp thứ tự các việc dùng một hàm mà bộ chạy của điện thoại không có; chưa bản phát hành nào có lỗi này, và các bài kiểm của app nay từ chối những hàm như vậy.
 - Flowie Desktop: what a paired phone reads of a job of the PM has its keys and the computer's folders taken out before a long text is cut at 20,000 characters, so no part of one is left where it was cut. (DTD-2431, #834)
   VI: Flowie Desktop: phần trao đổi của một việc PM mà điện thoại đã ghép đọc được bỏ khoá và thư mục của máy tính trước khi cắt ở 20.000 ký tự, nên chỗ cắt không còn sót phần nào của chúng.
+- Flowie Desktop: the file that describes what a phone and the computer send each other is word for word the same in both apps again; nothing changes in use. (DTD-2431, #834)
+  VI: Flowie Desktop: file mô tả những gì điện thoại và máy tính gửi cho nhau lại giống hệt nhau từng chữ ở cả hai app; cách dùng không đổi.
 
 ## [0.52.0] — 2027-01-01 13:18 +07
 
