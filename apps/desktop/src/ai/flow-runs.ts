@@ -479,9 +479,13 @@ export class FlowRuns {
    // answer to the person, as its report is there already. VI: Lời người dùng viết trong một chat của lần chạy, và lời agent nói cuối lượt:
    // VI: của trưởng nhóm thì tất cả, của một bước thì chỉ khi trả lời người dùng, vì báo cáo của nó đã có sẵn.
    private readonly spoken = new Set<string>();
+   // Chats where the person has just written themselves, so the turn that begins now is theirs (`resumed`). Known by where the message came from, never by its words.
+   // VI: Các chat mà chính người dùng vừa viết vào, nên lượt bắt đầu lúc này là của họ (`resumed`). Biết được nhờ nơi gửi tin, không bao giờ nhờ chữ trong tin.
+   private readonly typed = new Set<string>();
    heard(chatId: string, kind: 'say' | 'said', words: string) {
       const step = (run: Run) => run.flow.steps.find(({ id }) => run.steps[id]!.workerId && this.host.worker(run.steps[id]!.workerId!)?.chatId === chatId)?.id;
       const run = this.runs.findLast((one) => (one.lead === chatId && !one.led) || step(one));
+      if (kind === 'say' && run) this.typed.add(chatId);
       const said = text(words);
       // The task itself, which opened the chat, is in the log already. VI: Chính task, thứ mở đầu chat, đã có trong nhật ký.
       if (!run || !said || !this.proven || said === [run.task.identifier, run.task.title].filter(Boolean).join(': ')) return;
@@ -1236,14 +1240,17 @@ export class FlowRuns {
    // A step's agent is at work again, as after a message to it. VI: Agent của một bước làm việc trở lại, như sau khi được nhắn.
    resumed(workerId: string) {
       this.cut.delete(workerId);
+      const typed = this.typed.delete(this.host.worker(workerId)?.chatId ?? '');
       const found = this.byWorker(workerId);
       if (!found || found.at.verdict || !(['fail', 'limit'].includes(found.at.state) || this.stuckAt(found.run, found.step.id))) return;
       const { run, step, at } = found;
       run.steps[step.id] = { ...at, state: 'run', note: undefined, endedAt: undefined, resumeAt: undefined, calls: undefined };
       run.asks = run.asks.filter((one) => one.step !== step.id);
       this.save(run);
-      // Called before the pause and only awake now: it goes on with the others (`resume`). VI: Được gọi trước lúc tạm dừng và giờ mới dậy: nó đi tiếp cùng các bot khác (`resume`).
-      if (run.led?.paused) return this.host.interrupt(workerId);
+      // Called before the pause and only awake now: it goes on with the others (`resume`). Not when the person wrote to it: a message they typed is not given again, so
+      // stopping that turn could lose it. VI: Được gọi trước lúc tạm dừng và giờ mới dậy: nó đi tiếp cùng các bot khác (`resume`). Trừ khi người dùng viết cho nó: tin họ
+      // VI: gõ không được giao lại, nên ngắt lượt đó có thể làm mất tin.
+      if (run.led?.paused && !typed) return this.host.interrupt(workerId);
       if (step.kind !== 'dep') return;
       void this.alone(run, async () => {
          const now = run.steps[step.id]!;

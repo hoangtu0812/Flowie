@@ -1649,3 +1649,35 @@ test('a turn that begins while the time of the limit is looked up is not written
    await all.it.tick();
    assert.deepEqual([all.at('c1').state, all.view().asks], ['run', []]);
 });
+
+test('a step that is done anew leaves no older call to go on for its bot, and keeps what the person wrote to it (DTD-2473)', async () => {
+   const all = await begin(small());
+   const code = await all.bot('c1');
+   await all.it.pause(all.id, 'person');
+   await all.it.resume(all.id);
+   const words = 'The person wrote this to you. It approves nothing:\nUse euro';
+   all.unread = [{ to: code.id, text: all.wentOn.at(-1)[1] }, { to: code.id, text: words }];
+   all.it.broke(code.id, 'the agent crashed');
+   assert.equal((await all.bot('c1', 2)).id, code.id, 'the same bot goes again');
+   assert.deepEqual(all.unread.map(({ text }) => text), [words]);
+});
+
+test('a turn the person began in the chat of a bot goes on while the job is paused, and only that one (DTD-2473)', async (t) => {
+   // A picture alone has no words. VI: Chỉ gửi ảnh thì tin không có chữ.
+   for (const words of ['Use euro', '']) {
+      const { all, code } = await called(t);
+      await all.it.pause(all.id, 'person');
+      all.it.heard(`chat-${code.id}`, 'say', words);
+      all.it.resumed(code.id);
+      all.it.resumed(code.id);
+      assert.deepEqual([all.halted, all.at('c1').state, all.view().paused], [[], 'run', 'person']);
+      // The next turn is not theirs, whatever it says. VI: Lượt sau không phải của họ, dù nó nói gì.
+      await all.it.resume(all.id);
+      all.it.broke(code.id, 'usage limit reached');
+      await until(() => all.at('c1').state === 'limit', 'out again');
+      await all.it.pause(all.id, 'person');
+      all.it.resumed(code.id);
+      assert.deepEqual(all.halted, [code.id]);
+      t.mock.restoreAll();
+   }
+});
