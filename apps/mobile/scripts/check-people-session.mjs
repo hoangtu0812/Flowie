@@ -86,9 +86,11 @@ function run(it, store, browser = async () => new Promise(() => {})) {
    const watchers = new Set();
    given['./people.generated'] = { usePeople: { getState: () => now, setState: (more) => { now = { ...now, ...(typeof more === 'function' ? more(now) : more) }; watchers.forEach((one) => one()); }, subscribe: (one) => watchers.add(one) } };
    need('./people-kept');
+   Object.assign(given, { './flows': {}, './flow-calls': {}, './store': { newOnce: () => 'a+b/c==' } });
+   const { crypto } = need('./people-calls');
    server.server.onState((state) => told.states.push(state));
    server.server.onEvent((event) => told.events.push(event));
-   return { ...server, told, words: given['./people.generated'].usePeople, app: (state) => heard.app.forEach((on) => on(state)), stage: () => told.states.at(-1)?.stage, state: () => told.states.at(-1), ends: () => timers.forEach(clearTimeout), wait: async () => { await settled(); await new Promise((done) => setTimeout(done, 12)); await settled(); } };
+   return { ...server, told, key: crypto.randomUUID, words: given['./people.generated'].usePeople, app: (state) => heard.app.forEach((on) => on(state)), stage: () => told.states.at(-1)?.stage, state: () => told.states.at(-1), ends: () => timers.forEach(clearTimeout), wait: async () => { await settled(); await new Promise((done) => setTimeout(done, 12)); await settled(); } };
 }
 const signIn = async (it, one, change = {}) => {
    await one.connect(`${ADDRESS}/`);
@@ -209,6 +211,10 @@ it.down = false;
 await phone.wait();
 await phone.wait();
 assert.equal(phone.state().online, true);
+
+// A message goes with a key of the phone's own making, whatever letters it was made with. VI: Tin đi kèm khoá do điện thoại tạo, dù khoá gồm ký tự nào.
+assert.ok('data' in (await phone.server.do('send', 'chat1', { content: 'Chào', clientKey: phone.key() })));
+assert.equal(JSON.parse(it.asked.findLast(({ path }) => path === '/chat/conversations/chat1/messages').body).clientKey, 'a-b_c');
 
 // A file goes as one part of a form, with its name and bytes as they are. VI: Tệp đi thành một phần của form, tên và byte giữ nguyên.
 await phone.server.do('upload', 'chat1', { name: 'kế "hoạch".pdf', type: 'application/pdf', bytes: new Uint8Array([0, 255, 13, 10]) });
