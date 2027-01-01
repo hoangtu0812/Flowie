@@ -8,16 +8,19 @@ import { briefOf, choose, findChat, loadList, usePeople } from './people.generat
 import { ConversationFace, Face, Unread } from './people-face';
 import { listTime, oneLine, plain, shortName, titleOf, type Conversation, type Message } from './people-text.generated';
 import { Pressable } from './press';
-import { getState, navigate } from './store';
+import { backTo, getState, navigate } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { Button, Chip, Empty, Icon, Screen, SearchField, Segments, Skeleton, usePull } from './ui';
 import { language, t } from './words';
 
 // One page shows the chosen conversation, so choosing another beside the list changes it in place. VI: Một trang duy nhất hiện cuộc trò chuyện đang chọn, nên chọn cuộc khác ở danh sách bên cạnh thì nó đổi ngay tại chỗ.
-export function openTalk(id: string, messageId?: string) {
-   choose(id, messageId);
-   if (getState().stack.at(-1)?.name !== 'talk') navigate({ name: 'talk' });
+// Without `id` it is the one chosen already; what was open over the talk or the list goes. VI: Không có `id` thì là cuộc đã được chọn; những gì đang mở trên khung chat hoặc danh sách thì đóng lại.
+export function openTalk(id?: string, messageId?: string) {
+   if (id) choose(id, messageId);
+   if (getState().stack.some(({ name }) => name === 'talk')) return backTo('talk');
+   backTo('people');
+   navigate({ name: 'talk' });
 }
 
 export function PeoplePage() {
@@ -43,12 +46,17 @@ export function PeoplePage() {
                </Segments>
             )}
          </View>
-         <ScrollView key={words ? 'found' : only} refreshControl={words ? undefined : pull} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 6, paddingBottom: 16 }}>
+         <ScrollView key={words ? 'found' : only} refreshControl={words ? undefined : pull} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 6, paddingBottom: words ? 16 : 76 }}>
             {words ? <Found words={words} />
             : !shown ? (failed ? <Empty title={t('Could not load chats')}><Button label={t('Try again')} onPress={() => void loadList()} /></Empty> : <Skeleton rows={6} />)
             : shown.length ? shown.map((one) => <TalkRow key={one.id} conversation={one} me={me} />)
             : <Text prose style={{ padding: 24, textAlign: 'center', fontSize: 14, lineHeight: 20, color: colors.muted }}>{only === 'unread' ? t('No unread chats') : only === 'groups' ? t('No groups yet') : t('No chats yet')}</Text>}
          </ScrollView>
+         {!words && (
+            <Pressable accessibilityRole="button" accessibilityLabel={t('New chat')} onPress={() => navigate({ name: 'people-new' })} style={({ pressed }) => ({ position: 'absolute', right: 16, bottom: 16, width: 56, height: 56, borderRadius: 999, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1, backgroundColor: colors.primary, elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } })}>
+               <Icon name="SquarePen" size={22} color={colors.onPrimary} />
+            </Pressable>
+         )}
       </Screen>
    );
 }
@@ -93,21 +101,22 @@ function TalkRow({ conversation, me }: { conversation: Conversation; me?: string
 
 // Conversations are known here; messages are looked for on the server, among the person's own conversations only.
 // VI: Cuộc trò chuyện thì đã có sẵn ở đây; tin nhắn thì tìm trên máy chủ, chỉ trong các cuộc trò chuyện của người dùng.
-function Found({ words }: { words: string }) {
+// `within`: only the messages of that conversation. VI: `within`: chỉ tin của cuộc trò chuyện đó.
+export function Found({ words, within }: { words: string; within?: string }) {
    const { colors } = useColors();
    const conversations = usePeople((state) => state.conversations) ?? [];
    const me = usePeople(({ state }) => state.me?.id);
    const [found, setFound] = useState<{ words: string; messages?: Message[] }>();
    useEffect(() => {
       let current = true;
-      const timer = setTimeout(() => void findChat(words).then(({ messages }) => current && setFound({ words, messages }), () => current && setFound({ words })), 250);
+      const timer = setTimeout(() => void findChat(words, within).then(({ messages }) => current && setFound({ words, messages }), () => current && setFound({ words })), 250);
       return () => {
          current = false;
          clearTimeout(timer);
       };
-   }, [words]);
+   }, [words, within]);
    const now = found?.words === words ? found : undefined;
-   const talks = conversations.filter((one) => plain([titleOf(one, me), ...one.members.map(({ name }) => name)].join('\n')).includes(plain(words)));
+   const talks = within ? [] : conversations.filter((one) => plain([titleOf(one, me), ...one.members.map(({ name }) => name)].join('\n')).includes(plain(words)));
    const part = (title: string, rows: ReactNode[]) => !!rows.length && (
       <View>
          <Text accessibilityRole="header" style={{ paddingHorizontal: 10, paddingTop: 12, paddingBottom: 4, fontSize: 13, lineHeight: 18, color: colors.muted }}>{title}</Text>
@@ -135,7 +144,7 @@ function Found({ words }: { words: string }) {
                </Pressable>
             );
          }))}
-         {!now ? note(t('Searching messages…')) : !now.messages ? note(t('Messages could not be searched. Try again later.')) : !talks.length && !now.messages.length && note(t('Nothing found. Only your own chats are searched.'))}
+         {!now ? note(t('Searching messages…')) : !now.messages ? note(t('Messages could not be searched. Try again later.')) : !talks.length && !now.messages.length && note(within ? t('Nothing found') : t('Nothing found. Only your own chats are searched.'))}
       </>
    );
 }

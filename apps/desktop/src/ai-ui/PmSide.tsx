@@ -121,6 +121,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
             </>}
          >
             {job && !over && !lead && (job.state === 'paused' ? <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Làm tiếp', en: 'Go on' })}</Press>
+               : job.problem ? <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Thử lại', en: 'Try again' })}</Press>
                : waits ? <Press small disabled={busy} onClick={() => go(api.pm.first(room.desk, id))}>{say({ vi: 'Cho chạy trước', en: 'Put it first' })}</Press>
                : job.state === 'broken' ? !job.asks.length && <Press small disabled={busy} onClick={() => go(api.pm.resume(room.desk, id))}>{say({ vi: 'Chạy lại', en: 'Run again' })}</Press>
                : <Press small disabled={busy} onClick={() => go(api.pm.pause(room.desk, id))}>{say({ vi: 'Tạm dừng', en: 'Pause' })}</Press>)}

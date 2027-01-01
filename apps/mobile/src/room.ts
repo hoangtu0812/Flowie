@@ -90,10 +90,10 @@ export function botIn({ team }: Pick<PhoneRoom, 'team'>, role: string | undefine
 export const botName = (room: Pick<PhoneRoom, 'team' | 'pm'>, role?: string): Both => room.team.find(({ id }) => id === role)?.name ?? pmName(room);
 // How the PM itself stands in the header and on the first screen. VI: Dáng của chính PM ở đầu trang và trên màn đầu.
 export const poseOf = (room: RoomNow, away?: boolean): Pose => (away || room.pm.state === 'limit' ? 'sleep' : waitsForYou(room) ? 'ask' : 'wait');
-// The button over a job that the app shows, as the computer would take it; none for one it has not begun, that is over, or that another chat leads.
-// VI: Nút cho một việc, đúng theo điều máy tính sẽ nhận; không có với việc chưa bắt đầu, đã kết thúc, hoặc do chat khác dẫn.
-export const turnOf = ({ state, lead, asks }: JobNow): 'pause' | 'on' | 'again' | undefined =>
-   lead || ['queue', 'done', 'stopped'].includes(state) ? undefined : state === 'paused' ? 'on' : state === 'broken' && !asks.length ? 'again' : 'pause';
+// The button over a job that the app shows, as the computer would take it; none for one that waits its turn, that is over, or that another chat leads.
+// VI: Nút cho một việc, đúng theo điều máy tính sẽ nhận; không có với việc đang chờ tới lượt, đã kết thúc, hoặc do chat khác dẫn.
+export const turnOf = ({ state, lead, asks, problem }: JobNow): 'pause' | 'on' | 'again' | undefined =>
+   problem ? 'again' : lead || ['queue', 'done', 'stopped'].includes(state) ? undefined : state === 'paused' ? 'on' : state === 'broken' && !asks.length ? 'again' : 'pause';
 
 // A bot at work for the PM, which a phone allows one command at a time. VI: Bot đang làm việc cho PM, điện thoại chỉ cho nó chạy từng lệnh một.
 export const isBotOfPm = (view: HomeView | undefined, chatId: string) =>

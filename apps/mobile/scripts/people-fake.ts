@@ -2,11 +2,11 @@
 // src/people.ts, tells of changes as the real one does, and can be made to lose or refuse what is sent. Everyone in it is invented.
 // VI: Một máy chủ Flowie giả cho Chat giữa người với người: dành cho check-people.mjs và để xem các màn hình. Nó trả lời các hành động trong src/people.ts
 // VI: của Desktop, báo thay đổi như máy chủ thật, và có thể được bảo làm mất hoặc từ chối tin gửi đi. Mọi người trong đó đều là bịa.
-import type { ChatFile, Conversation, Member, Message, PeopleAnswer, PeopleEvent } from '../src/people-text.generated';
+import type { ChatFile, Conversation, Known, Member, Message, PeopleAnswer, PeopleEvent } from '../src/people-text.generated';
 import type { PeopleState } from '../src/people-calls';
 
 const PAGE = 50;
-const CHANGES = ['send', 'react', 'edit', 'remove'];
+const CHANGES = ['send', 'react', 'edit', 'remove', 'create', 'add', 'rename', 'mute', 'takeOut'];
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==';
@@ -20,6 +20,9 @@ export function fakeServer(now = Date.now()) {
       chi: person('chi', 'Mạc Kim Chi'),
       dung: person('dung', 'Tạ Quang Dũng', { active: false }),
    };
+   // Not in any chat yet; the second in another workspace only. VI: Chưa ở cuộc trò chuyện nào; người thứ hai chỉ ở một workspace khác.
+   const others = [person('lan', 'Hồ Tuyết Lan', { title: 'Kiểm thử' }), person('khiem', 'Phan Gia Khiêm', { isOnline: true })];
+   const known = (): Known[] => [...Object.values(people), ...others].filter(({ id, active }) => id !== 'me' && active).map(({ id, name, title, isOnline }) => ({ id, name, title, isOnline, at: [id === 'khiem' ? 'w2' : 'w1'] }));
    const messages = new Map<string, Message[]>();
    const conversations = new Map<string, Conversation>();
    let made = 0;
@@ -38,7 +41,7 @@ export function fakeServer(now = Date.now()) {
    };
    const { me, an, binh, chi, dung } = people;
 
-   talk('release', 'group', 'Phát hành app', [an, binh, chi]);
+   talk('release', 'group', 'Phát hành app', [an, binh, chi], { ownerId: 'me' });
    for (let at = 0; at < 70; at++) write('release', [an, binh, me][at % 3]!, `Ghi chú số ${at + 1} của tuần trước.`, 6 * DAY - at * 20 * MINUTE);
    write('release', binh, 'Bản mới đã lên máy chủ thử. @Vũ Nam Phong xem **TASK-12** giúp mình.', DAY + 50 * MINUTE, {
       mentionIds: ['me'], reactions: [{ emoji: '🎉', count: 3, reacted: true, userIds: ['me', 'an', 'chi'] }, { emoji: '👍', count: 1, reacted: false, userIds: ['an'] }],
@@ -113,6 +116,34 @@ export function fakeServer(now = Date.now()) {
          files.set(file.id, file);
          return { data: file };
       },
+      people: (home) => ({ data: known().filter(({ at }) => !home || at.includes(home)), meta: { missing: false } }),
+      // A chat of two is given back; a group is new each time. VI: Chat riêng đã có thì trả lại; nhóm thì mỗi lần một nhóm mới.
+      create: (ids: string[], name: string, home = 'w1') => {
+         const there = ids.length === 1 && [...conversations.values()].find(({ kind, members }) => kind === 'direct' && members.some(({ id }) => id === ids[0]));
+         if (there) return { data: of(there.id) };
+         const id = `c${++made}`;
+         talk(id, ids.length > 1 ? 'group' : 'direct', name.trim() || null, [...Object.values(people), ...others].filter((one) => ids.includes(one.id)), { workspaceId: home, ...(ids.length > 1 && { ownerId: 'me' }) });
+         read[id] = 0;
+         return { data: of(id) };
+      },
+      rename: (id, name) => (Object.assign(conversations.get(id)!, { name: name.trim() || null }), { data: null }),
+      mute: (id, muted) => (Object.assign(conversations.get(id)!, { muted }), { data: null }),
+      add: (id, ids: string[]) => {
+         const one = conversations.get(id)!;
+         one.members = [...one.members, ...[...Object.values(people), ...others].filter((who) => ids.includes(who.id)).map((who) => ({ ...who }))];
+         one.memberCount = one.members.length;
+         return { data: null };
+      },
+      takeOut: (id, who) => {
+         const one = conversations.get(id)!;
+         one.members = one.members.filter((member) => member.id !== who);
+         one.memberCount = one.members.length;
+         if (who === 'me') conversations.delete(id);
+         return { data: null };
+      },
+      files: (id) => ({ data: messages.get(id)!.filter(({ deletedAt }) => !deletedAt).flatMap((message) => message.attachments.map((file) => ({ ...file, createdAt: message.createdAt, messageId: message.id, uploadedBy: message.author }))).reverse(), meta: { hasMore: false } }),
+      linked: (id) => ({ data: messages.get(id)!.flatMap((message) => message.issues.map((issue) => ({ ...issue, messageId: message.id }))) }),
+      common: (who) => ({ data: all().filter(({ kind, members }) => kind === 'group' && members.some(({ id }) => id === who)) }),
       takeBack: (id) => (files.delete(id), { data: null }),
       react: (id, emoji) => changed(id, ({ reactions }) => {
          const there = reactions.find((one) => one.emoji === emoji);

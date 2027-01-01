@@ -21,6 +21,7 @@ import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
 import { NewChat } from './new-chat';
 import { listenToPeople } from './people.generated';
+import { PickPage, TalkFindPage, TalkInfoPage } from './people-group';
 import { PeoplePage } from './people-list';
 import { TalkPage } from './people-thread';
 import { Pressable } from './press';
@@ -78,6 +79,12 @@ function pageOf(route: Route) {
          return <PeoplePage />;
       case 'talk':
          return <TalkPage />;
+      case 'people-info':
+         return <TalkInfoPage />;
+      case 'people-find':
+         return <TalkFindPage />;
+      case 'people-new':
+         return <PickPage to={route.to} />;
       case 'files':
          return <FilesScreen hostId={route.hostId} worktreeId={route.worktreeId} />;
       case 'session':
