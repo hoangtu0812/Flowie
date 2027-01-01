@@ -66,6 +66,7 @@ function run(it, store, browser = async () => new Promise(() => {})) {
       'expo/fetch': { fetch: it.fetch },
       'react-native': { Platform: { OS: 'android' }, AppState: { currentState: 'active', addEventListener: (_name, on) => ((heard.app ??= []).push(on), { remove() {} }) } },
       './protocol': { randomBytes: (length) => webcrypto.getRandomValues(new Uint8Array(length)), toBase64: (bytes) => Buffer.from(bytes).toString('base64') },
+      './words': { language: () => 'vi' },
       './people-outside': { shell: {}, clipboard: {} },
    };
    class Socket {
@@ -119,7 +120,8 @@ const first = await signIn(it, phone);
 assert.equal(`${first.asked.origin}${first.asked.pathname}`, `${ADDRESS}/auth/app`);
 assert.match(first.challenge, /^[\w-]{43}$/);
 assert.match(first.state, /^[\w-]{43}$/);
-assert.deepEqual([...first.asked.searchParams.keys()], ['challenge', 'state'], 'the verifier never leaves the app');
+assert.deepEqual([...first.asked.searchParams.keys()], ['challenge', 'state', 'lang'], 'the verifier never leaves the app');
+assert.equal(first.asked.searchParams.get('lang'), 'vi', 'the page speaks the language of the app');
 assert.equal(phone.stage(), 'open');
 assert.equal(phone.state().me.name, 'Vũ Nam Phong');
 assert.equal(it.asked.filter(({ path }) => path === '/auth/app/token').length, 1);
