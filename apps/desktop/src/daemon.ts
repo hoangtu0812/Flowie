@@ -564,9 +564,7 @@ function serve(home: string, appKey: string, pipe: string) {
          last: said.findLast((text) => !isQuiet(text)) ?? '',
          quiet: isQuiet(said.at(-1) ?? ''),
          failed: turn?.kind === 'turn' ? turn.isError : false,
-         // Claude Code that is signed out, for one, ends its turn as an error and says why only in its words. VI: Ví dụ Claude Code chưa đăng nhập: nó kết thúc lượt là lỗi
-         // VI: và chỉ nói lý do trong lời của nó.
-         error: turn?.kind === 'turn' ? (turn.error ?? (turn.isError && !turn.stopped ? said.at(-1) : undefined)) : undefined,
+         error: turn?.kind === 'turn' ? turn.error : undefined,
       };
    };
    // A chat that failed outside a turn (its agent's process died) has its error in the last error notice.

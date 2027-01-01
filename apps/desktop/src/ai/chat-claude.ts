@@ -474,13 +474,14 @@ export class ClaudeEngine implements Engine {
             return;
          case 'result': {
             this.streaming.clear();
-            const failed = message.subtype !== 'success';
             room.state.cacheUntil = this.cacheMs && Date.now() + this.cacheMs;
             room.ended({
                ms: message.duration_ms,
                ...this.used(message),
                isError: message.is_error,
-               error: failed ? message.errors?.join('\n') || undefined : undefined,
+               // Signed out or out of usage, Claude Code refuses a turn under the name `success` and gives the reason as its result.
+               // VI: Khi chưa đăng nhập hoặc hết lượt, Claude Code từ chối lượt dưới tên `success` và để lý do trong kết quả.
+               error: (message.subtype !== 'success' ? message.errors?.join('\n') : message.is_error && message.result) || undefined,
             });
             if (this.leftOver) this.letGo();
             return;

@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a scheduled run that Claude Code refuses, as when it is not signed in or out of usage, is listed as failed and not as stopped, and the list of chats shows the reason. (DTD-2457, #865)
+  VI: Flowie Desktop: lần chạy theo lịch bị Claude Code từ chối, như khi chưa đăng nhập hoặc hết lượt, được ghi là bị lỗi chứ không phải đã dừng, và danh sách chat hiện lý do.
 - Flowie Desktop, Chat with colleagues: messages that came while the connection was poor are no longer skipped and counted as read when you send one of your own. Chat loads them first, or says that they could not be loaded. (DTD-2459, #866)
   VI: Flowie Desktop, Chat với đồng nghiệp: tin tới lúc mạng chập chờn không còn bị bỏ qua và tính là đã đọc khi bạn gửi tin của mình. Chat tải các tin đó trước, hoặc báo là chưa tải được.
 - Flowie Desktop, Chat with colleagues: a chat you open again starts at its newest message, not at an old one you had searched for. "New messages" stands over what came while you were in another chat, and over nothing you have read. (DTD-2459, #866)
