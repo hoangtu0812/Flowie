@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AuthProviderStatus, useAuthProviders } from '@/features/identity/auth-providers';
-import { withBasePath } from '@/lib/base-path';
+import { withBasePath, withNext } from '@/lib/base-path';
 
 type AuthPayload = {
    data: {
@@ -45,6 +45,10 @@ export default function LoginPage() {
       });
       const next = searchParams.get('next');
       if (next) parameters.set('next', next);
+      // "Use another account" came here, so Microsoft must ask which one instead of taking the last.
+      // VI: Người dùng tới từ "Dùng tài khoản khác", nên Microsoft phải hỏi chọn tài khoản thay vì lấy
+      // tài khoản gần nhất.
+      if (searchParams.has('switch')) parameters.set('select_account', 'true');
       return `${apiUrl}/auth/microsoft/start?${parameters.toString()}`;
    }, [searchParams, timezone]);
 
@@ -71,7 +75,7 @@ export default function LoginPage() {
             throw new Error(Array.isArray(payload.message) ? payload.message[0] : payload.message);
          }
          if (payload.data.mfaRequired) {
-            router.replace('/auth/mfa');
+            router.replace(withNext('/auth/mfa', searchParams.get('next')));
             return;
          }
          const next = searchParams.get('next');

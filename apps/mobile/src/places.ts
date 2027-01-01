@@ -943,6 +943,12 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
       case 'people':
       case 'talk':
          return { title: t('Chat'), place: '' };
+      case 'people-info':
+         return { title: t('Details'), place: '' };
+      case 'people-find':
+         return { title: t('Search in this chat'), place: '' };
+      case 'people-new':
+         return { title: route.to ? t('Add people') : t('New chat'), place: '' };
       case 'pair':
          return { title: t('Pair a computer'), place: '' };
    }

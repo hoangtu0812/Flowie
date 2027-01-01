@@ -131,6 +131,10 @@ try {
       'MessagesSquare',
       'Reply',
       'Link',
+      'UserPlus',
+      'LogOut',
+      'SquarePen',
+      'Smile',
       'BellOff',
       'ArrowDown',
    ]) {
