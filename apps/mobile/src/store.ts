@@ -38,7 +38,8 @@ export type Tab =
    // `commit` is the commit a file is shown from, else it is the worktree's own change.
    // `files` is the list it was opened from, to go through one after another.
    // VI: `commit` là commit chứa file đang xem, không có thì là thay đổi của chính worktree. `files` là danh sách đã mở nó, để xem lần lượt.
-   | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; commit?: string; files?: PhoneChange[] };
+   // With `job` it is a file of that job of a PM's room, and `worktreeId` the desk of the room. VI: Có `job` thì là file của việc đó trong phòng PM, và `worktreeId` là bàn của phòng.
+   | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; commit?: string; files?: PhoneChange[]; job?: string };
 export type RunAt = { hostId: string; worktreeId: string; repo: { id: string; name: string }; hosting: 'github' | 'azure'; run: PhoneRun };
 export type Route =
    | Tab
@@ -55,7 +56,7 @@ export type Route =
    // The flow of the project of a worktree; `runId` is the run to show first. VI: Quy trình của dự án chứa worktree; `runId` là lần chạy hiện trước.
    | { name: 'flow'; hostId: string; worktreeId: string; runId?: string }
    // The room of a project's PM: with `job` the thread of that job, with `card` the card to lead to. VI: Phòng PM của một dự án: có `job` là luồng của việc đó, có `card` là thẻ cần đưa tới.
-   | { name: 'room'; hostId: string; desk: string; job?: string; card?: string }
+   | { name: 'room'; hostId: string; desk: string; job?: string; card?: string; changes?: true }
    // As the list had it, to show while the rest is read. VI: Đúng như danh sách đang có, để hiện trong lúc đọc phần còn lại.
    | { name: 'task'; hostId: string; worktreeId: string; task: PhoneTask; status: Pick<PhoneTaskColumn, 'name' | 'category' | 'color'> }
    // Chat between people: the list, and the conversation chosen in it (people.generated.ts). No computer has a part in it. VI: Chat giữa người với người: danh sách, và cuộc trò chuyện đang chọn trong đó (people.generated.ts). Không máy tính nào tham gia.
