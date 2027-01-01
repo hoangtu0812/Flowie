@@ -173,17 +173,19 @@ export function jumpTo(id: string, messageId: string) {
    if (get().threads[id]?.messages.some((message) => message.id === messageId)) patch(id, { target: messageId, opened: ++runs });
    else void openThread(id, messageId);
 }
+// A page goes only where it was asked for: the conversation can be opened at another place meanwhile, and messages would be missing between the two.
+// VI: Một trang chỉ vào đúng chỗ đã xin nó: trong lúc đó cuộc trò chuyện có thể được mở ở chỗ khác, và giữa hai phần sẽ thiếu tin.
 export async function loadOlder(id: string) {
    const first = get().threads[id]?.messages[0]?.seq;
    if (!first) return;
    const page = await ask<Message[]>('messages', id, { before: first });
-   merge(id, page.data, { hasOlder: page.meta!.hasOlder });
+   if (get().threads[id]?.messages[0]?.seq === first) merge(id, page.data, { hasOlder: page.meta!.hasOlder });
 }
 export async function loadNewer(id: string) {
    const last = get().threads[id]?.messages.at(-1)?.seq;
    if (!last) return;
    const page = await ask<Message[]>('messages', id, { after: last });
-   merge(id, page.data, { hasNewer: page.meta!.hasNewer });
+   if (get().threads[id]?.messages.at(-1)?.seq === last) merge(id, page.data, { hasNewer: page.meta!.hasNewer });
 }
 export async function markRead(id: string) {
    const thread = get().threads[id];
@@ -316,7 +318,9 @@ export async function sendShared(conversationId: string, { name, text, note }: {
 }
 export const readWords = (id: string) => ask<string>('words', id).then(({ data }) => data);
 export const saveFile = (id: string) => void ask('save', id).catch(whyNot);
-export const findTasks = (words: string) => ask<{ id: string; identifier: string; title: string }[]>('tasks', words).then(({ data }) => data);
+// The workspace of a conversation: tasks, people and pages of the web are looked for there. VI: Workspace của một cuộc trò chuyện: task, người và trang web được tìm ở đó.
+const homeOf = (id?: string) => (id === undefined ? undefined : (get().threads[id]?.conversation ?? get().conversations?.find((one) => one.id === id)));
+export const findTasks = (words: string, from: string) => ask<{ id: string; identifier: string; title: string }[]>('tasks', words, homeOf(from)?.workspaceId).then(({ data }) => data);
 
 // Changes a message that is there. When no answer comes nobody knows whether it was done, and doing a reaction twice undoes it: so the message is
 // read again and never changed a second time by itself. VI: Đổi một tin đã có. Không nhận được câu trả lời thì không biết việc đã xong chưa, và thả
@@ -338,17 +342,17 @@ export function editMessage(message: Message, content: string, picked: string[])
    const left = mentionIds.filter((id) => !members.some((one) => one.id === id));
    return change(message, 'edit', { content: content.trim(), mentionIds: [...left, ...mentionsIn(content, toMention(conversationId), [...mentionIds, ...picked])] });
 }
-export const openTask = (identifier: string) => void ask('openTask', identifier).catch(whyNot);
-export const copyLink = ({ conversationId, id }: Message) => void ask('copyLink', conversationId, id).catch(whyNot);
+export const openTask = ({ identifier, workspaceSlug }: Pick<IssueCard, 'identifier' | 'workspaceSlug'>) => void ask('openTask', identifier, workspaceSlug).catch(whyNot);
+export const copyLink = ({ conversationId, id }: Message) => void ask('copyLink', conversationId, id, homeOf(conversationId)?.workspaceSlug).catch(whyNot);
 
-export const findChat = (words: string, id?: string) => ask<{ conversations: Conversation[]; messages: Message[] }>('search', words, id).then(({ data, meta }) => ({ messages: data.messages, more: !!(meta as { hasMore?: boolean } | undefined)?.hasMore }));
-export const knownPeople = () => ask<Known[]>('people').then(({ data }) => data.sort((one, other) => one.name.localeCompare(other.name, 'vi')));
+export const findChat = (words: string, id?: string) => ask<{ conversations: Conversation[]; messages: Message[] }>('search', words, id, homeOf(id)?.workspaceId).then(({ data, meta }) => ({ messages: data.messages, more: !!(meta as { hasMore?: boolean } | undefined)?.hasMore }));
+export const knownPeople = (from?: string) => ask<Known[]>('people', homeOf(from)?.workspaceId).then(({ data }) => data.sort((one, other) => one.name.localeCompare(other.name, 'vi')));
 export const sentFiles = (id: string, before?: string) => ask<SentFile[]>('files', id, before).then(({ data, meta }) => ({ files: data, more: !!(meta as { hasMore?: boolean } | undefined)?.hasMore }));
 export const linkedTasks = (id: string) => ask<IssueCard[]>('linked', id).then(({ data }) => data);
-export const inCommon = (person: string) => ask<Conversation[]>('common', person).then(({ data }) => data);
-export const openProfile = (person: string) => void ask('openProfile', person).catch(whyNot);
-export const taskPlaces = () => ask<TaskPlace[]>('taskPlaces').then(({ data }) => data);
-export const createTask = (given: { projectId: string; teamId: string; title: string; description: string; assigneeId?: string; dueDate?: string }) => ask<{ id: string; identifier: string }>('createTask', given).then(({ data }) => data);
+export const inCommon = (person: string, from: string) => ask<Conversation[]>('common', person, homeOf(from)?.workspaceId).then(({ data }) => data);
+export const openProfile = (person: string, from: string) => void ask('openProfile', person, homeOf(from)?.workspaceSlug).catch(whyNot);
+export const taskPlaces = (from: string) => ask<TaskPlace[]>('taskPlaces', homeOf(from)?.workspaceId).then(({ data }) => data);
+export const createTask = (from: string, given: { projectId: string; teamId: string; title: string; description: string; assigneeId?: string; dueDate?: string }) => ask<{ id: string; identifier: string }>('createTask', given, homeOf(from)?.workspaceId).then(({ data }) => data);
 export const linkTask = (message: Message, task: string) => change(message, 'link', task);
 export function toggleFind() {
    const { chosen, finding } = get();
@@ -370,11 +374,11 @@ export async function leaveGroup(id: string) {
    void loadList();
 }
 // The server gives the conversation of two back when there is one already. VI: Đã có cuộc trò chuyện riêng thì máy chủ trả lại cuộc đó.
-export async function writeTo(person: string) {
+export async function writeTo(person: string, from?: string) {
    const known = get().conversations?.find(({ kind, members }) => kind === 'direct' && members.some(({ id }) => id === person));
    if (known) return choose(known.id);
    try {
-      choose((await ask<Conversation>('create', [person], '')).data.id);
+      choose((await ask<Conversation>('create', [person], '', homeOf(from)?.workspaceId)).data.id);
       void loadList();
    } catch (cause) {
       whyNot(cause);

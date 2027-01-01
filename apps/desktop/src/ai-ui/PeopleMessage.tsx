@@ -94,7 +94,7 @@ export const Bubble = memo(function Bubble({ message, mine, me, called, first, n
                   {replyTo && <QuoteLine who={replyTo.authorId === me ? say({ vi: 'Bạn', en: 'You' }) : replyTo.authorName} brief={briefOf(replyTo, say)} onClick={() => jumpTo(conversationId, replyTo.id)} />}
                   {content && <Words content={content} names={names} called={called} own={mine} edited={!!editedAt} />}
                   {attachments.map((file) => (PICTURE.test(file.mimeType) ? <Picture key={file.id} file={file} /> : kindOf(file) ? <WordsCard key={file.id} file={file} message={message} mine={mine} /> : <FileCard key={file.id} file={file} />))}
-                  {issues.map((issue) => <TaskCard key={issue.identifier} issue={issue} />)}
+                  {issues.map((issue) => <TaskCard key={issue.id ?? issue.identifier} issue={issue} />)}
                   {!!reactions.length && <Reactions message={message} />}
                </>
             )}
@@ -309,11 +309,12 @@ function Picture({ file }: { file: ChatFile }) {
       </>
    );
 }
-function TaskCard({ issue: { identifier, accessible, title, status, assignee, dueDate } }: { issue: IssueCard }) {
+function TaskCard({ issue }: { issue: IssueCard }) {
+   const { identifier, accessible, title, status, assignee, dueDate } = issue;
    const say = useSay();
    if (!accessible) return <span className={cn(CARD, 'min-h-[50px] w-[430px] gap-2.5 px-3 py-2')}><LockKeyhole aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0"><span className="block font-mono text-[12.5px]">{identifier}</span><small className="block text-xs text-muted-foreground">{say({ vi: 'Bạn không có quyền xem task này', en: 'You cannot see this task' })}</small></span></span>;
    return (
-      <button type="button" data-task-card={identifier} title={say({ vi: 'Mở task trên trình duyệt', en: 'Open the task in your browser' })} onClick={() => openTask(identifier)} className={cn(CARD, 'min-h-[50px] w-[430px] gap-2.5 py-2 pr-3 pl-3 hover:bg-foreground/5')}>
+      <button type="button" data-task-card={identifier} title={say({ vi: 'Mở task trên trình duyệt', en: 'Open the task in your browser' })} onClick={() => openTask(issue)} className={cn(CARD, 'min-h-[50px] w-[430px] gap-2.5 py-2 pr-3 pl-3 hover:bg-foreground/5')}>
          <i aria-hidden className="size-[9px] shrink-0 rounded-full" style={{ background: status?.color }} />
          <span className="min-w-0 flex-1">
             <span className="block truncate"><span className="text-muted-foreground">{identifier}</span> {title}</span>
