@@ -368,7 +368,8 @@ function QuoteLine({ who, quote, press, of }: { who: string; quote: Pick<Quote, 
 const Bubble = memo(function Bubble({ message, mine, me, readOnly, called, names, first, end, lit }: { message: Message; mine: boolean; me?: string; readOnly: boolean; called: string; names: string; first: boolean; end: boolean; lit?: boolean }) {
    const { colors } = useColors();
    const { author, content, conversationId, replyTo, reactions, attachments, issues, createdAt, editedAt, deletedAt } = message;
-   const time = <Text prose style={[SMALL, { color: lit ? '#fff' : colors.muted }]}>{clock(createdAt)}</Text>;
+   // Only its side and colour show that a message is one's own, so a screen reader is told. VI: Chỉ vị trí và màu cho thấy tin là của mình, nên phải nói cho trình đọc màn hình.
+   const time = <Text prose accessibilityLabel={mine ? `${t('You')}, ${clock(createdAt)}` : undefined} style={[SMALL, { color: lit ? '#fff' : colors.muted }]}>{clock(createdAt)}</Text>;
    const hold = useContext(Held);
    return (
       <View style={{ flexDirection: 'row', gap: 8, justifyContent: mine ? 'flex-end' : 'flex-start' }}>
