@@ -45,11 +45,26 @@ type Kept = {
    // The conversation the Chat page shows. VI: Cuộc trò chuyện trang Chat đang hiện.
    chosen?: string;
    creating?: boolean;
-   // The conversation that is searched, and whether the column with its details stands open. VI: Cuộc trò chuyện đang được tìm trong đó, và cột thông tin có đang mở không.
+   // The conversation that is searched. VI: Cuộc trò chuyện đang được tìm trong đó.
    finding?: string;
+   // The column with the details: in a wide window it stands open until the person closes it, and that is kept (`beside`); in any other it opens on request.
+   // VI: Cột thông tin: ở cửa sổ rộng nó mở sẵn tới khi người dùng đóng, và lựa chọn đó được nhớ (`beside`); ở cửa sổ khác thì chỉ mở khi được yêu cầu.
+   wide: boolean;
+   beside: boolean;
    details?: boolean;
+   // The person has just opened it, so it slides in. VI: Người dùng vừa mở nó, nên nó trượt vào.
+   slide?: boolean;
 };
-export const usePeople = create<Kept>(() => ({ state: { stage: 'off', address: '', online: false }, outgoing: [], drafts: {}, ...FRESH }));
+const WIDE = matchMedia('(min-width: 1760px)');
+const CLOSED_KEY = 'flowie-people-details-closed';
+WIDE.addEventListener('change', ({ matches }) => set({ wide: matches }));
+export const detailsOpen = ({ wide, beside, details }: Kept) => (wide ? beside : !!details);
+export function showDetails(open: boolean) {
+   const { wide } = get();
+   set({ slide: open, ...(wide ? { beside: open } : { details: open }) });
+   if (wide) open ? localStorage.removeItem(CLOSED_KEY) : localStorage.setItem(CLOSED_KEY, '1');
+}
+export const usePeople = create<Kept>(() => ({ state: { stage: 'off', address: '', online: false }, outgoing: [], drafts: {}, wide: WIDE.matches, beside: !localStorage.getItem(CLOSED_KEY), ...FRESH }));
 // The message the box of an agent's chat holds, by chat (DTD-2422): it goes with what the person sends there next, and never by itself.
 // VI: Tin mà ô soạn của một chat agent đang giữ, theo chat (DTD-2422): nó đi cùng tin người dùng gửi kế tiếp ở đó, và không bao giờ tự đi.
 export const useGiven = create<Record<string, Given | undefined>>(() => ({}));

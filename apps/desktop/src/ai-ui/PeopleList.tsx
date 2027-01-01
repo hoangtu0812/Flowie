@@ -33,19 +33,19 @@ export function PeopleList({ onBack }: { onBack?: () => void }) {
    const shown = conversations?.filter((one) => (only === 'unread' ? one.unread : only === 'groups' ? one.kind === 'group' : true));
    return (
       <div data-people-list className="flex min-h-0 flex-1 flex-col">
-         <div className="flex h-[38px] shrink-0 items-center gap-0.5 pr-2 pl-[18px]">
+         <div className="flex h-[42px] shrink-0 items-center gap-0.5 pr-2 pl-[18px]">
             {onBack && <IconButton label={say({ vi: 'Về danh sách dự án', en: 'Back to the projects' })} className="-ml-2 size-6" onClick={onBack}><ArrowLeft /></IconButton>}
-            <b className="flex-1 text-[14px] font-semibold">Chat</b>
+            <b className="flex-1 text-[16px] font-semibold">Chat</b>
             <IconButton label={say({ vi: 'Chat mới', en: 'New chat' })} onClick={newChat}><Plus /></IconButton>
          </div>
-         <div role="search" className="mx-2 flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background/60 pr-1 pl-[9px] focus-within:border-ring">
+         <div role="search" className="mx-2 flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background/60 pr-1 pl-[9px] focus-within:border-ring">
             <Search aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             <input value={words} onChange={({ target }) => setWords(target.value)} onKeyDown={(event) => event.key === 'Escape' && words && (event.preventDefault(), event.stopPropagation(), setWords(''))} placeholder={say({ vi: 'Tìm người, nhóm, tin nhắn', en: 'Search people, groups, messages' })} aria-label={say({ vi: 'Tìm người, nhóm, tin nhắn', en: 'Search people, groups, messages' })} className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground" />
             {words && <IconButton label={say({ vi: 'Xoá chữ tìm', en: 'Clear' })} className="size-6 [&_svg]:size-3.5" onClick={() => setWords('')}><X /></IconButton>}
          </div>
          {!wanted && <div className="mx-2 mt-[7px] mb-0.5 flex shrink-0 gap-[3px]">
-            {([['all', say({ vi: 'Tất cả', en: 'All' })], ['unread', `${say({ vi: 'Chưa đọc', en: 'Unread' })}${unread ? ` ${unread}` : ''}`], ['groups', say({ vi: 'Nhóm', en: 'Groups' })]] as const).map(([key, label]) => (
-               <button key={key} type="button" aria-pressed={only === key} onClick={() => setOnly(key)} className={cn('h-[25px] rounded-[7px] px-[9px] text-[12.5px] whitespace-nowrap', only === key ? 'bg-foreground/11 text-foreground' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
+            {([['all', say({ vi: 'Tất cả', en: 'All' })], ['unread', <>{say({ vi: 'Chưa đọc', en: 'Unread' })}{!!unread && <> <span className="ml-1.5 min-w-4 rounded-full bg-hot px-1 text-center text-[10.5px] leading-4 font-semibold text-background tabular-nums">{unread}</span></>}</>], ['groups', say({ vi: 'Nhóm', en: 'Groups' })]] as const).map(([key, label]) => (
+               <button key={key} type="button" aria-pressed={only === key} onClick={() => setOnly(key)} className={cn('flex h-7 items-center rounded-[7px] px-2.5 text-[12.5px] whitespace-nowrap', only === key ? 'bg-foreground/11 text-foreground' : 'text-muted-foreground hover:text-foreground')}>{label}</button>
             ))}
          </div>}
          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-3 [scrollbar-width:thin]">
@@ -54,7 +54,7 @@ export function PeopleList({ onBack }: { onBack?: () => void }) {
                failed ? (
                   <Middle role="alert"><b className="font-medium text-foreground">{say({ vi: 'Không tải được danh sách chat.', en: 'Could not load chats.' })}</b><Button onClick={() => void loadList()}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button></Middle>
                ) : (
-                  <div aria-busy>{[50, 67, 84, 61, 78, 55].map((width) => <div key={width} className="flex h-[54px] items-center gap-2.5 px-2"><span aria-hidden className="size-8 shrink-0 animate-pulse rounded-full bg-foreground/8" /><span className="flex-1 space-y-2"><Bone width={`${width}%`} className="h-[11px]" /><Bone width={`${120 - width}%`} className="h-[9px]" /></span></div>)}</div>
+                  <div aria-busy>{[50, 67, 84, 61, 78, 55].map((width) => <div key={width} className="flex h-[62px] items-center gap-3 px-2.5"><span aria-hidden className="size-10 shrink-0 animate-pulse rounded-full bg-foreground/8" /><span className="flex-1 space-y-2"><Bone width={`${width}%`} className="h-[11px]" /><Bone width={`${120 - width}%`} className="h-[9px]" /></span></div>)}</div>
                )
             ) : shown.length ? shown.map((one) => <Row key={one.id} conversation={one} me={me} />) : (
                <Middle>
@@ -149,23 +149,24 @@ function Row({ conversation, me }: { conversation: Conversation; me?: string }) 
    const draft = usePeople(({ drafts }) => drafts[id]?.text.trim() || drafts[id]?.files[0]?.file.name);
    const loud = !!unread && !muted;
    return (
-      <button type="button" data-conversation={id} aria-current={on || undefined} onClick={() => choose(id)} className={cn('flex min-h-[54px] w-full min-w-0 shrink-0 items-center gap-2.5 rounded-lg pr-[9px] pl-2 text-left', on ? 'bg-foreground/11' : 'hover:bg-foreground/5')}>
-         <ConversationFace conversation={conversation} me={me} />
+      <button type="button" data-conversation={id} aria-current={on || undefined} onClick={() => choose(id)} className={cn('relative mt-0.5 flex min-h-[62px] w-full min-w-0 shrink-0 items-center gap-3 rounded-[10px] pr-[11px] pl-2.5 text-left first:mt-0 min-[1760px]:min-h-[66px]', on ? 'bg-hot/13' : 'hover:bg-foreground/5')}>
+         {loud && <i aria-hidden data-loud className="absolute inset-y-[18px] left-0 w-[3px] rounded-[3px] bg-hot" />}
+         <ConversationFace conversation={conversation} me={me} size={40} />
          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-1.5 leading-[19px]">
-               <span className={cn('min-w-0 flex-1 truncate text-[13px]', loud && 'font-semibold')}>{titleOf(conversation, me)}</span>
+            <span className="flex items-center gap-1.5 leading-5">
+               <span className={cn('min-w-0 flex-1 truncate text-[14px]', loud && 'font-semibold')}>{titleOf(conversation, me)}</span>
                {muted && <BellOff aria-label={say({ vi: 'Đã tắt thông báo', en: 'Muted' })} className="size-[13px] shrink-0 text-muted-foreground" />}
-               {last && <time dateTime={last.createdAt} className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{listTime(last.createdAt, say({ vi: 'vi', en: 'en' }) as 'vi' | 'en')}</time>}
+               {last && <time dateTime={last.createdAt} className={cn('shrink-0 text-[11.5px] tabular-nums', loud ? 'font-semibold text-hot' : 'text-muted-foreground')}>{listTime(last.createdAt, say({ vi: 'vi', en: 'en' }) as 'vi' | 'en')}</time>}
             </span>
-            <span className="flex items-center gap-1.5 text-xs leading-[17px] text-muted-foreground">
+            <span className="flex items-center gap-1.5 text-[13px] leading-[19px] text-muted-foreground">
                <span className={cn('min-w-0 flex-1 truncate', loud && 'text-foreground')}>
                   {typing ? <span className="text-hot">{say({ vi: 'đang nhập…', en: 'typing…' })}</span>
                   : draft && !on ? <><span className="text-agent-question">{say({ vi: 'Nháp:', en: 'Draft:' })}</span> {draft}</>
                   : last ? `${last.authorId === me ? say({ vi: 'Bạn: ', en: 'You: ' }) : kind === 'group' ? `${shortName(last.authorName)}: ` : ''}${briefOf(last, say)}`
                   : say({ vi: 'Chưa có tin nhắn', en: 'No messages yet' })}
                </span>
-               {mentioned && <span title={say({ vi: 'Có tin nhắc bạn', en: 'You are mentioned' })} className="min-w-4 rounded-full bg-primary px-1 text-center text-[10.5px] leading-4 font-semibold text-primary-foreground">@</span>}
-               {!!unread && <span aria-label={say({ vi: `${unread} tin chưa đọc`, en: `${unread} unread` })} className={cn('min-w-4 rounded-full px-1 text-center text-[10.5px] leading-4 font-semibold tabular-nums', muted ? 'bg-foreground/16 text-muted-foreground' : 'bg-primary text-primary-foreground')}>{unread > 99 ? '99+' : unread}</span>}
+               {mentioned && <span title={say({ vi: 'Có tin nhắc bạn', en: 'You are mentioned' })} className="min-w-[19px] rounded-full bg-hot px-[5px] text-center text-[11.5px] leading-[19px] font-semibold text-background">@</span>}
+               {!!unread && <span aria-label={say({ vi: `${unread} tin chưa đọc`, en: `${unread} unread` })} className={cn('min-w-[19px] rounded-full px-[5px] text-center text-[11.5px] leading-[19px] font-semibold tabular-nums', muted ? 'bg-foreground/16 text-[color-mix(in_srgb,var(--muted-foreground)_60%,var(--foreground))]' : 'bg-hot text-background')}>{unread > 99 ? '99+' : unread}</span>}
             </span>
          </span>
       </button>

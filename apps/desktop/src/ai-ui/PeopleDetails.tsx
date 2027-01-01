@@ -1,11 +1,11 @@
 // What stands beside a conversation between people (DTD-2420), after the approved mockup (DTD-2418): its people, tasks and files, and what can be changed.
 // VI: Phần đứng cạnh một cuộc trò chuyện giữa người với người (DTD-2420), theo bản mẫu đã duyệt (DTD-2418): người, task, tệp, và những gì đổi được.
-import { ArrowLeft, Bell, BellOff, Check, ExternalLink, FileText, Image, LogOut, MessageSquare, Pencil, UserMinus, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, Bell, BellOff, Check, ExternalLink, FileText, LogOut, MessageSquare, Pencil, UserMinus, UserPlus, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { clock, dayMonth, othersIn, PICTURE, plain, titleOf, type Conversation, type IssueCard, type Known, type SentFile } from '../ai/people-text';
-import { choose, inCommon, jumpTo, knownPeople, leaveGroup, linkedTasks, manage, openProfile, openTask, sentFiles, usePeople, whyNot, writeTo } from './people';
+import { choose, inCommon, jumpTo, knownPeople, leaveGroup, linkedTasks, manage, openProfile, openTask, sentFiles, showDetails, usePeople, whyNot, writeTo } from './people';
 import { ConversationFace, Face } from './PeopleFace';
-import { useWrong } from './PeopleMessage';
+import { usePicture, useWrong } from './PeopleMessage';
 import { useSay } from './store';
 import { Button, cn, Dialog, IconButton } from './ui';
 
@@ -72,12 +72,30 @@ export function PeoplePicker({ known, picked, onPick, not = [] }: { known: Retur
    );
 }
 
-const LINE = 'flex min-h-10 w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[13px] leading-[17px]';
-const Head = ({ children }: { children: ReactNode }) => <h3 className="m-0 mt-4 mb-1 flex h-6 items-center px-1.5 text-xs font-medium text-muted-foreground">{children}</h3>;
+const LINE = 'flex min-h-11 w-full items-center gap-[11px] rounded-lg px-1.5 py-1 text-left text-[13px] leading-[17px]';
+const Head = ({ children }: { children: ReactNode }) => <h3 className="m-0 mt-5 mb-1 flex h-6 items-center px-1.5 text-xs font-medium text-muted-foreground">{children}</h3>;
 const None = ({ children }: { children: ReactNode }) => <p className="m-0 px-1.5 py-0.5 text-[13px] text-muted-foreground">{children}</p>;
 
-// `narrow`: it covers the conversation instead of standing beside it. VI: `narrow`: nó che cuộc trò chuyện thay vì đứng bên cạnh.
-export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolean }) {
+// More people than this are shown on request. VI: Đông hơn mức này thì phần còn lại chỉ hiện khi bấm xem.
+const FEW = 8;
+export function membersLine({ members, ownerId }: Conversation, say: ReturnType<typeof useSay>) {
+   const owner = members.find(({ id }) => id === ownerId);
+   return [say({ vi: `${members.length} thành viên`, en: `${members.length} members` }), owner && say({ vi: `${owner.name} là chủ nhóm`, en: `owned by ${owner.name}` })].filter(Boolean).join(' · ');
+}
+function Shot({ file, onClick }: { file: SentFile; onClick: () => void }) {
+   const say = useSay();
+   const { place, url, failed, fail } = usePicture(file.id);
+   return (
+      <button ref={place} type="button" title={`${file.filename} · ${say({ vi: 'Tới tin có ảnh này', en: 'Go to the message with this picture' })}`} aria-label={file.filename} onClick={onClick} className="aspect-[264/150] overflow-hidden rounded-[9px] border border-border bg-card text-[11px] text-muted-foreground hover:border-ring">
+         {failed ? <span className="block truncate px-1">{file.filename}</span> : url && <img src={url} alt="" onError={fail} className="size-full object-cover" />}
+      </button>
+   );
+}
+
+// `narrow`: it lies over the conversation instead of standing beside it. `over`: then it takes the whole page, since no list stands there either. `apart`: a pane
+// of its own, as the window's look has them. VI: `narrow`: nó nằm đè lên cuộc trò chuyện thay vì đứng bên cạnh. `over`: khi đó nó chiếm cả trang, vì cũng không
+// VI: có danh sách nào đứng cạnh. `apart`: là một khung riêng, theo kiểu hiển thị của cửa sổ.
+export function PeopleDetails({ id, narrow, over, apart }: { id: string; narrow: () => boolean; over: boolean; apart: boolean }) {
    const say = useSay();
    const conversation = usePeople(({ threads }) => threads[id]?.conversation);
    const me = usePeople(({ state }) => state.me?.id);
@@ -86,7 +104,20 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
    const [files, setFiles] = useState<{ files: SentFile[]; more: boolean }>();
    const [tasks, setTasks] = useState<(IssueCard & { messageId: string })[]>();
    const [common, setCommon] = useState<Conversation[]>();
-   const [asking, setAsking] = useState<'add' | 'rename' | 'leave'>();
+   const [asking, setAsking] = useState<Asked>();
+   const [everyone, setEveryone] = useState(false);
+   const [slides] = useState(() => !!usePeople.getState().slide);
+   useEffect(() => usePeople.setState({ slide: false }), []);
+   // Escape closes it while it lies over the conversation, unless the key belongs to a box or a dialog. VI: Escape đóng nó khi nó đang nằm đè lên cuộc trò chuyện, trừ khi phím thuộc về một ô nhập hoặc hộp thoại.
+   useEffect(() => {
+      const escape = (event: KeyboardEvent) => {
+         if (event.key !== 'Escape' || event.defaultPrevented || !narrow() || (event.target as Element).closest('dialog,input,textarea')) return;
+         event.preventDefault();
+         showDetails(false);
+      };
+      addEventListener('keydown', escape);
+      return () => removeEventListener('keydown', escape);
+   }, []);
    const other = conversation?.kind === 'direct' ? othersIn(conversation, me)[0] : undefined;
    const ready = !!conversation;
    useEffect(() => {
@@ -102,26 +133,30 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
    if (!conversation) return null;
    const { kind, members, ownerId, muted } = conversation;
    const group = kind === 'group';
-   const owner = members.find((one) => one.id === ownerId);
-   const close = () => usePeople.setState({ details: false });
+   // Who is here comes first; otherwise the order of the server. VI: Người đang ở đây đứng trước; còn lại theo thứ tự của máy chủ.
+   const people = [...members].sort((one, two) => Number(two.isOnline) - Number(one.isOnline));
+   const pictures = files?.files.filter(({ mimeType }) => PICTURE.test(mimeType)) ?? [];
+   const papers = files?.files.filter((file) => !pictures.includes(file)) ?? [];
+   const more = files?.more ? '+' : '';
+   const close = () => showDetails(false);
    const act = (name: 'mute' | 'takeOut', given: unknown) => void manage(id, name, given).catch(whyNot);
    const goTo = (messageId: string) => {
       if (narrow()) close();
       jumpTo(id, messageId);
    };
    return (
-      <aside data-people-details aria-label={say({ vi: 'Thông tin', en: 'Details' })} className="flex w-[300px] shrink-0 flex-col border-l border-border bg-background @max-[720px]/people:absolute @max-[720px]/people:inset-0 @max-[720px]/people:z-10 @max-[720px]/people:w-full @max-[720px]/people:border-l-0">
-         <div className="flex h-[46px] shrink-0 items-center gap-1 border-b border-border pr-2 pl-3.5">
-            <IconButton label={say({ vi: 'Quay lại', en: 'Back' })} className="-ml-2 @min-[720.1px]/people:hidden" onClick={close}><ArrowLeft /></IconButton>
+      <aside data-people-details aria-label={say({ vi: 'Thông tin', en: 'Details' })} className={cn('flex shrink-0 flex-col border-border', slides && 'people-slide', apart ? 'surface overflow-hidden rounded-xl border' : 'border-l', over ? 'w-full @max-[740px]/people:absolute @max-[740px]/people:inset-0 @min-[740px]/people:w-[320px]' : 'w-[320px] min-[1760px]:w-[372px] @max-[740px]/people:absolute @max-[740px]/people:inset-y-0 @max-[740px]/people:right-0 @max-[740px]/people:shadow-2xl', '@max-[740px]/people:z-10 @max-[740px]/people:[background:var(--background)]!')}>
+         <div className="flex h-[52px] shrink-0 items-center gap-1 border-b border-border pr-2 pl-3.5">
+            <IconButton label={say({ vi: 'Quay lại', en: 'Back' })} className={cn('-ml-2', over ? '@min-[740px]/people:hidden!' : 'hidden!')} onClick={close}><ArrowLeft /></IconButton>
             <b className="flex-1 text-[14px] font-semibold">{group ? say({ vi: 'Thông tin nhóm', en: 'Group details' }) : say({ vi: 'Thông tin', en: 'Details' })}</b>
-            <IconButton label={say({ vi: 'Đóng', en: 'Close' })} className="@max-[720px]/people:hidden" onClick={close}><X /></IconButton>
+            <IconButton label={say({ vi: 'Đóng', en: 'Close' })} className={cn(over && '@max-[740px]/people:hidden!')} onClick={close}><X /></IconButton>
          </div>
-         <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-4 [scrollbar-width:thin]">
-            <div className="flex flex-col items-center gap-1 px-2 pt-5 pb-1 text-center text-[13px]">
+         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 [scrollbar-width:thin]">
+            <div className="flex flex-col items-center gap-1.5 px-2 pt-6 pb-3 text-center text-[13px]">
                <ConversationFace conversation={conversation} me={me} size={52} />
-               <b className="mt-1.5 max-w-full text-[15px] font-semibold [overflow-wrap:anywhere]">{titleOf(conversation, me)}</b>
+               <b className="max-w-full text-[16px] font-semibold [overflow-wrap:anywhere] min-[1760px]:text-[18px]">{titleOf(conversation, me)}</b>
                <span className="text-muted-foreground">
-                  {group ? [say({ vi: `${members.length} thành viên`, en: `${members.length} members` }), owner && say({ vi: `${owner.name} là chủ nhóm`, en: `owned by ${owner.name}` })].filter(Boolean).join(' · ') : [other?.title, other?.isOnline ? 'Online' : 'Offline'].filter(Boolean).join(' · ')}
+                  {group ? membersLine(conversation, say) : [other?.title, other?.isOnline ? 'Online' : 'Offline'].filter(Boolean).join(' · ')}
                </span>
                <div className="mt-2 flex gap-2">
                   <Button aria-pressed={muted} onClick={() => act('mute', !muted)}>{muted ? <Bell aria-hidden className="size-3.5" /> : <BellOff aria-hidden className="size-3.5" />}{muted ? say({ vi: 'Bật báo', en: 'Unmute' }) : say({ vi: 'Tắt báo', en: 'Mute' })}</Button>
@@ -130,20 +165,21 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
             </div>
             {group && (
                <>
-                  <Head><span className="flex-1">{say({ vi: 'Thành viên', en: 'Members' })} · {members.length}</span><button type="button" onClick={() => setAsking('add')} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-foreground hover:bg-foreground/8"><UserPlus aria-hidden className="size-3.5" />{say({ vi: 'Thêm', en: 'Add' })}</button></Head>
-                  {members.map(({ id: person, name, isOnline, active }) => (
-                     <div key={person} data-member={person} className={cn(LINE, 'group hover:bg-foreground/5')}>
-                        <Face name={name} size={28} online={isOnline} />
+                  <Head><span className="flex-1">{say({ vi: 'Thành viên', en: 'Members' })} · {members.length}</span><button type="button" onClick={() => setAsking('add')} className="flex h-6 items-center gap-[5px] rounded-[7px] bg-foreground/8 px-2 text-xs font-medium text-foreground hover:bg-foreground/13"><UserPlus aria-hidden className="size-3.5" />{say({ vi: 'Thêm', en: 'Add' })}</button></Head>
+                  {(everyone ? people : people.slice(0, FEW)).map(({ id: person, name, isOnline, active }) => (
+                     <div key={person} data-member={person} className={cn(LINE, 'group relative hover:bg-foreground/5')}>
+                        <Face name={name} online={isOnline} gone={!active} />
                         <span className="min-w-0 flex-1"><span className="block truncate">{name}{person === me && <span className="text-muted-foreground"> ({say({ vi: 'bạn', en: 'you' })})</span>}</span><small className="block text-xs text-muted-foreground">{!active ? say({ vi: 'Đã rời workspace', en: 'Left the workspace' }) : isOnline ? 'Online' : 'Offline'}</small></span>
-                        {person === ownerId && <span className="text-xs text-muted-foreground">{say({ vi: 'Chủ nhóm', en: 'Owner' })}</span>}
+                        {person === ownerId && <span className={cn('text-xs text-muted-foreground', person !== me && 'group-focus-within:opacity-0 group-hover:opacity-0')}>{say({ vi: 'Chủ nhóm', en: 'Owner' })}</span>}
                         {person !== me && (
-                           <span className="flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                           <span className="absolute right-1.5 flex opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                               {active && <IconButton label={say({ vi: `Nhắn ${name}`, en: `Message ${name}` })} className="size-6 [&_svg]:size-3.5" onClick={() => void writeTo(person, conversation.workspaceId)}><MessageSquare /></IconButton>}
                               {ownerId === me && <IconButton label={say({ vi: `Đưa ${name} ra khỏi nhóm`, en: `Remove ${name} from the group` })} className="size-6 [&_svg]:size-3.5" onClick={() => act('takeOut', person)}><UserMinus /></IconButton>}
                            </span>
                         )}
                      </div>
                   ))}
+                  {people.length > FEW && <button type="button" aria-expanded={everyone} onClick={() => setEveryone(!everyone)} className={cn(LINE, 'justify-center text-muted-foreground hover:bg-foreground/5')}>{everyone ? say({ vi: 'Thu gọn', en: 'Show less' }) : say({ vi: `Xem hết ${people.length} người`, en: `Show all ${people.length} people` })}</button>}
                </>
             )}
             <Head>{say({ vi: 'Task liên quan', en: 'Linked tasks' })}{!!tasks?.length && ` · ${tasks.length}`}</Head>
@@ -154,11 +190,17 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
                   <span className="min-w-0 flex-1"><span className="block truncate">{identifier} {title}</span><small className="block truncate text-xs text-muted-foreground">{accessible ? [status?.name, assignee?.name].filter(Boolean).join(' · ') : say({ vi: 'Bạn không có quyền xem', en: 'No access' })}</small></span>
                </button>
             ))}
-            <Head>{say({ vi: 'Tệp đã gửi', en: 'Shared files' })}</Head>
-            {files && !files.files.length && <None>{say({ vi: 'Chưa có tệp nào.', en: 'No files yet.' })}</None>}
-            {files?.files.map(({ id: file, filename, mimeType, uploadedBy, createdAt, messageId }) => (
+            {!!pictures.length && (
+               <>
+                  <Head>{say({ vi: 'Ảnh đã gửi', en: 'Shared pictures' })} · {pictures.length}{more}</Head>
+                  <div className="grid grid-cols-3 gap-1.5 px-1">{pictures.map((file) => <Shot key={file.id} file={file} onClick={() => goTo(file.messageId)} />)}</div>
+               </>
+            )}
+            <Head>{say({ vi: 'Tệp đã gửi', en: 'Shared files' })}{!!papers.length && ` · ${papers.length}${more}`}</Head>
+            {files && !papers.length && <None>{say({ vi: 'Chưa có tệp nào.', en: 'No files yet.' })}</None>}
+            {papers.map(({ id: file, filename, uploadedBy, createdAt, messageId }) => (
                <button key={file} type="button" title={say({ vi: 'Tới tin có tệp này', en: 'Go to the message with this file' })} onClick={() => goTo(messageId)} className={cn(LINE, 'hover:bg-foreground/5')}>
-                  {PICTURE.test(mimeType) ? <Image aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+                  <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1"><span className="block truncate">{filename}</span><small className="block truncate text-xs text-muted-foreground">{uploadedBy.name} · {dayMonth(createdAt)} {clock(createdAt)}</small></span>
                </button>
             ))}
@@ -170,16 +212,20 @@ export function PeopleDetails({ id, narrow }: { id: string; narrow: () => boolea
                   {common?.map((one) => <button key={one.id} type="button" onClick={() => choose(one.id)} className={cn(LINE, 'hover:bg-foreground/5')}><ConversationFace conversation={one} me={me} size={28} /><span className="truncate">{titleOf(one, me)}</span></button>)}
                </>
             )}
-            {group && <Button className="mt-4 text-destructive" onClick={() => setAsking('leave')}><LogOut aria-hidden className="size-3.5" />{say({ vi: 'Rời nhóm…', en: 'Leave group…' })}</Button>}
+            {group && <button type="button" onClick={() => setAsking('leave')} className="mt-4 flex h-8 items-center gap-[7px] rounded-lg px-2 text-[13px] font-medium text-destructive hover:bg-destructive/10"><LogOut aria-hidden className="size-4" />{say({ vi: 'Rời nhóm…', en: 'Leave group…' })}</button>}
          </div>
-         <Dialog open={!!asking} role={asking === 'leave' ? 'alertdialog' : 'dialog'} width={asking === 'add' ? undefined : 'w-[440px]'} onClose={() => setAsking(undefined)}>
-            {asking && <Ask key={asking} what={asking} conversation={conversation} onClose={() => setAsking(undefined)} />}
-         </Dialog>
+         <AskAbout asking={asking} conversation={conversation} onClose={() => setAsking(undefined)} />
       </aside>
    );
 }
 
-function Ask({ what, conversation, onClose }: { what: 'add' | 'rename' | 'leave'; conversation: Conversation; onClose: () => void }) {
+export type Asked = 'add' | 'rename' | 'leave';
+export const AskAbout = ({ asking, conversation, onClose }: { asking?: Asked; conversation: Conversation; onClose: () => void }) => (
+   <Dialog open={!!asking} role={asking === 'leave' ? 'alertdialog' : 'dialog'} width={asking === 'add' ? undefined : 'w-[440px]'} onClose={onClose}>
+      {asking && <Ask key={asking} what={asking} conversation={conversation} onClose={onClose} />}
+   </Dialog>
+);
+function Ask({ what, conversation, onClose }: { what: Asked; conversation: Conversation; onClose: () => void }) {
    const say = useSay();
    const me = usePeople(({ state }) => state.me?.id);
    const { id, members } = conversation;

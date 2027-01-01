@@ -136,7 +136,7 @@ export function DeskList({ floating }: { floating: boolean }) {
       // The gap beside it is for the edge of a tile that asks or gets what is typed, which lies outside the tile.
       // VI: Nằm trên các ô, vì khi vừa ghim các ô trượt ra từ bên dưới nó: nếu nằm đè lên, chúng sẽ nhận mất cú bấm vào một dòng.
       // VI: Khoảng hở bên cạnh dành cho viền của ô đang hỏi hoặc đang nhận chữ gõ, viền này nằm ngoài ô.
-      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col', layout !== 'dock' ? 'room' : floating ? 'glass' : 'surface', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : layout === 'dock' ? 'mr-2 w-[266px] overflow-clip rounded-xl border border-border' : 'mr-0.5 w-[266px]')}>
+      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col', layout !== 'dock' ? 'room' : floating ? 'glass' : 'surface', layout === 'joined' ? 'border-r border-border' : layout === 'dock' ? 'mr-2 overflow-clip rounded-xl border border-border' : 'mr-0.5', talking ? 'w-[300px] min-[1760px]:w-[348px]' : layout === 'side' ? 'w-[304px]' : layout === 'joined' ? 'w-[268px]' : 'w-[266px]')}>
          {/* Room for the window's own buttons, which lie here on macOS. VI: Chỗ cho các nút cửa sổ, trên macOS chúng nằm ở đây. */}
          {layout === 'dock' && MAC && <div data-drag className="h-11 shrink-0" />}
          {(!looking || talking) && <NeedsYou still={pointed} />}
