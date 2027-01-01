@@ -20,6 +20,7 @@ defaults:
 
 jobs:
   apk:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -47,13 +48,14 @@ jobs:
 
   android:
     needs: apk
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: way, size: 1080x2340, density: 420 }
+          - { name: way, size: 1080x2340, density: 420, from: '53200116365' }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
