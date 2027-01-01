@@ -555,7 +555,18 @@ function Stream({ conversation, narrow }: { conversation: Conversation; narrow: 
                </button>
             )}
          </div>
-         <Composer conversation={conversation} narrow={narrow} onSent={toEnd} />
+         {conversation.readOnly ? (
+            <p
+               role="status"
+               className="shrink-0 border-t px-4 py-3 text-center text-muted-foreground"
+            >
+               {tx(
+                  'You can only read this chat. To write, open it from a workspace you are both in.'
+               )}
+            </p>
+         ) : (
+            <Composer conversation={conversation} narrow={narrow} onSent={toEnd} />
+         )}
          {removing && (
             <ConfirmDialog
                title={tx('Delete this message?')}

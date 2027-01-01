@@ -20,7 +20,7 @@ from ...services.notification_events import (
     notification_hub,
 )
 from ..notifications.outbox import stage_notifications
-from .access import audience, conversation_for, draft_key, message_for
+from .access import audience, conversation_for, draft_key, message_for, writable
 from .commands import (
     ADD_INSERT_CHAT_MEMBERS,
     ATTACH_UPDATE_ATTACHMENTS,
@@ -28,7 +28,11 @@ from .commands import (
     DIRECT_LOCK,
     EDIT_UPDATE_CHAT_MESSAGES,
     LINK_TEXT_INSERT_CHAT_MESSAGE_ISSUES,
+    MOVE_DELETE_CHAT_CONVERSATIONS,
+    MOVE_UPDATE_ATTACHMENTS,
+    MOVE_UPDATE_CHAT_CONVERSATIONS,
     NEXT_UPDATE_CHAT_CONVERSATIONS,
+    PLACE_INSERT_CHAT_CONVERSATIONS,
     READ_UPDATE_CHAT_MEMBERS,
     REMOVE_DELETE_ATTACHMENTS,
     REMOVE_DELETE_CHAT_REACTIONS,
@@ -96,11 +100,16 @@ async def conversations(db: AsyncSession, user_id: str, clause: str, *, all_memb
         # A direct chat keeps the name of someone who left the workspace; a group drops them.
         # VI: Chat riêng vẫn giữ tên người đã rời workspace; nhóm thì bỏ họ ra.
         people = [member for member in members[row["id"]] if direct or member["active"]]
+        if not row["shared"]:
+            # Whether someone is online is for those who still share a workspace of the chat with them.
+            # VI: Việc ai đó có đang online không chỉ dành cho người còn chung một workspace của cuộc này với họ.
+            people = [member if member["id"] == user_id else {**member, "active": False, "isOnline": False, "lastSeenAt": None} for member in people]
         result.append({
             "id": row["id"],
-            "workspaceId": row["workspace_id"],
+            "workspaceId": row["seat_workspace_id"],
             "workspaceSlug": row["workspace_slug"],
             "kind": row["kind"],
+            "readOnly": not row["shared"],
             "name": row["name"],
             "createdBy": {"id": row["created_by"], "name": row["creator_name"]},
             "ownerId": None if direct or not people else people[0]["id"],
@@ -128,7 +137,14 @@ async def conversations(db: AsyncSession, user_id: str, clause: str, *, all_memb
 
 
 async def conversation_detail(db: AsyncSession, conversation: Any, user_id: str) -> dict[str, Any]:
-    return (await conversations(db, user_id, ONE, all_members=True, params={"id": conversation["id"]}))[0]
+    """One conversation, everyone in it included. Asked for by the id of a chat merged into it, it answers under
+    that id and names its own in `mergedIntoId`: apps keep what they show by the id they asked for.
+    VI: Một cuộc trò chuyện, đủ mọi người. Khi được hỏi bằng id của một cuộc đã nhập vào nó, câu trả lời mang id
+    VI: đó và nêu id thật ở `mergedIntoId`: app giữ những gì đang hiện theo id mà nó đã hỏi.
+    """
+    data = (await conversations(db, user_id, ONE, all_members=True, params={"id": conversation["id"]}))[0]
+    asked = conversation["asked_id"]
+    return {**data, "id": asked, "mergedIntoId": None if asked == data["id"] else data["id"]}
 
 
 def present_issue(row: Any) -> dict[str, Any]:
@@ -209,19 +225,24 @@ async def workspace_people(db: AsyncSession, workspace_id: str, user_ids: list[s
     return unique
 
 
-async def create_conversation(db: AsyncSession, workspace_id: str, user_id: str, user_ids: list[str], name: str | None) -> tuple[str, bool]:
-    """One other person gives the direct chat the two already share in any workspace, or a new one here; more give a new group.
-    VI: Một người khác thì trả chat riêng hai người đang có ở bất kỳ workspace nào, hoặc tạo mới ở đây; nhiều người thì tạo nhóm mới.
+async def create_conversation(db: AsyncSession, workspace_id: str, user_id: str, user_ids: list[str], name: str | None) -> tuple[str, bool, bool]:
+    """One other person gives the direct chat of the two, which from now on belongs to this workspace too, or a new one; more give a new group.
+    Answers with its id, whether it is new, and whether its people have something to hear about.
+    VI: Một người khác thì trả chat riêng của hai người, từ nay cũng thuộc workspace này, hoặc tạo mới; nhiều người thì tạo nhóm mới.
+    VI: Trả về id, cuộc này có mới không, và người tham gia có gì cần được báo không.
     """
     others = [person for person in await workspace_people(db, workspace_id, user_ids) if person != user_id]
     if not others:
         raise ApiError(400, "Choose at least one other person.", "Bad Request")
     direct_key = ":".join(sorted((user_id, others[0]))) if len(others) == 1 else None
+    now, created = utcnow(), cuid()
     if direct_key:
         await db.execute(DIRECT_LOCK, {"direct_key": direct_key})
-        if existing := (await db.execute(DIRECT_SELECT_CHAT_CONVERSATIONS, {"direct_key": direct_key, "users": [user_id, *others]})).scalar_one_or_none():
-            return existing, False
-    now, created = utcnow(), cuid()
+        if existing := (await db.execute(DIRECT_SELECT_CHAT_CONVERSATIONS, {"direct_key": direct_key})).scalar_one_or_none():
+            placed = await db.execute(PLACE_INSERT_CHAT_CONVERSATIONS, {
+                "id": created, "workspace": workspace_id, "direct_key": direct_key, "conversation": existing, "user": user_id, "now": now,
+            })
+            return existing, False, placed.first() is not None
     await db.execute(CREATE_INSERT_CHAT_CONVERSATIONS, {
         "id": created, "workspace": workspace_id, "kind": "direct" if direct_key else "group", "name": None if direct_key else name,
         "direct_key": direct_key, "user": user_id, "now": now,
@@ -230,14 +251,25 @@ async def create_conversation(db: AsyncSession, workspace_id: str, user_id: str,
     # VI: Người tạo vào trước những người khác một mili giây, nhờ vậy là chủ nhóm.
     await db.execute(ADD_INSERT_CHAT_MEMBERS, {"id": created, "users": [user_id], "joined_at": now})
     await db.execute(ADD_INSERT_CHAT_MEMBERS, {"id": created, "users": others, "joined_at": now + timedelta(milliseconds=1)})
-    return created, True
+    return created, True, True
+
+
+async def keep_direct_chats(db: AsyncSession, workspace_id: str) -> None:
+    """Moves the direct chats of a workspace about to be deleted to another workspace they belong to. The
+    conversation is changed before its files, so a message being sent is waited for and its files move too.
+    VI: Chuyển các chat riêng của một workspace sắp bị xoá sang workspace khác mà chúng thuộc về. Cuộc trò chuyện
+    VI: được đổi trước tệp của nó, nên tin đang gửi dở được chờ xong và tệp của tin đó cũng được chuyển.
+    """
+    for row in (await db.execute(MOVE_DELETE_CHAT_CONVERSATIONS, {"workspace": workspace_id})).mappings().all():
+        await db.execute(MOVE_UPDATE_CHAT_CONVERSATIONS, dict(row))
+        await db.execute(MOVE_UPDATE_ATTACHMENTS, dict(row))
 
 
 async def _link_codes(db: AsyncSession, conversation: Any, message_id: str, content: str, user_id: str) -> None:
     codes = {code.upper() for code in ISSUE_CODE.findall(content)}
     if codes:
         await db.execute(LINK_TEXT_INSERT_CHAT_MESSAGE_ISSUES, {
-            "message": message_id, "workspace": conversation["workspace_id"], "identifiers": sorted(codes), "user": user_id, "now": utcnow(),
+            "message": message_id, "workspace": conversation["seat_workspace_id"], "identifiers": sorted(codes), "user": user_id, "now": utcnow(),
         })
 
 
@@ -248,11 +280,11 @@ async def _notify_mentions(db: AsyncSession, conversation: Any, message_id: str,
     if not people:
         return
     batch = await create_notification_batch(
-        db, workspace_id=conversation["workspace_id"], recipient_ids=people, actor=user, event_type="chat.mention", entity_type="chat",
+        db, workspace_id=conversation["seat_workspace_id"], recipient_ids=people, actor=user, event_type="chat.mention", entity_type="chat",
         entity_id=conversation["id"], title=conversation["name"] or "Chat", message="mentioned you in a chat",
         entity_path=f"/chat/{conversation['id']}?message={message_id}", discord=False,
     )
-    await stage_notifications(db, batch, workspace_id=conversation["workspace_id"])
+    await stage_notifications(db, batch, workspace_id=conversation["seat_workspace_id"])
 
 
 async def send_message(db: AsyncSession, conversation_id: str, user: Any, payload: Any) -> tuple[dict[str, Any], dict[str, bool] | None]:
@@ -260,11 +292,12 @@ async def send_message(db: AsyncSession, conversation_id: str, user: Any, payloa
     VI: Lưu tin nhắn; trả tin kèm những người cần báo, hoặc None khi lần gửi này là gửi lại.
     """
     conversation = await conversation_for(db, conversation_id, user["id"], lock=True)
-    workspace_id = conversation["workspace_id"]
+    conversation_id, workspace_id = conversation["id"], conversation["workspace_id"]
     if payload.clientKey:
         sent = (await db.execute(BY_CLIENT_KEY_SELECT_CHAT_MESSAGES, {"conversation": conversation_id, "user": user["id"], "key": payload.clientKey})).scalar_one_or_none()
         if sent:
             return await message_detail(db, sent, user["id"]), None
+    writable(conversation)
     content = payload.content.strip()
     if not content and not payload.attachmentIds:
         raise ApiError(400, "Write a message or attach a file.", "Bad Request")
@@ -303,6 +336,7 @@ async def own_message(db: AsyncSession, message_id: str, user_id: str) -> tuple[
 
 async def edit_message(db: AsyncSession, message_id: str, user: Any, payload: Any) -> Any:
     message, conversation = await own_message(db, message_id, user["id"])
+    writable(conversation)
     content = payload.content.strip()
     current = await message_detail(db, message_id, user["id"])
     if message["deleted_at"] or not (content or current["attachments"]):

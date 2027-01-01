@@ -18,6 +18,7 @@ from ...core.utc_responses import UtcAPIRouter as APIRouter
 from ...db.session import get_session
 from ...services.auth_policy import microsoft_sign_in_enabled
 from ..access.read_only import ADMIN_READ_ROLES
+from ..chat.service import keep_direct_chats
 from ..identity.auth import create_workspace_bootstrap, current_user, normalized_email
 from .commands import (
     ACCEPT_INVITATION_UPDATE_WORKSPACE_MEMBERS,
@@ -489,6 +490,7 @@ async def delete_workspace(
         DELETE_WORKSPACE_UPDATE_USER_UI_PREFERENCES,
         {'workspace': workspace_id, 'now': utcnow()},
     )
+    await keep_direct_chats(db, workspace_id)
     await db.execute(DELETE_WORKSPACE_DELETE_WORKSPACES, {'workspace': workspace_id})
     await db.commit()
     return {'data': {'deleted': True}}
