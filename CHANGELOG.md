@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Phone app, Chat with colleagues (still hidden): on a tablet on its side, creating a task, starting a chat, a chat's details and the search in it stand in one column in the middle, like the chat itself, instead of across the whole width. (DTD-2336, #886)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): trên máy tính bảng nằm ngang, trang tạo task, chat mới, thông tin và tìm trong cuộc trò chuyện nằm trong một cột ở giữa như khung chat, không trải hết bề rộng.
+
 ## [0.58.0] — 2027-01-02 00:59 +07
 
 ### Added
