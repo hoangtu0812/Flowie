@@ -427,10 +427,13 @@ export const recordOf = async (worktree: string) => windowsPath(worktree, await 
 // VI: Nhánh mặc định của origin dưới dạng ref remote-tracking đầy đủ (không bao giờ là tên ngắn, thứ mà nhánh local tên
 // VI: `origin/main` có thể trả lời), vừa được làm mới từ origin đã cấu hình, và commit nó trỏ tới. Undefined khi không có
 // VI: origin, không có nhánh mặc định, hoặc fetch không thành công.
-export async function fetchedDefault(repoPath: string) {
+// `failed`, here and below, is told when git could not answer, which the answer itself does not say.
+// VI: `failed`, ở đây và bên dưới, được báo khi git không trả lời được, điều mà chính câu trả lời không nói.
+type Failed = (cause: unknown) => void;
+export async function fetchedDefault(repoPath: string, failed?: Failed) {
    const prefix = 'refs/remotes/origin/';
    try {
-      if (!(await git(repoPath, 'remote', 'get-url', 'origin'))) return undefined;
+      if (!(await git(repoPath, 'remote', 'get-url', 'origin').catch(() => ''))) return undefined;
       const head = await git(repoPath, 'symbolic-ref', '--quiet', `${prefix}HEAD`).catch(() => '');
       const candidates = head.startsWith(prefix) ? [head] : [`${prefix}main`, `${prefix}master`];
       for (const ref of candidates) {
@@ -440,7 +443,8 @@ export async function fetchedDefault(repoPath: string) {
          return { ref, commit: await strictGit(repoPath, 'rev-parse', '--verify', `${ref}^{commit}`) };
       }
       return undefined;
-   } catch {
+   } catch (cause) {
+      failed?.(cause);
       return undefined;
    }
 }
@@ -453,7 +457,7 @@ export async function fetchedDefault(repoPath: string) {
 // VI: graft, không phải repository shallow) và HEAD không nằm trên dòng cha-thứ-nhất của `commit`, tức worktree đã có
 // VI: việc riêng được merge (worktree mới tạo chưa dùng hay được fast-forward thì không). Undefined trong trường hợp
 // VI: khác hoặc khi git lỗi.
-export async function mergedHead(path: string, commit: string, branch: string) {
+export async function mergedHead(path: string, commit: string, branch: string, failed?: Failed) {
    try {
       if ((await strictGit(path, 'rev-parse', '--is-shallow-repository')) !== 'false') return undefined;
       const head = await strictGit(path, 'rev-parse', '--verify', 'HEAD^{commit}');
@@ -462,13 +466,18 @@ export async function mergedHead(path: string, commit: string, branch: string) {
       for (const tip of tips) {
          const inside = await strictGit(path, 'merge-base', '--is-ancestor', tip, commit).then(
             () => true,
-            () => false
+            (cause) => {
+               // 1 is git's "no". VI: 1 là câu "không" của git.
+               if (cause.cause?.code !== 1) failed?.(cause);
+               return false;
+            }
          );
          if (!inside) return undefined;
       }
       const line = await strictGit(path, 'rev-list', '--first-parent', commit, '--not', `${head}^@`);
       return line.split(/\r?\n/).includes(head) ? undefined : head;
-   } catch {
+   } catch (cause) {
+      failed?.(cause);
       return undefined;
    }
 }
@@ -479,7 +488,7 @@ export async function mergedHead(path: string, commit: string, branch: string) {
 // VI: Mọi commit mà reflog HEAD của worktree và reflog của nhánh nêu có nằm trong `commit` trên lịch sử thật không, để
 // VI: commit làm ở đó rồi bỏ lại (commit detached, amend, reset) không mất cùng worktree. Reflog nêu commit git không còn,
 // VI: hoặc hơn 2000 commit, thì trả về false.
-export async function reflogInside(path: string, commit: string, branch: string) {
+export async function reflogInside(path: string, commit: string, branch: string, failed?: Failed) {
    try {
       const logs = await Promise.all(
          ['HEAD', ...(branch ? [`refs/heads/${branch}`] : [])].map((ref) =>
@@ -490,7 +499,8 @@ export async function reflogInside(path: string, commit: string, branch: string)
       if (named.length > 2000) return false;
       if (!named.length) return true;
       return !(await strictGit(path, 'rev-list', '--max-count=1', ...named, '--not', commit));
-   } catch {
+   } catch (cause) {
+      failed?.(cause);
       return false;
    }
 }

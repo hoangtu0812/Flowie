@@ -167,6 +167,96 @@ test('only a worktree merged into origin/main with nothing to lose is offered, a
    assert.match(listed(), /[\\/]dirty\s/);
 });
 
+test('the merged worktrees of a project share one fetch, so none misses its mark when main has moved', async () => {
+   const { at, origin, repo, workspaces, worktree } = await project();
+   const wanted = ['one', 'two', 'three', 'four'];
+   const branches = [];
+   for (const name of wanted) branches.push(await worktree(name));
+   // Main moves on origin, as after a merge there. VI: Main trên origin có commit mới, như sau một lần gộp ở đó.
+   const other = join(at, 'other');
+   git(at, 'clone', '-q', origin, other);
+   git(other, '-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-q', '--allow-empty', '-m', 'elsewhere');
+   git(other, 'push', '-q', 'origin', 'main');
+   const fetches = join(at, 'fetches').replaceAll('\\', '/');
+   git(repo, 'config', 'remote.origin.uploadpack', `echo one >> '${fetches}'; git-upload-pack`);
+   const count = () => readFileSync(fetches, 'utf8').trim().split('\n').length;
+   assert.deepEqual(await names(workspaces), wanted.toSorted());
+   assert.equal(count(), 1);
+   // A removal never trusts that one. VI: Việc xoá không bao giờ tin lần đó.
+   assert.equal(await workspaces.isMerged(branches[0].id), true);
+   assert.equal(count(), 2);
+});
+
+test('a fetch that gave nothing is not kept for the next check, and is told by its kind alone, once', async () => {
+   const { repo, workspaces, worktree } = await project();
+   await worktree('first');
+   const told = [];
+   workspaces.unchecked = (kind) => told.push(kind);
+   git(repo, 'config', 'remote.origin.uploadpack', 'false');
+   assert.deepEqual(await names(workspaces), []);
+   assert.deepEqual(await names(workspaces), []);
+   assert.deepEqual(told, ['NO_REMOTE']);
+   git(repo, 'config', '--unset', 'remote.origin.uploadpack');
+   assert.deepEqual(await names(workspaces), ['first']);
+   // No origin for a while is no failure, and is not kept either. VI: Vắng origin một lúc không phải là lỗi, và cũng không được giữ.
+   const later = new Workspaces(workspaces.store);
+   git(repo, 'remote', 'rename', 'origin', 'away');
+   assert.deepEqual(await names(later), []);
+   git(repo, 'remote', 'rename', 'away', 'origin');
+   assert.deepEqual(await names(later), ['first']);
+   // "No" is an answer, not a failure. VI: "Không" là một câu trả lời, không phải lỗi.
+   await worktree('open', false);
+   assert.deepEqual(await names(workspaces), ['first']);
+   assert.equal(told.length, 1);
+});
+
+test('a removal asked for during the shared fetch waits for it and fetches itself, so it sees what main is now', async () => {
+   const { at, origin, repo, workspaces, worktree, listed } = await project();
+   const before = git(origin, 'rev-parse', 'main');
+   const one = await worktree('taken-back');
+   const told = [];
+   workspaces.unchecked = (kind) => told.push(kind);
+   const log = join(at, 'fetches').replaceAll('\\', '/');
+   writeFileSync(log, '');
+   const steps = () => readFileSync(log, 'utf8').trim().split(/\s+/).join(' ');
+   git(repo, 'config', 'remote.origin.uploadpack', `f() { git-upload-pack "$1"; echo read >> '${log}'; sleep 2; echo end >> '${log}'; }; f`);
+   const marks = names(workspaces);
+   for (let turn = 0; steps() !== 'read' && turn < 200; turn += 1) await new Promise((next) => setTimeout(next, 25));
+   assert.equal(steps(), 'read');
+   // The merge is taken back on origin after the shared fetch read it. VI: Lần gộp bị rút lại trên origin sau khi fetch chung đã đọc.
+   git(origin, 'update-ref', 'refs/heads/main', before);
+   await assert.rejects(workspaces.remove(one.id, false, { merged: true }), /no longer merged/);
+   await marks;
+   assert.equal(steps(), 'read end read end');
+   assert.deepEqual(told, []);
+   assert.ok(existsSync(join(one.path, 'taken-back.txt')));
+   assert.match(listed(), /taken-back/);
+});
+
+test('a worktree that cannot be checked is never deleted', async () => {
+   const { at, repo, workspaces, worktree, listed } = await project();
+   const one = await worktree('kept');
+   assert.deepEqual(await names(workspaces), ['kept']);
+   const log = join(at, 'fetches').replaceAll('\\', '/');
+   const refused = async () => {
+      assert.equal(await workspaces.isMerged(one.id), false);
+      await assert.rejects(workspaces.remove(one.id, false, { merged: true }), /no longer merged/);
+      assert.ok(existsSync(join(one.path, 'kept.txt')));
+      assert.match(listed(), /kept/);
+   };
+   git(repo, 'config', 'remote.origin.uploadpack', `echo one >> '${log}'; false`);
+   await refused();
+   assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 2, 'one fetch for each of the two questions');
+   git(repo, 'config', '--unset', 'remote.origin.uploadpack');
+   // The fetch works and the worktree itself cannot be read. VI: Fetch được nhưng không đọc được chính worktree.
+   const index = join(git(one.path, 'rev-parse', '--absolute-git-dir'), 'index');
+   const whole = readFileSync(index);
+   writeFileSync(index, 'not an index');
+   await refused();
+   writeFileSync(index, whole);
+   assert.equal(await workspaces.isMerged(one.id), true);
+});
+
 test('a cleanup stopped at any step before git leaves the worktree whole (DTD-2319)', async () => {
    const { workspaces, worktree } = await project();
    const one = await worktree('stopped');

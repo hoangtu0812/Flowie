@@ -177,6 +177,7 @@ function model() {
    const settings = store;
    // The setting is read by the daemon, which holds the chats. VI: Daemon, nơi giữ các chat, đọc cài đặt này.
    workspaces.removed = (id) => Promise.all([daemon!.call('orch.forgetWorktree', id), daemon!.call('chat.forgetWorktree', id)]);
+   workspaces.unchecked = (code) => recordCrash(app.getPath('userData'), 'app', app.getVersion(), { cause: Object.assign(new Error(), { name: 'MergedCheckFailed', code }) });
    if (first) {
       // The window shows how a worktree's preparation goes, and the daemon holds the agents that wait for it.
       // VI: Cửa sổ hiện việc chuẩn bị worktree đi tới đâu, và daemon giữ các agent đang chờ nó.
