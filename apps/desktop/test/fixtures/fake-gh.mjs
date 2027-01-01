@@ -81,7 +81,9 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
    process.exit(1);
 } else if (args[0] === 'pr' && args[1] === 'merge') {
    state.merged = args;
-   state.created.find((one) => String(one.number) === args[2]).state = 'MERGED';
+   state.orders = (state.orders ?? 0) + 1;
+   // With `holds` it takes the order and keeps the pull request open, as a merge queue does. VI: Có `holds` thì nó nhận lệnh mà vẫn để pull request mở, như một hàng chờ gộp.
+   if (!state.holds) state.created.find((one) => String(one.number) === args[2]).state = 'MERGED';
    save();
 } else if (args[0] === 'workflow' && args[1] === 'list') {
    console.log(JSON.stringify(state.workflows ?? []));
