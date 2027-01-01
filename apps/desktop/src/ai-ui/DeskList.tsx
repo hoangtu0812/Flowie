@@ -32,7 +32,7 @@ import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from
 import { UsageBar } from './UsageBar';
 import { leaveTab } from './tile-actions';
 import { SETUP_WORDS, stuckOn, waitsFor, waitsUnder, workerState, type nestedTabs } from './worker-tree';
-import { useFlowAsks, usePmRooms } from './flows';
+import { openFlow, useFlowAsks, usePmRooms } from './flows';
 import { useBots } from './pm-bots';
 import { countsOf, tallyOf } from './pm-room';
 import { Dots } from './TeamBot';
@@ -346,6 +346,9 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
    const old = facts.hits ? [] : all.filter((tab) => done.has(tab.id));
    if (facts.hits && !all.length) return null;
    const row = (tab: Tab) => <TabRow key={tab.id} tab={tab} />;
+   // The room stands first, where its PM stood before it was opened. VI: Phòng đứng đầu, đúng chỗ PM của nó đã đứng trước khi phòng được mở.
+   const room = tabs.find(({ contentType }) => contentType === 'flow');
+   const now = all.filter((tab) => !old.includes(tab)).toSorted((one, other) => Number(other === room) - Number(one === room));
    return (
       <section data-desk-section={id} aria-label={name} className="mt-2.5">
          <div className="group/desk flex h-[30px] items-center rounded-lg pr-0.5 pl-0">
@@ -381,7 +384,8 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
             </span>
          </div>
          {project?.repos.map(({ repo, error, errorVi }) => error && <p key={repo.id} className="m-0 px-2.5 pb-1 text-xs [overflow-wrap:anywhere] text-destructive select-text">{say({ vi: errorVi ?? error, en: error })}</p>)}
-         {!shut && all.filter((tab) => !old.includes(tab)).map(row)}
+         {!shut && !facts.hits && !room && <PmRow id={id} />}
+         {!shut && now.map(row)}
          {!shut && !!old.length && (
             <button type="button" data-finished={old.length} aria-expanded={showDone} onClick={() => setShowDone(!showDone)} className={SUB}>
                <CheckCheck className="size-[15px] shrink-0" />
@@ -400,6 +404,26 @@ const Section = memo(function Section({ id, project }: { id: string; project?: P
       </section>
    );
 });
+
+// The PM of a project whose room is not open yet: a press opens it. A folder without Git has none. VI: PM của dự án chưa mở phòng: bấm là mở. Thư mục không có Git thì không có PM.
+function PmRow({ id }: { id: string }) {
+   const say = useSay();
+   const pms = useBots(usePmRooms({ contentType: 'flow', worktreeId: id }));
+   if (!pms.length) return null;
+   const jobs = tallyOf(pms);
+   return (
+      <button type="button" data-pm-row={id} onClick={() => (closeDrawer(), openFlow(id))} className={cn(ROW, 'pr-2 text-foreground/80 hover:bg-foreground/5 hover:text-foreground')}>
+         <PmPicture pose={jobs.wait ? 'ask' : 'wait'} className="mr-1 -ml-1 size-[22px]" />
+         <span className="min-w-0 flex-1 truncate">PM<span className="sr-only"> {say(countsOf(...pms))}</span></span>
+         <PmEnd jobs={jobs} />
+      </button>
+   );
+}
+function PmEnd({ jobs }: { jobs: ReturnType<typeof tallyOf> }) {
+   const say = useSay();
+   if (jobs.wait) return <span aria-hidden data-pm-waits className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{say({ vi: `${jobs.wait} chờ bạn`, en: `${jobs.wait} for you` })}</span>;
+   return jobs.run ? <span data-beat={4} className="flex shrink-0"><Dots /></span> : null;
+}
 
 // What a folded desk must still tell. VI: Điều mà một bàn đang thu gọn vẫn phải cho biết.
 function FoldedState({ id }: { id: string }) {
@@ -518,9 +542,7 @@ const TabRow = memo(function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: numb
          {(!!kids || !!time || !!state) && (
             <span data-row-end={kids ? 'keeps' : 'goes'} className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-11 justify-end group-hover/row:invisible' : 'group-hover/row:hidden')}>
                {time && <span className={cn('text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
-               {jobs?.wait ? <span aria-hidden data-pm-waits className="text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{say({ vi: `${jobs.wait} chờ bạn`, en: `${jobs.wait} for you` })}</span>
-                  : jobs?.run ? <span data-beat={4} className="flex"><Dots /></span>
-                  : state && <StatusGlyph state={state} />}
+               {jobs?.wait || jobs?.run ? <PmEnd jobs={jobs} /> : state && <StatusGlyph state={state} />}
             </span>
          )}
          {!naming && (

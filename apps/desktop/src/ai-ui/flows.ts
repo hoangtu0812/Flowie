@@ -75,6 +75,8 @@ export function listenToFlows() {
    // A task given by words in a chat opens the room too; without a run it waits there. VI: Task giao bằng lời trong chat cũng mở phòng; không có lần chạy thì nó đang chờ ở đó.
    api.app.on('ai:flow:given', ({ desk, runId }) => void refreshFlows().then(() => openFlow(String(desk), runId ? String(runId) : undefined)));
    api.flows.onSaved(() => useFlows.setState(({ saved }) => ({ saved: saved + 1 })));
+   // A project that was just added has a room too, and the daemon only tells of changes in the rooms. VI: Dự án vừa thêm cũng có phòng, mà daemon chỉ báo khi trong phòng có thay đổi.
+   useApp.subscribe((now, was) => now.deskOfRepo !== was.deskOfRepo && void refreshRooms());
    void refreshFlows();
 }
 
@@ -121,7 +123,7 @@ export async function addGitProject() {
 export const pmRoomsAt = (desk: string) => (usePm.getState().rooms ?? []).filter((room) => deskFor(useApp.getState(), room.desk) === desk);
 // The same for a tab, followed; none for a tab that is no room. VI: Cũng vậy cho một tab, có theo dõi; tab không phải phòng thì không có.
 const NO_ROOMS: PmRoom[] = [];
-export const usePmRooms = (tab: Tab) => usePm(useShallow(() => (tab.contentType === 'flow' ? pmRoomsAt(tab.worktreeId) : NO_ROOMS)));
+export const usePmRooms = (tab: Pick<Tab, 'contentType' | 'worktreeId'>) => usePm(useShallow(() => (tab.contentType === 'flow' ? pmRoomsAt(tab.worktreeId) : NO_ROOMS)));
 // The chats of the PMs and of every bot in a job they lead, also a bot whose step went on in another chat: the person speaks to these in the room.
 // VI: Chat của các PM và của mọi bot trong việc do PM dẫn, kể cả bot mà bước của nó đã sang chat khác: người dùng nói với chúng ở trong phòng.
 export function usePmChats() {

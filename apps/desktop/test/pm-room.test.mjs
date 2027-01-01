@@ -1009,6 +1009,27 @@ test('the line of the room in the list is the PM, with its dots and what waits',
    await told('pm.open', opens + 1);
 });
 
+test('a project shows its PM in the list before its room is open, and the room opens there', async () => {
+   const { pane } = work;
+   await put(ROOMS.approve, JOURNAL);
+   await openMenu(pane, 'Terminal');
+   await pane.locator('[data-launcher]').getByText('New terminal', { exact: true }).first().click();
+   await tabRows(pane, 'terminal').first().waitFor();
+   const row = tabRows(pane, 'flow').first();
+   await row.hover();
+   await row.getByRole('button', { name: 'Close PM' }).click();
+   const closed = pane.locator(`[data-pm-row="${work.worktreeId}"]`);
+   await closed.locator('[data-pm-waits]').getByText('1 for you', { exact: true }).waitFor();
+   assert.equal(await pane.locator('[data-pm-row]').count(), 1, 'the shared desk has none');
+   const top = (await closed.boundingBox()).y;
+   await shot('pm-row-closed');
+   await closed.click();
+   await room().waitFor();
+   assert.equal(await closed.count(), 0);
+   assert.equal((await row.boundingBox()).y, top, 'above the terminal, where it stood');
+   await pane.getByRole('button', { name: /^Close Terminal/ }).first().click({ force: true });
+});
+
 test('after the daemon started again nothing is sent before the PM is open, and the words stay', async () => {
    // Its chat is known all the while. VI: Chat của phòng lúc nào cũng đã biết.
    await put(ROOMS.working, JOURNAL.slice(0, 2));
