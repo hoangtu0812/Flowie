@@ -96,6 +96,8 @@ test('the page that signs the phone app in says what went wrong and keeps its pl
    });
    await page.goto(`${asked}&error=expired`);
    await expect(page.getByText('Your session was renewed. Press Allow again.')).toBeVisible();
+   await page.goto(`${asked}&error=constructor`);
+   await expect(page.getByText('The app could not be signed in.')).toBeVisible();
 
    // Microsoft must be asked for another account, or it takes the last one without a word.
    // VI: Phải yêu cầu Microsoft cho chọn tài khoản khác, nếu không nó lặng lẽ dùng lại tài khoản gần nhất.
@@ -109,4 +111,36 @@ test('the page that signs the phone app in says what went wrong and keeps its pl
    const to = new URL(href!).searchParams;
    expect(to.get('select_account')).toBe('true');
    expect(to.get('next')).toBe(asked);
+});
+
+test('the sign-in pages follow the language of the app for one visit, under a choice made here', async ({
+   page,
+   context,
+}) => {
+   const allow = (name: string) => page.getByRole('button', { name, exact: true });
+   await page.goto(`${asked}&lang=vi`);
+   await expect(page).toHaveURL(`/auth/login?${new URLSearchParams({ next: asked })}`);
+   await expect(page.getByLabel('Mật khẩu', { exact: true })).toBeVisible();
+   await context.request.post(`${api}/auth/login`, {
+      data: { email: fixture.email, password: fixture.password },
+   });
+   // The server sends the browser back without `lang`. VI: Máy chủ đưa trình duyệt về mà không có `lang`.
+   await page.goto(`${asked}&error=expired`);
+   await expect(allow('Cho phép')).toBeVisible();
+   await page.goto(`${asked}&lang=fr`);
+   await expect(allow('Cho phép')).toBeVisible();
+   await page.goto(`${asked}&lang=en`);
+   await expect(allow('Allow')).toBeVisible();
+
+   // Nothing of this was saved as the person's own. VI: Không gì được lưu thành lựa chọn của người dùng.
+   const locale = await page.evaluate(() => {
+      const kept = JSON.parse(localStorage.getItem('ui-preferences')!);
+      const { locale } = kept.state;
+      kept.state.localeChosen = true;
+      localStorage.setItem('ui-preferences', JSON.stringify(kept));
+      return locale;
+   });
+   expect(locale).toBe('en');
+   await page.goto(`${asked}&lang=vi`);
+   await expect(allow('Allow')).toBeVisible();
 });

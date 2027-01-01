@@ -82,7 +82,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneProjects, phoneSaid, phoneSessions, tilesOf, type Places } from './mobile/desk';
 import { SessionReader } from './ai/session-reader';
 import { phoneFlows, phoneStart, sized } from './mobile/flows';
-import { keptToComputer, phoneRooms, roomCalls } from './mobile/rooms';
+import { keptToComputer, phoneRooms, roomCalls, whyOf } from './mobile/rooms';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
@@ -1069,7 +1069,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return { desk, ...(flowie && { flowie }), ...(on && { on }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }) } }), ...facts, pm: { ...part.pm, ...(name && { name }), ...(runs && { runs }) } };
       }));
    };
-   const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
+   const phoneRoom = roomCalls({ pm, flows, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
    // The project of Flowie a repository is linked to, on the server that is connected. VI: Dự án Flowie mà repository được liên kết, trên máy chủ đang kết nối.
    const flowieOf = (desk: string) => {
       const { repos = [], settings } = savedWorkspace();
@@ -1715,6 +1715,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const asking = [...records].reverse().find((record) => record.kind === 'approval' && record.state === 'pending');
          if (asking?.kind !== 'approval') continue;
          const input = asking.input as Record<string, unknown>;
+         const why = whyOf(asking, state.agent, state.worktreeId);
          found.push({
             kind: 'approval',
             chatId,
@@ -1724,6 +1725,7 @@ function serve(home: string, appKey: string, pipe: string) {
             approvalId: asking.id,
             tool: asking.toolName,
             detail: String(input.command ?? input.file_path ?? input.plan ?? asking.title ?? '').slice(0, 400),
+            ...(why && { why }),
             ...(asking.toolName === FLOW_TOOL && input.projects ? { choose: true as const } : {}),
             at: state.turnStartedAt ?? Date.now(),
          });

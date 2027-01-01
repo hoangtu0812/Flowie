@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Animated, ScrollView, View } from 'react-native';
 import { Bot, You } from './bot';
+import { JobChanges } from './changes';
 import { MERGE } from './flow.generated';
 import { say, STEP_STATES } from './flows';
 import { Markdown, Spans } from './markdown';
@@ -188,12 +189,13 @@ function Waiting({ hostId, room, job }: { hostId: string; room: RoomNow; job: Jo
    );
 }
 
-// All of a thread under its header. `live` while it is looked at: then it is read on with every news of the computer.
-// VI: Toàn bộ luồng bên dưới đầu trang của nó. `live` là đang được xem: khi đó nó được đọc tiếp mỗi khi máy tính có tin mới.
-export function Thread({ hostId, room, job, live, alone }: { hostId: string; room: RoomNow; job: JobNow; live: boolean; alone?: boolean }) {
+// All of a thread under its header. `live` while it is looked at: then it is read on with every news of the computer. `to`: made anew by each press that
+// asks for its changes. VI: Toàn bộ luồng bên dưới đầu trang của nó. `live` là đang được xem: khi đó nó được đọc tiếp mỗi khi máy tính có tin mới. `to`: được tạo
+// VI: mới ở mỗi lần bấm muốn xem phần thay đổi.
+export function Thread({ hostId, room, job, live, alone, to }: { hostId: string; room: RoomNow; job: JobNow; live: boolean; alone?: boolean; to?: { changes?: true } }) {
    const { colors } = useColors();
    const bottom = useBottom();
-   const [tab, setTab] = useState<'talk' | 'chart'>('talk');
+   const [tab, setTab] = useState<'talk' | 'chart' | 'changes'>(to?.changes ? 'changes' : 'talk');
    const online = useStore((state) => state.status[hostId] === 'online');
    const view = useStore((state) => state.homes[hostId]);
    useEffect(() => {
@@ -202,10 +204,13 @@ export function Thread({ hostId, room, job, live, alone }: { hostId: string; roo
    const turn = turnOf(job);
    // The list is kept over both tabs, so a card in it keeps what it was doing; another tab begins at its top. VI: Danh sách dùng chung cho hai tab để thẻ trong đó giữ nguyên việc đang làm; chuyển tab thì bắt đầu từ đầu.
    const list = useRef<ComponentRef<typeof ScrollView>>(null);
-   const show = (next: 'talk' | 'chart') => {
+   const show = (next: typeof tab) => {
       setTab(next);
       list.current?.scrollTo({ y: 0, animated: false });
    };
+   useEffect(() => {
+      if (to?.changes) show('changes');
+   }, [to]);
    return (
       <View style={{ flex: 1, paddingBottom: bottom }}>
          <View style={{ gap: 4, paddingHorizontal: 16, paddingBottom: 10 }}>
@@ -218,11 +223,12 @@ export function Thread({ hostId, room, job, live, alone }: { hostId: string; roo
             <Segments>
                <Chip selected={tab === 'talk'} onPress={() => show('talk')}>{t('Talk')}</Chip>
                <Chip selected={tab === 'chart'} onPress={() => show('chart')}>{t('Chart')}</Chip>
+               {room.changes && !!job.steps.length && <Chip selected={tab === 'changes'} onPress={() => show('changes')}>{t('Changes')}</Chip>}
             </Segments>
          </View>
          <ScrollView ref={list} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16 }}>
             {alone && <Waiting hostId={hostId} room={room} job={job} />}
-            {tab === 'talk' ? <TalkTab hostId={hostId} room={room} job={job} /> : <ChartTab room={room} job={job} />}
+            {tab === 'talk' ? <TalkTab hostId={hostId} room={room} job={job} /> : tab === 'chart' ? <ChartTab room={room} job={job} /> : <JobChanges hostId={hostId} desk={room.desk} job={job.id} moved={[...job.asks.map(({ commit }) => commit), ...job.steps.map(({ state }) => state)].join()} />}
          </ScrollView>
          {turn && <Turn key={turn} hostId={hostId} desk={room.desk} job={job} turn={turn} />}
       </View>

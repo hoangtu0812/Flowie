@@ -187,7 +187,6 @@ async def whole_sign_in(prefix, caplog):
         assert renewed.status_code == 200 and "set-cookie" not in renewed.headers
         fresh = renewed.json()["data"]
         assert fresh["refreshToken"] != tokens["refreshToken"] and fresh["user"]["id"] == w.user.id
-        assert (await w.phone.post("refresh", json={"refreshToken": tokens["refreshToken"]})).status_code == 401
         by_cookie = await w.browser.post("refresh")
         assert by_cookie.status_code == 200 and "flowie_refresh" in by_cookie.cookies
         assert "refreshToken" not in by_cookie.json()["data"]
@@ -221,6 +220,125 @@ def test_the_browser_can_sign_the_phone_out_alone():
             assert (await w.phone.get("sessions", headers=holding(tokens["accessToken"]))).status_code == 401
             assert (await w.phone.post("refresh", json={"refreshToken": tokens["refreshToken"]})).status_code == 401
             assert (await w.browser.get("sessions")).status_code == 200
+
+    asyncio.run(run())
+
+
+async def phone_session(w):
+    await sign_in(w)
+    return (await exchange(w, await code_for(w))).json()["data"]["refreshToken"]
+
+
+async def renew(w, token, attempt="a"):
+    answer = await w.phone.post("refresh", json={"refreshToken": token, "attempt": attempt * 43})
+    return answer.json()["data"] if answer.status_code == 200 else answer.status_code
+
+
+def test_a_refresh_whose_answer_was_lost_can_be_asked_again():
+    async def run():
+        async with world() as w:
+            first = await phone_session(w)
+            second = (await renew(w, first))["refreshToken"]
+            # Days later, as after a phone was off. VI: Nhiều ngày sau, như khi điện thoại bị tắt.
+            await w.sql("UPDATE sessions SET last_used_at=last_used_at-interval '9 days',created_at=created_at-interval '9 days' WHERE user_id=:id", id=w.user.id)
+            again = await renew(w, first)
+            assert again != 401, "the phone is signed out because one answer was lost"
+            assert again["refreshToken"] == second != first
+            assert (await w.phone.get("sessions", headers=holding(again["accessToken"]))).status_code == 200
+            # The new one goes on as always. VI: Token mới dùng tiếp như thường.
+            third = (await renew(w, second, "b"))["refreshToken"]
+            assert third not in (first, second)
+            assert len(await w.sql("SELECT id FROM sessions WHERE user_id=:id AND revoked_at IS NULL", id=w.user.id)) == 2
+
+    asyncio.run(run())
+
+
+def test_two_refreshes_at_once_give_one_token():
+    async def run():
+        async with world() as w:
+            first = await phone_session(w)
+            answers = await asyncio.gather(*(renew(w, first) for _ in range(4)))
+            assert 401 not in answers
+            assert len({answer["refreshToken"] for answer in answers}) == 1
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("more,attempt", [(0, "x"), (1, "a"), (3, "x")], ids=["another attempt", "the attempt of two refreshes ago", "a thief far ahead"])
+def test_an_old_refresh_token_ends_the_session(more, attempt):
+    async def run():
+        async with world() as w:
+            first = await phone_session(w)
+            newest = await renew(w, first)
+            for count in range(more):
+                newest = await renew(w, newest["refreshToken"], str(count))
+            assert await renew(w, first, attempt) == 401
+            assert (await w.phone.get("sessions", headers=holding(newest["accessToken"]))).status_code == 401
+            assert await renew(w, newest["refreshToken"], "y") == 401
+            events = (await w.browser.get(f"{ORIGIN}/api/v1/account-security/events?kind=SESSION_REVOKED")).json()["data"]
+            assert [event["method"] for event in events] == ["REFRESH_REUSED"]
+            # Only the phone is signed out. VI: Chỉ điện thoại bị đăng xuất.
+            assert (await w.browser.post("refresh")).status_code == 200
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        "UPDATE sessions SET revoked_at=now() WHERE user_id=:id",
+        "UPDATE sessions SET expires_at=now()-interval '1 second' WHERE user_id=:id",
+        "UPDATE users SET status='SUSPENDED' WHERE id=:id",
+    ],
+    ids=["revoked", "ran out", "account locked"],
+)
+def test_asking_again_opens_no_session_that_has_ended(between):
+    async def run():
+        async with world() as w:
+            first = await phone_session(w)
+            await renew(w, first)
+            await w.sql(between, id=w.user.id)
+            assert await renew(w, first) == 401
+
+    asyncio.run(run())
+
+
+def test_signing_out_works_with_the_token_before_the_lost_answer():
+    async def run():
+        async with world() as w:
+            first = await phone_session(w)
+            newest = await renew(w, first)
+            assert (await w.phone.post("logout", json={"refreshToken": first})).status_code == 204
+            assert await renew(w, newest["refreshToken"], "b") == 401 == await renew(w, first)
+            assert (await w.phone.get("sessions", headers=holding(newest["accessToken"]))).status_code == 401
+
+    asyncio.run(run())
+
+
+def test_a_made_up_refresh_token_ends_nothing():
+    async def run():
+        async with world() as w:
+            first = await phone_session(w)
+            newest = (await renew(w, (await renew(w, first))["refreshToken"], "b"))["refreshToken"]
+            session, count, proof = newest.split(".")
+            for wrong in (f"{session}.0.{proof}", f"{session}.9.{proof}", f"{session}.0.", session, f"{session}.٠.{proof}", f"{session}.{'9' * 400}.{proof}"):
+                assert await renew(w, wrong) == 401
+                assert (await w.phone.post("logout", json={"refreshToken": wrong})).status_code == 204
+            assert (await w.phone.post("refresh", json={"refreshToken": newest, "attempt": "short"})).status_code == 400
+            assert count == "2" and await renew(w, newest, "c") != 401
+
+    asyncio.run(run())
+
+
+def test_a_browser_gets_no_second_use_of_a_refresh_token():
+    async def run():
+        async with world() as w:
+            await sign_in(w)
+            first = w.browser.cookies["flowie_refresh"]
+            assert (await w.browser.post("refresh")).status_code == 200
+            assert await renew(w, first) == 401
+            # As before, and the session goes on. VI: Như trước, và phiên vẫn đi tiếp.
+            assert (await w.browser.post("refresh")).status_code == 200
 
     asyncio.run(run())
 

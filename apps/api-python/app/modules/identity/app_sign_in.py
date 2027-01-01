@@ -158,6 +158,7 @@ async def exchange_code(payload: Exchange, request: Request, db: AsyncSession = 
             method=browser["session_auth_method"],
             authenticated_at=browser["session_authenticated_at"],
             mfa_verified_at=browser["session_mfa_verified_at"],
+            app=True,
         )
     except ApiError as error:
         raise refused() from error
