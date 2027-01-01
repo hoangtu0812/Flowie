@@ -10,7 +10,7 @@ import { panelsGone } from './overlay';
 import type { File as Chosen } from './people-calls';
 import { attachFiles, detachFile, FILE_MOST, MOST_FILES, usePeople, type Draft } from './people.generated';
 import { fileSize, PICTURE } from './people-text.generated';
-import { newOnce, toast } from './store';
+import { toast } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { Icon, IconButton, Sheet, SheetRow } from './ui';
@@ -19,13 +19,14 @@ import { t } from './words';
 // Copies of this run only: a draft is not kept when the app ends, so what an earlier run left is of no use to anybody.
 // VI: Chỉ có bản sao của lần chạy này: bản nháp không được giữ khi app tắt, nên những gì lần chạy trước để lại không còn ích gì cho ai.
 let folder: Directory | undefined;
+let copies = 0;
 function emptyFolder() {
    if (!folder) {
       folder = new Directory(Paths.cache, 'chat-files');
       if (folder.exists) folder.delete();
       folder.create();
    }
-   const one = new Directory(folder, newOnce());
+   const one = new Directory(folder, `${++copies}`);
    one.create();
    return one;
 }
