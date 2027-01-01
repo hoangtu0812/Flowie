@@ -14,7 +14,7 @@ import { mix } from './palette';
 import { askTitle, isCommand, isCut, isWhole, problemText } from './places';
 import { Pressable } from './press';
 import { CLOSED, type PhonePlan } from './protocol';
-import { botName, nameOfTask, rightsOf, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
+import { botName, nameOfTask, rightsOf, yesTo, type BotAsk, type Item, type JobNow, type RoomNow } from './room';
 import { call, callOnce, newOnce, openPlace, refresh, toast, useStore } from './store';
 import { cellOf, type Member } from './team-room.generated';
 import { Text } from './text';
@@ -123,7 +123,6 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
    const calm = useCalm(`${plan.id} ${plan.rev}`);
    const name = nameOfTask(plan.task);
    const first = room.jobs.find(({ id }) => id === plan.after);
-   const shown = { id: plan.id, rev: plan.rev, hash: plan.hash };
    const drop = (style?: object) => <Button wide variant="secondary" label={say(NO_PLAN)} disabled={off} busy={busy === 'drop'} onPress={() => void act('drop', 'mobile.dropPlan', room.desk, plan.id)} style={style} />;
    // A plan that no longer holds is a line; its words are above. VI: Kế hoạch không còn hiệu lực chỉ còn một dòng; lời của nó nằm ở trên.
    if (!item.open && item.how !== 'agreed' && item.how !== 'dropped') return <Hint icon="Undo2">{t('This plan for {0} no longer holds, as it changed.', name)}</Hint>;
@@ -131,6 +130,27 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
       <Card label={t('The plan for {0}', name)} calm={calm}>
          <Text prose numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}><TaskName task={plan.task} /></Text>
          <Title>{plan.goal}</Title>
+         {!!plan.todo?.length && (
+            <View style={{ gap: 4 }}>
+               {plan.todo.map((one, at) => (
+                  <View key={at} accessible style={{ flexDirection: 'row', gap: 8 }}>
+                     <Words>•</Words>
+                     <View style={{ flex: 1 }}><Words>{one}</Words></View>
+                  </View>
+               ))}
+            </View>
+         )}
+         {!!plan.mind?.length && (
+            <View style={{ gap: 6, padding: 11, borderRadius: 12, backgroundColor: mix(colors.attention, colors.card, 0.07) }}>
+               <Text prose style={{ fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.text }}>{t('Mind this')}</Text>
+               {plan.mind.map((one, at) => (
+                  <View key={at} accessible style={{ flexDirection: 'row', gap: 8 }}>
+                     <View style={{ paddingTop: 2 }}><Icon name="CircleAlert" size={16} color={colors.attention} /></View>
+                     <View style={{ flex: 1 }}><Words>{one}</Words></View>
+                  </View>
+               ))}
+            </View>
+         )}
          {plan.steps.map((step) => {
             const rights = [step.agent && (AGENT_NAMES[step.agent] ?? step.agent), step.agent && rightsOf(step, plan.choose)].filter(Boolean).join(' · ');
             const words = step.skip ? t('left out') : step.kind === 'gate' ? t('before it goes on') : step.brief;
@@ -155,6 +175,8 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
             ) : <Hint icon="Check">{t('You agreed. {0} begins.', name)}</Hint>
          ) : (
             <>
+               {/* Without this line `yesTo` may not say that the task was shown. VI: Không có dòng này thì `yesTo` không được nói là đã hiện phần tạo task. */}
+               {!!plan.newTask && <Hint icon="ListChecks">{t('Your yes also makes a Flowie task from this, in the project {0}. The computer can turn that off.', plan.newTask)}</Hint>}
                <Problem text={problem} />
                {plan.choose ? (
                   <>
@@ -164,7 +186,7 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
                ) : (
                   <>
                      <Pair>
-                        <Button wide variant="primary" label={t('Go ahead')} disabled={off} busy={busy === 'go'} onPress={() => void act('go', 'mobile.agreePlan', room.desk, shown)} style={FILLS} />
+                        <Button wide variant="primary" label={t('Go ahead')} disabled={off} busy={busy === 'go'} onPress={() => void act('go', 'mobile.agreePlan', room.desk, yesTo(plan))} style={FILLS} />
                         {drop({ flexGrow: 0 })}
                      </Pair>
                      <Hint icon="MessageCircle">{t('Or write what to change.')}</Hint>

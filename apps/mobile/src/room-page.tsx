@@ -15,7 +15,7 @@ import { mayMove, SETTLE } from './motion';
 import { mix, veil } from './palette';
 import { roomName } from './places';
 import { Pressable } from './press';
-import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, shownFor, standingOf, stripOf, timeOf, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
+import { botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWords, feedOf, inWords, liveIn, linkJobs, modelWord, nameOfTask, needsYou, poseOf, rightsOf, roleIn, roomOf, standingOf, stripOf, timeOf, typedYes, type BotAsk, type JobNow, type RoomNow, type Shown } from './room';
 import { AskCard, BotCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread } from './room-job';
 import type { PhonePlanShown } from './protocol';
@@ -275,7 +275,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
    const send = () => {
       const text = draft.text.trim();
       if (!text || !online) return;
-      const shown = draft.once && shownWith.has(draft.once) ? shownWith.get(draft.once) : shownFor(room, begun.current, inSight);
+      const shown = draft.once && shownWith.has(draft.once) ? shownWith.get(draft.once) : typedYes(room, begun.current, inSight);
       begun.current = undefined;
       changeDraft(hostId, box, () => EMPTY_DRAFT);
       tell(text, draft.once, shown);
