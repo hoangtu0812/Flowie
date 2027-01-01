@@ -26,6 +26,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app, Chat with colleagues (still hidden): on a phone on its side, the name of a new group can be seen while you type it. It was behind the button. The keyboard also stays open when the list of people arrives while you type. (DTD-2336, #891)
+  VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): khi để điện thoại nằm ngang, tên nhóm mới hiện ra trong lúc bạn gõ. Trước đây ô này bị nút che mất. Bàn phím cũng không còn đóng lại khi danh sách người tới trong lúc bạn đang gõ.
 - Phone app, Chat with colleagues (still hidden): on a tablet on its side, creating a task, starting a chat, a chat's details and the search in it stand in one column in the middle, like the chat itself, instead of across the whole width. (DTD-2336, #886)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): trên máy tính bảng nằm ngang, trang tạo task, chat mới, thông tin và tìm trong cuộc trò chuyện nằm trong một cột ở giữa như khung chat, không trải hết bề rộng.
 
