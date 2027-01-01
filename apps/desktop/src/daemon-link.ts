@@ -674,6 +674,11 @@ const PANE_METHODS = new Set<string>([
    'orch.workers',
    // The person gives a worker out, messages it or stops it, as the chat it belongs to. VI: Người dùng giao việc cho worker, nhắn hay dừng nó, với tư cách chat mà nó thuộc về.
    'orch.person',
+   // The person's notes for every agent (DTD-2466). VI: Sổ nhớ của người dùng cho mọi agent (DTD-2466).
+   'memory.read',
+   'memory.add',
+   'memory.edit',
+   'memory.remove',
    // Runs of flows (DTD-2281). VI: Các lần chạy quy trình (DTD-2281).
    'flow.list',
    'flow.saved',
