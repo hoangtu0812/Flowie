@@ -1020,6 +1020,8 @@ export const VI: Record<string, string> = {
    'Passed over': 'Bỏ qua',
    'Out of usage': 'Hết hạn mức',
    'A flow needs you · {0}': 'Quy trình cần bạn · {0}',
+   'The PM needs you · {0}': 'PM cần bạn · {0}',
+   '{0} wrote to you · {1}': '{0} nhắn bạn · {1}',
    'When not good enough, back to {0}, {1} rounds at most': 'Chưa đạt thì về {0}, tối đa {1} vòng',
    'If {0}': 'Nếu {0}',
    'Add a step between {0} and {1}': 'Thêm bước giữa {0} và {1}',

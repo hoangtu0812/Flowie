@@ -537,14 +537,15 @@ function serve(home: string, appKey: string, pipe: string) {
       if (change) void chats.configure(chatId, change);
    };
    // Chats in a turn whose end has not been told yet. VI: Các chat đang trong lượt mà việc kết thúc chưa được báo.
-   const busySince = new Set<string>();
+   const busySince = new Map<string, number>();
    function turnWatch(chatId: string, status?: string) {
       if (status && status !== 'idle' && status !== 'failed') {
-         busySince.add(chatId);
+         if (!busySince.has(chatId)) busySince.set(chatId, Date.now());
          return;
       }
+      const since = busySince.get(chatId);
       if (!busySince.delete(chatId)) return;
-      noteResult(chatId);
+      noteResult(chatId, since);
       void pulls.again(chats.stateOf(chatId)?.worktreeId ?? '');
       automations.chatChanged(chatId, true);
    }
@@ -734,7 +735,7 @@ function serve(home: string, appKey: string, pipe: string) {
       resets: (agent) => resetsOf(agent),
       changed: () => {
          event('flow:changed');
-         notices.flows(flows.views());
+         notices.flows(flows.views().map((run) => ({ ...run, desk: deskAt(run.desk) })));
          rooms.look();
       },
       log: (runId, entries) => logs.add(runId, entries),
@@ -782,6 +783,7 @@ function serve(home: string, appKey: string, pipe: string) {
       open: () => watchers().length > 0,
       forget: (runId) => logs.drop(runId),
       changed: () => event('flow:changed'),
+      failed: (desk, job, task, why) => notices.stuck(job, task, why.vi, deskAt(desk)),
    });
    // What was asked before this start was told then. VI: Điều đã hỏi trước lần mở này thì đã báo từ lúc đó.
    void flows.ready.then(() => (notices.flows(flows.views(), false), event('flow:changed')), () => {});
@@ -970,6 +972,7 @@ function serve(home: string, appKey: string, pipe: string) {
       send: (chatId, card, text, files) => chats.notify(chatId, card, text, undefined, [], files),
       close: (chatId) => chats.close(chatId),
       changed: () => event('flow:changed'),
+      proposed: (desk, plan) => notices.plan(plan, deskAt(desk)),
    });
    // `desk` is a place as the window knows it. A job with a chat of its own takes none of these. VI: `desk` là một nơi theo cách cửa sổ gọi. Việc có chat riêng dẫn thì không nhận lệnh nào trong số này.
    const onJob = async (desk: string, id: string, what: 'pause' | 'resume' | 'first') => {
@@ -1629,15 +1632,19 @@ function serve(home: string, appKey: string, pipe: string) {
    // Turns that ended lately, newest first, for the phone's Activity.
    // VI: Các lượt vừa kết thúc, mới nhất trước, cho Activity của điện thoại.
    const results: ResultItem[] = [];
-   function noteResult(chatId: string) {
+   function noteResult(chatId: string, since?: number) {
       const state = chats.stateOf(chatId);
       if (!state) return;
       const end = lastReply(chats.recordsOf(chatId));
       // An agent that chose to stay silent leaves no result and no notice, unless the turn failed.
       // VI: Agent chọn im lặng thì không có kết quả và không có thông báo, trừ khi lượt bị lỗi.
       if (end.quiet && !end.failed && state.status !== 'failed') return;
+      // Whatever a bot of the PM needs comes as a question of its job, so its turns are not told one by one. VI: Thứ bot của PM cần đều tới dưới dạng câu hỏi của việc, nên không báo từng lượt của nó.
+      if (flows.worksFor(chatId)) return;
+      const room = pm.roomOf(chatId);
       const item: ResultItem = {
          chatId,
+         ...(room && { room: deskAt(room) }),
          worktreeId: state.worktreeId,
          worktree: placeOf(state.worktreeId),
          agent: state.agent,
@@ -1645,7 +1652,7 @@ function serve(home: string, appKey: string, pipe: string) {
          text: (end.failed ? end.error || 'The turn failed.' : end.reply).replace(/\s+/g, ' ').trim().slice(0, 240),
          at: Date.now(),
       };
-      notices.result(item);
+      if (!notices.result(item, since)) item.told = true;
       // The coordinator reports for its workers. VI: Agent điều phối báo thay cho worker của nó.
       if (orchestration.workers().some((worker) => worker.chatId === chatId)) return;
       results.unshift(item);

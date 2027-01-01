@@ -491,6 +491,8 @@ export class FlowRuns {
    private tellLead(run: Run, text: string, more?: string) {
       if (!run.led) this.host.tellLead(run.lead, text, more);
    }
+   // Whether this chat is that of a bot in a job the PM leads. VI: Chat này có phải của một bot trong việc do PM dẫn không.
+   worksFor = (chatId: string) => this.runs.some(({ led, steps }) => led && Object.values(steps).some(({ workerId }) => workerId && this.host.worker(workerId)?.chatId === chatId));
    private byWorker(workerId: string) {
       for (const run of this.runs) {
          const step = run.endedAt ? undefined : run.flow.steps.find(({ id }) => run.steps[id]!.workerId === workerId);
