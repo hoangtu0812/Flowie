@@ -593,7 +593,7 @@ test('the chat goes on within an hour, and is made again from the book after tha
    const room = begin();
    const { chatId } = await room.it.open(DESK);
    await room.says('KV-152 làm thế nào?');
-   assert.match(room.sent[0].text, /You are the PM[^]*Jobs \(at most 2 at once\): none[^]*the task KV-152, read from Flowie/);
+   assert.match(room.sent[0].text, /You are the PM[^]*as links with paths from the top of the project[^]*Jobs \(at most 2 at once\): none[^]*the task KV-152, read from Flowie/);
    await room.ends('Chỉ chạm trang Đơn hàng.', { context: 60_000 });
    await room.says('còn gì nữa?');
    assert.deepEqual([room.sent[1].chatId, room.sent[1].text.includes('You are the PM')], [chatId, false]);
