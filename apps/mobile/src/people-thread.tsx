@@ -5,17 +5,17 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { AppState, Image, ScrollView, View } from 'react-native';
 import { buzz } from './haptics';
-import { openLink } from './links';
+import { openWritten } from './links';
 import { mix } from './palette';
 import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, markRead, openThread, react, retryMessage, seeThread, sendMessage, setDraft, usePeople, type Outgoing } from './people.generated';
 import { api } from './people-calls';
-import { ConversationFace, Face } from './people-face';
+import { ConversationFace, Face, Offline } from './people-face';
 import { AttachSheet, DraftFiles } from './people-files';
 import { Held, HOLD_MS, MessageSheet, Replying, useHeld } from './people-hold';
 import { clock, dayLabel, dayMonth, fileSize, onlyEmoji, othersIn, partsOf, PICTURE, shortName, titleOf, together, type ChatFile, type Conversation, type IssueCard, type Message, type Quote } from './people-text.generated';
 import { Pressable } from './press';
 import { Arrive } from './rows';
-import { useSide } from './store';
+import { getState, useSide } from './store';
 import { Text, useReading } from './text';
 import { MONO, useColors } from './theme';
 import { Button, Composer, Empty, Icon, Screen, Skeleton, useTop } from './ui';
@@ -32,10 +32,10 @@ export function TalkPage() {
    const id = usePeople(({ chosen }) => chosen);
    const thread = usePeople(({ threads }) => (id ? threads[id] : undefined));
    const me = usePeople(({ state }) => state.me?.id);
-   const online = usePeople(({ state }) => state.online);
    const front = useTop();
-   // The list marks the chosen one only while it is open. VI: Danh sách chỉ đánh dấu cuộc đang chọn khi nó còn mở.
-   useEffect(() => () => usePeople.setState({ chosen: undefined }), []);
+   // The list marks the chosen one only while it is open. A page that is only drawn anew, as after the lock screen or in another language, keeps it.
+   // VI: Danh sách chỉ đánh dấu cuộc đang chọn khi nó còn mở. Trang chỉ được vẽ lại, như sau màn khoá hoặc khi đổi ngôn ngữ, thì vẫn giữ cuộc đó.
+   useEffect(() => () => void (getState().stack.some(({ name }) => name === 'talk') || usePeople.setState({ chosen: undefined })), []);
    useEffect(() => (id && front ? seeThread(id) : undefined), [id, front]);
    const conversation = thread?.conversation;
    const other = conversation && othersIn(conversation, me)[0];
@@ -44,12 +44,7 @@ export function TalkPage() {
       : other?.isOnline ? t('Online now') : other?.title || t('Not online');
    return (
       <Screen page title={conversation && titleOf(conversation, me)} lead={conversation && <ConversationFace conversation={conversation} me={me} size={36} />} subtitle={about} right={conversation?.muted && <View style={{ padding: 12 }}><Icon name="BellOff" size={18} color={colors.muted} /></View>}>
-         {!online && (
-            <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.subtle }}>
-               <Icon name="WifiOff" size={16} color={colors.muted} />
-               <Text prose style={[SMALL, { flex: 1, color: colors.text }]}>{t('Connecting again… Messages are sent once you are back online.')}</Text>
-            </View>
-         )}
+         <Offline />
          {thread?.status === 'missing' ? <Empty title={t('Chat unavailable')}>{t('It was not found or you are not a member.')}</Empty>
          : thread?.status === 'failed' ? <Empty title={t('Could not load this chat')}><Button label={t('Try again')} onPress={() => void openThread(id!)} /></Empty>
          : conversation && thread?.status === 'ready' ? <Talk key={id} conversation={conversation} front={front} />
@@ -94,6 +89,8 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
       want.current = target ?? firstNew;
       now.current.atEnd = !want.current;
       settled.current = messages.at(-1)?.seq ?? 0;
+      // Only what comes from now on is counted. VI: Chỉ đếm những tin tới từ lúc này.
+      setLeft(settled.current);
    }
 
    const read = () => {
@@ -158,7 +155,8 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const newest = messages.at(-1);
    const seenBy = newest?.author.id === me && !hasNewer && !waiting.length ? members.filter((member) => member.id !== me && member.lastReadSeq >= newest!.seq) : [];
    const fresh = away ? messages.filter(({ seq, author }) => seq > left && author.id !== me).length : 0;
-   const typists = typing.flatMap((person) => members.find((member) => member.id === person)?.name ?? []).map(shortName);
+   const writers = typing.flatMap((person) => members.find((member) => member.id === person)?.name ?? []);
+   const typists = writers.map(shortName);
    const gone = readOnly || (conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false);
    const title = titleOf(conversation, me);
    const [attaching, setAttaching] = useState(false);
@@ -251,9 +249,9 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
          </View>
          <View style={{ width: '100%', maxWidth: COLUMN + 24, alignSelf: 'center', paddingHorizontal: 12, paddingBottom: side ? 4 : 8 }}>
             {/* Always there, so the talk does not move as somebody begins to type. VI: Luôn có chỗ sẵn, để cuộc trò chuyện không xê dịch khi có người bắt đầu gõ. */}
-            {!side && <Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { minHeight: 20, paddingHorizontal: 8, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text>}
+            {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 20, paddingHorizontal: 8 }}>{writers.slice(0, 3).map((name) => <Face key={name} name={name} size={18} />)}<Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { flex: 1, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text></View>}
             {gone ? <Text prose style={[SMALL, { paddingVertical: 10, textAlign: 'center', color: colors.muted }]}>{readOnly ? t('You can only read this chat: the two of you no longer share a workspace.') : t('This person has left the workspace. You can still read the chat.')}</Text>
-            : <Composer row attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} above={draft.replyTo && <Replying to={draft.replyTo} me={me} />} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
+            : <Composer row most={10_000} attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} above={draft.replyTo && <Replying to={draft.replyTo} me={me} />} wake={draft.replyTo?.id} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
                if (!ready) return;
                sendMessage(id);
                toEnd();
@@ -323,7 +321,7 @@ function Words({ id, content, names, called, edited }: { id?: string; content: s
             : kind === 'bold' ? <Text key={at} style={{ fontWeight: '600' }}>{text}</Text>
             : kind === 'code' ? <Text key={at} style={{ fontFamily: MONO, fontSize: size(14), backgroundColor: colors.subtle }}>{text}</Text>
             : kind === 'mention' ? <Text key={at} style={{ fontWeight: '500', color: hot, backgroundColor: text === called ? mix(colors.link, colors.card, 0.2) : undefined }}>{text}</Text>
-            : <Text key={at} accessibilityRole="link" onPress={() => openLink(text)} style={{ color: hot, textDecorationLine: 'underline' }}>{text}</Text>
+            : <Text key={at} accessibilityRole="link" onPress={() => openWritten(text, text)} style={{ color: hot, textDecorationLine: 'underline' }}>{text}</Text>
          )}
          {edited && <Text style={{ fontSize: 13, color: colors.muted }}>{'  ' + t('Edited')}</Text>}
       </Text>
