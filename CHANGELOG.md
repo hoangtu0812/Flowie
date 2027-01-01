@@ -26,6 +26,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Chat with colleagues: searching messages is much faster for someone with many of them: about 25 ms instead of 650 ms with 20,000 messages, and under half a second for a word most messages have. It finds the same as before. Rebuild `api`; no migration. (DTD-2336)
+  VI: Chat với đồng nghiệp: tìm tin nhắn nhanh hơn nhiều với người có nhiều tin: khoảng 25 ms thay vì 650 ms khi có 20.000 tin, và dưới nửa giây với từ có trong hầu hết các tin. Kết quả tìm vẫn như trước. Cần build lại `api`; không có migration.
 - Flowie Desktop, the PM's room: a bot that loses the network goes on by itself. Flowie tries again after 1, 4 and 10 minutes, the card says when and has a Try now button, and only then are you asked. An agent that is not signed in asks you at once. (DTD-2473, #894)
   VI: Flowie Desktop, phòng PM: bot bị mất mạng sẽ tự đi tiếp. Flowie thử lại sau 1, 4 và 10 phút, thẻ ghi rõ giờ và có nút Thử ngay, sau đó mới hỏi bạn. Agent chưa đăng nhập thì hỏi bạn ngay. (DTD-2473, #894)
 - Flowie Desktop, the PM's room: a bot that runs out of usage goes on by itself when its usage is back, in the same session and with the same access. The card says the time and still lets you choose another agent or stop. A deploy never goes on by itself. (DTD-2473, #894)
