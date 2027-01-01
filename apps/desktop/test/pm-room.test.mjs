@@ -346,6 +346,10 @@ test('a job that is over is one card, and the plan that was agreed to stays fold
    const result = room().locator('[data-result="job-131"]');
    assert.match((await result.innerText()).replace(/\s+/g, ' '), /^Done: KV-131 .*Merged Pull request #12, into main Deploy Over at \d\d:\d\d, as the Deploy bot reports Took 47 min, 2 rounds of review See the changes See the thread/);
    assert.equal(await room().getByText(/was merged · see the thread/).count(), 0, 'the merge is told once');
+   // The window reads only lines newer than those it has, so the next tests begin from none. VI: Cửa sổ chỉ đọc dòng mới hơn dòng đã có, nên các bài sau bắt đầu lại từ không có dòng nào.
+   await put(ROOMS.first);
+   await work.pane.reload();
+   await room().waitFor();
 });
 
 test('a deploy is let go by its button only, with the commit that was shown', async () => {
@@ -358,7 +362,7 @@ test('a deploy is let go by its button only, with the commit that was shown', as
    await until('the card has the keyboard', () => card('ask-1').evaluate((node) => node === document.activeElement));
    await card('ask-1').getByText('Only you can press this', { exact: true }).waitFor();
    await button('Deploy', card('ask-1')).click();
-   assert.deepEqual(await told('flow.answer'), ['job-131', 'ask-1', 'yes', first.asks[0].commit]);
+   assert.deepEqual(await told('flow.answer'), ['job-131', 'ask-1', 'yes', first.asks[0].commit, null]);
 });
 
 // Two jobs wait for a yes to a deploy at once. Every card names its own job, question and commit, whichever is first, and one that is gone takes no other
@@ -372,7 +376,7 @@ test('with two deploys waiting, each button lets go only the job of its own card
       const [{ id, commit, title }] = job.asks;
       await inside.getByText(title.en, { exact: true }).waitFor();
       await button('Deploy', inside).click();
-      assert.deepEqual(await told('flow.answer', ++count), [job.id, id, 'yes', commit]);
+      assert.deepEqual(await told('flow.answer', ++count), [job.id, id, 'yes', commit, null]);
    };
    for (const order of [[first, second], [second, first]]) {
       await put({ ...ROOMS.approve, jobs: order }, JOURNAL, { runs: order.map(runOf), logs: Object.fromEntries(order.map((job) => [job.id, logOf(job)])) });
@@ -443,7 +447,7 @@ test('a merge is let go by its own button only; why it was refused stays on the 
    // Sent back with the person's own words, and with nothing before they wrote any. VI: Trả lại kèm đúng lời của người dùng, chưa viết gì thì chưa gửi gì.
    await button('Send back', inThread).click();
    await until('the box has the keyboard', () => inThread.locator('[data-why]').evaluate((node) => node === document.activeElement));
-   await button('Send', inThread).click();
+   assert.equal(await button('Send', inThread).getAttribute('aria-disabled'), 'true');
    await work.pane.keyboard.press('Escape');
    assert.equal(await inThread.locator('[data-why]').count(), 0, 'Escape closes the box');
    assert.equal(await side().count(), 1, 'and not the thread');
@@ -647,8 +651,9 @@ test('questions are answered by their buttons, and a PM out of usage changes age
    await until('it is only named', async () => (await about('job-131').innerText()) === 'About KV-131.');
    await put(ROOMS.trouble);
    await button('Answer KV-147').click();
+   const answers = (await asked('flow.answer')).length;
    await button('One more round for Code', card('ask-3')).click();
-   assert.deepEqual((await told('flow.answer', 3)).slice(0, 3), ['job-147', 'ask-3', 'more']);
+   assert.deepEqual((await told('flow.answer', answers + 1)).slice(0, 3), ['job-147', 'ask-3', 'more']);
    await put(ROOMS.pmLimit);
    await room().locator('[data-pm-bar="limit"]').getByRole('button', { name: /^Run the PM on Codex/ }).click();
    assert.deepEqual((await told('pm.choose')).slice(0, 2), [work.worktreeId, 'codex']);
