@@ -117,8 +117,11 @@ assert.deepEqual(yeses, [{ ...begun, taskShown: true }, { ...begun, taskShown: t
 assert.deepEqual([yesTo(plan('p', { rev: 2, hash: 'i' })), typedYes(open, begun, sees), typedYes(open, begun, () => false)], [begun, begun, undefined]);
 // "Go ahead" tapped on the card of a bot's question is no yes to the plan in sight, and neither is it once edited. The person's own words in an emptied box are.
 // VI: "Làm đi" chạm trên thẻ câu hỏi của bot không phải đồng ý kế hoạch đang hiện, và sửa rồi gửi cũng không. Chữ người dùng tự gõ vào ô đã xoá hết thì có.
-const inBox = (...texts) => texts.reduce(([had, from], text) => [text, begunWith(had, text, from, () => cardInSight(open, sees))], [withAnswer('', choices.options, 'Go ahead'), undefined])[1];
-assert.deepEqual([inBox(), inBox('Go ahead!'), inBox('Go ahead!', 'Go', 'go ahead'), inBox('', 'g', 'go ahead')].map((from) => typedYes(open, from, sees)), [undefined, undefined, undefined, begun]);
+const begins = (drawn, kept, from) => typedYes(open, begunWith(drawn, kept, from, () => cardInSight(open, sees)), sees);
+assert.deepEqual([begins('Go ahead', 'Go ahead', undefined), begins('', 'Go ahead', undefined), begins('', '', undefined)], [undefined, undefined, begun]);
+// A keyboard that corrects "lam" into "Lam" empties the box in between: the person's words keep the plan, and a suggestion still gets none.
+// VI: Bàn phím sửa "lam" thành "Lam" thì xoá trắng ô ở giữa chừng: chữ người dùng tự gõ vẫn giữ kế hoạch, còn gợi ý vẫn không có.
+assert.deepEqual([begins('lam', '', begun), begins('Yes', '', undefined)], [begun, undefined]);
 
 // What a bot may do is said only once the project has chosen it. VI: Bot được làm gì chỉ được nói khi dự án đã chọn.
 const step = plan('p').steps[0];

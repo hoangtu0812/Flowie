@@ -61,6 +61,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app: “go ahead” typed in the room of the PM counts also when the keyboard corrects a word while you write, such as making the first letter a capital. Before, such a message could reach the PM without the plan it was meant for. (DTD-2451)
+  VI: App điện thoại: nhắn “làm đi” trong phòng PM vẫn được tính khi bàn phím tự sửa chữ trong lúc gõ, như tự viết hoa chữ đầu. Trước đây tin như vậy có thể tới PM mà không kèm kế hoạch bạn muốn đồng ý.
 - Flowie Desktop: in a low window, a typed "go ahead" counts for a long plan whose buttons are in sight; before, it could be missed because the middle of the card was above the talk. A card out of sight still does not count. Both are tested in a window 480 px high, right after a message is sent. (DTD-2444, #846)
   VI: Flowie Desktop: ở cửa sổ thấp, gõ "làm đi" được tính cho kế hoạch dài khi các nút của nó đang trong tầm mắt; trước đây có thể không được tính vì phần giữa thẻ nằm phía trên khung trò chuyện. Thẻ ngoài tầm mắt vẫn không được tính. Cả hai được thử ở cửa sổ cao 480 px, ngay sau khi gửi một tin.
 - On a Mac where Flowie is opened for the first time, the PM's room, the flows and the phone connection work at once; before, one of them could stay on hold until Flowie was opened again. (DTD-2448, #849)

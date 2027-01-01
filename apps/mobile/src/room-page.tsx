@@ -19,7 +19,7 @@ import { begunWith, botIn, botName, cardIn, cardInSight, cardOn, countsOf, dayWo
 import { AskCard, BotCard, ChoicesCard, Hint, PlanCard, TaskName, type Ended } from './room-cards';
 import { Dots, jobAbout, jobTitle, Thread } from './room-job';
 import type { PhonePlanShown } from './protocol';
-import { back, changeDraft, EMPTY_DRAFT, hostName, navigate, newOnce, readRoom, refresh, saidKey, sendMessage, useSide, useStore, type Route } from './store';
+import { back, changeDraft, EMPTY_DRAFT, getState, hostName, navigate, newOnce, readRoom, refresh, saidKey, sendMessage, useSide, useStore, type Route } from './store';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
 import { AGENT_NAMES, Button, Composer, Connection, Empty, Here, Icon, IconButton, Screen, Sheet, Skeleton, useTop, useTyping } from './ui';
@@ -273,7 +273,7 @@ function Room({ hostId, room, card, at, listed, open, toCard }: { hostId: string
 
    const begun = useRef<PhonePlanShown>(undefined);
    const write = (text: string) => {
-      begun.current = begunWith(draft.text, text, begun.current, () => cardInSight(room, inSight));
+      begun.current = begunWith(draft.text, getState().drafts[`${hostId}:${box}`]?.text ?? '', begun.current, () => cardInSight(room, inSight));
       changeDraft(hostId, box, () => ({ text }));
    };
    // Words from a card are an answer to its question. With `begun` gone they name no plan, even when they say "go ahead"; only words typed into an emptied box may again.
