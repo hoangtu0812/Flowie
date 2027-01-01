@@ -16,6 +16,11 @@ const state = (() => {
 const flag = (name) => args[args.indexOf(name) + 1];
 const command = args.slice(0, 3).join(' ');
 
+// What az answers before it can do its work. VI: Lời az trả khi chưa làm việc được.
+if (state.refuses) {
+   console.error(`ERROR: ${state.refuses}`);
+   process.exit(1);
+}
 if (command === 'repos pr list' && !args.includes('--source-branch')) {
    console.log(JSON.stringify(state.active ?? []));
 } else if (command === 'repos pr list') {

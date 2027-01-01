@@ -46,7 +46,7 @@ export function useSteps(hostId: string, on: boolean) {
 }
 
 // The way to the chat between people, with what is not read of it. VI: Lối sang chat giữa người với người, kèm số tin chưa đọc.
-function ChatButton() {
+export function ChatButton() {
    const unread = usePeople((state) => state.unread);
    return (
       <View>

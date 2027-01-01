@@ -106,6 +106,15 @@ if (_electron) {
             // No daemon was started by this app. VI: App này chưa mở daemon.
          }
          writeFileSync(join(where, `app${index}-daemon.log`), daemon);
+         // The end of it in the run's own log too, with the errors the app and the daemon recorded, so the reason is read without the artifact.
+         // VI: Phần cuối của nó cũng in trong log của lượt chạy, kèm các lỗi app và daemon đã ghi lại, để biết lý do mà không cần artifact.
+         let crashes = '';
+         try {
+            crashes = scrub(readFileSync(join(mine.profile, 'crashes.log'), 'utf8').split('\n').slice(-6).join('\n'));
+         } catch {
+            // Nothing was recorded. VI: Không có gì được ghi.
+         }
+         console.log(`[evidence] daemon of app ${index}: ${daemon.split('\n').slice(-15).join('\n')}\n[evidence] crashes.log: ${crashes || '(none)'}`);
       }
    };
 
