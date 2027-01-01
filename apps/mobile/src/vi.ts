@@ -88,6 +88,8 @@ export const VI: Record<string, string> = {
    'This plan for {0} no longer holds, as it changed.': 'Kế hoạch này cho {0} không còn hiệu lực vì đã đổi.',
    'The plan for {0}': 'Kế hoạch cho {0}',
    'before it goes on': 'trước khi đi tiếp',
+   'Mind this': 'Cần để ý',
+   'Your yes also makes a Flowie task from this, in the project {0}. The computer can turn that off.': 'Đồng ý thì Flowie cũng tạo task từ nội dung này, trong dự án {0}. Có thể tắt trên máy tính.',
    'begins after {0}': 'bắt đầu sau {0}',
    'another job': 'một việc khác',
    'This plan was dropped.': 'Đã bỏ kế hoạch này.',
