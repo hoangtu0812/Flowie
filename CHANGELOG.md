@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Desktop: the PM of a project answers how many tasks are open, which are late and what to do first. It reads the open tasks of the linked Flowie project itself, with the connection of the person on that computer, and can change none of them. Without a link, a valid token or a network it says which of these is missing instead of guessing. Asked from a phone, it no longer asks for a picture the phone cannot send. Works with the server as it is. (DTD-2463)
+  VI: Desktop: PM của dự án trả lời được còn bao nhiêu task chưa làm, task nào quá hạn và nên làm việc nào trước. PM tự đọc các task chưa xong của dự án Flowie đã liên kết, bằng kết nối của người dùng trên máy đó, và không sửa được task nào. Chưa liên kết, token hết hạn hay mất mạng thì PM nói đúng lý do, không đoán số. Khi được hỏi từ điện thoại, PM không còn xin ảnh mà điện thoại không gửi được. Không cần cập nhật server.
 - Phone app: holding a message to or from a colleague opens what can be done with it: react, reply, copy its text or a link to it, and for your own message edit or delete it. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #869)
   VI: App điện thoại: giữ lâu một tin với đồng nghiệp để thả cảm xúc, trả lời, sao chép nội dung hoặc link tới tin; với tin của bạn thì sửa hoặc xoá. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
 - Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336, #864)
@@ -28,6 +30,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop: when the Flowie window on the computer is closed, a phone that asks for tasks or worktrees is told so, instead of a message about worktrees only. (DTD-2463)
+  VI: Desktop: khi cửa sổ Flowie trên máy tính đang đóng, điện thoại hỏi task hay worktree được báo đúng điều đó, thay vì một câu chỉ nói về worktree.
 - Flowie Desktop: in the PM's room, a merge that GitHub or Azure DevOps has taken but not done says that it waits for them, with a button to open the pull request. After ten minutes it waits for you and no longer holds up the other jobs of the project. The order is given once for each press on Merge. (DTD-2460, #871)
   VI: Flowie Desktop: trong phòng PM, lần gộp mà GitHub hoặc Azure DevOps đã nhận nhưng chưa làm thì ghi rõ là đang chờ họ, kèm nút mở pull request. Sau mười phút, việc đó chuyển thành chờ bạn và không giữ các việc khác của dự án lại nữa. Mỗi lần bấm Gộp chỉ ra lệnh một lần.
 - Flowie Desktop: the room says that the PM is answering as soon as you send, also while the newest code is still being fetched, and what changes in the room shows at once, as reading it no longer runs a command of every agent. The tab of a project no longer shows a tick while a bot there is at work. (DTD-2460, #871)
