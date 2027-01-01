@@ -12,7 +12,7 @@ import { readLog, useFlows, useLogs, useRoom } from './flows';
 import { AskCard, BotCard, CommandsChoice, Hint, leadOf, membersOf, Press, useBusy, useClock, useFlash, useTail, type OpenThread } from './PmRoom';
 import { PmChanges } from './PmChanges';
 import { PmChart } from './PmChart';
-import { liveIn, meetsOf, nameOfTask, opened, pmName, standingOf, type RoomNow } from './pm-room';
+import { liveIn, meetsOf, nameOfTask, opened, pmName, standingOf, tookWords, type RoomNow } from './pm-room';
 import { agentWord, useApp, useSay, useUsableAgents } from './store';
 import { Bot, Dots } from './TeamBot';
 import { TeamComposer } from './TeamComposer';
@@ -134,6 +134,7 @@ function Thread({ tab, room, flash, job: id, at: wanted, visible, small, onClose
                {talks.map((talk) => <Message key={talk.key} talk={talk} steps={members} live={!over} fresh={talk.at > born.current} worktreeId={run?.worktreeId ?? past?.worktreeId ?? ''} bare name={named} />)}
                {log && !talks.length && <p className="m-auto text-center text-muted-foreground">{say({ vi: 'Chưa ai làm việc này.', en: 'Nobody has worked on this yet.' })}{waits && <><br />{words}</>}</p>}
                {job?.state === 'run' && !job.waits && <div data-pm-now className="flex items-center gap-3.5 text-muted-foreground"><Bot steps={membersOf(room)} id={job.now?.role ?? leadOf(membersOf(room))} pose="work" className="size-[30px]" /><span className="min-w-0">{words}</span><Dots /></div>}
+               {job?.now?.quiet && <Stuck key={`${job.now.step} ${job.now.quiet}`} job={id} since={job.now.quiet} nameOf={(step) => say(room.team.find((one) => one.id === job.steps.find((at) => at.id === step)?.role)?.name ?? { vi: 'Bot', en: 'The bot' })} />}
                {job?.state === 'paused' && <Hint>{words}</Hint>}
                {job?.waits?.map((ask) => {
                   const role = room.team.find((one) => one.id === job.steps.find((step) => step.id === ask.step)?.role);
@@ -243,4 +244,29 @@ function Past({ tab, room, onOpen, onClose }: Props) {
          </div>
       </>
    );
+}
+
+// The command of a bot that has been quiet, shown only when the app knows that it runs. The press ends the turn of that bot and nothing else.
+// VI: Lệnh của một bot đang im lặng, chỉ hiện khi app biết chắc nó đang chạy. Lần bấm chỉ ngắt lượt của bot đó, không dừng gì khác.
+function Stuck({ job, since, nameOf }: { job: string; since: number; nameOf: (step: string) => string }) {
+   const say = useSay();
+   const now = useClock();
+   const { busy, run } = useBusy();
+   const [all, setAll] = useState<Awaited<ReturnType<typeof api.flows.running>>>([]);
+   useEffect(() => {
+      let here = true;
+      void api.flows.running(job).then((found) => here && setAll(found), () => {});
+      return () => void (here = false);
+   }, [job]);
+   return all.map(({ id, step, command, since: began, last }) => {
+      const [took, ago] = [tookWords(now - began), tookWords(now - since)];
+      return (
+         <section key={id} data-stuck={step} aria-label={say({ vi: 'Lệnh đang chạy', en: 'The command that runs' })} className="grid justify-items-start gap-1.5 rounded-[14px] border border-border bg-card px-3.5 py-3">
+            <b className="font-semibold">{say({ vi: `Đang chạy ${took.vi}`, en: `Running for ${took.en}` })}</b>
+            <code className="max-h-24 max-w-full overflow-y-auto text-[12.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{command}</code>
+            {last && <span className="text-muted-foreground [overflow-wrap:anywhere]">{say({ vi: `Dòng cuối, ${ago.vi} trước: “${last}”`, en: `Last line, ${ago.en} ago: “${last}”` })}</span>}
+            <Press small disabled={busy} onClick={() => run(api.flows.unstick(job, step, id).then(() => setAll((left) => left.filter((one) => one.id !== id))))}>{say({ vi: `Ngắt lệnh, bảo ${nameOf(step)} thử cách khác`, en: `Stop it, have ${nameOf(step)} try another way` })}</Press>
+         </section>
+      );
+   });
 }

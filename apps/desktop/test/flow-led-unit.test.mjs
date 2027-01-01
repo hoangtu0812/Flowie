@@ -78,6 +78,7 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
       worker: (id) => all.workers.get(id),
       stop: () => {},
       interrupt: (id) => all.halted.push(id),
+      running: () => all.command,
       tellLead: (chatId, text) => all.leads.push([chatId, text]),
       tellWorker: (id, text) => all.told.push([id, text]),
       changed: () => {},
@@ -282,6 +283,33 @@ test('the access of a bot: the choice for the project, the ceiling of its own be
    low.steps[1].access = 'ask';
    const other = await begin(low, { set: { team: { code: { access: 'full' } }, commands: 'alone' } });
    assert.equal((await other.bot('c1')).permission, 'default');
+});
+
+test('a command that seems stuck is stopped by a press for that very command, and only its bot goes on another way', async () => {
+   const all = await begin(small(), { set: { team: {}, commands: 'alone' } });
+   const { id } = await all.bot('c1');
+   const command = { id: 'run-1', command: 'pnpm build --filter shop', since: Date.now() - 9 * 60_000, last: 'Collecting page data…' };
+   all.command = command;
+   assert.deepEqual(all.it.running(all.id), [], 'a bot that shows signs of work is left alone');
+   await assert.rejects(all.it.unstick(all.id, 'c1', 'run-1'), /does not run any more/);
+   all.workers.get(id).active = Date.now() - 6 * 60_000;
+   assert.deepEqual(all.it.running(all.id), [{ ...command, step: 'c1' }]);
+   // The command on the card has ended and another runs. VI: Lệnh trên thẻ đã xong và lệnh khác đang chạy.
+   await assert.rejects(all.it.unstick(all.id, 'c1', 'run-0'), /does not run any more/);
+   assert.deepEqual(all.halted, []);
+   await all.it.unstick(all.id, 'c1', 'run-1');
+   assert.deepEqual(all.halted, [id]);
+   assert.equal(all.notes.at(-1).words.en, 'You stopped the command of Code. It will try another way.');
+   all.it.broke(id, 'Interrupted by the user.');
+   assert.match(all.wentOn[0][1], /run for 9 min with nothing new:\n\npnpm build --filter shop\n\n.*try another way/);
+   await all.it.tick();
+   assert.deepEqual([all.at('c1').state, all.wentOn.length, all.opened.length, all.view().asks], ['run', 1, 1, []], 'it is no failure of the bot');
+   // Nothing is known to run, or the job is paused: no card. VI: Không biết có lệnh nào chạy, hoặc việc đang tạm dừng: không có thẻ.
+   all.command = undefined;
+   assert.deepEqual(all.it.running(all.id), []);
+   all.command = command;
+   await all.it.pause(all.id, 'person');
+   assert.deepEqual(all.it.running(all.id), []);
 });
 
 test('from “run by itself” to “ask”, a Codex bot at work stops its turn and goes on with less; that is no failure of it', async () => {

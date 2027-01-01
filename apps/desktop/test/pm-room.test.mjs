@@ -79,11 +79,11 @@ before(async () => {
          if (method === 'pm.log') return { value: lines.filter(({ n }) => n > args[1]) };
          if (method === 'flow.runs') return { value: runs };
          if (method === 'flow.log') return { value: (logs[args[0]] ?? []).filter(({ n }) => n > args[1]) };
-         if (method.startsWith('pm.') || ['flow.answer', 'flow.changes', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
+         if (method.startsWith('pm.') || ['flow.answer', 'flow.changes', 'flow.running', 'flow.unstick', 'flow.stop', 'flow.unqueue', 'flow.most'].includes(method)) {
             globalThis.pm.asked.push([method, ...args]);
             if (method === 'pm.open' && globalThis.pm.hold) await new Promise((go) => void (globalThis.pm.release = go));
             if (globalThis.pm.fail === method) return { error: { vi: 'Không gửi được.', en: 'It could not be sent.' } };
-            return { value: method === 'pm.open' ? { chatId: 'pm-chat' } : method === 'flow.changes' ? globalThis.pm.changes : null };
+            return { value: method === 'pm.open' ? { chatId: 'pm-chat' } : method === 'flow.changes' ? globalThis.pm.changes : method === 'flow.running' ? (globalThis.pm.running ?? []) : null };
          }
          return own(event, method, ...args);
       });
@@ -314,6 +314,20 @@ test('a job says its step, round and minutes, and a bot with nothing new is said
    await room().locator('[data-quiet="job-140"]').getByText(/nothing new for/).waitFor();
    await button('Look at KV-140').click();
    await side().locator('[data-pm-thread="job-140"]').waitFor();
+   // No command is known to run, so none is shown and there is nothing to stop. VI: Không biết có lệnh nào đang chạy nên không hiện lệnh nào và không có gì để ngắt.
+   await told('flow.running');
+   assert.equal(await side().locator('[data-stuck]').count(), 0);
+   await side().getByRole('button', { name: 'Close' }).click();
+   await work.app.evaluate(() => void (globalThis.pm.running = [{ id: 'run-7', step: 'c1', command: 'pnpm build --filter shop', since: Date.now() - 9 * 60_000, last: 'Collecting page data…' }]));
+   await button('Look at KV-140').click();
+   const stuck = side().locator('[data-stuck="c1"]');
+   await stuck.getByText('pnpm build --filter shop', { exact: true }).waitFor();
+   assert.match(await stuck.innerText(), /^Running for (9|10) min\s+pnpm build --filter shop\s+Last line, (9|10) min ago: “Collecting page data…”\s+Stop it, have Code try another way$/);
+   await shot('5-lenh-dang-chay');
+   await stuck.getByRole('button').click();
+   assert.deepEqual(await told('flow.unstick'), ['job-140', 'c1', 'run-7']);
+   await stuck.waitFor({ state: 'detached' });
+   await work.app.evaluate(() => void (globalThis.pm.running = undefined));
    await side().getByRole('button', { name: 'Close' }).click();
 });
 
@@ -1194,6 +1208,49 @@ test('a job that is over names its branch only when a commit was made there', as
    assert.doesNotMatch(await line.innerText(), new RegExp(job.branch));
    await put(at, lines, { runs: [{ ...run, commit: '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567' }] });
    await line.getByText(job.branch).waitFor();
+});
+
+// Late in the file, as the window reads only lines after the last it knows. VI: Nằm gần cuối file, vì cửa sổ chỉ đọc các dòng sau dòng cuối nó đã biết.
+test('in a low window typed words still go with a long plan whose buttons are in sight, and not with one out of sight', async () => {
+   await contentSize(work.app, work.pane, 1000, 480);
+   try {
+      const long = { ...ROOMS.plan.plans[0], mind: ['a', 'b', 'c', 'd', 'e', 'f'].map((word) => `${word} `.repeat(300)) };
+      await put(ROOMS.first);
+      await put({ ...ROOMS.plan, plans: [long] }, [{ n: 801, at: Date.now(), kind: 'say', text: 'word '.repeat(2000) }, { n: 802, at: Date.now(), kind: 'plan', plan: long }]);
+      await card('plan-152').waitFor();
+      const where = () => card('plan-152').evaluate((node) => {
+         const [box, feed] = [node.getBoundingClientRect(), node.closest('[data-pm-feed]').getBoundingClientRect()];
+         const yes = node.querySelector('[data-plan-act] button').getBoundingClientRect();
+         return { middleAbove: box.top + box.height / 2 < feed.top, buttonSeen: yes.top >= feed.top && yes.bottom <= feed.bottom + 1, below: box.top >= feed.bottom, at: { card: [box.top, box.bottom], feed: [feed.top, feed.bottom], scroll: [node.closest('[data-pm-feed]').scrollTop, node.closest('[data-pm-feed]').scrollHeight] } };
+      });
+      const sends = async () => {
+         const sent = (await asked('pm.send')).length;
+         await input().fill('');
+         await input().click();
+         await work.pane.keyboard.type('go ahead');
+         await work.pane.keyboard.press('Enter');
+         const [, words, , shown] = await told('pm.send', sent + 1);
+         assert.equal(words, 'go ahead');
+         await until('the box is empty', async () => (await input().inputValue()) === '');
+         return shown;
+      };
+      await until('the end of the plan is in sight, its middle is not', async () => { const at = await where(); return at.buttonSeen && at.middleAbove; });
+      assert.deepEqual(await sends(), { id: 'plan-152', rev: 1, hash: 'hash-152-1' });
+      // Scrolled once, just after a message was sent: the room must not pull the person back to its end.
+      // VI: Chỉ cuộn một lần, ngay sau khi gửi tin: phòng không được kéo người dùng về cuối.
+      await until('the message is above', async () => (await where()).at.scroll[1] > 2000);
+      await room().locator('[data-pm-feed]').evaluate((node) => void (node.scrollTop = 0));
+      const stays = async (when) => {
+         await new Promise((resolve) => setTimeout(resolve, 500));
+         const now = await where();
+         assert.ok(now.below && now.at.scroll[0] === 0, `${when}: ${JSON.stringify(now)}`);
+      };
+      await stays('scrolled up');
+      assert.equal(await sends(), null);
+      await stays('sent from up there');
+   } finally {
+      await contentSize(work.app, work.pane, 1440, 900);
+   }
 });
 
 // Last, as it puts another tile beside the room. VI: Đứng cuối vì nó đặt thêm một ô cạnh phòng.

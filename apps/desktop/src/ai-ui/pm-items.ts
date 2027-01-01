@@ -208,6 +208,11 @@ export function cardInSight(room: PmRoom, inSight: (id: string) => boolean): Pla
    const [plan] = open;
    return open.length === 1 && plan && inSight(plan.id) ? { id: plan.id, rev: plan.rev, hash: plan.hash } : undefined;
 }
+// Half of a card is seen, or it fills half of what is seen: in a low window a long plan is taller than the talk, and its middle is above it while
+// its buttons are in sight. VI: Thấy được nửa thẻ, hoặc thẻ chiếm nửa phần đang thấy: ở cửa sổ thấp, kế hoạch dài cao hơn khung trò chuyện, và phần
+// VI: giữa của nó nằm phía trên trong khi các nút vẫn trong tầm mắt.
+export const inView = (card: { y: number; height: number }, { top, tall }: { top: number; tall: number }) =>
+   Math.min(card.y + card.height, top + tall) - Math.max(card.y, top) >= Math.min(card.height, tall) / 2 && tall > 0;
 
 // Task numbers of the room's jobs in the PM's words become links to their threads; code, links and addresses stay as written.
 // VI: Mã task của các việc trong phòng, nằm trong lời PM, thành liên kết tới luồng của việc; code, liên kết và địa chỉ giữ nguyên như đã viết.

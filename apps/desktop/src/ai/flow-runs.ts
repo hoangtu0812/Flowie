@@ -198,6 +198,8 @@ export interface FlowHost {
    stop(workerId: string): void;
    // Ends only its turn, as Stop in its chat does; the chat stays open. VI: Chỉ kết thúc lượt của nó, như nút Dừng trong chat; chat vẫn mở.
    interrupt(workerId: string): void;
+   // The command a worker runs at this moment, when the app knows of one. VI: Lệnh mà worker đang chạy ngay lúc này, khi app biết có.
+   running?(workerId: string): Running | undefined;
    // Words from Flowie to the lead, or to a step's worker, as its next turn. VI: Lời của Flowie tới trưởng nhóm, hoặc tới worker của một bước, thành lượt kế tiếp của nó.
    tellLead(chatId: string, text: string, more?: string): void;
    tellWorker(workerId: string, text: string): void;
@@ -247,6 +249,10 @@ const DATABASE = /(^|\/)migrations?\/|\.sql$|schema\.prisma$/i;
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
 const MOST_FILES = 40;
 const MOST_TOLD = 20;
+// `id`: the call in the chat of the bot, so a press counts for that very command. `last`: the last line it printed, for agents that tell it while it runs.
+// VI: `id`: lần gọi trong chat của bot, để lần bấm chỉ tính cho đúng lệnh đó. `last`: dòng cuối lệnh đã in, với agent có báo khi lệnh đang chạy.
+export type Running = { id: string; command: string; since: number; last?: string };
+
 // How long the person has to answer the PM before Flowie brings out the question of a bot itself. VI: Người dùng có bao lâu để trả lời PM trước khi Flowie tự đưa câu hỏi của bot ra.
 const TO_ANSWER = 15 * 60_000;
 // A bot with nothing new for so long is said to be quiet. VI: Bot không có gì mới lâu chừng này thì được báo là im lặng.
@@ -1467,19 +1473,50 @@ export class FlowRuns {
             if (!workerId || !['run', 'limit', 'ask'].includes(state)) continue;
             void this.host.lower?.(workerId, MODE[this.accessOf(run, step, agent)])?.then((keeps) => {
                if (!keeps || this.byWorker(workerId)?.at.state !== 'run') return;
-               this.turning.add(workerId);
+               this.turning.set(workerId, 'The person lowered what you may do without asking, so your turn was stopped. See what is done already, then carry on from there.');
                this.host.interrupt(workerId);
             }).catch((cause: unknown) => console.error('[daemon] lowering a bot:', cause));
          }
       }
    }
-   // Bots whose turn was ended only to go on with less access. VI: Các bot bị dừng lượt chỉ để làm tiếp với quyền thấp hơn.
-   private readonly turning = new Set<string>();
+   // The commands that run in a job whose bots have been quiet, each with its step. Not of a deploy, which must not be cut half way.
+   // VI: Các lệnh đang chạy của một việc mà bot đã im lặng, kèm bước của nó. Không tính bước deploy, vì không được cắt ngang.
+   running(runId: string): (Running & { step: string })[] {
+      const run = this.runs.find(({ id }) => id === runId);
+      if (!run?.led || run.endedAt || run.led.paused) return [];
+      return run.flow.steps.flatMap(({ id: step, kind }) => {
+         const { state, workerId, question } = run.steps[step]!;
+         const worker = kind !== 'dep' && state === 'run' && !question && workerId ? this.host.worker(workerId) : undefined;
+         if (!worker?.active || Date.now() - worker.active <= QUIET || this.waits.has(worker.chatId)) return [];
+         const command = this.host.running?.(workerId!);
+         return command ? [{ ...command, step }] : [];
+      });
+   }
+   // The person ends the turn of a bot whose command seems stuck, and it is told to try another way. Only that turn: no process is ended here.
+   // VI: Người dùng ngắt lượt của bot có lệnh trông như bị kẹt, và bot được bảo thử cách khác. Chỉ lượt đó: ở đây không dừng tiến trình nào.
+   async unstick(runId: string, step: string, command: string) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         const one = this.running(runId).find((at) => at.step === step && at.id === command);
+         const workerId = run.steps[step]?.workerId;
+         if (!one || !workerId) throw new Problem('Lệnh này không còn chạy nữa.', 'This command does not run any more.');
+         const minutes = Math.max(1, Math.round((Date.now() - one.since) / 60_000));
+         this.turning.set(workerId, `The person stopped your turn, as this command had run for ${minutes} min with nothing new:\n\n${one.command.slice(0, 2000)}\n\nIt may hang. Do not run it the same way again. Find out why, try another way, then carry on with your task. End only processes you started yourself.`);
+         this.host.interrupt(workerId);
+         const name = nameOf(find(run.flow, step)!);
+         this.host.note?.(run.desk ?? run.worktreeId, { kind: 'note', job: run.id, words: { vi: `Bạn đã ngắt lệnh của ${name.vi}. ${name.vi} sẽ thử cách khác.`, en: `You stopped the command of ${name.en}. It will try another way.` } });
+      });
+   }
+   // Bots whose turn was ended only to go on at once, each with what it is told then. VI: Các bot bị dừng lượt chỉ để làm tiếp ngay, kèm lời nhắn khi đó.
+   private readonly turning = new Map<string, string>();
    private turned(workerId: string) {
-      if (!this.turning.delete(workerId)) return false;
+      const words = this.turning.get(workerId);
+      if (!words) return false;
+      this.turning.delete(workerId);
       const found = this.byWorker(workerId);
       // A paused job tells it to go on by itself later. VI: Việc đang tạm dừng sẽ tự bảo nó làm tiếp sau.
-      if (found?.at.state === 'run' && !found.run.led!.paused) this.host.goOn?.(workerId, 'The person lowered what you may do without asking, so your turn was stopped. See what is done already, then carry on from there.');
+      if (found?.at.state === 'run' && !found.run.led!.paused) this.host.goOn?.(workerId, words);
       return true;
    }
 

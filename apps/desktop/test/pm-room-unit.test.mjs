@@ -178,6 +178,18 @@ test('a message carries a plan only when it was the one in sight from the first 
    assert.equal(shownFor({ ...ROOMS.plan, plans: [{ ...ROOMS.plan.plans[0], rev: 2, hash: 'hash-152-2' }] }, card, seen), undefined, 'it changed meanwhile');
 });
 
+test('a card is in sight when half of it is seen, or when it fills half of what is seen', () => {
+   const sized = (y, height) => room.inView({ y, height }, { top: 100, tall: 300 });
+   assert.equal(sized(150, 200), true);
+   assert.equal(sized(-700, 1000), true, 'taller than the talk, its end is seen');
+   assert.equal(sized(-740, 1000), true, 'it fills more than half');
+   assert.equal(sized(-760, 1000), false, 'it fills less than half');
+   assert.equal(sized(0, 200), true, 'just half of a small one');
+   assert.equal(sized(-1, 200), false);
+   assert.equal(sized(400, 200), false, 'below');
+   assert.equal(room.inView({ y: 0, height: 0 }, { top: 0, tall: 0 }), false, 'nothing is drawn');
+});
+
 test('a task joins what is typed, and task numbers become links outside code', () => {
    assert.equal(room.withTask('', { identifier: 'KV-9', title: 'Tax' }), 'KV-9: Tax');
    assert.equal(room.withTask('look at this ', { title: 'Tax' }), 'look at this\nTax');
