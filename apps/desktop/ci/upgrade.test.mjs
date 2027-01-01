@@ -295,7 +295,8 @@ async function queueGoesOn() {
 
    await writeFile(hold, 'held');
    await open('old');
-   let [, flow] = await call('flow.list', 'en', MAIN);
+   const [, short] = await call('flow.list', 'en', MAIN);
+   let flow = short;
    // One step and no approval, so that a task ends without the person. VI: Một bước và không có bước duyệt, để task kết thúc mà không cần người dùng.
    if (FINISH) flow = { ...flow, name: 'One step', steps: flow.steps.filter(({ kind }) => kind === 'code').slice(0, 1), links: [] };
    // Since 0.60.0 two tasks of a project run at once unless the person chose otherwise; one is what keeps the order plain to see here.
@@ -315,15 +316,19 @@ async function queueGoesOn() {
    await quit();
    await open('new');
    await show('t4');
-   await use.openMenu(pane, 'Give a task to a flow');
-   await pane.keyboard.press('Enter');
-   const dialog = pane.locator('[data-give-task]');
-   await dialog.waitFor();
-   await painted(pane);
-   await dialog.getByLabel('Task').fill('n1');
-   await dialog.getByRole('radio', { name: /^Short/ }).click();
-   await dialog.locator('button[type=submit]').click();
-   await dialog.waitFor({ state: 'detached' });
+   // Beside a daemon of 0.60.0 or later the menu leads to the project's PM instead of this form. VI: Cạnh daemon từ 0.60.0 trở đi, menu dẫn tới PM của dự án chứ không mở biểu mẫu này.
+   if ((await call('pm.rooms').catch(() => [])).length) await call('flow.give', MAIN, { flow: short, task: { title: 'n1' }, agent: 'claude', permissionMode: 'acceptEdits' });
+   else {
+      await use.openMenu(pane, 'Give a task to a flow');
+      await pane.keyboard.press('Enter');
+      const dialog = pane.locator('[data-give-task]');
+      await dialog.waitFor();
+      await painted(pane);
+      await dialog.getByLabel('Task').fill('n1');
+      await dialog.getByRole('radio', { name: /^Short/ }).click();
+      await dialog.locator('button[type=submit]').click();
+      await dialog.waitFor({ state: 'detached' });
+   }
    const queued = async () => titles((await call('flow.rooms')).flatMap(({ queue }) => queue));
    await until('the task given in the new app', async () => [...titles(await runs()), ...(await queued())].includes('n1'));
    assert.equal((await daemonInfo(profile)).pid, daemon.pid, 'the daemon with the tasks goes on');

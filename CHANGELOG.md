@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Tests of Flowie Desktop only: the trial of an upgrade works when it starts from 0.60.0 or later, where two tasks of a project run at once by default. It now sets one at a time in the old version, as it goes by the order in which they begin. (DTD-2433)
-  VI: Chỉ test của Flowie Desktop: bài thử nâng cấp chạy được khi bắt đầu từ bản 0.60.0 trở đi, là các bản mặc định chạy hai task của một dự án cùng lúc. Bài thử nay đặt một task mỗi lượt ở bản cũ, vì nó xét theo thứ tự các task bắt đầu.
+- Tests of Flowie Desktop only: the trial of an upgrade works when it starts from 0.60.0 or later, where two tasks of a project run at once by default. It now sets one at a time in the old version, as it goes by the order in which they begin, and gives a task without the form where the project has a PM. (DTD-2433)
+  VI: Chỉ test của Flowie Desktop: bài thử nâng cấp chạy được khi bắt đầu từ bản 0.60.0 trở đi, là các bản mặc định chạy hai task của một dự án cùng lúc. Bài thử nay đặt một task mỗi lượt ở bản cũ, vì nó xét theo thứ tự các task bắt đầu, và giao task không qua biểu mẫu khi dự án có PM.
 
 ## [0.51.2] — 2027-01-01 09:45 +07
 
