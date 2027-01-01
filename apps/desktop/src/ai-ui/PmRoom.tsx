@@ -464,7 +464,7 @@ function Row({ item, room, steps, goes, same, waits, onOpen }: { item: Item; roo
                      {item.kind === 'choices' ? <ChoicesCard desk={room.desk} {...item} /> : <AskCard desk={room.desk} item={item} job={room.jobs.find(({ id }) => id === item.job)} name={task && nameOfTask(task)} onOpen={(view) => onOpen(item.job, view)} />}
                   </>
                )
-               : result ? <ResultCard desk={room.desk} job={result} steps={steps} onOpen={onOpen} />
+               : result ? <ResultCard desk={room.desk} main={room.source?.branch} job={result} steps={steps} onOpen={onOpen} />
                : item.kind === 'job' ? <ToThread ok={done} icon={item.line.what === 'paused' ? <Pause /> : item.line.what === 'merged' ? <GitMerge /> : undefined} onOpen={() => onOpen(item.line.job)}>{nameOfTask(item.line.task)} {say(JOB_WORDS[item.line.what])}{onBranch && ` ${say({ vi: 'trên nhánh', en: 'on the branch' })} ${onBranch}`} · {say({ vi: 'xem luồng việc', en: 'see the thread' })}</ToThread>
                : item.back ? <SentBack line={item.back} room={room} onOpen={onOpen} />
                : <Hint icon={<Info aria-hidden />}>{say(item.words)}</Hint>}
@@ -738,14 +738,21 @@ function resultOf(room: PmRoom, { job: id, what }: Extract<RoomLine, { kind: 'jo
    const job = what === 'done' || what === 'stopped' ? room.jobs.find((one) => one.id === id) : undefined;
    return job && !job.lead && job.goal && job.endedAt && (job.state === 'done' || job.pull?.state === 'merged') ? job : undefined;
 }
-function ResultCard({ desk, job, steps, onOpen }: { desk: string; job: Job; steps: Member[]; onOpen: OpenThread }) {
+function ResultCard({ desk, main, job, steps, onOpen }: { desk: string; main?: string; job: Job; steps: Member[]; onOpen: OpenThread }) {
    const say = useSay();
+   const { busy, run } = useBusy();
+   const [refused, setRefused] = useState<Words>();
+   const { here } = job;
+   const mergeHere = () => {
+      setRefused(undefined);
+      run(api.pm.mergeHere(desk, job.id, here!.commit).catch((cause: unknown) => setRefused(wordsOf(cause))));
+   };
    const branch = useApp(() => worktreeById(desk)?.branch);
    const committed = useFlows(({ runs }) => !!runs.find(({ id }) => id === job.id)?.commit);
    const merged = job.pull?.state === 'merged' ? job.pull : undefined;
    const out = job.steps.some(({ kind, state }) => kind === 'dep' && state === 'done');
    const rows: [string, ReactNode][] = [
-      ...(merged ? [[say({ vi: 'Gộp', en: 'Merged' }), <button key="pull" type="button" onClick={() => api.app.openLink(merged.url)} className="rounded-sm text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">Pull request #{merged.number}{merged.into && say({ vi: `, vào ${merged.into}`, en: `, into ${merged.into}` })}</button>]] as [string, ReactNode][] : committed && job.branch ? [[say({ vi: 'Nhánh', en: 'Branch' }), say({ vi: `Phần việc nằm trên nhánh ${job.branch}, chưa gộp.`, en: `The work is on the branch ${job.branch}, not merged.` })]] as [string, ReactNode][] : []),
+      ...(merged ? [[say({ vi: 'Gộp', en: 'Merged' }), <button key="pull" type="button" onClick={() => api.app.openLink(merged.url)} className="rounded-sm text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">Pull request #{merged.number}{merged.into && say({ vi: `, vào ${merged.into}`, en: `, into ${merged.into}` })}</button>]] as [string, ReactNode][] : here?.done ? [[say({ vi: 'Gộp', en: 'Merged' }), say({ vi: `Vào ${here.done.into} trên máy này lúc ${timeOf(here.done.at)}. Chưa đẩy đi đâu.`, en: `Into ${here.done.into} on this computer at ${timeOf(here.done.at)}. It was pushed nowhere.` })]] as [string, ReactNode][] : committed && job.branch ? [[say({ vi: 'Nhánh', en: 'Branch' }), say({ vi: `Phần việc nằm trên nhánh ${job.branch}, chưa gộp.`, en: `The work is on the branch ${job.branch}, not merged.` })]] as [string, ReactNode][] : []),
       ...(merged || out ? [['Deploy', out ? say({ vi: `Xong lúc ${timeOf(job.endedAt!)}, theo báo cáo của bot Deploy`, en: `Over at ${timeOf(job.endedAt!)}, as the Deploy bot reports` }) : say({ vi: 'Chưa. Bản đang dùng chưa đổi.', en: 'Not yet. What people use has not changed.' })]] as [string, ReactNode][] : []),
       ...(job.startedAt ? [[say({ vi: 'Mất', en: 'Took' }), `${say(tookWords(job.endedAt! - job.startedAt))}${(job.round ?? 1) > 1 ? say({ vi: `, ${job.round} vòng review`, en: `, ${job.round} rounds of review` }) : ''}`]] as [string, ReactNode][] : []),
    ];
@@ -753,8 +760,10 @@ function ResultCard({ desk, job, steps, onOpen }: { desk: string; job: Job; step
       <div data-result={job.id} className={cn(CARD, QUIET)}>
          <div className="flex items-start gap-2.5"><Bot steps={steps} id={leadOf(steps)} pose="done" className="size-[30px]" /><div className="min-w-0"><h3 className="m-0 text-[15px] leading-[1.45] font-semibold [overflow-wrap:anywhere]">{say({ vi: 'Xong', en: 'Done' })}: {job.task.identifier && <code className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{job.task.identifier}</code>}{' '}{job.task.title}</h3><p className="m-0 [overflow-wrap:anywhere] select-text">{job.goal}</p></div></div>
          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-[3px] text-[13px]">{rows.map(([head, words]) => <div key={head} className="contents"><dt className="text-muted-foreground">{head}</dt><dd className="m-0 min-w-0 [overflow-wrap:anywhere]">{words}</dd></div>)}</dl>
-         <div className="flex flex-wrap gap-[7px]">{committed && <Press data-see-changes onClick={() => onOpen(job.id, 'diff')}>{say({ vi: 'Xem thay đổi', en: 'See the changes' })}</Press>}<Press data-to-thread onClick={() => onOpen(job.id)}>{say({ vi: 'Xem luồng việc', en: 'See the thread' })}</Press></div>
-         {branch && <Hint icon={<GitBranch aria-hidden />}>{say({ vi: `Thư mục của bạn vẫn ở nhánh ${branch}. Flowie không tự đưa thay đổi này vào đó.`, en: `Your own folder is still on the branch ${branch}. Flowie does not bring this change into it.` })}</Hint>}
+         <div className="flex flex-wrap gap-[7px]">{here && !here.done && <Press look="main" data-merge-here disabled={busy} onClick={mergeHere}><GitMerge aria-hidden />{main ? say({ vi: `Gộp vào ${main} trên máy này`, en: `Merge into ${main} on this computer` }) : say({ vi: 'Gộp vào nhánh chính trên máy này', en: 'Merge into the main branch on this computer' })}</Press>}{committed && <Press data-see-changes onClick={() => onOpen(job.id, 'diff')}>{say({ vi: 'Xem thay đổi', en: 'See the changes' })}</Press>}<Press data-to-thread onClick={() => onOpen(job.id)}>{say({ vi: 'Xem luồng việc', en: 'See the thread' })}</Press></div>
+         {refused && <div role="alert" data-refused className="flex items-start gap-2 text-[13px]"><TriangleAlert aria-hidden className="mt-[3px] size-[15px] shrink-0 text-agent-question" /><span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{say(refused)}</span></div>}
+         {here ? !here.done && <Hint icon={<Lock aria-hidden />}>{say({ vi: 'Chỉ bạn bấm được. Nút này đổi file trong thư mục của bạn và không đẩy đi đâu.', en: 'Only you can press it. It changes the files in your own folder and pushes nothing.' })}</Hint>
+            : branch && <Hint icon={<GitBranch aria-hidden />}>{say({ vi: `Thư mục của bạn vẫn ở nhánh ${branch}. Flowie không tự đưa thay đổi này vào đó.`, en: `Your own folder is still on the branch ${branch}. Flowie does not bring this change into it.` })}</Hint>}
       </div>
    );
 }
