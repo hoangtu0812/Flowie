@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Phone app: a finished job of the PM's room is told by a card with its goal, the pull request or branch, whether it was deployed and how long it took, and a job shows which step and round it is at. A job's own page shows what it waits for you with, so you can answer there. No newer Desktop is needed. (DTD-2469, #879)
+  VI: App điện thoại: việc đã xong trong phòng PM được báo bằng một thẻ có mục tiêu, pull request hoặc nhánh, đã deploy chưa và mất bao lâu, và mỗi việc hiện đang ở bước mấy, vòng mấy. Trang riêng của việc hiện thẻ đang chờ bạn để trả lời ngay tại đó. Không cần Desktop mới hơn.
 - Phone app: a task can be created from a message to or from a colleague, with its project, assignee and due date, and stands under that message. Not for use yet, as with the rest of Chat. (DTD-2336, #877)
   VI: App điện thoại: tạo được task từ một tin với đồng nghiệp, chọn dự án, người làm và hạn; task nằm ngay dưới tin đó. Chưa dùng được, như phần còn lại của Chat.
 - Flowie Desktop: two books of notes for every agent are kept on this computer, outside the project: SOUL.md for all projects and a MEMORY.md for each one. New chats, workers, read-only reviewers and the PM open with SOUL.md and the book of their own project, with Claude, Codex, Antigravity and OpenCode. Agents, the `flowie` command and the phone cannot change them, and a line that looks like a password is refused. There is no page for them yet, so nothing is written until one comes. A chat that goes on after the book changed is told of the new one once. (DTD-2466, #876)
@@ -39,6 +41,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Phone app: "Stop the flow" asks once more before it ends a job for good, and a question on the merge step shows its answers unless it is the merge itself. Cards for a merge or a deploy show the goal and a link to the pull request. No newer Desktop is needed. (DTD-2469, #879)
+  VI: App điện thoại: "Dừng quy trình" hỏi lại một lần trước khi kết thúc hẳn công việc, và câu hỏi ở bước gộp hiện đủ câu trả lời, trừ khi đó chính là việc gộp. Thẻ gộp hoặc deploy hiện mục tiêu và liên kết tới pull request. Không cần Desktop mới hơn.
 - Flowie Desktop: the words you write with "Send back" stand in the room and reach the bot and the PM. Enter sends them and Shift+Enter begins a new line. (DTD-2460, #875)
   VI: Flowie Desktop: lời bạn viết khi bấm "Trả lại" hiện trong phòng và tới được bot lẫn PM. Enter để gửi, Shift+Enter để xuống dòng.
 - Flowie Desktop: while one job merges, the Merge button of another says which one it waits for. A waiting job says when the team already does its number at once, and where to change that. A paused job no longer counts as waiting for you. (DTD-2460, #875)
