@@ -8,12 +8,12 @@ import type { Words } from '../ai/flow';
 import { DESK, type Tab } from '../ai/types';
 import { change, isDirty, load, save, speak, useSetups, wordsOf } from './flow-setup';
 import { FlowSetup, TryOut } from './FlowSetup';
-import { pmRoomsAt, roomOf, useFlows } from './flows';
-import { usePm } from './pm-room';
+import { needsGit, pmRoomsAt, roomOf, useFlows } from './flows';
+import { refreshRooms, usePm } from './pm-room';
 import { PmRoomView } from './PmRoom';
-import { allWorktrees, isGit, showProblem, useApp, useSay, worktreeById } from './store';
+import { addRepo, allWorktrees, isGit, newTab, showProblem, useApp, useSay, worktreeById } from './store';
 import { TeamRoom } from './TeamRoom';
-import { PaneBar } from './Tile';
+import { PaneBar, PmPicture } from './Tile';
 import { isZoomed, zoomOn } from './tile-actions';
 import { Button, IconButton, Running } from './ui';
 
@@ -50,6 +50,9 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
    // A task given while the board is open brings the room back. VI: Giao task khi bảng vẽ đang mở thì phòng trở lại.
    const rooms = usePm((state) => state.rooms);
    useApp((state) => state.deskOfRepo);
+   // A run from before still shows in its room. VI: Lần chạy có từ trước vẫn hiện trong phòng của nó.
+   const plain = useApp(() => needsGit(tab.worktreeId));
+   const ran = useFlows(({ runs }) => runs.some((run) => roomOf(run) === tab.worktreeId));
    const pms = pmRoomsAt(tab.worktreeId);
    const called = usePm(({ call }) => !!call && pmRoomsAt(tab.worktreeId).some(({ desk }) => desk === call));
    const asks = useFlows(({ show, runs }) => !!show && runs.some((run) => run.id === show && roomOf(run) === tab.worktreeId));
@@ -59,8 +62,35 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
    return (
       <div data-pane={tab.id} data-flow={mode} data-still={!visible || undefined} className="flow absolute inset-0 flex flex-col bg-background text-[13px]" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          {/* Nothing for the moment it takes to know which room it is. VI: Để trống trong khoảnh khắc chưa biết là phòng nào. */}
-         {mode === 'room' ? (!rooms ? null : pms.length ? <PmRoomView tab={tab} rooms={pms} visible={visible} onSetup={() => (setTeam(false), go('setup'))} /> : <TeamRoom tab={tab} visible={visible} onSetup={(who) => (setTeam(who === 'team'), go('setup'))} />) : <Board desk={tab.worktreeId} team={team} onTeam={setTeam} places={mains} place={place} onPlace={setChosen} visible={visible} views={<Back onBack={() => go('room')} />} />}
+         {mode === 'room' ? (!rooms ? null : pms.length ? <PmRoomView tab={tab} rooms={pms} visible={visible} onSetup={() => (setTeam(false), go('setup'))} /> : plain && !ran ? <NeedsGit tab={tab} /> : <TeamRoom tab={tab} visible={visible} onSetup={(who) => (setTeam(who === 'team'), go('setup'))} />) : <Board desk={tab.worktreeId} team={team} onTeam={setTeam} places={mains} place={place} onPlace={setChosen} visible={visible} views={<Back onBack={() => go('room')} />} />}
       </div>
+   );
+}
+
+// A folder without Git has no PM: why, and how it gets one. Nothing is run in the folder for the person, as a first commit takes in every file of it.
+// VI: Thư mục không có Git thì không có PM: vì sao, và làm sao để có. App không tự chạy gì trong thư mục, vì commit đầu tiên gom mọi file ở đó.
+function NeedsGit({ tab }: { tab: Tab }) {
+   const say = useSay();
+   const [busy, setBusy] = useState(false);
+   const check = async () => {
+      setBusy(true);
+      await addRepo(worktreeById(tab.worktreeId)!.path, true).then(refreshRooms).catch(showProblem);
+      setBusy(false);
+   };
+   return (
+      <>
+         <PaneBar />
+         <div data-needs-git className="m-auto grid max-w-[470px] justify-items-center gap-3 overflow-auto p-5 text-center leading-normal">
+            <PmPicture pose="wait" className="size-14" />
+            <h2 className="m-0 text-[17px] font-semibold">{say({ vi: 'PM cần dự án có Git', en: 'The PM needs a project with Git' })}</h2>
+            <p className="m-0 text-muted-foreground">{say({ vi: 'Mỗi việc được làm trên một nhánh riêng, nên thư mục này phải là dự án Git và có ít nhất một commit. Chat và Terminal vẫn dùng được như thường.', en: 'Each job is done on a branch of its own, so this folder must be a Git project with at least one commit. Chats and terminals work as usual.' })}</p>
+            <p className="m-0 text-muted-foreground">{say({ vi: 'Mở Terminal, chạy ', en: 'Open a terminal, run ' })}<code className="select-text">git init</code>{say({ vi: ', tạo commit đầu tiên rồi bấm Kiểm tra lại.', en: ', make the first commit, then press Check again.' })}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+               <Button onClick={() => void newTab(tab.worktreeId).catch(showProblem)}>{say({ vi: 'Mở Terminal', en: 'Open a terminal' })}</Button>
+               <Button disabled={busy} onClick={() => void check()}>{say({ vi: 'Kiểm tra lại', en: 'Check again' })}</Button>
+            </div>
+         </div>
+      </>
    );
 }
 

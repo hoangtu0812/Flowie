@@ -176,7 +176,7 @@ export function answerPane(
       return path;
    };
    handle('repos:git-name', (folder) => workspaces.gitName(onThisComputer(folder)));
-   handle('repos:add', (folder) => addRepo(onThisComputer(folder)));
+   handle('repos:add', (folder, forFlow) => addRepo(onThisComputer(folder), forFlow === true));
    handle('repos:remove', (repoId) => workspaces.removeRepo(text(repoId)));
    handle('repos:project', (repoId, of) => workspaces.setProject(text(repoId), of === undefined ? undefined : text(of)));
    // Only the window sets this: the daemon, and so `flowie` and the phone, has no call for it. VI: Chỉ cửa sổ đặt được điều này: daemon, và do đó `flowie` cùng điện thoại, không có lệnh nào cho nó.
