@@ -7,6 +7,7 @@ from hmac import compare_digest
 from secrets import choice
 from string import digits
 from typing import Any
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -384,6 +385,18 @@ def _set_cookies(response: Response, access_token: str, refresh_token: str, sett
     )
 
 
+def app_session_response(access_token: str, refresh_token: str, data: dict[str, Any]) -> JSONResponse:
+    """The tokens of the phone app, in the body only: it keeps them in its own secure store, and a
+    cookie would leave a copy in the cookie jar that the whole phone shares.
+    VI: Token của app điện thoại, chỉ nằm trong thân: app giữ chúng trong kho bảo mật riêng, còn cookie
+    VI: sẽ để lại một bản sao trong kho cookie chung của máy.
+    """
+    return JSONResponse(
+        {'data': {'accessToken': access_token, 'refreshToken': refresh_token, **data}},
+        headers={'Cache-Control': 'private, no-store'},
+    )
+
+
 def _clear_cookies(response: Response, settings: Settings) -> None:
     response.headers['Cache-Control'] = 'private, no-store'
     response.delete_cookie('flowie_access', path='/', secure=settings.auth_cookie_secure, httponly=True, samesite='lax')
@@ -711,7 +724,9 @@ async def _upsert_microsoft_user(
 @router.get('/providers')
 async def auth_providers(request: Request) -> dict[str, dict[str, dict[str, bool]]]:
     enabled = _microsoft_client(request.app.state.settings).enabled
-    return {'data': {'microsoft': {'enabled': enabled}, 'password': {'enabled': not enabled}}}
+    # `app` tells the phone app that this server has /auth/app; an older server has no such field.
+    # VI: `app` cho app điện thoại biết máy chủ này có /auth/app; máy chủ cũ không có trường này.
+    return {'data': {'microsoft': {'enabled': enabled}, 'password': {'enabled': not enabled}, 'app': {'enabled': True}}}
 
 
 @router.get('/microsoft/start')
@@ -720,12 +735,14 @@ async def microsoft_start(
     next_path: str | None = Query(default=None, alias='next', max_length=2048),
     timezone_name: str | None = Query(default=None, alias='timezone', max_length=100),
     reauth: bool = False,
+    select_account: bool = False,
 ) -> RedirectResponse:
     settings = request.app.state.settings
     client = _microsoft_client(settings)
     try:
         valid_timezone = _valid_timezone(timezone_name)
-        flow = await client.initiate_flow(reauthenticate=True) if reauth else await client.initiate_flow()
+        options = {'reauthenticate': True} if reauth else {'select_account': True} if select_account else {}
+        flow = await client.initiate_flow(**options)
     except RuntimeError as error:
         raise ApiError(503, str(error), 'Service Unavailable') from error
     auth_uri = flow.get('auth_uri')
@@ -773,10 +790,12 @@ async def microsoft_callback(
         )
     except (RuntimeError, ValueError, httpx.HTTPError, IntegrityError, ApiError):
         await db.rollback()
-        login = RedirectResponse(
-            f'{settings.app_url}/auth/login?azure_error=Microsoft+sign-in+could+not+be+completed.',
-            status_code=302,
-        )
+        # The page that asked for the sign-in is kept, so trying again still ends there.
+        # VI: Giữ lại trang đã yêu cầu đăng nhập, để lần thử lại vẫn quay về đúng trang đó.
+        parameters = {'azure_error': 'Microsoft sign-in could not be completed.'}
+        if asked := _safe_app_path(stored.get('next')):
+            parameters['next'] = asked
+        login = RedirectResponse(f'{settings.app_url}/auth/login?{urlencode(parameters)}', status_code=302)
         login.delete_cookie(MICROSOFT_FLOW_COOKIE, path=_microsoft_flow_cookie_path(settings))
         return login
 
@@ -806,7 +825,8 @@ async def microsoft_callback(
     challenge = await begin_login(db, user, request, method='MICROSOFT', authenticated_at=profile.authenticated_at, next_path=_safe_app_path(stored.get('next')))
     if challenge:
         await db.commit()
-        response = RedirectResponse(f'{settings.app_url}/auth/mfa', status_code=302)
+        asked = _safe_app_path(stored.get('next'))
+        response = RedirectResponse(f'{settings.app_url}/auth/mfa' + (f'?{urlencode({"next": asked})}' if asked else ''), status_code=302)
         response.delete_cookie(MICROSOFT_FLOW_COOKIE, path=_microsoft_flow_cookie_path(settings))
         _clear_cookies(response, settings)
         challenge_cookie(response, challenge, settings)
@@ -888,7 +908,8 @@ async def refresh(
     request: Request, payload: RefreshInput | None = None, db: AsyncSession = Depends(get_session)
 ) -> JSONResponse:
     from .security.sessions import expired, rotate_session
-    refresh_token = (payload.refreshToken if payload else None) or request.cookies.get('flowie_refresh')
+    sent = payload.refreshToken if payload else None
+    refresh_token = sent or request.cookies.get('flowie_refresh')
     if not refresh_token:
         raise expired()
     settings = request.app.state.settings
@@ -896,32 +917,35 @@ async def refresh(
     user = _runtime_user(user, settings)
     data = {'user': _authenticated_user(user), 'workspace': await _first_workspace(db, user['id'])}
     await db.commit()
+    if sent:
+        return app_session_response(access, replacement, data)
     response = JSONResponse({'data': data})
     _set_cookies(response, access, replacement, settings)
     return response
 
 
 @router.post('/logout', status_code=204)
-async def logout(request: Request, db: AsyncSession = Depends(get_session)) -> Response:
+async def logout(
+    request: Request, payload: RefreshInput | None = None, db: AsyncSession = Depends(get_session)
+) -> Response:
     from ...services.notification_events import notification_hub
     from .security.sessions import logout_session
-    owner = await logout_session(db, request, request.app.state.settings)
+    sent = payload.refreshToken if payload else None
+    owner = await logout_session(db, request, request.app.state.settings, refresh=sent)
     await db.commit()
     if owner:
         await notification_hub.close_user(owner)
-    response = Response(status_code=204)
-    _clear_cookies(response, request.app.state.settings)
+    response = Response(status_code=204, headers={'Cache-Control': 'private, no-store'})
+    if not sent:
+        _clear_cookies(response, request.app.state.settings)
     return response
 
 
 @router.get('/sessions')
 async def list_sessions(
-    request: Request,
     user: Any = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> dict[str, list[dict[str, Any]]]:
-    current_refresh = request.cookies.get('flowie_refresh')
-    current_hash = hash_token(current_refresh) if current_refresh else None
     result = await db.execute(
         LIST_SESSIONS_SELECT_SESSIONS,
         {'user_id': user['id'], 'now': utcnow()},
@@ -936,7 +960,7 @@ async def list_sessions(
                 'expiresAt': session['expires_at'],
                 'createdAt': session['created_at'],
                 'lastUsedAt': session['last_used_at'],
-                'current': bool(current_hash and session['refresh_token_hash'] == current_hash),
+                'current': session['id'] == user['session_id'],
             }
         )
     return {'data': sessions}

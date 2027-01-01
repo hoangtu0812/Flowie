@@ -310,6 +310,7 @@ export const PM_CALLS = [
 // VI: thay câu hỏi của một việc, hay đặt quyền. `<job>` là mã task như KV-140, hoặc mã của việc.
 export const PM_COMMANDS = {
    'room show': 'flowie room show',
+   'task list': 'flowie task list [--status "<one status>"] [--overdue]',
    'job show': 'flowie job show <job>',
    'job tell': 'flowie job tell <job> --step <step> --text "<what the person wants changed>"',
    'job ask': 'flowie job ask <job> --step <step> --text "<the question>" --option "<short answer>" --option "<another>"...',

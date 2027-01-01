@@ -94,6 +94,57 @@ people.sendMessage('release');
 await settled();
 assert.deepEqual(thread().messages.at(-1).attachments.map(({ filename }) => filename), ['ke-hoach.pdf'], 'a message may be a file only');
 
+// A reaction whose answer is lost is not given again, which would take it back: the message is read instead. Changing and deleting show at once.
+// VI: Cảm xúc mất câu trả lời thì không thả lại, vì làm vậy là bỏ nó đi: app đọc lại tin. Sửa và xoá hiện ra ngay.
+const last = () => thread().messages.at(-1);
+server.next.push('lost');
+people.react(last(), '👍');
+await settled();
+assert.equal(server.calls.filter(([name]) => name === 'react').length, 1);
+assert.match(told.pop(), /did not answer/);
+assert.deepEqual(last().reactions.map(({ emoji, reacted }) => [emoji, reacted]), [['👍', true]]);
+people.setDraft('release', { text: 'Gửi lúc 9 giờ', replyTo: last() });
+people.sendMessage('release');
+await settled();
+assert.equal(last().replyTo.id, thread().messages.at(-2).id);
+await people.editMessage(last(), 'Gửi lúc 10 giờ', []);
+assert.deepEqual([last().content, !!last().editedAt], ['Gửi lúc 10 giờ', true]);
+server.next.push({ status: 403, message: 'Too late.' });
+await assert.rejects(people.removeMessage(last()), /Too late/);
+await people.removeMessage(last());
+assert.ok(last().deletedAt);
+
+// A chat of two is found again, a group is new; its name, notices and people change, and leaving takes it from the list. A refused change is read again.
+// VI: Chat riêng thì mở lại cuộc đã có, nhóm thì là cuộc mới; đổi được tên, thông báo và người, và rời nhóm thì nó mất khỏi danh sách. Thay đổi bị từ chối thì đọc lại.
+await people.writeTo('an', 'w1');
+await settled();
+assert.equal(now().chosen, 'an');
+assert.equal(server.calls.filter(([name]) => name === 'create').length, 0, 'known already, so it is not asked for');
+const { people: everyone } = await people.knownPeople();
+assert.deepEqual(everyone.filter(({ at }) => at.includes('w2')).map(({ id }) => id), ['khiem']);
+assert.ok(!everyone.some(({ id }) => id === 'me' || id === 'dung'), 'nobody writes to themselves, nor to one who left');
+const made = (await server.do('create', ['an', 'lan'], '', 'w1')).data;
+people.begun(made);
+await settled();
+const inGroup = () => now().threads[made.id].conversation;
+assert.deepEqual([now().chosen, inGroup().members.length, inGroup().name], [made.id, 3, null]);
+await people.manage(made.id, 'rename', 'Nhóm thử');
+await people.manage(made.id, 'add', ['binh']);
+await people.manage(made.id, 'mute', true);
+await settled();
+assert.deepEqual([inGroup().name, inGroup().memberCount, inGroup().muted], ['Nhóm thử', 4, true]);
+server.next.push({ status: 403, message: 'Only the owner.' });
+await assert.rejects(people.manage(made.id, 'takeOut', 'binh'), /Only the owner/);
+await settled();
+assert.equal(inGroup().memberCount, 4);
+await people.leaveGroup(made.id);
+await settled();
+assert.ok(!now().conversations.some(({ id }) => id === made.id));
+assert.equal(now().chosen, undefined);
+assert.deepEqual((await people.sentFiles('an')).files.map(({ messageId, filename }) => [!!messageId, filename]), [[true, 'mo-ta-man-hinh.pdf']]);
+assert.deepEqual((await people.linkedTasks('release')).map(({ identifier }) => identifier), ['TASK-12']);
+assert.deepEqual((await people.inCommon('an', 'an')).map(({ id }) => id), ['release']);
+
 // Messages that could not be read before one's own was sent are not passed over: the chat says there is more, and nothing after the hole counts as read.
 // VI: Tin chưa đọc được trước khi tin của mình được gửi thì không bị bỏ qua: cuộc trò chuyện báo còn tin, và không gì sau chỗ hở bị coi là đã đọc.
 await people.markRead('release');
@@ -166,6 +217,8 @@ const require = createRequire(import.meta.url);
 const folder = { win32: 'win64-bin', darwin: 'osx-bin', linux: 'linux64-bin' }[process.platform];
 const hermesc = fileURLToPath(new URL(`hermesc/${folder}/hermesc${process.platform === 'win32' ? '.exe' : ''}`, `file:///${require.resolve('hermes-compiler/package.json').replaceAll('\\', '/')}`));
 for (const name of ['people-text', 'people']) execFileSync(hermesc, ['-dump-bytecode', '-'], { input: script(`src/${name}.generated.ts`), stdio: ['pipe', 'ignore', 'pipe'] });
+// A key made with `newOnce` may have a "/" in it, which makes two folders of one name, the first of them not there. VI: Khoá tạo bằng `newOnce` có thể chứa "/", khiến một tên thành hai thư mục mà thư mục đầu không có.
+assert.doesNotMatch(src('src/people-files.tsx'), /newOnce/);
 // A control: the same call refuses a pattern that is wrong. VI: Đối chứng: chính lệnh đó từ chối một mẫu sai.
 assert.throws(() => execFileSync(hermesc, ['-dump-bytecode', '-'], { input: 'const a = /\\p{Nothing}/u;', stdio: ['pipe', 'ignore', 'pipe'] }));
 console.log('ok check-people');

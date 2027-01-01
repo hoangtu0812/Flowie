@@ -2,10 +2,11 @@
 // src/people.ts, tells of changes as the real one does, and can be made to lose or refuse what is sent. Everyone in it is invented.
 // VI: Một máy chủ Flowie giả cho Chat giữa người với người: dành cho check-people.mjs và để xem các màn hình. Nó trả lời các hành động trong src/people.ts
 // VI: của Desktop, báo thay đổi như máy chủ thật, và có thể được bảo làm mất hoặc từ chối tin gửi đi. Mọi người trong đó đều là bịa.
-import type { ChatFile, Conversation, Member, Message, PeopleAnswer, PeopleEvent } from '../src/people-text.generated';
+import type { ChatFile, Conversation, Known, Member, Message, PeopleAnswer, PeopleEvent } from '../src/people-text.generated';
 import type { PeopleState } from '../src/people-calls';
 
 const PAGE = 50;
+const CHANGES = ['send', 'react', 'edit', 'remove', 'create', 'add', 'rename', 'mute', 'takeOut'];
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==';
@@ -19,6 +20,9 @@ export function fakeServer(now = Date.now()) {
       chi: person('chi', 'Mạc Kim Chi'),
       dung: person('dung', 'Tạ Quang Dũng', { active: false }),
    };
+   // Not in any chat yet; the second in another workspace only. VI: Chưa ở cuộc trò chuyện nào; người thứ hai chỉ ở một workspace khác.
+   const others = [person('lan', 'Hồ Tuyết Lan', { title: 'Kiểm thử' }), person('khiem', 'Phan Gia Khiêm', { isOnline: true })];
+   const known = (): Known[] => [...Object.values(people), ...others].filter(({ id, active }) => id !== 'me' && active).map(({ id, name, title, isOnline }) => ({ id, name, title, isOnline, at: [id === 'khiem' ? 'w2' : 'w1'] }));
    const messages = new Map<string, Message[]>();
    const conversations = new Map<string, Conversation>();
    let made = 0;
@@ -37,7 +41,7 @@ export function fakeServer(now = Date.now()) {
    };
    const { me, an, binh, chi, dung } = people;
 
-   talk('release', 'group', 'Phát hành app', [an, binh, chi]);
+   talk('release', 'group', 'Phát hành app', [an, binh, chi], { ownerId: 'me' });
    for (let at = 0; at < 70; at++) write('release', [an, binh, me][at % 3]!, `Ghi chú số ${at + 1} của tuần trước.`, 6 * DAY - at * 20 * MINUTE);
    write('release', binh, 'Bản mới đã lên máy chủ thử. @Vũ Nam Phong xem **TASK-12** giúp mình.', DAY + 50 * MINUTE, {
       mentionIds: ['me'], reactions: [{ emoji: '🎉', count: 3, reacted: true, userIds: ['me', 'an', 'chi'] }, { emoji: '👍', count: 1, reacted: false, userIds: ['an'] }],
@@ -85,11 +89,18 @@ export function fakeServer(now = Date.now()) {
    let heard: (event: PeopleEvent) => void = () => {};
    let become: (state: PeopleState) => void = () => {};
    // What was asked for, and how the next sends end: `lost` is taken by the server while its answer never comes. VI: Những gì đã được hỏi, và các lần gửi kế tiếp kết thúc ra sao: `lost` là máy chủ đã nhận nhưng câu trả lời không tới.
+   // A new object each time, as an answer over the network is. VI: Mỗi lần là một đối tượng mới, như câu trả lời qua mạng.
+   const changed = (id: string, change: (message: Message) => Partial<Message>) => {
+      const list = [...messages.values()].find((one) => one.some((message) => message.id === id))!;
+      const at = list.findIndex((message) => message.id === id);
+      return { data: (list[at] = { ...list[at]!, ...change(list[at]!) }) };
+   };
    // Operations that get no answer until taken out. VI: Các hành động không được trả lời cho tới khi bỏ ra.
    const down: string[] = [];
    const calls: [string, ...unknown[]][] = [];
    const files = new Map<string, ChatFile>();
-   const next: ('lost' | 'off' | { status: number; message: string })[] = [];
+   // `wait` holds the answer back that long, in ms. VI: `wait` giữ câu trả lời lại chừng đó ms.
+   const next: ('lost' | 'off' | { status: number; message: string; wait?: number } | { wait: number })[] = [];
    const answers: Record<string, (...given: any[]) => unknown> = {
       list: () => ({ data: all() }),
       unread: () => ({ data: { messages: all().reduce((sum, { unread, muted }) => sum + (muted ? 0 : unread), 0) } }),
@@ -108,7 +119,43 @@ export function fakeServer(now = Date.now()) {
          files.set(file.id, file);
          return { data: file };
       },
+      people: (home) => ({ data: known().filter(({ at }) => !home || at.includes(home)), meta: { missing: false } }),
+      // A chat of two is given back; a group is new each time. VI: Chat riêng đã có thì trả lại; nhóm thì mỗi lần một nhóm mới.
+      create: (ids: string[], name: string, home = 'w1') => {
+         const there = ids.length === 1 && [...conversations.values()].find(({ kind, members }) => kind === 'direct' && members.some(({ id }) => id === ids[0]));
+         if (there) return { data: of(there.id) };
+         const id = `c${++made}`;
+         talk(id, ids.length > 1 ? 'group' : 'direct', name.trim() || null, [...Object.values(people), ...others].filter((one) => ids.includes(one.id)), { workspaceId: home, ...(ids.length > 1 && { ownerId: 'me' }) });
+         read[id] = 0;
+         return { data: of(id) };
+      },
+      rename: (id, name) => (Object.assign(conversations.get(id)!, { name: name.trim() || null }), { data: null }),
+      mute: (id, muted) => (Object.assign(conversations.get(id)!, { muted }), { data: null }),
+      add: (id, ids: string[]) => {
+         const one = conversations.get(id)!;
+         one.members = [...one.members, ...[...Object.values(people), ...others].filter((who) => ids.includes(who.id)).map((who) => ({ ...who }))];
+         one.memberCount = one.members.length;
+         return { data: null };
+      },
+      takeOut: (id, who) => {
+         const one = conversations.get(id)!;
+         one.members = one.members.filter((member) => member.id !== who);
+         one.memberCount = one.members.length;
+         if (who === 'me') conversations.delete(id);
+         return { data: null };
+      },
+      files: (id) => ({ data: messages.get(id)!.filter(({ deletedAt }) => !deletedAt).flatMap((message) => message.attachments.map((file) => ({ ...file, createdAt: message.createdAt, messageId: message.id, uploadedBy: message.author }))).reverse(), meta: { hasMore: false } }),
+      linked: (id) => ({ data: messages.get(id)!.flatMap((message) => message.issues.map((issue) => ({ ...issue, messageId: message.id }))) }),
+      common: (who) => ({ data: all().filter(({ kind, members }) => kind === 'group' && members.some(({ id }) => id === who)) }),
       takeBack: (id) => (files.delete(id), { data: null }),
+      react: (id, emoji) => changed(id, ({ reactions }) => {
+         const there = reactions.find((one) => one.emoji === emoji);
+         const userIds = there?.userIds.includes('me') ? there.userIds.filter((one) => one !== 'me') : [...(there?.userIds ?? []), 'me'];
+         return { reactions: [...reactions.filter((one) => one !== there), ...(userIds.length ? [{ emoji, count: userIds.length, reacted: userIds.includes('me'), userIds }] : [])] };
+      }),
+      edit: (id, { content, mentionIds }) => changed(id, () => ({ content, mentionIds, editedAt: new Date().toISOString() })),
+      remove: (id) => changed(id, () => ({ content: '', reactions: [], attachments: [], deletedAt: new Date().toISOString() })),
+      copyLink: () => ({ data: null }),
       picture: () => ({ data: PICTURE }),
       typing: () => ({ data: null }),
    };
@@ -126,9 +173,12 @@ export function fakeServer(now = Date.now()) {
       do: async <T>(name: string, ...given: unknown[]): Promise<PeopleAnswer<T>> => {
          calls.push([name, ...given]);
          if (down.includes(name)) return { status: 0 };
-         const way = name === 'send' ? next.shift() : undefined;
+         const way = CHANGES.includes(name) ? next.shift() : undefined;
          if (way === 'off') return { status: 0 };
-         if (way && way !== 'lost') return way;
+         if (way && way !== 'lost') {
+            if (way.wait) await new Promise((done) => setTimeout(done, way.wait));
+            if ('status' in way) return way;
+         }
          const answer = answers[name] ? answers[name](...given) : { status: 404 };
          return (way === 'lost' ? { status: 0 } : answer) as PeopleAnswer<T>;
       },
