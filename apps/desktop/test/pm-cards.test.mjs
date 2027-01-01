@@ -11,10 +11,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './free-port.mjs';
+import { P, phone as pair } from './phone.mjs';
 import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
-let work, bin, wish, pulls;
+let work, bin, wish, pulls, phone;
 const room = () => work.pane.locator('[data-pm-room]:visible');
 const button = (name, inside) => inside.getByRole('button', { name, exact: true });
 const plan = () => room().locator('[data-plan-act]').locator('..');
@@ -77,8 +79,9 @@ before(async () => {
    [wish, pulls] = [join(bin, 'wish'), join(bin, 'gh.json')];
    await writeFile(wish, '');
    await writeFile(pulls, JSON.stringify({ created: [], real: true, checks: [{ name: 'build', conclusion: 'SUCCESS' }] }));
+   const port = await freePort();
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_GIT_HOSTING: 'github', FLOWIE_GH_PATH: fileURLToPath(new URL('fixtures/fake-gh.mjs', import.meta.url)), FAKE_GH_STATE: pulls },
+      env: { ...(await claudeOnPath(bin)), FLOWIE_MOBILE_PORT: String(port), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_GIT_HOSTING: 'github', FLOWIE_GH_PATH: fileURLToPath(new URL('fixtures/fake-gh.mjs', import.meta.url)), FAKE_GH_STATE: pulls },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -91,12 +94,15 @@ before(async () => {
          git('remote', 'set-head', 'origin', 'main');
       },
    });
+   await call('mobile.enable', true);
+   phone = await pair(port, P.decodeOffer((await call('mobile.offer')).url));
    work.pane.setDefaultTimeout(30_000);
    await contentSize(work.app, work.pane, 1440, 900);
    await openMenu(work.pane, 'Team');
    await work.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
 });
 after(async () => {
+   phone?.socket.close();
    await work?.end();
    await rm(bin, { recursive: true, force: true });
 });
@@ -117,7 +123,13 @@ test('until the person chose how commands run, neither the button nor words begi
    for (const words of ['làm đi', 'go ahead']) await type(words);
    assert.deepEqual(await runs(), []);
    // The choice on the card is kept only together with a yes: a question sent with it chooses nothing. VI: Lựa chọn trên thẻ chỉ được lưu cùng lời đồng ý: câu hỏi gửi kèm nó không chọn gì cả.
-   const commands = async () => (await call('pm.rooms')).find(({ desk }) => desk === work.worktreeId).commands;
+   const here = async () => (await call('pm.rooms')).find(({ desk }) => desk === work.worktreeId);
+   const commands = async () => (await here()).commands;
+   // Nor with a yes to another version of the plan, nor from a phone, nor any other word than the two. VI: Cũng không đi kèm lời đồng ý cho phiên bản khác của kế hoạch, không đến từ điện thoại, và không nhận chữ nào ngoài hai lựa chọn.
+   const { plans: [{ id, rev, hash }] } = await here();
+   await assert.rejects(phone.call('mobile.tellPm', work.worktreeId, 'làm đi', { id, rev, hash }, 'alone'), /on the computer/);
+   await assert.rejects(call('pm.send', work.worktreeId, 'làm đi', [], { id, rev, hash }, 'full'), /not valid/);
+   await call('pm.send', work.worktreeId, 'làm đi', [], { id, rev: rev + 1, hash }, 'alone');
    await plan().getByRole('radio', { name: 'Run by itself' }).check();
    await type('Có cần đổi trang giỏ hàng không?');
    assert.deepEqual([await commands(), (await runs()).length], [undefined, 0]);
