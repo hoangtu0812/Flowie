@@ -134,8 +134,28 @@ test('a project just added is on screen, and the shared desk offers no worker it
    await pane.locator('[data-worktree-tab]', { hasText: 'other-place' }).waitFor();
    await pane.locator('[data-block]:visible').first().waitFor();
    assert.equal(await workers.count(), 0, 'the shared desk is left');
-   assert.equal(await pane.locator('[data-desk-section]', { hasText: 'other-place' }).locator('[data-pm-row]').count(), 0, 'a folder without Git has no PM');
    await shot('project');
+});
+
+test('a folder without Git says what its PM needs, and has its room once it is a Git project (DTD-2473)', async () => {
+   const other = join(work.folder, 'other-place');
+   const row = pane.locator('[data-desk-section]', { hasText: 'other-place' }).locator('[data-pm-row]');
+   assert.match(await row.innerText(), /^PM\s+needs Git$/);
+   await row.click();
+   const needs = pane.locator('[data-needs-git]:visible');
+   await needs.getByRole('heading', { name: 'The PM needs a project with Git' }).waitFor();
+   await shot('needs-git');
+   const check = needs.getByRole('button', { name: 'Check again' });
+   await check.click();
+   await pane.getByText('other-place is not a Git project.').waitFor();
+   execFileSync('git', ['-C', other, 'init', '-q', '-b', 'main']);
+   await check.click();
+   await pane.getByText('other-place has no commit yet. Make the first commit, then try again.').waitFor();
+   await needs.getByRole('button', { name: 'Open a terminal' }).waitFor();
+   execFileSync('git', ['-C', other, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'first']);
+   await check.click();
+   await pane.locator('[data-pm-room]:visible').waitFor();
+   assert.equal(await needs.count(), 0);
 });
 
 test('whoever goes on to a form while a project is still being added keeps the form', async () => {

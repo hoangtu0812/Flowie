@@ -642,7 +642,7 @@ export const linkOf = (repo: Repo, connection = get().settings?.flowie) => (repo
 // Adds the folder the person picks, or `folder`, as a project; with Flowie connected it asks which Flowie project that is.
 // VI: Thêm thư mục người dùng chọn, hoặc `folder`, làm dự án; khi đã kết nối Flowie thì hỏi đó là dự án Flowie nào.
 export async function addRepo(folder?: string, forFlow?: boolean) {
-   const repo = folder ? await api.repos.add(folder) : await api.repos.pick(forFlow);
+   const repo = folder ? await api.repos.add(folder, forFlow) : await api.repos.pick(forFlow);
    if (!repo) return undefined;
    await refresh();
    if (get().settings?.flowie && !linkOf(repo)) set({ linking: { repoId: repo.id, added: true } });

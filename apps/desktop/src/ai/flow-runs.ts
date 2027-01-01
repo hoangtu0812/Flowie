@@ -31,6 +31,8 @@ export type Ask = {
    commit?: string;
    // A yes lets a deploy go. VI: Đồng ý là cho deploy đi.
    deploy?: boolean;
+   // What the bots of that deploy were told; only in a view, so a card asked by an older version has it too. VI: Những gì đã giao cho bot deploy; chỉ có trong view, nên thẻ do bản cũ hỏi cũng có.
+   brief?: string;
    title: Words;
    text: Words;
    // The branch it goes into. Only the window merges, with `pm.merge`; `options` has no such answer. VI: Nhánh sẽ nhận nó. Chỉ cửa sổ gộp được, bằng `pm.merge`; `options` không có câu trả lời đó.
@@ -2562,6 +2564,14 @@ export class FlowRuns {
    busyAt = (worktreeId: string) => this.runs.some((run) => run.worktreeId === worktreeId && !run.endedAt);
    cameFrom = (queued: string) => this.runs.some((run) => run.queued === queued);
 
+   // The jobs that open no further step once the window is gone (`pick`), for the quit dialog. One that waits for the person stands still anyway.
+   // VI: Các việc không mở thêm bước nào khi cửa sổ đã mất (`pick`), cho hộp thoát. Việc đang chờ người dùng thì vốn đã đứng yên.
+   underway = () => this.runs.filter(({ led, endedAt, asks }) => led && !led.paused && !endedAt && !asks.length).length;
+   private toldOf({ flow, steps, led }: Run, ask: Ask): { brief?: string } {
+      if (!ask.deploy || !led) return {};
+      const opens = flow.steps.filter(({ id, kind, hold }) => kind === 'dep' && led.briefs[id]?.trim() && !['done', 'skip'].includes(steps[id]!.state) && (id === ask.step || (!hold && gatesFor(flow, id)?.includes(ask.step))));
+      return opens.length ? { brief: opens.map((step) => `${opens.length > 1 ? `${nameOf(step).vi}: ` : ''}${led.briefs[step.id]!.trim()}`).join('\n\n') } : {};
+   }
    private view(run: Run): RunView {
       const commit = [...run.flow.steps].map(({ id }) => run.steps[id]!).filter((at) => at.commit && at.state !== 'idle').sort((one, other) => (one.endedAt ?? 0) - (other.endedAt ?? 0)).at(-1)?.commit;
       return {
@@ -2595,7 +2605,7 @@ export class FlowRuns {
             ...(link.kind === 'fail' && { rounds: this.limitOf(run, link), round: 1 + (run.returns[link.id] ?? 0) }),
             ...(link.kind === 'fail' && run.steps[link.a]!.state === 'idle' && (run.returns[link.id] ?? 0) > 0 && this.returning(run, link.a) && { active: true, to: this.returnTo(run, link.a, link.b)?.id }),
          })),
-         asks: run.asks,
+         asks: run.asks.map((ask) => ({ ...ask, ...this.toldOf(run, ask) })),
          ...(!run.endedAt && run.told?.length && { told: run.told }),
          ...(run.led && { led: true, ...(!run.endedAt && run.led.paused && { paused: run.led.paused }) }),
          ...(run.led?.merge?.pull && { pull: run.led.merge.pull }),

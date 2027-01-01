@@ -216,7 +216,10 @@ export type PmRoom = {
    flowie?: string;
    pm: PmState;
    // Not there before the room was opened in this run of the app. VI: Không có trước khi phòng được mở trong lần chạy này của app.
-   source?: PmSource & { locked?: Protection };
+   // `unready`: what keeps this computer from merging there, and how to put it right (`protectionOf`). VI: `unready`: điều khiến máy này chưa gộp lên đó được, và cách xử lý (`protectionOf`).
+   source?: PmSource & { locked?: Protection; unready?: Words };
+   // Its code is being fetched for the first time, which its PM waits for. VI: Code của nó đang được lấy về lần đầu, và PM phải chờ.
+   fetching?: true;
    most: number;
    // The service its origin is on, where the work is merged. VI: Dịch vụ giữ origin của nó, nơi phần việc được gộp.
    on?: 'github' | 'azure';

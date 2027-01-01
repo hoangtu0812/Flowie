@@ -988,8 +988,10 @@ test('where the merge stands: before a deploy and its own gate, or at the end, a
 
 test('only the button merges, for the commit on the card; the deploy is asked about after it', async () => {
    const all = await begin(ships(), { hosted: true });
+   assert.equal(all.it.underway(), 1, 'its next step needs the window');
    await work(all);
    const ask = await card(all);
+   assert.equal(ask.brief, undefined, 'a merge has no bot');
    assert.deepEqual([ask.step, ask.merge.into, ask.options.map(({ id }) => id)], [M, 'main', ['back', 'stop']]);
    assert.ok(ask.facts.some(({ ok, words }) => ok && words.en === 'No conflict with main'), JSON.stringify(ask.facts));
    assert.ok(!ask.facts.some(({ words }) => /security/.test(words.en)), 'its plan said that already');
@@ -1015,6 +1017,8 @@ test('only the button merges, for the commit on the card; the deploy is asked ab
    assert.equal(all.view().pull.state, 'merged');
    assert.ok(all.notes.some(({ what }) => what === 'merged'));
    await until(() => all.ask()?.deploy, 'the deploy is asked about by itself');
+   assert.equal(all.ask().brief, 'brief of dep', 'and the card says what its bot was told');
+   assert.equal(all.it.underway(), 0, 'it stands still until the person answers');
    assert.deepEqual(all.ask().options.map(({ id }) => id).filter((id) => id === 'yes' || id === 'pr'), ['yes'], 'its pull request is merged already');
    assert.equal(all.opened.some((one) => one.step === 'dep'), false);
 });

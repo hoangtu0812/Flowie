@@ -13,6 +13,7 @@ import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathOfPerson } from './agents';
 import { programInShim } from './agent-path';
+import type { Words } from './flow';
 import type { Protection } from './flow-plan';
 import { git, gitWork, Problem, silent } from './git';
 import { linuxOf } from './wsl';
@@ -61,25 +62,28 @@ export async function hostingKnown(root: string): Promise<Hosting | undefined> {
 // shortcut: for GitHub's older protection this says only that there is one, since its details need an administrator; people let past it are not seen.
 // VI: Nhánh có bị khoá với lệnh đẩy thẳng không, theo lời dịch vụ trả cho chương trình của chính người dùng. Không đọc được thì là `unknown`, không bao giờ là `no`.
 // VI: shortcut: với kiểu khoá cũ của GitHub, câu trả lời chỉ cho biết là có khoá, vì chi tiết cần quyền quản trị; không thấy được ai được bỏ qua khoá.
-export async function protectionOf(root: string, branch: string): Promise<Protection> {
+// `unready`: what the person has to do on this computer first, as without it nothing of theirs can be merged there either.
+// VI: `unready`: việc người dùng phải làm trên máy này trước, vì thiếu nó thì phần việc của họ cũng không gộp lên đó được.
+export async function protectionOf(root: string, branch: string): Promise<{ locked: Protection; unready?: Words }> {
    try {
       const hosting = await hostingKnown(root);
       if (hosting === 'github') {
          const at = encodeURIComponent(branch);
          const rules = answerOf(await call('gh', root, ['api', `repos/{owner}/{repo}/rules/branches/${at}`])) as { type?: string }[];
-         if (rules.some(({ type }) => type === 'pull_request' || type === 'update')) return 'yes';
+         if (rules.some(({ type }) => type === 'pull_request' || type === 'update')) return { locked: 'yes' };
          const { protected: old } = answerOf(await call('gh', root, ['api', `repos/{owner}/{repo}/branches/${at}`])) as { protected?: boolean };
-         return old === true ? 'yes' : old === false ? 'no' : 'unknown';
+         return { locked: old === true ? 'yes' : old === false ? 'no' : 'unknown' };
       }
       if (hosting === 'azure') {
          const { id } = answerOf(await call('az', root, ['repos', 'show', '--repository', await azureRepo(root), '--output', 'json'])) as { id: string };
          const policies = answerOf(await call('az', root, ['repos', 'policy', 'list', '--repository-id', id, '--branch', branch, '--output', 'json'])) as { isEnabled?: boolean; isBlocking?: boolean }[];
-         return policies.some(({ isEnabled, isBlocking }) => isEnabled && isBlocking) ? 'yes' : 'no';
+         return { locked: policies.some(({ isEnabled, isBlocking }) => isEnabled && isBlocking) ? 'yes' : 'no' };
       }
    } catch (cause) {
       console.error('[hosting] the protection of the main branch:', (cause as Error).message);
+      if (cause instanceof NotReady) return { locked: 'unknown', unready: { vi: cause.vi, en: cause.en } };
    }
-   return 'unknown';
+   return { locked: 'unknown' };
 }
 // The last part of origin's address is its repository there. VI: Phần cuối địa chỉ của origin là repository ở đó.
 const azureRepo = async (root: string) => decodeURIComponent((await git(root, 'remote', 'get-url', 'origin')).trim().replace(/\/$/, '').split('/').at(-1)!);
@@ -141,10 +145,16 @@ async function placeFor(root: string) {
    return making.get(place)!;
 }
 
+// The program is missing, lacks its part for Azure DevOps, or is not signed in. VI: Chương trình chưa có, thiếu phần dành cho Azure DevOps, hoặc chưa đăng nhập.
+class NotReady extends Problem {}
+// What each says of that; gh also names the command beside an answer 401. VI: Lời của từng chương trình về điều đó; gh cũng nêu lệnh này cạnh câu trả lời 401.
+const SIGNED_OUT = /gh auth login|HTTP 401|\baz login|az devops login/i;
+const NO_EXTENSION = /requires the extension azure-devops/i;
+
 async function call(name: 'gh' | 'az', root: string, args: string[]) {
    const found = await tool(name);
    if (!found) {
-      throw new Problem(
+      throw new NotReady(
          name === 'gh'
             ? 'Chưa thấy GitHub CLI (gh). Cài gh rồi chạy `gh auth login`.'
             : 'Chưa thấy Azure CLI (az). Cài az, thêm `az extension add --name azure-devops`, rồi `az login`.',
@@ -165,8 +175,14 @@ async function call(name: 'gh' | 'az', root: string, args: string[]) {
       });
       return stdout;
    } catch (cause) {
-      const detail = String((cause as { stderr?: string }).stderr ?? '').trim().split('\n').slice(-3).join('\n');
+      const said = String((cause as { stderr?: string }).stderr ?? '').trim();
+      const detail = said.split('\n').slice(-3).join('\n');
       if (!detail) throw silent(name, cause);
+      if (name === 'az' && NO_EXTENSION.test(said)) throw new NotReady('Azure CLI (az) thiếu phần Azure DevOps. Chạy `az extension add --name azure-devops`.', 'The Azure CLI (az) lacks its Azure DevOps extension. Run `az extension add --name azure-devops`.');
+      if (SIGNED_OUT.test(said)) {
+         throw name === 'gh' ? new NotReady('GitHub CLI (gh) chưa đăng nhập. Chạy `gh auth login` trong terminal.', 'The GitHub CLI (gh) is not signed in. Run `gh auth login` in a terminal.')
+            : new NotReady('Azure CLI (az) chưa đăng nhập. Chạy `az login` trong terminal.', 'The Azure CLI (az) is not signed in. Run `az login` in a terminal.');
+      }
       throw new Problem(`${name} báo lỗi: ${detail}`, `${name} failed: ${detail}`);
    }
 }

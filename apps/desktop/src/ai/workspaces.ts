@@ -153,7 +153,7 @@ export class Workspaces {
       if (forFlow && kind !== 'git')
          throw new Problem(`${basename(path)} không phải dự án Git. Quy trình cần Git để tách worktree và review theo commit.`, `${basename(path)} is not a Git project. A flow needs Git for its worktree and to review by commit.`);
       if (forFlow && !(await git(path, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '')))
-         throw new Problem(`${basename(path)} chưa có commit nào. Tạo commit đầu tiên rồi chọn lại.`, `${basename(path)} has no commit yet. Make the first commit, then pick it again.`);
+         throw new Problem(`${basename(path)} chưa có commit nào. Tạo commit đầu tiên rồi thử lại.`, `${basename(path)} has no commit yet. Make the first commit, then try again.`);
       const known = this.repos().find((repo) => samePath(repo.path, path));
       // Added as a plain folder, and made a repository since. VI: Từng được thêm như thư mục thường, về sau mới thành repository.
       if (known?.kind === 'folder' && kind === 'git') this.store.update(() => void (known.kind = 'git'));
