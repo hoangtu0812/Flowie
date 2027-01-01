@@ -15,7 +15,8 @@ import { callDaemon, daemonInfo, until } from './wait.mjs';
 
 let work, bin, log, stock;
 const call = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
-const appended = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter((line) => line.startsWith('append ')).map((line) => JSON.parse(line.slice(7)));
+// Asking Claude for its models opens it with no instructions, which is no chat. VI: Việc hỏi Claude có những model nào cũng mở nó, không kèm chỉ dẫn, và đó không phải chat.
+const appended = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter((line) => line.startsWith('append ')).map((line) => JSON.parse(line.slice(7))).filter(Boolean);
 // What the agent that `begin` opens is given. VI: Điều mà agent do `begin` mở ra được đưa.
 const given = async (begin) => {
    const before_ = (await appended()).length;
