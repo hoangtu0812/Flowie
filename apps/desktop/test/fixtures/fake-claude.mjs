@@ -327,7 +327,8 @@ async function turn(prompt) {
          cwd: process.cwd(),
          tools: ['Write', 'ExitPlanMode'],
          mcp_servers: [],
-         model,
+         // The real one names the model in full, also while "Default" is picked. VI: Bản thật nêu model đầy đủ, kể cả khi đang chọn "Default".
+         model: model === 'default' ? 'claude-opus-5-6' : model,
          permissionMode: mode,
          slash_commands: ['review', 'compact'],
          output_style: 'default',

@@ -988,6 +988,7 @@ export class Chats {
       state.background = undefined;
       state.models = known.get(to) ?? JUST_DEFAULT;
       state.runs = undefined;
+      state.named = undefined;
       state.commands = commandsOf(to);
       this.freshSession(chat);
       this.add(chat, { kind: 'switch', id: randomUUID(), from, to, at: Date.now() });
@@ -1168,6 +1169,7 @@ export class Chats {
             state.models = known.get(target) ?? JUST_DEFAULT;
             state.commands = commandsOf(target);
             state.runs = undefined;
+            state.named = undefined;
             chat.session.id = undefined;
             chat.session.started = false;
             chat.session.copies = undefined;

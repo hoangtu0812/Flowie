@@ -17,6 +17,7 @@ import { ACCESS_WORDS, FIELD_NAMES, TIER_WORDS } from './flow-words';
 import { act, useRoom } from './flows';
 import { AGENT_NAMES, useSay, usualPm } from './store';
 import { Bot } from './TeamBot';
+import { usePm } from './pm-room';
 import { teamName, withLead, type Member } from './team-room';
 import { AgentLogo, Button, cn } from './ui';
 import { Views } from './Tile';
@@ -45,6 +46,7 @@ function standsOf(flows: Setup['flows']) {
 export function TeamSetup({ project, desk, setup, onAdd }: { project: string; desk: string; setup: Setup; onAdd: () => void }) {
    const say = useSay();
    const { most, rooms } = useRoom(desk);
+   const own = usePm((state) => state.rooms?.find((room) => room.desk.split('::')[0] === project)?.pm);
    const stands = standsOf(setup.flows);
    const pm = setup.pm ?? usualPm();
    // A name given in one flow is the bot's. VI: Tên đặt ở một quy trình là tên của bot.
@@ -80,13 +82,13 @@ export function TeamSetup({ project, desk, setup, onAdd }: { project: string; de
                </div>
                <Button onClick={onAdd}><Plus className="size-4" />{say({ vi: 'Thêm bot', en: 'Add a bot' })}</Button>
             </div>
-            <Form key={`${at.kind} ${at.id}`} project={project} setup={setup} members={members} at={at} stand={stand} pm={pm} />
+            <Form key={`${at.kind} ${at.id}`} project={project} setup={setup} members={members} at={at} stand={stand} pm={pm} running={own?.agent === pm.agent ? own.runs : undefined} />
          </div>
       </div>
    );
 }
 
-function Form({ project, setup, members, at, stand, pm }: { project: string; setup: Setup; members: Member[]; at: Member; stand?: Stand; pm: Pm }) {
+function Form({ project, setup, members, at, stand, pm, running }: { project: string; setup: Setup; members: Member[]; at: Member; stand?: Stand; pm: Pm; running?: string }) {
    const say = useSay();
    const [leaving, setLeaving] = useState(false);
    const lead = at.kind === 'in';
@@ -148,7 +150,7 @@ function Form({ project, setup, members, at, stand, pm }: { project: string; set
             </div>
             <div className="grid grid-cols-2 gap-x-2.5 gap-y-3.5 @max-[620px]/tile:grid-cols-1">
                {first && either(label.name, ({ name }) => name, ({ name }) => ({ name }), <Named label={label.name}><input aria-label={label.name} maxLength={60} value={typed ?? shown} onChange={({ target }) => (setTyped(target.value), set({ name: target.value }, `team name ${at.id}`))} onBlur={() => setTyped(undefined)} className={cn(FIELD, 'h-[34px]')} /></Named>)}
-               {lead ? <RunsWith short lead step={{ kind: 'in', agent: pm.agent, model: pm.model, access: accessOf(pm.permission) }} set={setPm} /> : first && either('Agent', runs, ({ agent, model, tier, effort }) => ({ agent, model, tier, effort }), <RunsWith short step={first} set={set} />)}
+               {lead ? <RunsWith short lead runs={running} step={{ kind: 'in', agent: pm.agent, model: pm.model, access: accessOf(pm.permission) }} set={setPm} /> : first && either('Agent', runs, ({ agent, model, tier, effort }) => ({ agent, model, tier, effort }), <RunsWith short step={first} set={set} />)}
                {lead ? <AccessOf lead step={{ kind: 'in', agent: pm.agent, access: accessOf(pm.permission) }} set={setPm} /> : first && either(label.access, ({ access }) => say(ACCESS_WORDS[access][0]), ({ access }) => ({ access }), <AccessOf step={first} set={set} />)}
             </div>
             <p className={NOTE}>{lead ? say({ vi: 'Agent, model và quyền này được điền sẵn trong hộp Giao task. Ở đó bạn vẫn thấy và đổi được cho từng task.', en: 'This agent, model and access are filled in where you give a task. You see them there and can change them for one task.' }) : say({ vi: 'Không bot nào có nhiều quyền hơn PM.', en: 'No bot has more access than the PM.' })}</p>

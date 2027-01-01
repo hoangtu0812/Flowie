@@ -623,7 +623,8 @@ function LinkDetails({ project, flow, link }: { project: string; flow: Board; li
 // VI: Một bước chạy bằng gì, và được làm tới đâu. Với trưởng nhóm (`lead`) thì chỉ là giá trị điền sẵn ở hộp Giao task, và không có bậc model.
 export type Chosen = Pick<FlowStep, 'kind' | 'agent' | 'model' | 'tier' | 'effort' | 'access'>;
 type Choose = { step: Chosen; set: (more: Partial<FlowStep>) => void; lead?: boolean };
-export function RunsWith({ step, set, lead, short }: Choose & { short?: boolean }) {
+// `runs`: the model the lead runs while it goes by its agent's own settings, once its chat said so. VI: `runs`: model trưởng nhóm đang chạy khi để theo cài đặt của agent, sau khi chat của nó đã báo.
+export function RunsWith({ step, set, lead, short, runs }: Choose & { short?: boolean; runs?: string }) {
    const say = useSay();
    const label = (vi: string, en: string) => say({ vi, en });
    const model = useModelName(step, say);
@@ -641,7 +642,7 @@ export function RunsWith({ step, set, lead, short }: Choose & { short?: boolean 
                onPick={(agent) => agent !== step.agent && set({ agent: agent as AgentId, model: undefined, effort: undefined, ...(!lead && { tier: step.tier ?? KINDS[step.kind].tier ?? 'good' }), ...(step.access === 'auto' && agent !== 'claude' && { access: 'edit' as const }) })} />
          </Named>
          <Named label="Model">
-            <Picker label="Model" value={used ?? (lead ? '' : undefined)} shown={model || undefined} empty={label('Chưa đọc được danh sách model.', 'The list of models is not known yet.')} options={[...(lead ? [{ value: '', label: label('Theo cài đặt của agent', 'As the agent is set') }] : []), ...models.map((one) => { const tier = tierOf(one.value); const Icon = tier && TIERS[tier]; return { value: one.value, label: one.label, icon: <AgentLogo agent={step.agent} className="size-4" />, note: tier && say(TIER_WORDS[tier]), extra: Icon && <Icon className="size-4 shrink-0 text-muted-foreground" /> }; })]}
+            <Picker label="Model" value={used ?? (lead ? '' : undefined)} shown={model || undefined} empty={label('Chưa đọc được danh sách model.', 'The list of models is not known yet.')} options={[...(lead ? [{ value: '', label: [label('Theo cài đặt của agent', 'As the agent is set'), runs].filter(Boolean).join(' · ') }] : []), ...models.map((one) => { const tier = tierOf(one.value); const Icon = tier && TIERS[tier]; return { value: one.value, label: one.label, icon: <AgentLogo agent={step.agent} className="size-4" />, note: tier && say(TIER_WORDS[tier]), extra: Icon && <Icon className="size-4 shrink-0 text-muted-foreground" /> }; })]}
                onPick={(value) => { const tier = lead ? undefined : tierOf(value); set(tier ? { tier, model: undefined, effort: undefined } : { model: value || undefined, tier: undefined, effort: undefined }); }} />
          </Named>
          {!short && (
