@@ -12,7 +12,7 @@ import type { Automations } from '../ai/automations';
 import { placeName, type AutomationView } from '../ai/schedule';
 import { branchesOf, commitDetails, commitDiff, history, pull } from '../ai/history';
 import { inThread } from '../ai/colours';
-import { commitMessage } from '../ai/commit-message';
+import { commitMessage, type Writer } from '../ai/commit-message';
 import { nameOfTask } from '../ai/naming';
 import { hostingOf, mergePullRequest, pipelineLog, pipelinesOf, pipelineSteps, pullRequestOf, rerunFailed } from '../ai/hosting';
 import { openDiff } from '../ai/patch';
@@ -304,7 +304,7 @@ export async function phoneCommit(root: string, message: string, tree: unknown) 
 }
 
 // A commit message from what is staged, never from a file the phone does not show. VI: Nội dung commit viết từ phần đã stage, không bao giờ từ file mà điện thoại không hiện.
-export async function phoneWriteCommit(root: string, agent: string) {
+export async function phoneWriteCommit(root: string, agent: Writer) {
    await readyToCommit(root);
    return commitMessage(root, agent);
 }

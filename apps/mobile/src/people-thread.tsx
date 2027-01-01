@@ -9,6 +9,7 @@ import { mix } from './palette';
 import { BLANK, briefOf, dropMessage, jumpTo, loadNewer, loadOlder, looking, markRead, openThread, retryMessage, seeThread, sendMessage, setDraft, usePeople, type Outgoing } from './people.generated';
 import { api } from './people-calls';
 import { ConversationFace, Face } from './people-face';
+import { AttachSheet, DraftFiles } from './people-files';
 import { clock, dayLabel, dayMonth, fileSize, onlyEmoji, othersIn, partsOf, PICTURE, shortName, titleOf, together, type ChatFile, type Conversation, type IssueCard, type Message, type Quote } from './people-text.generated';
 import { Pressable } from './press';
 import { Arrive } from './rows';
@@ -158,6 +159,9 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const typists = typing.flatMap((person) => members.find((member) => member.id === person)?.name ?? []).map(shortName);
    const gone = readOnly || (conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false);
    const title = titleOf(conversation, me);
+   const [attaching, setAttaching] = useState(false);
+   // Not before every file is up. VI: Chưa gửi khi còn tệp đang tải lên.
+   const ready = draft.files.every(({ done }) => done) && !!(draft.text.trim() || draft.files.length);
    const dayOf = (at: number) => dayLabel(shown[at]!.createdAt, language());
    const byOf = (at: number) => { const one = shown[at]!; return 'seq' in one ? one.author.id : me; };
    // Whether it begins a group of messages. VI: Tin này có mở đầu một cụm tin không.
@@ -244,11 +248,12 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
             {/* Always there, so the talk does not move as somebody begins to type. VI: Luôn có chỗ sẵn, để cuộc trò chuyện không xê dịch khi có người bắt đầu gõ. */}
             {!side && <Text prose numberOfLines={1} accessibilityLiveRegion="polite" style={[SMALL, { minHeight: 20, paddingHorizontal: 8, color: colors.muted }]}>{!typists.length ? '' : typists.length > 2 ? t('{0} people are typing…', typists.length) : typists.length > 1 ? t('{0} are typing…', typists.join(', ')) : t('{0} is typing…', typists[0])}</Text>}
             {gone ? <Text prose style={[SMALL, { paddingVertical: 10, textAlign: 'center', color: colors.muted }]}>{readOnly ? t('You can only read this chat: the two of you no longer share a workspace.') : t('This person has left the workspace. You can still read the chat.')}</Text>
-            : <Composer row label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
-               if (!draft.text.trim()) return;
+            : <Composer row attach={() => setAttaching(true)} attachLabel={t('Attach files or pictures')} images={!!draft.files.length && <DraftFiles id={id} files={draft.files} />} ready={ready} label={t('Message to {0}', title)} placeholder={t('Message')} value={draft.text} onChange={(text) => setDraft(id, { text })} send={() => {
+               if (!ready) return;
                sendMessage(id);
                toEnd();
             }} />}
+            {!gone && <AttachSheet id={id} open={attaching} close={() => setAttaching(false)} />}
          </View>
       </>
    );
@@ -343,7 +348,7 @@ const Bubble = memo(function Bubble({ message, mine, me, called, names, first, e
                         {!!content && <Words content={content} names={names} called={called} edited={!!editedAt} />}
                      </Say>
                   )}
-                  {attachments.map((file) => (PICTURE.test(file.mimeType) ? <Picture key={file.id} file={file} /> : <FileCard key={file.id} file={file} />))}
+                  {attachments.map((file) => <Attached key={file.id} file={file} />)}
                   {issues.map((issue) => <TaskCard key={issue.id ?? issue.identifier} issue={issue} />)}
                   {!!reactions.length && (
                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
@@ -368,7 +373,7 @@ function Unsent({ message: { clientKey, content, replyTo, files, error }, names,
       <View style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '84%', gap: 4 }}>
          <View style={{ maxWidth: '100%', alignItems: 'flex-end', gap: 4, opacity: error === undefined ? 0.7 : 1 }}>
             {!!(content || replyTo) && <Say mine first={first} end={end} content={content} quote={replyTo && <QuoteLine who={replyTo.author.name} quote={{ deleted: !!replyTo.deletedAt, excerpt: replyTo.content, filename: replyTo.attachments[0]?.filename ?? null }} />}>{!!content && <Words content={content} names={names} />}</Say>}
-            {files.map((file) => <FileCard key={file.id} file={file} />)}
+            {files.map((file) => <Attached key={file.id} file={file} />)}
          </View>
          {error === undefined ? <Text prose style={[SMALL, { color: colors.muted }]}>{t('Sending…')}</Text> : (
             <>
@@ -383,6 +388,7 @@ function Unsent({ message: { clientKey, content, replyTo, files, error }, names,
    );
 }
 
+const Attached = ({ file }: { file: ChatFile }) => (PICTURE.test(file.mimeType) ? <Picture file={file} /> : <FileCard file={file} />);
 // Its box has one size from the start, so the talk does not move once the picture is there. VI: Khung ảnh có một cỡ ngay từ đầu, để cuộc trò chuyện không xê dịch khi ảnh tới.
 function Picture({ file }: { file: ChatFile }) {
    const { colors } = useColors();

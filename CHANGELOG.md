@@ -21,8 +21,19 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336)
+- Phone app: a message to colleagues can carry photos from the library or the camera, and files of the phone, up to 10 files of 10 MB each. Photos are made smaller and lose the place they were taken at. Not for use yet, as with the rest of Chat on the phone. (DTD-2336)
+  VI: App điện thoại: tin gửi đồng nghiệp mang được ảnh từ thư viện hoặc camera và tệp trên máy, tối đa 10 tệp, mỗi tệp 10 MB. Ảnh được thu nhỏ và bỏ thông tin nơi chụp. Chưa dùng được, như phần còn lại của Chat trên điện thoại.
+- Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336, #862)
   VI: App điện thoại: Chat với đồng nghiệp có màn hình riêng, gồm danh sách, tìm kiếm, và khung chat có trích dẫn, ảnh, tệp, task và tin chưa đọc. App đọc và gửi theo đúng luật của Flowie Desktop và không cần máy tính nào đang bật. Chưa dùng được: phần đăng nhập làm tiếp theo.
+
+### Fixed
+
+- Someone who turned on two-factor verification can sign in again when Flowie runs under a sub-path such as `/flowie`, with a password or with Microsoft. Every code used to be refused there; Flowie at the host root was not affected. Rebuild `api`; no migration. (DTD-2456, #859)
+  VI: Người đã bật xác thực hai lớp đăng nhập lại được khi Flowie chạy dưới đường dẫn con như `/flowie`, bằng mật khẩu hoặc bằng Microsoft. Trước đây mọi mã đều bị từ chối ở đó; Flowie chạy ở gốc tên miền thì không bị. Cần build lại `api`; không có migration.
+- Behind a reverse proxy, the device list, the sign-in history and the hourly limits per address can use each person's own address instead of the proxy's. The person who runs the server sets `FORWARDED_ALLOW_IPS` to the address at which the API sees the proxy, then runs `docker compose --profile app up -d api`; nothing is rebuilt. Without the setting nothing changes. `docs/browser-session-security.md` says how to find the value and which values never to use. (DTD-2455, #858)
+  VI: Khi có reverse proxy, danh sách thiết bị, lịch sử đăng nhập và các giới hạn mỗi giờ theo địa chỉ dùng được địa chỉ của từng người thay cho địa chỉ của proxy. Người vận hành đặt `FORWARDED_ALLOW_IPS` bằng địa chỉ mà API thấy proxy gọi tới, rồi chạy `docker compose --profile app up -d api`; không cần build lại gì. Không đặt thì mọi thứ như cũ. `docs/browser-session-security.md` hướng dẫn cách tìm giá trị và những giá trị không được dùng.
+- Flowie Desktop and the phone: the commit message is written by your default agent when that is Antigravity too, not by Claude Code. OpenCode and agents you added cannot yet be held to only writing, so Claude Code writes for them, or Codex where only Codex is installed. The app says which agent writes, and what to do when that agent is missing. Settings now says that a chat tab is named after your first request, as it always was. Needs a new Desktop installer and phone app. (DTD-2454, #857)
+  VI: Flowie Desktop và điện thoại: lời commit do đúng agent mặc định viết cả khi đó là Antigravity, không còn là Claude Code. OpenCode và agent bạn tự thêm chưa giữ được ở mức chỉ viết, nên Claude Code viết thay, hoặc Codex trên máy chỉ cài Codex. App ghi rõ agent nào viết, và cần làm gì khi máy thiếu agent đó. Settings nay ghi đúng là tên tab chat lấy từ yêu cầu đầu tiên, như app vẫn làm. Cần bộ cài Desktop và app điện thoại mới.
 
 ### Changed
 

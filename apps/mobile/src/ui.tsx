@@ -257,6 +257,7 @@ export function Composer({
    send,
    stop,
    attach,
+   attachLabel = t('Add images or a saved message'),
    images,
    ready = !!value.trim(),
    placeholder,
@@ -275,6 +276,7 @@ export function Composer({
    send: () => void;
    stop?: () => void;
    attach?: () => void;
+   attachLabel?: string;
    images?: ReactNode;
    ready?: boolean;
    placeholder: string;
@@ -331,7 +333,7 @@ export function Composer({
          {!!seasonal?.gifts && !above && <Gifts />}
          {above}
          {images}
-         <View style={isRow ? { marginLeft: 8, marginRight: buttons + 8 } : { marginLeft: beside(attach ? 1 : 0), marginRight: beside(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
+         <View style={isRow ? { marginLeft: row && attach ? 48 : 8, marginRight: buttons + 8 } : { marginLeft: beside(attach ? 1 : 0), marginRight: beside(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
             <TextInput
                prose
                ref={box}
@@ -353,8 +355,9 @@ export function Composer({
                </Text>
             )}
          </View>
+         {!!attach && row && <View style={{ position: 'absolute', left: 4, bottom: 4 }}><IconButton name="Plus" label={attachLabel} onPress={attach} /></View>}
          <View pointerEvents="box-none" onLayout={({ nativeEvent }) => setButtons(nativeEvent.layout.width)} style={{ position: 'absolute', left: isRow ? undefined : 4, maxWidth: isRow ? '65%' : undefined, right: 4, bottom: 4, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            {attach && <IconButton name="Plus" label={t('Add images or a saved message')} onPress={attach} />}
+            {!!attach && !row && <IconButton name="Plus" label={attachLabel} onPress={attach} />}
             <View pointerEvents="box-none" style={isRow ? { flexShrink: 1 } : { flex: 1 }}>
                {(open || isRow) && tools}
             </View>

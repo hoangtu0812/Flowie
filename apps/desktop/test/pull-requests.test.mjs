@@ -140,7 +140,8 @@ before(async () => {
                kind: 'git',
             },
          ],
-         settings: { workspaceDir: join(home, 'workspaces') },
+         // An agent that cannot write a commit message, so Claude Code does. VI: Một agent không viết được lời commit, nên Claude Code viết.
+         settings: { workspaceDir: join(home, 'workspaces'), defaultAgent: 'opencode' },
       })
    );
    folder = join(home, 'workspaces', 'acme-web', 'Say-hello');
@@ -171,6 +172,7 @@ test('Generate writes the commit message from the diff, and the commit lands', a
    const folder = join(home, 'workspaces', 'acme-web', 'Promo-VAT');
    await writeFile(join(folder, 'promo.ts'), 'export const vatFirst = true;\n');
    await pane.getByText('promo.ts', { exact: true }).first().waitFor();
+   await scm().getByText(/^Generate uses Claude Code: .* OpenCode only writes/).waitFor();
    await scm().getByRole('button', { name: /^Generate/ }).click();
    await until('the message', async () => /Apply VAT before EU promo discounts/.test(await commitBox().inputValue()));
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /oneshot \["-p".*"--tools","","--strict-mcp-config".*\] diff \d+ true/);
