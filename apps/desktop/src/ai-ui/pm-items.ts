@@ -28,6 +28,8 @@ export function withBots(room: PmRoom, asks: BotAsk[]): RoomNow {
 }
 
 export const liveIn = ({ jobs }: RoomNow) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
+// The step whose bot has a question the person may press an answer to (`choices`). VI: Bước mà bot có câu hỏi người dùng bấm trả lời được (`choices`).
+export const choosing = ({ steps }: Job) => steps.find(({ card }) => card);
 export const needsYou = ({ state, waits }: JobNow) => state === 'ask' || state === 'broken' || !!waits;
 // How many jobs there are, how many of them really run, and how much waits for the person, a plan just as a job. VI: Có bao nhiêu việc, bao nhiêu việc đang chạy thật, và bao nhiêu thứ chờ người dùng, kế hoạch cũng như việc.
 export function tallyOf(rooms: RoomNow[]) {
@@ -65,7 +67,7 @@ export function roleIn(job: JobNow): string | undefined {
    if (ask) return ask.why === 'gate' ? undefined : job.steps.find(({ id }) => id === ask.step)?.role;
    if (job.state === 'broken') return job.steps.findLast(({ state }) => state === 'fail')?.role;
    if (job.waits) return job.steps.find(({ id }) => id === job.waits![0]!.step)?.role;
-   return job.now?.role;
+   return (job.state === 'ask' && choosing(job)?.role) || job.now?.role;
 }
 const minutes = (since: number, now: number) => Math.max(0, Math.floor((now - since) / 60_000));
 export const tookWords = (ms: number): Words => {
@@ -78,7 +80,7 @@ export const tookWords = (ms: number): Words => {
 export function whereOf(job: JobNow, now = Date.now()): Words | undefined {
    const steps = job.steps.filter(({ state }) => state !== 'skip');
    const [ask] = job.asks;
-   const at = steps.findIndex(({ id }) => id === (ask?.step ?? job.now?.step)) + 1;
+   const at = steps.findIndex(({ id }) => id === (ask?.step ?? job.now?.step ?? choosing(job)?.id)) + 1;
    if (!at || job.state === 'queue' || job.state === 'paused') return undefined;
    const since = ask?.at ?? job.now?.since;
    const spent = since !== undefined && minutes(since, now) > 0 ? tookWords(now - since) : undefined;
@@ -96,6 +98,7 @@ export function standingOf(job: JobNow, room: RoomNow, now = Date.now()): Words 
    if (ask?.merge) return { vi: 'chờ bạn gộp', en: 'waits for your merge' };
    if (ask) return ask.title;
    if (job.waits && job.state !== 'broken') return { vi: `${by?.vi ?? pm.vi} ${job.waits[0]!.words.vi}`, en: `${by?.en ?? pm.en} ${job.waits[0]!.words.en}` };
+   if (job.state === 'ask' && choosing(job)) return { vi: `${by?.vi ?? pm.vi} hỏi bạn một câu`, en: `${by?.en ?? pm.en} has a question for you` };
    switch (job.state) {
       case 'broken': return by ? { vi: `${by.vi} dừng vì lỗi`, en: `${by.en} stopped by an error` } : { vi: 'dừng vì lỗi', en: 'stopped by an error' };
       case 'paused': return job.paused === 'room' ? { vi: 'tạm nhường chỗ, sẽ tự chạy tiếp', en: 'gave up its place, goes on by itself' } : { vi: 'đang dừng', en: 'paused' };
@@ -129,6 +132,8 @@ export type Item = { key: string; at?: number } & (
    // `made`: the task in Flowie made on its yes, or why there is none. VI: `made`: task trong Flowie được tạo khi đồng ý, hoặc vì sao không có.
    | { kind: 'plan'; plan: Plan; open: boolean; how?: Line<'plan-end'>['how']; job?: string; made?: Line<'task'> }
    | { kind: 'ask'; job: string; ask: Line<'ask'>['ask']; open: boolean; answer?: Line<'answer'> }
+   // `chosen`: the answer that was pressed; closed without one when the question ended another way. VI: `chosen`: câu trả lời đã bấm; đóng mà không có thì câu hỏi đã kết thúc bằng cách khác.
+   | { kind: 'choices'; line: Line<'choices'>; open: boolean; chosen?: string }
    | { kind: 'job'; line: Line<'job'> }
    // `back`: a check sent the work back, and the window says how far that is (backOf). VI: `back`: một bước kiểm đã trả việc lại, và cửa sổ nói đã sửa tới đâu (backOf).
    | { kind: 'note'; words: Words; job?: string; back?: Line<'back'> }
@@ -153,6 +158,13 @@ const onlyTask = (old: Plan, next: Plan) => {
    return old.newTask !== next.newTask && rest(old) === rest(next);
 };
 
+// A card of answers as it is now: open while a step of its job names it, and what was pressed. VI: Thẻ câu trả lời như lúc này: còn mở khi một bước của việc còn nêu nó, và đã bấm gì.
+export const choicesOf = (room: Pick<PmRoom, 'jobs'>, lines: RoomLine[], line: Line<'choices'>) => ({
+   line,
+   open: !!room.jobs.find(({ id }) => id === line.job)?.steps.some(({ card }) => card === line.card),
+   chosen: lines.find((one): one is Line<'say'> => one.kind === 'say' && one.card === line.card)?.text,
+});
+
 export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
    const openPlan = (plan: PlanShown) => room.plans.find((one) => one.state === 'open' && sameCard(one, plan));
    const openAsk = (job: string, ask: string) => room.jobs.find(({ id }) => id === job)?.asks.find(({ id }) => id === ask);
@@ -166,6 +178,7 @@ export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
       else if (line.kind === 'said') items.push({ ...base, kind: 'pm', text: line.text });
       else if (line.kind === 'task' && items.some((one) => one.kind === 'plan' && one.plan.id === line.plan)) Object.assign(items.findLast((one) => one.kind === 'plan' && one.plan.id === line.plan)!, { made: line });
       else if (line.kind === 'back' || line.kind === 'task') items.push({ ...base, kind: 'note', words: asWords(line), job: line.job, ...(line.kind === 'back' && { back: line }) });
+      else if (line.kind === 'choices') items.push({ ...base, kind: 'choices', ...choicesOf(room, lines, line) });
       else if (line.kind === 'note') items.push({ ...base, kind: 'note', words: line.words, job: line.job });
       else if (line.kind === 'plan') {
          const later = lines.slice(index + 1);

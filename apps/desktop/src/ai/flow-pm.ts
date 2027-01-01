@@ -14,7 +14,7 @@ import { isImage, isOneOf, textOf } from './attachments';
 import { bare, ID, IDS, plain, QUOTED } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
-import { accessFor, asksStill, asWords, needsChoice, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSource, type PmSide, type PmState, type RoomLine, type Commands, type Team, UNHOSTED } from './flow-plan';
+import { accessFor, asksStill, asWords, needsChoice, oneLine, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSource, type PmSide, type PmState, type RoomLine, type Commands, type Team, UNHOSTED } from './flow-plan';
 import { LIMIT, type Answering } from './flow-runs';
 import type { Source } from './pm-source';
 import type { SavedFlows } from './flow-saved';
@@ -185,7 +185,7 @@ const pmWords = (flows: Flow[] | undefined) =>
       '- When the card says that a task will be made in Flowie, Flowie makes it after the yes. You cannot make one or change that choice; the person can, on the card.',
       '- The person agrees by a message Flowie itself recognises, such as "làm đi", or by the button on the card. You cannot say it for them, and need not: Flowie tells you when a job began. When the person wants something else, propose the plan again with the change; the old card is then void.',
       '- Approving, merging and deploying are buttons only the person has. Point to them; no command of yours does it.',
-      '- When the person sent work back, ask them what has to change unless they said it, then pass it on with `flowie job tell`. That is also the only way to answer a bot: `flowie send` does not reach it. A bot that asks for permission is answered by the person alone.',
+      '- When the person sent work back, ask them what has to change unless they said it, then pass it on with `flowie job tell`. That is also the only way to answer a bot: `flowie send` does not reach it. When a bot asks something the plan does not say, the person decides: if two to four short answers cover it, run `flowie job ask`, and Flowie shows them your question with a button for each; otherwise ask in words. Write the question and the answers in the language the person writes to you, for someone who reads no code. What they press answers that question and nothing else. A bot that asks for permission is answered by the person alone.',
       '- Run each command by itself on one plain line, texts in double quotes: no `;`, `&&`, pipe or variable, and no backtick, `$` or double quote inside a text. End your turn when you have answered: Flowie wakes you when something needs you.',
       'Your commands:',
       ...Object.values(PM_COMMANDS).map((one) => `  ${one}`),
@@ -250,7 +250,6 @@ export interface PmHost extends JobSide {
 }
 
 const list = (value: unknown) => [value ?? []].flat().filter((one): one is string => typeof one === 'string' && !!one.trim());
-const oneLine = (value: unknown, most: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, most) : '');
 const wordsOf = (cause: unknown): Words => {
    const text = cut(String((cause as Error)?.message ?? cause), 300);
    return cause instanceof Problem ? { vi: cause.vi, en: cause.en } : { vi: text, en: text };
@@ -377,6 +376,12 @@ export class FlowPm implements PmSide {
       this.line(book, line);
       this.host.changed();
    }
+   // A card the PM has just asked for stands under what it wrote before it. VI: Thẻ PM vừa xin nằm dưới những gì nó viết trước đó.
+   asks(desk: string, line: NewLine) {
+      const [book, turn] = [this.bookOf(desk), this.live.get(desk)];
+      if (book && turn?.busy) this.speaks(book, turn, this.host.wrote?.(turn.chatId) ?? '');
+      this.note(desk, line);
+   }
    // Whether this chat is or was last the PM of a desk. VI: Chat này có đang, hoặc vừa rồi, là PM của một bàn không.
    deskOf = (chatId?: string) => (chatId ? [...this.live].find(([, live]) => live.chatId === chatId)?.[0] ?? Object.keys(this.books).find((desk) => this.books[desk]!.chatId === chatId) : undefined);
    // The room a message is for. A phone may still hold a chat that another one took the place of since Flowie started: that one is no PM any more, but what the
@@ -419,10 +424,12 @@ export class FlowPm implements PmSide {
    // `picked`: how commands run, as picked on the card that was on the screen. It is kept only when the message is a yes to that very plan and the project has
    // no choice yet; with any other message it is left alone. VI: `picked`: cách chạy lệnh đang chọn trên thẻ đang hiện. Chỉ được lưu khi tin là lời đồng ý cho
    // VI: đúng kế hoạch đó và dự án chưa có lựa chọn; đi kèm tin khác thì bỏ qua.
-   async send(desk: string, text: string, files: ChatAttachment[] = [], shown?: unknown, picked?: unknown, phone?: Answering) {
+   // `card`: the text is an answer the PM wrote and the person pressed (`choices`), so it is never read for a yes; `about` tells the PM so.
+   // VI: `card`: chữ này là câu trả lời do PM viết và người dùng bấm (`choices`), nên không bao giờ được xét là lời đồng ý; `about` nói điều đó với PM.
+   async send(desk: string, text: string, files: ChatAttachment[] = [], shown?: unknown, picked?: unknown, phone?: Answering, card?: { id: string; about: string }) {
       choiceOf(picked, phone);
       const book = await this.opening(desk);
-      const asks = !files.length && saysDoIt(text);
+      const asks = !card && !files.length && saysDoIt(text);
       const { jobs, commands } = asks ? await this.factsOf(desk) : {};
       stillPaired(phone);
       const by = nameOfGiver(phone);
@@ -439,8 +446,8 @@ export class FlowPm implements PmSide {
       const open = this.opened(book);
       const unchosen = unset && !brings;
       const yes = !unset || (same && same() && open.length === 1) ? meant : undefined;
-      const n = this.line(book, { kind: 'say', text, ...(files.length && { files: files.length }), by });
-      const about = !asks || yes ? undefined : open.length > 1 ? 'Flowie did not take this as a yes, as more than one plan waits. The person has to press the button on the card they mean.' : unchosen ? 'Flowie did not take this as a yes, as the person has not chosen yet how the bots that write code run commands in this project. The card has two choices: they pick one, and then press the button of the card or write it again. Point to them and recommend neither.' + (phone ? ' They wrote from a phone, where the card has no such choices: tell them to choose on the computer.' : '') : open.length ? 'Flowie did not take this as a yes, as the plan had changed, was not on the screen with it, the room could not be read, or the words may be about a deploy. The card is still open: the person can press its button.' : 'No plan waits, so this started nothing.';
+      const n = this.line(book, { kind: 'say', text, ...(files.length && { files: files.length }), by, ...(card && { card: card.id }) });
+      const about = card ? card.about : !asks || yes ? undefined : open.length > 1 ? 'Flowie did not take this as a yes, as more than one plan waits. The person has to press the button on the card they mean.' : unchosen ? 'Flowie did not take this as a yes, as the person has not chosen yet how the bots that write code run commands in this project. The card has two choices: they pick one, and then press the button of the card or write it again. Point to them and recommend neither.' + (phone ? ' They wrote from a phone, where the card has no such choices: tell them to choose on the computer.' : '') : open.length ? 'Flowie did not take this as a yes, as the plan had changed, was not on the screen with it, the room could not be read, or the words may be about a deploy. The card is still open: the person can press its button.' : 'No plan waits, so this started nothing.';
       if (files.length) book.files = [...(book.files ?? []), ...files].slice(-MOST_FILES.kept);
       const unread = book.agent === 'codex' ? files.filter((one) => !isImage(one) && textOf(one.path) === undefined).map(({ name }) => name).join(', ') : '';
       if (unread) this.line(book, { kind: 'note', words: { vi: `PM đang chạy Codex nên không đọc được: ${unread}. Hãy dán phần chữ vào tin, hoặc đổi PM sang Claude.`, en: `The PM runs on Codex and cannot read: ${unread}. Paste its text into a message, or let Claude be the PM.` } });
@@ -955,7 +962,7 @@ export class FlowPm implements PmSide {
 function lineText(line: RoomLine) {
    switch (line.kind) {
       case 'say':
-         return `[person] ${line.text}`;
+         return `[person${line.card ? ", pressed under a bot's question" : ''}] ${line.text}`;
       case 'said':
          return `[you] ${line.text}`;
       case 'plan':
@@ -971,6 +978,8 @@ function lineText(line: RoomLine) {
       case 'back':
       case 'task':
          return `[flowie] job ${line.job}: ${quoted(asWords(line).en, 400)}`;
+      case 'choices':
+         return `[flowie] you asked the person for job ${line.job}: ${quoted(line.text, 400)}; answers to press: ${line.options.map((one) => quoted(one)).join(', ')}`;
       case 'note':
          return `[flowie] ${quoted(line.words.en, 400)}`;
    }

@@ -22,7 +22,7 @@ import { still } from './motion';
 import { useBots } from './pm-bots';
 import { OneFile, useChanges } from './PmChanges';
 import { PmSide, type Open } from './PmSide';
-import { cardInSight, countsOf, enter, inView, inWords, itemsOf, linkJobs, liveIn, low, meetsOf, nameOfTask, needsYou, opened, pmName, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, tookWords, usePm, whereOf, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
+import { cardInSight, choosing, countsOf, enter, inView, inWords, itemsOf, linkJobs, liveIn, low, meetsOf, nameOfTask, needsYou, opened, pmName, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, tookWords, usePm, whereOf, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
 import { agentWord, openSettings, showProblem, useApp, useSay, useUsableAgents, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
@@ -203,7 +203,7 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
          <section inert={small && !!open} aria-label={say({ vi: 'Phòng PM', en: 'The PM’s room' })} className="flex min-w-0 flex-1 flex-col">
             <Head tab={tab} room={room} rooms={rooms} steps={steps} small={small} open={open} onOpen={setOpen} onChoose={(next) => (setOpen(undefined), setChosen(next))} />
             <Strip room={room} steps={steps} small={small} open={open} onOpen={openJob} onAnswer={(job) => {
-               const id = job.asks[0]?.id ?? job.waits?.[0]?.approval.id;
+               const id = waitingCard(job);
                if (id) setFlash({ id });
                else openJob(job.id);
             }} />
@@ -226,8 +226,10 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
    const pose: Pose = pm.state === 'limit' || pm.state === 'failed' ? 'back' : live.some(needsYou) || room.plans.length ? 'ask' : pm.state === 'work' ? 'talk' : 'wait';
    const words = say(countsOf(room));
    const label = say({ vi: 'Xem đội', en: 'See the team' });
+   // It stands still until the person answers it. VI: Bot đứng yên tới khi người dùng trả lời.
+   const asking = (job: JobNow) => !!job.waits || (job.state === 'ask' && !!choosing(job));
    // Five have room: those at work, and of the others the first ones, all in the order of the team. VI: Đủ chỗ cho năm bot: các bot đang làm, rồi những bot đầu trong số còn lại, đều theo thứ tự của đội.
-   const bots = teamOf(team).filter(({ kind }) => kind !== 'in').map((bot) => ({ ...bot, asks: live.some((job) => job.waits && roleIn(job) === bot.id), busy: live.some((job) => job.state === 'run' && (job.waits ? roleIn(job) : job.now?.role) === bot.id) }));
+   const bots = teamOf(team).filter(({ kind }) => kind !== 'in').map((bot) => ({ ...bot, asks: live.some((job) => asking(job) && roleIn(job) === bot.id), busy: live.some((job) => (asking(job) ? roleIn(job) : job.state === 'run' ? job.now?.role : undefined) === bot.id) }));
    const faces = new Set([...bots.filter(({ busy }) => busy), ...bots.filter(({ busy }) => !busy)].slice(0, 5));
    const toggle = (what: 'team' | 'past') => onOpen(open === what ? undefined : what);
    return (
@@ -284,6 +286,8 @@ function Reads({ room: { desk, source } }: { room: PmRoom }) {
 }
 
 const PIPS: Partial<Record<Job['steps'][number]['state'], string>> = { done: 'bg-agent-done', run: 'bg-agent-working', ask: 'bg-agent-question', limit: 'bg-agent-question', fail: 'bg-agent-question' };
+// The card that waits in a job, which its button leads to. VI: Thẻ đang chờ của một việc, nơi nút của việc dẫn tới.
+const waitingCard = (job: JobNow) => job.asks[0]?.id ?? job.waits?.[0]?.approval.id ?? choosing(job)?.card;
 // What only a press of the person lets go: a gate, and a deploy also when it is its step that asks to begin. VI: Thứ chỉ người dùng bấm mới được đi tiếp: chốt duyệt, và deploy kể cả khi chính bước đó xin bắt đầu.
 const waitsPress = ({ why, deploy }: Job['asks'][number]) => why === 'gate' || !!deploy;
 // One line for each job, in the daemon's order: those that need the person first. VI: Mỗi việc một dòng, theo thứ tự của daemon: việc cần người dùng đứng đầu.
@@ -300,7 +304,7 @@ function Strip({ room, steps, small, open, onOpen, onAnswer }: { room: RoomNow; 
             const where = whereOf(job, now);
             const quiet = !asks && job.state === 'run' && !!job.now?.quiet;
             const name = nameOfTask(job.task);
-            const gate = job.asks[0] ? waitsPress(job.asks[0]) : !job.waits;
+            const gate = job.asks[0] ? waitsPress(job.asks[0]) : !waitingCard(job);
             const meets = meetsOf(job).map(say).join(', ');
             return (
                <li key={job.id} data-job={job.id} data-state={job.state} className={cn('flex min-h-[38px] min-w-0 items-center gap-2.5 rounded-[9px] pr-1.5 pl-2', asks ? 'bg-agent-question/10 hover:bg-agent-question/15' : typeof open === 'object' && open.job === job.id ? 'bg-foreground/8' : 'hover:bg-foreground/5')}>
@@ -402,6 +406,7 @@ const WAITS: Record<Extract<Item, { kind: 'ask' }>['ask']['why'], Words> = {
    rounds: { vi: 'cần bạn quyết.', en: 'needs a decision from you.' }, stuck: { vi: 'cần bạn quyết.', en: 'needs a decision from you.' },
 };
 const MERGES: Words = { vi: 'chờ bạn gộp.', en: 'waits for your merge.' };
+const ANSWERS: Words = { vi: 'cần bạn trả lời.', en: 'needs an answer from you.' };
 function Row({ item, room, steps, goes, waits, onOpen }: { item: Item; room: PmRoom; steps: Member[]; goes: boolean; waits: boolean; onOpen: OpenThread }) {
    const say = useSay();
    const time = !!item.at && <time dateTime={new Date(item.at).toISOString()} className="self-end text-[11.5px] text-muted-foreground tabular-nums opacity-0 group-hover:opacity-100">{timeOf(item.at)}</time>;
@@ -418,13 +423,14 @@ function Row({ item, room, steps, goes, waits, onOpen }: { item: Item; room: PmR
          </article>
       );
    }
-   const asks = item.kind === 'ask' && item.open;
+   const asks = (item.kind === 'ask' || item.kind === 'choices') && item.open;
    // Flowie led it and merged nothing, as in a project that is on neither GitHub nor Azure DevOps: the work is on its branch. Every job has a branch, so it is named only when a commit was made there.
    // VI: Flowie dẫn việc này và không gộp gì, như ở dự án không có GitHub hay Azure DevOps: phần việc nằm trên nhánh của nó. Việc nào cũng có nhánh, nên chỉ nêu tên khi trên đó đã có commit.
    const ended = item.kind === 'job' && item.line.what === 'done' ? room.jobs.find(({ id }) => id === item.line.job) : undefined;
    const committed = useFlows(({ runs }) => !!ended && !!runs.find(({ id }) => id === ended.id)?.commit);
    const onBranch = ended && committed && !ended.lead && !ended.pull ? ended.branch : undefined;
-   const task = item.kind === 'ask' ? room.jobs.find(({ id }) => id === item.job)?.task : undefined;
+   const about = item.kind === 'ask' ? item.job : item.kind === 'choices' ? item.line.job : '';
+   const task = item.kind === 'choices' ? item.line.task : room.jobs.find(({ id }) => id === about)?.task;
    const done = item.kind === 'job' && (item.line.what === 'done' || item.line.what === 'merged');
    // The PM is drawn once for what it says in a row; a question has it again. VI: PM được vẽ một lần cho các tin liền nhau; câu hỏi thì vẽ lại.
    const hides = goes && !asks;
@@ -435,10 +441,10 @@ function Row({ item, room, steps, goes, waits, onOpen }: { item: Item; room: PmR
          <div className="flex min-w-0 flex-1 flex-col items-start gap-[9px] pt-px">
             {item.kind === 'pm' ? <div className="max-w-full"><Markdown text={linkJobs(item.text, room.jobs)} /></div>
                : item.kind === 'plan' ? <PlanCard item={item} room={room} steps={steps} onOpen={onOpen} />
-               : item.kind === 'ask' ? (
+               : item.kind === 'ask' || item.kind === 'choices' ? (
                   <>
-                     {task && <p data-ask-job={item.job} className="m-0 max-w-full [overflow-wrap:anywhere]">{!asks && say({ vi: 'Về ', en: 'About ' })}<button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(item.job)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(task)}</button>{asks ? ` ${say(item.ask.merge ? MERGES : WAITS[item.ask.why])}` : '.'}</p>}
-                     <AskCard desk={room.desk} item={item} job={room.jobs.find(({ id }) => id === item.job)} name={task && nameOfTask(task)} onOpen={(view) => onOpen(item.job, view)} />
+                     {task && <p data-ask-job={about} className="m-0 max-w-full [overflow-wrap:anywhere]">{!asks && say({ vi: 'Về ', en: 'About ' })}<button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(about)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(task)}</button>{asks ? ` ${say(item.kind === 'choices' ? ANSWERS : item.ask.merge ? MERGES : WAITS[item.ask.why])}` : '.'}</p>}
+                     {item.kind === 'choices' ? <ChoicesCard desk={room.desk} {...item} /> : <AskCard desk={room.desk} item={item} job={room.jobs.find(({ id }) => id === item.job)} name={task && nameOfTask(task)} onOpen={(view) => onOpen(item.job, view)} />}
                   </>
                )
                : result ? <ResultCard desk={room.desk} job={result} steps={steps} onOpen={onOpen} />
@@ -482,6 +488,8 @@ function BotAsks({ job, ask, room, steps, onOpen }: { job: JobNow; ask: BotAsk; 
             <p data-ask-job={job.id} className="m-0 max-w-full [overflow-wrap:anywhere]"><button type="button" title={say({ vi: 'Mở luồng việc', en: 'Open the thread' })} onClick={() => onOpen(job.id)} className="rounded-sm text-left font-medium text-hot hover:underline focus-visible:outline-2 focus-visible:outline-ring">{nameOfTask(job.task)}</button>: {name} {say(wants)}.</p>
             <BotCard ask={ask} steps={steps} role={role?.id} name={name} />
          </div>
+         {/* The place the time has beside the other cards, so all are as wide. VI: Chỗ của giờ bên cạnh các thẻ khác, để mọi thẻ rộng như nhau. */}
+         <span aria-hidden className="invisible text-[11.5px] tabular-nums">00:00</span>
       </article>
    );
 }
@@ -818,6 +826,26 @@ export function AskCard({ desk, item: { ask, job, open, answer }, job: at, mark 
    );
 }
 const Said = ({ text }: { text: string }) => <div className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap select-text [overflow-wrap:anywhere] [scrollbar-width:thin]">{text}</div>;
+
+// A bot's question with the answers the PM suggests. A press sends that answer to the PM as the person's words and agrees to nothing; they can write their own too.
+// VI: Câu hỏi của một bot kèm các câu trả lời PM gợi ý. Bấm thì câu đó gửi cho PM như lời người dùng và không đồng ý điều gì; họ cũng có thể tự viết.
+export function ChoicesCard({ desk, line: { job, card, by, text, options, task }, open, chosen, mark = true }: { desk: string; mark?: boolean } & Pick<Extract<Item, { kind: 'choices' }>, 'line' | 'open' | 'chosen'>) {
+   const say = useSay();
+   const { busy, run } = useBusy();
+   if (!open) return chosen === undefined
+      ? <Hint icon={<Undo2 aria-hidden />}>{say({ vi: `“${text}” đã đóng, không nút nào được bấm.`, en: `“${text}” is closed, and no button was pressed.` })}</Hint>
+      : <Hint icon={<Check aria-hidden />}>{text} <b className="font-medium text-foreground">{chosen}</b></Hint>;
+   return (
+      <div data-card={mark ? card : undefined} data-choices={card} role="group" tabIndex={-1} aria-label={say({ vi: `${nameOfTask(task)} cần bạn trả lời`, en: `${nameOfTask(task)} needs an answer from you` })} className={cn(CARD, ASKS)}>
+         <h3 className="m-0 text-[15px] leading-[1.45] font-semibold [overflow-wrap:anywhere] select-text">{text}</h3>
+         <div>{say({ vi: `${by.vi} hỏi. Kế hoạch không nói, nên mình không tự trả lời thay bạn. Việc đứng yên tới khi có câu trả lời.`, en: `${by.en} asks. The plan does not say, so I do not answer for you. The job stands still until there is an answer.` })}</div>
+         <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
+            {options.map((words, index) => <Press key={words} disabled={busy} className="max-w-full shrink text-left whitespace-normal [overflow-wrap:anywhere]" onClick={() => run(opened(desk).then(() => api.pm.pick(desk, job, card, index)))}>{words}</Press>)}
+            <span className="text-[12.5px] text-muted-foreground">{say({ vi: 'hoặc trả lời ở ô dưới', en: 'or answer in the box below' })}</span>
+         </div>
+      </div>
+   );
+}
 
 // A bot's own request, answered in its chat from here. The PM cannot answer it, and neither can typed words.
 // VI: Yêu cầu của chính bot, trả lời vào chat của nó ngay từ đây. PM không trả lời thay được, lời gõ cũng không.

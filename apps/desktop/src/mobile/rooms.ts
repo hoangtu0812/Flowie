@@ -27,7 +27,7 @@ export const phoneRooms = (rooms: PmRoom[]): PhoneRoom[] =>
 
 // A phone that opens the room gets its end; what it reads on from there is whole. VI: Điện thoại mở phòng thì nhận phần cuối; phần đọc tiếp từ đó thì trọn vẹn.
 export const phoneLines = (lines: RoomLine[], after: number, desk: string, jobs: Job[] = []): PhoneRoomLine[] =>
-   newest(fit((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line) } : line)), desk, jobs));
+   newest(fit((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' || line.kind === 'choices' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line), ...(line.kind === 'choices' && { choices: { card: line.card, by: line.by, text: line.text, options: line.options } }) } : line)), desk, jobs));
 
 // What was said in a job. Bots quote output of commands and files there, so what looks like a key is hidden first, then the folders of this computer
 // go, and only then is a long text cut: a cut before that could leave half a key, or half a folder that no longer looks like one. A line never fails

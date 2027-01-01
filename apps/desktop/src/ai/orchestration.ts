@@ -611,6 +611,7 @@ export class Orchestration {
             return this.flows.command(command, options, caller.chatId);
          case 'job.show':
          case 'job.tell':
+         case 'job.ask':
          case 'job.pause':
          case 'job.resume':
          case 'job.first':

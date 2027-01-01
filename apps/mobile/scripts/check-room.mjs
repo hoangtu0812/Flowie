@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, yesTo } from '../src/room.ts';
+import { begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, yesTo } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -100,6 +100,10 @@ const makes = plan('p', { rev: 2, hash: 'i', newTask: 'Shop' });
 const yeses = [yesTo(makes), typedYes(roomOf(view([room({ plans: [makes] })]), 'r::main'), begun, sees)];
 assert.deepEqual(yeses, [{ ...begun, taskShown: true }, { ...begun, taskShown: true }]);
 assert.deepEqual([yesTo(plan('p', { rev: 2, hash: 'i' })), typedYes(open, begun, sees), typedYes(open, begun, () => false)], [begun, begun, undefined]);
+// A keyboard that corrects "lam" into "Lam" empties the box in between: words begun with the plan in sight keep it, and words begun without it get none.
+// VI: Bàn phím sửa "lam" thành "Lam" thì xoá trắng ô ở giữa chừng: chữ bắt đầu lúc kế hoạch đang hiện vẫn giữ kế hoạch, còn chữ bắt đầu không kèm kế hoạch thì vẫn không có.
+const begins = (drawn, kept, from) => typedYes(open, begunWith(drawn, kept, from, () => cardInSight(open, sees)), sees);
+assert.deepEqual([begins('', '', undefined), begins('lam', '', begun), begins('lam', '', undefined), begins('', 'lam', undefined)], [begun, begun, undefined, undefined]);
 
 // What a bot may do is said only once the project has chosen it. VI: Bot được làm gì chỉ được nói khi dự án đã chọn.
 const step = plan('p').steps[0];

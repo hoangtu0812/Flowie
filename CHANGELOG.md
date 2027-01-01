@@ -23,6 +23,14 @@ pull request and commit references, which are for us.
 
 - CI: when the Ubuntu server a browser test job downloads from is too slow, the install is cut after 5 minutes and goes on from another server, at most 3 tries, instead of using up the time of the whole job. Nothing to rebuild. (DTD-2452, #853)
   VI: CI: khi máy chủ Ubuntu mà job thử trình duyệt tải gói quá chậm, bước cài bị cắt sau 5 phút rồi tải tiếp từ máy chủ khác, tối đa 3 lần, thay vì dùng hết thời gian của cả job. Không cần build lại gì.
+### Added
+
+- Flowie Desktop: when a bot asks something the plan does not say, the PM can pass the question on with two to four short answers, and the room shows it as a card with a button for each; typing another answer works as before. The card closes with its question and says what was chosen, and the bot that asks is shown awake at the top of the room. A press answers that question and nothing else: it never agrees to a plan, merges, deploys or chooses how commands run, whatever the button says. A phone shows the question and the suggested answers as words. (DTD-2444, #851)
+  VI: Flowie Desktop: khi bot hỏi điều mà kế hoạch không nói, PM có thể chuyển câu hỏi kèm hai đến bốn câu trả lời ngắn, và phòng hiện thành thẻ có nút cho từng câu; gõ câu trả lời khác vẫn được như trước. Câu hỏi hết thì thẻ đóng và ghi đã chọn gì, và bot đang hỏi được vẽ đang thức ở đầu phòng. Bấm nút chỉ trả lời câu hỏi đó: không bao giờ là đồng ý kế hoạch, gộp, deploy hay chọn cách chạy lệnh, dù chữ trên nút là gì. Điện thoại hiện câu hỏi và các gợi ý bằng chữ.
+### Fixed
+
+- Phone app: “go ahead” typed in the room of the PM counts also when the keyboard corrects a word while you write, such as making the first letter a capital. Before, such a message could reach the PM without the plan it was meant for. (DTD-2451, #854)
+  VI: App điện thoại: nhắn “làm đi” trong phòng PM vẫn được tính khi bàn phím tự sửa chữ trong lúc gõ, như tự viết hoa chữ đầu. Trước đây tin như vậy có thể tới PM mà không kèm kế hoạch bạn muốn đồng ý.
 
 ## [0.53.0] — 2027-01-01 17:17 +07
 
