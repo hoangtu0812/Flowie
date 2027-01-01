@@ -745,6 +745,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       const { subtype } = message.request;
       if (subtype === 'initialize') {
          suggests = message.request.promptSuggestions === true;
+         log(`append ${JSON.stringify(message.request.appendSystemPrompt ?? '')}`);
          reply(message.request_id, {
             commands: [{ name: 'review', description: 'Review the changes', argumentHint: '' }],
             agents: [],
@@ -783,6 +784,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       const content = message.message.content;
       const text =
          typeof content === 'string' ? content : content.map((part) => part.text ?? '').join('');
+      log(`prompt ${JSON.stringify(text)}`);
       // Images the person attached. VI: Ảnh người dùng đính kèm.
       if (Array.isArray(content)) {
          const images = content.filter((part) => part.type === 'image');
