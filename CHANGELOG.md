@@ -19,10 +19,19 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336, #862)
+  VI: App điện thoại: Chat với đồng nghiệp có màn hình riêng, gồm danh sách, tìm kiếm, và khung chat có trích dẫn, ảnh, tệp, task và tin chưa đọc. App đọc và gửi theo đúng luật của Flowie Desktop và không cần máy tính nào đang bật. Chưa dùng được: phần đăng nhập làm tiếp theo.
+
 ### Fixed
 
 - Web: text typed right after choosing a value in a list, such as the assignee of a new issue, is no longer lost. The list took the focus back to its button even when you had already moved to another field. Rebuild `web`. (DTD-2458, #863)
   VI: Web: chữ gõ ngay sau khi chọn một giá trị trong danh sách, ví dụ người được giao của task mới, không còn bị mất. Trước đây danh sách kéo con trỏ về nút của nó dù bạn đã chuyển sang ô khác. Cần build lại `web`.
+- Flowie Desktop: a job of the PM's room that cannot begin no longer stands still without a word. In a project without a commit the room says to make the first one; such a job counts as waiting for you, and one press tries it again, on the phone too. That press runs the plan you agreed to and agrees to nothing new. (DTD-2457, #860)
+  VI: Flowie Desktop: việc trong phòng PM không bắt đầu được thì không còn nằm im. Dự án chưa có commit thì phòng bảo bạn commit lần đầu; việc đó được tính là đang chờ bạn, và bấm một nút là thử lại, trên điện thoại cũng vậy. Nút này chạy đúng kế hoạch bạn đã đồng ý, không phải lời đồng ý mới.
+- Flowie Desktop: when Claude Code is not signed in, the PM's room says so and how to sign in, instead of "The agent stopped"; a used-up plan reported the same way is now recognised, for the PM and for its bots. What git or an agent says is shown with keys hidden and without your home folder. (DTD-2457, #860)
+  VI: Flowie Desktop: khi Claude Code chưa đăng nhập, phòng PM nói đúng như vậy và chỉ cách đăng nhập, thay vì "The agent stopped"; hết lượt dùng mà được báo theo cùng dạng nay cũng được nhận ra, cho cả PM lẫn các bot. Lời của git hay agent hiện ra đã che khoá và không nêu thư mục nhà của bạn.
 - Someone who turned on two-factor verification can sign in again when Flowie runs under a sub-path such as `/flowie`, with a password or with Microsoft. Every code used to be refused there; Flowie at the host root was not affected. Rebuild `api`; no migration. (DTD-2456, #859)
   VI: Người đã bật xác thực hai lớp đăng nhập lại được khi Flowie chạy dưới đường dẫn con như `/flowie`, bằng mật khẩu hoặc bằng Microsoft. Trước đây mọi mã đều bị từ chối ở đó; Flowie chạy ở gốc tên miền thì không bị. Cần build lại `api`; không có migration.
 - Behind a reverse proxy, the device list, the sign-in history and the hourly limits per address can use each person's own address instead of the proxy's. The person who runs the server sets `FORWARDED_ALLOW_IPS` to the address at which the API sees the proxy, then runs `docker compose --profile app up -d api`; nothing is rebuilt. Without the setting nothing changes. `docs/browser-session-security.md` says how to find the value and which values never to use. (DTD-2455, #858)

@@ -91,6 +91,18 @@ copied('ai-ui/flow-setup.ts', 'flow-setup.generated.ts', [
    ["import { useApp } from './store';", "import { api, create, crypto, RequestFailed, useApp, type AgentId, type Builder, type ChatModel, type Pm, type Proposal } from './flow-calls';"],
 ]);
 
+// Chat between people (DTD-2336): what is kept of it and how it reads and sends are Desktop's own rules. `people-calls.ts` stands in for its window.
+// VI: Chat giữa người với người (DTD-2336): phần được giữ lại, cách đọc và cách gửi là đúng luật của Desktop. `people-calls.ts` thay cho cửa sổ của nó.
+copied('ai/people-text.ts', 'people-text.generated.ts', []);
+copied('ai-ui/people.ts', 'people.generated.ts', [
+   ["'../ai/people-text';", "'./people-text.generated';"],
+   ["import { create } from 'zustand';\n", ''],
+   ["import type { Given } from '../ai/given';\n", ''],
+   ["import type { PeopleState } from '../ai/types';\n", ''],
+   ["import { api } from './api';\n", ''],
+   ["import { closeTab, openContentTab, patchTab, placeOf, say as sayNow, showFailure, showProblem, useApp } from './store';", "import { addEventListener, api, Blob, closeTab, create, crypto, document, localStorage, matchMedia, openContentTab, patchTab, placeOf, say as sayNow, showFailure, showProblem, TextEncoder, useApp, type File, type Given, type PeopleState } from './people-calls';"],
+]);
+
 // Credits and licences (DTD-2288). notices.json says what is in the app; the texts come from node_modules, so they are those of the
 // versions installed, and what the app shares with Desktop comes from Desktop's own file. Entries with the same text become one. A package
 // that is no longer there is left out here, so that installing goes on, and fails check-notices.mjs.

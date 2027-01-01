@@ -128,6 +128,9 @@ try {
       'WifiOff',
       'MessageCircle',
       'GitMerge',
+      'MessagesSquare',
+      'BellOff',
+      'ArrowDown',
    ]) {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }

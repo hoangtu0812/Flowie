@@ -20,7 +20,7 @@ export type Pm = { agent: AgentId; model?: string; permission: string };
 export const placeOn = (hostId: string, of: string) => `${hostId}\n${of}`;
 const split = (place: string) => [place.slice(0, place.indexOf('\n')), place.slice(place.indexOf('\n') + 1)] as const;
 
-// As much of zustand as the board uses. VI: Đúng phần của zustand mà bảng vẽ dùng tới.
+// As much of zustand as the board and the chat between people use. VI: Đúng phần của zustand mà bảng vẽ và chat giữa người với người dùng tới.
 export function create<T extends object>(first: () => T) {
    let now = first();
    const watchers = new Set<() => void>();
@@ -29,8 +29,8 @@ export function create<T extends object>(first: () => T) {
       return () => void watchers.delete(told);
    };
    const use = <U>(pick: (now: T) => U) => useSyncExternalStore(watch, () => pick(now));
-   const setState = (more: Partial<T> | ((now: T) => Partial<T>)) => {
-      now = { ...now, ...(typeof more === 'function' ? more(now) : more) };
+   const setState = (more: Partial<T> | ((now: T) => Partial<T>), whole?: true) => {
+      now = { ...(whole ? ({} as T) : now), ...(typeof more === 'function' ? more(now) : more) };
       watchers.forEach((told) => told());
    };
    return Object.assign(use, { getState: () => now, setState });

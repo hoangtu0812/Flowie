@@ -940,6 +940,9 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: t('Appearance'), place: '' };
       case 'notices':
          return { title: route.title ?? t('Credits and licences'), place: '' };
+      case 'people':
+      case 'talk':
+         return { title: t('Chat'), place: '' };
       case 'pair':
          return { title: t('Pair a computer'), place: '' };
    }

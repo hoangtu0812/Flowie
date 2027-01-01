@@ -30,7 +30,8 @@ export function withBots(room: PmRoom, asks: BotAsk[]): RoomNow {
 export const liveIn = ({ jobs }: RoomNow) => jobs.filter(({ state }) => state !== 'done' && state !== 'stopped');
 // The step whose bot has a question the person may press an answer to (`choices`). VI: Bước mà bot có câu hỏi người dùng bấm trả lời được (`choices`).
 export const choosing = ({ steps }: Job) => steps.find(({ card }) => card);
-export const needsYou = ({ state, waits }: JobNow) => state === 'ask' || state === 'broken' || !!waits;
+// One that could not begin stays still until the person has it tried again. VI: Việc không bắt đầu được thì đứng yên tới khi người dùng cho thử lại.
+export const needsYou = ({ state, waits, problem }: JobNow) => state === 'ask' || state === 'broken' || !!waits || !!problem;
 // How many jobs there are, how many of them really run, and how much waits for the person, a plan just as a job. VI: Có bao nhiêu việc, bao nhiêu việc đang chạy thật, và bao nhiêu thứ chờ người dùng, kế hoạch cũng như việc.
 export function tallyOf(rooms: RoomNow[]) {
    const live = rooms.flatMap(liveIn);

@@ -45,6 +45,9 @@ export const icons = {
    WifiOff: require('./art/WifiOff.png'),
    MessageCircle: require('./art/MessageCircle.png'),
    GitMerge: require('./art/GitMerge.png'),
+   MessagesSquare: require('./art/MessagesSquare.png'),
+   BellOff: require('./art/BellOff.png'),
+   ArrowDown: require('./art/ArrowDown.png'),
    ArrowLeftRight: require('./art/ArrowLeftRight.png'),
    Activity: require('./art/Activity.png'),
    ArrowUp: require('./art/ArrowUp.png'),
@@ -610,6 +613,7 @@ export type MenuItem = { icon: IconName; label: string; about?: string; ink?: st
 // VI: và dưới thanh là tên các ô bên cạnh; chạm vào tên cũng quay về. Trang khác có Back, tên, và các nút riêng (`right`). Khi màn
 // VI: đầu tiên nằm ngay bên cạnh (`wide`) thì dưới tab không còn gì để quay về.
 export function Screen({
+   title: given,
    lead,
    subtitle,
    right,
@@ -618,6 +622,8 @@ export function Screen({
    footer,
    page,
 }: {
+   // In place of the name the route has. VI: Thay cho tên mà route có sẵn.
+   title?: string;
    lead?: ReactNode;
    subtitle?: ReactNode;
    right?: ReactNode;
@@ -643,7 +649,8 @@ export function Screen({
    // VI: từ nó, cùng ô đang gõ, vẫn còn.
    const side = useSide();
    const isFolded = useTyping() && side;
-   const { title, place } = routeName(route, view);
+   const { title: named, place } = routeName(route, view);
+   const title = given ?? named;
    const worksFor = spot?.lead && spot.row.of;
    const about = subtitle ?? (worksFor ? t('Worker of {0}', worksFor) : place);
    const state = spot && groupOf(spot.row.state);
