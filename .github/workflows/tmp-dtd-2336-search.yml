@@ -1,0 +1,26 @@
+name: tmp-dtd-2336-search
+
+# Temporary: what a search in Chat costs, three ways, with made-up data. VI: Tạm thời: một lần tìm trong Chat tốn gì, ba cách, với dữ liệu bịa.
+on:
+  push:
+    branches: [tmp/dtd-2336-search]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { AUTH_JWT_SECRET: for-this-run-only-0123456789abcdef0123456789 }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          docker pull -q postgres:16-alpine
+          docker compose --profile app build migrate api > "$RUNNER_TEMP/build.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/build.log"; exit 1; }
+          docker compose --profile app up -d --no-deps postgres; for i in $(seq 1 30); do docker compose exec -T postgres pg_isready -U circle && break; sleep 2; done; sleep 3
+          docker compose --profile app up --no-deps migrate | tail -n 3
+          docker compose --profile app run --rm --no-deps -T api python - < trial/real/seed.py > /dev/null
+          docker compose exec -T postgres psql -U circle -d circle -q < trial/real/many.sql
+          docker compose --profile app run --rm --no-deps -T api python - < trial/real/search.py
