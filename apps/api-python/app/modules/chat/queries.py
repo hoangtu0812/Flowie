@@ -142,14 +142,18 @@ def page_select_chat_messages_sql(*, newest_first: bool) -> TextClause:
 ONE_SELECT_CHAT_MESSAGES = text(f"SELECT {MESSAGE_COLUMNS} FROM chat_messages x {MESSAGE_JOINS} WHERE x.id=:id")
 
 
-# shortcut: scans every message of the person's own conversations, add a trigram index when it gets slow.
-# VI: shortcut: quét mọi tin trong các cuộc trò chuyện của chính người đó, thêm index trigram khi thấy chậm.
+# `pattern` is a regular expression from `marked_pattern`.
+# shortcut: reads every message of the person's own conversations; 20,000 took about 25 ms, and up to 0.4 s for words that
+# most of them have. Look at it again when one person has hundreds of thousands. A trigram index took minutes for common words.
+# VI: `pattern` là biểu thức chính quy từ `marked_pattern`.
+# VI: shortcut: đọc mọi tin trong các cuộc trò chuyện của chính người đó; 20.000 tin mất khoảng 25 ms, và tới 0,4 giây với
+# VI: chữ có trong phần lớn số tin. Xem lại khi một người có hàng trăm nghìn tin. Index trigram mất hàng phút với chữ hay gặp.
 SEARCH_SELECT_CHAT_MESSAGES = text(f"""SELECT {MESSAGE_COLUMNS}, c.kind AS conversation_kind, c.name AS conversation_name
     FROM chat_members m JOIN chat_messages x ON x.conversation_id=m.conversation_id {MESSAGE_JOINS}
     {SEAT}
     WHERE m.user_id=:user AND x.deleted_at IS NULL
     AND (CAST(:id AS text) IS NULL OR c.id={REAL_ID})
-    AND translate(lower(x.content),:accents,:normalized) ILIKE :pattern ESCAPE '\\'
+    AND x.content ~ :pattern
     ORDER BY x.created_at DESC, x.id DESC LIMIT :limit""")
 
 

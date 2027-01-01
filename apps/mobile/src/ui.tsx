@@ -391,7 +391,7 @@ export function Composer({
 // screen it does what its `submitBehavior` says. The words are kept here as well: Enter may come before the last letters are drawn.
 // VI: Ô nhập trên thẻ hỏi. Có bàn phím thật thì Enter trả lời bằng chữ trong ô, `send`, còn Shift+Enter xuống dòng; với bàn phím ảo thì theo
 // VI: `submitBehavior`. Chữ cũng được giữ ở đây: Enter có thể tới trước khi các chữ cuối được vẽ.
-export function AnswerInput({ send, value = '', onChangeText, submitBehavior, ...box }: ComponentProps<typeof TextInput> & { send: (words: string) => void }) {
+export function AnswerInput({ send, value = '', onChangeText, onFocus, onBlur, submitBehavior, ...box }: ComponentProps<typeof TextInput> & { send: (words: string) => void }) {
    const words = useRef(value);
    useEffect(() => void (words.current = value), [value]);
    const { hard, box: keys } = useEnter(() => send(words.current));
@@ -399,6 +399,14 @@ export function AnswerInput({ send, value = '', onChangeText, submitBehavior, ..
       <TextInput
          {...box}
          {...keys}
+         onFocus={(event) => {
+            keys.onFocus();
+            onFocus?.(event);
+         }}
+         onBlur={(event) => {
+            keys.onBlur();
+            onBlur?.(event);
+         }}
          value={value}
          submitBehavior={hard && box.multiline ? 'newline' : submitBehavior}
          onChangeText={(now) => {
