@@ -84,7 +84,12 @@ final class Drive: XCTestCase {
          case "tap": point.tap()
          case "hold": point.press(forDuration: 1.0)
          case "drag": point.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: want["toX"] as? Double ?? 0, dy: want["toY"] as? Double ?? 0)))
-         case "type": app.typeText(want["text"] as? String ?? "")
+         case "type":
+            // Nothing to write in ends the whole test, so it is looked for first; about ten letters a second, as a quick person does.
+            // VI: Không có ô để gõ thì cả bài dừng, nên tìm ô trước; khoảng mười chữ một giây, như người gõ nhanh.
+            let field = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+            guard field.waitForExistence(timeout: 4) else { answer = ["wrong": "no field has the keyboard"]; break }
+            for letter in want["text"] as? String ?? "" { app.typeText(String(letter)); usleep(60_000) }
          case "see":
             var all: [[String: Any]] = []
             do { list(try app.snapshot(), 0, &all) } catch { answer["wrong"] = "\(error)" }
