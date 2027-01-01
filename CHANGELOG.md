@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop: every project with Git shows its PM at the top of its part of the list on the left, before its room was ever opened. It says what waits for you, and a press opens the room. (DTD-2460)
+- Flowie Desktop: every project with Git shows its PM at the top of its part of the list on the left, before its room was ever opened. It says what waits for you, and a press opens the room. (DTD-2460, #884)
   VI: Flowie Desktop: mỗi dự án có Git luôn có dòng PM ở đầu phần của nó trong danh sách bên trái, kể cả khi chưa mở phòng lần nào. Dòng này cho biết việc gì đang chờ bạn, và bấm vào là mở phòng.
 - Server and web: a page where you allow the Flowie app on your phone to sign in with the account in the phone's browser, Microsoft and two-step accounts included. The phone is a device of its own in Security & access and can be signed out there. For the next phone app; nothing in today's app opens it. To deploy: rebuild `migrate`, `api` and `web`, and run `migrate` before `api`; it adds one table. `APP_URL` must be the address people open. (DTD-2462, #873)
   VI: Máy chủ và web: có trang để bạn cho phép app Flowie trên điện thoại đăng nhập bằng tài khoản đang dùng trong trình duyệt của điện thoại, kể cả tài khoản Microsoft và tài khoản hai lớp. Điện thoại là một thiết bị riêng trong Bảo mật và truy cập, và đăng xuất được tại đó. Dành cho bản app điện thoại kế tiếp; app hiện nay chưa mở trang này. Khi triển khai: dựng lại `migrate`, `api` và `web`, chạy `migrate` trước `api`; có thêm một bảng. `APP_URL` phải đúng là địa chỉ mọi người mở.
