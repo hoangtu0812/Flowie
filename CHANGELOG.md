@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop and the phone: the commit message is written by your default agent when that is Antigravity too, not by Claude Code. OpenCode and agents you added cannot yet be held to only writing, so Claude Code writes for them, or Codex where only Codex is installed. The app says which agent writes, and what to do when that agent is missing. Settings now says that a chat tab is named after your first request, as it always was. Needs a new Desktop installer and phone app. (DTD-2454)
+- Flowie Desktop and the phone: the commit message is written by your default agent when that is Antigravity too, not by Claude Code. OpenCode and agents you added cannot yet be held to only writing, so Claude Code writes for them, or Codex where only Codex is installed. The app says which agent writes, and what to do when that agent is missing. Settings now says that a chat tab is named after your first request, as it always was. Needs a new Desktop installer and phone app. (DTD-2454, #857)
   VI: Flowie Desktop và điện thoại: lời commit do đúng agent mặc định viết cả khi đó là Antigravity, không còn là Claude Code. OpenCode và agent bạn tự thêm chưa giữ được ở mức chỉ viết, nên Claude Code viết thay, hoặc Codex trên máy chỉ cài Codex. App ghi rõ agent nào viết, và cần làm gì khi máy thiếu agent đó. Settings nay ghi đúng là tên tab chat lấy từ yêu cầu đầu tiên, như app vẫn làm. Cần bộ cài Desktop và app điện thoại mới.
 
 ### Changed
