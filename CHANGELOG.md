@@ -57,6 +57,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: trong danh sách bên trái, nhánh và mã task của agent trong terminal không còn đè lên thời gian và trạng thái. Dòng này nay có hai hàng như chat, và phần nào không đủ chỗ thì cắt bớt, nhánh dài bị cắt trước mã task.
 - Issue lists: Filter, Insights and Display no longer jump to the left while the list loads, so a press right after opening a list, My issues, a cycle or a profile reaches the button you meant. The Save as view and More buttons now come first in the row. (DTD-2442, #844)
   VI: Danh sách issue: các nút Filter, Insights và Display không còn nhảy sang trái khi danh sách đang tải, nên bấm ngay sau khi mở danh sách, My issues, chu kỳ hoặc hồ sơ vẫn trúng đúng nút. Nút Save as view và nút ba chấm nay đứng đầu hàng.
+- The chat page shown inside Flowie Desktop before 0.60.0 draws no seasonal decorations, which took about a third of a processor core, and no longer repeats Inbox notifications there. Messages are still announced, and nothing changes in a browser. (DTD-2404, #844)
+  VI: Trang chat nằm trong Flowie Desktop trước bản 0.60.0 không còn vẽ đồ trang trí theo mùa, vốn tốn khoảng một phần ba nhân CPU, và không còn báo lặp thông báo Inbox ở đó. Tin nhắn vẫn được báo, và trên trình duyệt không đổi gì.
 
 ## [0.51.2] — 2027-01-01 09:45 +07
 
