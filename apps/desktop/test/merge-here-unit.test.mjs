@@ -122,6 +122,37 @@ test('git breaks off in the middle: the folder is as it was, and it can be press
    assert.deepEqual([existsSync(join(one.root, 'old.txt')), readFileSync(join(one.root, 'z.bin'), 'utf8'), one.git('status', '--porcelain')], [false, 'z\n', '']);
 });
 
+// Git writes CRLF here while it stores LF, as on most Windows computers. VI: Ở đây git ghi CRLF nhưng lưu LF, như trên đa số máy Windows.
+test('git breaks off where it changes the line ends: the folder is as it was', async () => {
+   const one = broken(({ git, root }) => {
+      git('config', 'core.autocrlf', 'true');
+      for (const file of ['a.txt', 'old.txt', '.gitignore']) rmSync(join(root, file));
+      git('checkout', '-q', '--', '.');
+      assert.equal(readFileSync(join(root, 'a.txt'), 'utf8'), 'one\r\ntwo\r\nthree\r\n');
+      assert.equal(git('status', '--porcelain'), '');
+   });
+   await refused(one, /The folder of the project is as it was\./);
+});
+
+test('links and a submodule: what the merge made is taken back, and where a link leads is never touched', async () => {
+   const one = broken();
+   const { root, git } = one;
+   // Made in the index, as a computer may not let a test make links. VI: Tạo trong index, vì có máy không cho bài thử tạo liên kết.
+   git('config', 'filter.bad.smudge', 'cat');
+   git('switch', '-q', 'job');
+   const to = execFileSync('git', ['-C', root, 'hash-object', '-w', '--stdin'], { input: 'notes/keep.txt', encoding: 'utf8' }).trim();
+   git('update-index', '--add', '--cacheinfo', `120000,${to},link`, '--cacheinfo', `160000,${one.work},part`);
+   git('commit', '-q', '-m', 'links');
+   const work = git('rev-parse', 'HEAD');
+   git('reset', '-q', '--hard');
+   git('switch', '-q', 'main');
+   one.put('notes/keep.txt', 'mine\n');
+   one.save('notes');
+   git('config', 'filter.bad.smudge', 'false');
+   await refused(one, /The folder of the project is as it was\./, () => mergeHere(root, 'main', work, 'x'));
+   assert.equal(readFileSync(join(root, 'notes/keep.txt'), 'utf8'), 'mine\n');
+});
+
 test('what the person writes while it merges is theirs: it is not taken back', async () => {
    // The filter stands for the person, who saves a file just before git stops. VI: Filter đóng vai người dùng, lưu một file ngay trước khi git dừng.
    const one = broken(({ git, root }) => git('config', 'filter.bad.smudge', `sh -c 'echo mine > "${join(root, 'a.txt').replaceAll('\\', '/')}"; exit 1'`));
