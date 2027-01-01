@@ -76,6 +76,7 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const [spots] = useState(() => new Map<string, { y: number; height: number }>());
    const want = useRef<string>(undefined);
    const placed = useRef(0);
+   const top = useRef<string>(undefined);
    const frame = useRef(0);
    const loading = useRef(false);
    const [failed, setFailed] = useState<'older' | 'newer'>();
@@ -86,14 +87,16 @@ function Talk({ conversation, front }: { conversation: Conversation; front: bool
    const settled = useRef(0);
    const [lit, setLit] = useState<string>();
    if (placed.current !== opened) {
-      const isFirst = !placed.current;
+      const isSame = top.current === messages[0]?.id;
       placed.current = opened;
       want.current = target ?? firstNew;
       now.current.atEnd = !want.current;
       settled.current = messages.at(-1)?.seq ?? 0;
-      // Only what comes from now on is counted, and it stays counted when a quote leads elsewhere. VI: Chỉ đếm những tin tới từ lúc này, và vẫn đếm tiếp khi một trích dẫn đưa đi chỗ khác.
-      if (isFirst) setLeft(settled.current);
+      // Only what comes from now on is counted. A quote among the messages already here leaves the count alone; on another page nothing that was there before is new.
+      // VI: Chỉ đếm những tin tới từ lúc này. Trích dẫn tới một tin đã có ở đây thì giữ nguyên số đếm; ở trang khác thì không gì có từ trước bị tính là mới.
+      setLeft((was) => (isSame ? was : Math.max(was, settled.current)));
    }
+   top.current = messages[0]?.id;
 
    const read = () => {
       if (now.current.atEnd && front && looking() && !usePeople.getState().threads[id]?.hasNewer) void markRead(id);
