@@ -945,6 +945,8 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: t('Chat'), place: '' };
       case 'people-info':
          return { title: t('Details'), place: '' };
+      case 'people-task':
+         return { title: t('Create task'), place: '' };
       case 'people-find':
          return { title: t('Search in this chat'), place: '' };
       case 'people-new':
