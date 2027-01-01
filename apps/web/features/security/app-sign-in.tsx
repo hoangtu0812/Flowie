@@ -107,7 +107,7 @@ export default function AppSignIn() {
                      <Text weight="semibold">{account.name}</Text>
                      <Text>{account.email}</Text>
                   </VStack>
-                  <Button type="submit" label={tx('Allow')} />
+                  <Button type="submit" variant="primary" size="lg" label={tx('Allow')} />
                   {sent && (
                      <Text role="status">
                         {tx(
