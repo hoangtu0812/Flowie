@@ -96,6 +96,11 @@ export function leadOf(chatId: string, tabs: Tab[], workers: Worker[], ptys: Rec
    return lead;
 }
 
+// What a whole desk says of its chats: work that goes on counts before work that is over, or a tick would stand there in the middle of it.
+// VI: Điều cả một bàn nói về các chat của nó: việc đang chạy đứng trước việc đã xong, nếu không thì giữa lúc đang làm lại hiện dấu xong.
+const LOUDEST = ['waiting', 'failed', 'working', 'done'] as const;
+export const loudest = (states: (string | undefined)[]) => LOUDEST.find((state) => states.includes(state));
+
 // Whether a worker under this tab, however deep, waits for the person: where its own row is out of sight, the tab stands for it.
 // VI: Có worker nào nằm dưới tab này, dù sâu bao nhiêu, đang chờ người dùng không: ở nơi không thấy dòng của nó thì tab này đại diện.
 export const waitsUnder = (id: string, under: ReturnType<typeof nestedTabs>['under'], stateOf: (tab: Tab) => string | undefined): boolean =>

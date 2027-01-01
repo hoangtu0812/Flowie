@@ -149,3 +149,10 @@ test('a worker has one state, and one that waits for a stopped worker is known t
    assert.equal(state({ said: { type: 'question' } }, 'done'), 'waiting');
    assert.equal(state({ status: 'ended' }), 'inactive');
 });
+
+test('a desk says that work goes on before it says that work is done', () => {
+   assert.equal(tree.loudest(['done', undefined, 'working']), 'working');
+   assert.equal(tree.loudest(['done', 'working', 'failed']), 'failed');
+   assert.equal(tree.loudest(['working', 'failed', 'waiting']), 'waiting');
+   assert.deepEqual([tree.loudest([undefined, 'done']), tree.loudest([undefined])], ['done', undefined]);
+});
