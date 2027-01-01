@@ -124,31 +124,30 @@ export function PickPage({ to }: { to?: string }) {
             </View>
          }
       >
-         {!(side && shown) && head}
-         {!shown ? !known.failed && <Skeleton rows={6} /> : (
-            <FlatList
-               data={shown}
-               extraData={picked}
-               ListHeaderComponent={side ? head : undefined}
-               keyExtractor={({ id }) => id}
-               keyboardShouldPersistTaps="handled"
-               style={{ flex: 1 }}
-               ListEmptyComponent={<Text prose style={{ padding: 24, textAlign: 'center', fontSize: 14, lineHeight: 20, color: colors.muted }}>{words.trim() ? t('Nothing found') : t('Nobody else can be added.')}</Text>}
-               renderItem={({ item: one }) => {
-                  const on = picked.some(({ id }) => id === one.id);
-                  return (
-                     <Pressable android_ripple={{ color: colors.border }} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={[one.name, one.title, one.isOnline && t('Online now')].filter(Boolean).join(', ')} onPress={() => turn(one)} style={LINE}>
-                        <Face name={one.name} size={40} online={one.isOnline} />
-                        <View style={{ flex: 1 }}>
-                           <Text prose numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: colors.text }}>{one.name}</Text>
-                           {!!one.title && <Text prose numberOfLines={1} style={[SMALL, { color: colors.muted }]}>{one.title}</Text>}
-                        </View>
-                        <View style={{ width: 22, height: 22, borderRadius: 6 /* off the scale: a tick box */, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: on ? colors.link : colors.muted, backgroundColor: on ? colors.link : undefined }}>{on && <Icon name="Check" size={14} color={colors.card} />}</View>
-                     </Pressable>
-                  );
-               }}
-            />
-         )}
+         {!side && head}
+         <FlatList
+            data={shown ?? []}
+            extraData={picked}
+            ListHeaderComponent={side ? head : undefined}
+            keyExtractor={({ id }) => id}
+            keyboardShouldPersistTaps="handled"
+            style={{ flex: 1 }}
+            // The list stands there before the people come, so that what is being typed over it is not drawn anew. VI: Danh sách có mặt từ trước khi có người, để ô đang gõ phía trên không bị dựng lại.
+            ListEmptyComponent={shown ? <Text prose style={{ padding: 24, textAlign: 'center', fontSize: 14, lineHeight: 20, color: colors.muted }}>{words.trim() ? t('Nothing found') : t('Nobody else can be added.')}</Text> : known.failed ? undefined : <Skeleton rows={6} />}
+            renderItem={({ item: one }) => {
+               const on = picked.some(({ id }) => id === one.id);
+               return (
+                  <Pressable android_ripple={{ color: colors.border }} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={[one.name, one.title, one.isOnline && t('Online now')].filter(Boolean).join(', ')} onPress={() => turn(one)} style={LINE}>
+                     <Face name={one.name} size={40} online={one.isOnline} />
+                     <View style={{ flex: 1 }}>
+                        <Text prose numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: colors.text }}>{one.name}</Text>
+                        {!!one.title && <Text prose numberOfLines={1} style={[SMALL, { color: colors.muted }]}>{one.title}</Text>}
+                     </View>
+                     <View style={{ width: 22, height: 22, borderRadius: 6 /* off the scale: a tick box */, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: on ? colors.link : colors.muted, backgroundColor: on ? colors.link : undefined }}>{on && <Icon name="Check" size={14} color={colors.card} />}</View>
+                  </Pressable>
+               );
+            }}
+         />
       </Screen>
    );
 }
