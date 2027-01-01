@@ -10,7 +10,7 @@ import { briefOf, copyLink, editMessage, react, removeMessage, setDraft, whyNot 
 import { quoteOf, type Message } from './people-text.generated';
 import { Pressable } from './press';
 import { question } from './question';
-import { toast } from './store';
+import { navigate, toast } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { AnswerInput, Button, Group, Icon, IconButton, Sheet, SheetRow, type IconName } from './ui';
@@ -83,6 +83,7 @@ export function MessageSheet({ message, me, readOnly, gone, close, answer }: { m
                )}
                <Group>
                   {!gone && row('Reply', t('Reply'), after(() => (setDraft(one.conversationId, { replyTo: one }), answer())))}
+                  {!readOnly && row('SquareKanban', t('Create task'), after(() => navigate({ name: 'people-task', messageId: one.id })))}
                   {!!one.content && row('Copy', t('Copy text'), () => (close(), void Clipboard.setStringAsync(one.content).then(() => toast(t('Copied')), whyNot)))}
                   {row('Link', t('Copy link to message'), () => (close(), copyLink(one)))}
                </Group>
