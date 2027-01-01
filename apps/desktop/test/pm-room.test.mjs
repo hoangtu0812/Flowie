@@ -1478,3 +1478,38 @@ test('a paused job is not among what needs the person, whatever it will ask', as
    assert.equal(await room().locator('[data-pm-counts]').innerText(), '2 jobs');
    await jobs().filter({ hasText: 'KV-140' }).getByText('paused').waitFor();
 });
+
+test('the merge card of a paused job says so and lets it go on, and its button merges only after that', async () => {
+   const [now, , of] = merging('ask');
+   const at = (more) => put({ ...now, jobs: now.jobs.map((job, index) => (index ? job : { ...job, ...more })) }, [], of);
+   const [merges, resumes] = [(await asked('pm.merge')).length, (await asked('pm.resume')).length];
+   await at({ state: 'paused', paused: 'person' });
+   const go = button('Merge', card(merge.id));
+   await card(merge.id).getByText('This job is paused. Let it go on, then you can merge.').waitFor();
+   assert.equal(await go.getAttribute('aria-disabled'), 'true');
+   await go.click({ force: true });
+   await shot('merge-paused');
+   await button('Go on', card(merge.id)).click();
+   const [, job] = await told('pm.resume', resumes + 1);
+   assert.deepEqual([job, (await asked('pm.merge')).length], [now.jobs[0].id, merges]);
+   // One the room set aside goes on by itself. VI: Việc mà phòng tạm gác thì tự chạy tiếp.
+   await at({ state: 'paused', paused: 'room' });
+   await card(merge.id).getByText('This job gave up its place and goes on by itself.').waitFor();
+   assert.equal(await button('Go on', card(merge.id)).count(), 0);
+   await at({});
+   await until('it can be pressed', async () => (await go.getAttribute('aria-disabled')) !== 'true');
+   assert.equal(await card(merge.id).locator('[data-still]').count(), 0);
+});
+
+test('the first words of the PM promise a deploy only where the project has a service', async () => {
+   const hello = room().locator('[data-pm-hello]');
+   const visit = async (more) => {
+      await put({ ...ROOMS.first, ...more });
+      await work.pane.reload();
+      await room().waitFor();
+   };
+   await visit({});
+   await hello.getByText(/Merging and deploying always wait for your press\.$/).waitFor();
+   await visit({ on: undefined });
+   await hello.getByText(/Merging always waits for your press\.$/).waitFor();
+});

@@ -49,6 +49,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop, the PM's room: the merge card of a paused job says that the job is paused and has a button to let it go on, instead of a Merge button that is then refused. The PM's first words speak of a deploy only in a project on GitHub or Azure DevOps. (DTD-2460)
+  VI: Flowie Desktop, phòng PM: thẻ gộp của việc đang dừng nói rõ việc đang dừng và có nút cho làm tiếp, thay vì nút Gộp bấm vào mới bị từ chối. Lời chào của PM chỉ nhắc tới deploy ở dự án có GitHub hoặc Azure DevOps.
 - Server: a phone that loses its connection just as it renews its sign-in is no longer signed out of Chat; it asks for the same answer again, however long it was away. A copied sign-in that is used ends the whole session of that phone. Web and Desktop sign-ins work as before. To deploy: rebuild `migrate` and `api`, and run `migrate` before `api`; it adds two columns. (DTD-2471, #881)
   VI: Máy chủ: điện thoại mất mạng đúng lúc làm mới đăng nhập không còn bị đăng xuất khỏi Chat; nó hỏi lại đúng câu trả lời đó, dù mất mạng bao lâu. Bản sao đăng nhập bị đem dùng thì cả phiên của điện thoại đó kết thúc. Đăng nhập trên web và Desktop giữ nguyên. Khi triển khai: dựng lại `migrate` và `api`, chạy `migrate` trước `api`; có thêm hai cột.
 - Phone app: "Stop the flow" asks once more before it ends a job for good, and a question on the merge step shows its answers unless it is the merge itself. Cards for a merge or a deploy show the goal and a link to the pull request. No newer Desktop is needed. (DTD-2469, #879)
