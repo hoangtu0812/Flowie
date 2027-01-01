@@ -7,8 +7,10 @@
 import { say } from './flows.ts';
 import { ACCESS_WORDS } from './flow-words.generated.ts';
 import { isCommand, needLine, repoOf } from './places.ts';
-import { countsIn, itemsOf, liveIn, low, needsYou, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
-import type { HomeView, NeedItem, PhonePlan, PhoneRoom, PhoneRoomLine } from './protocol';
+export { isUsed } from './places.ts';
+import { countsIn, itemsOf, liveIn, low, needsYou, pmName, withBots, type BotAsk, type Item, type JobNow, type PmRoom, type RoomNow } from './pm-items.generated.ts';
+import type { Both, HomeView, NeedItem, PhonePlan, PhoneRoom, PhoneRoomLine } from './protocol';
+import { cellOf, withLead, type Member, type Pose } from './team-room.generated.ts';
 import { language, t } from './words.ts';
 
 export * from './pm-items.generated.ts';
@@ -49,8 +51,6 @@ export const roomOf = (view: HomeView | undefined, desk: string): RoomNow | unde
    const repos = view?.projects?.find(({ id }) => id === desk)?.repos?.map(({ id }) => id) ?? [repoOf(desk)];
    return rooms.find((room) => room.desk === desk) ?? rooms.find((room) => repos.includes(repoOf(room.desk)));
 };
-// One that was written to, or has something under way, is shown though nothing else is open on its desk. VI: Phòng đã có trò chuyện, hoặc có việc đang làm, thì được hiện dù bàn không mở gì khác.
-export const isUsed = ({ pm, plans, jobs }: Pick<PhoneRoom, 'pm' | 'plans' | 'jobs'>) => pm.state !== 'new' || !!plans.length || !!jobs.length;
 
 // The card in a PM's room that answers a request, if the PM leads that work. VI: Thẻ trong phòng PM trả lời được một yêu cầu, nếu việc đó do PM dẫn.
 export function cardOf(view: HomeView | undefined, need: NeedItem): { desk: string; job: string; card: string } | undefined {
@@ -63,6 +63,27 @@ export function cardOf(view: HomeView | undefined, need: NeedItem): { desk: stri
    }
    return undefined;
 }
+// Whether the PM waits for an answer or a yes, in a job or with a plan. VI: PM có đang chờ trả lời hoặc đồng ý không, trong một việc hay với một kế hoạch.
+export const waitsForYou = (room: RoomNow) => !!room.plans.length || liveIn(room).some(needsYou);
+
+// Which picture of bots.png shows a role of the team; no role is the PM. VI: Ô nào của bots.png là hình một vai trong đội; không có vai là PM.
+export type Cell = readonly [column: number, row: number];
+export function botIn({ team }: Pick<PhoneRoom, 'team'>, role: string | undefined, pose: Pose): Cell {
+   const crew = withLead(team as Member[]);
+   return cellOf(crew, role ?? crew.find(({ kind }) => kind === 'in')!.id, pose);
+}
+export const botName = (room: Pick<PhoneRoom, 'team' | 'pm'>, role?: string): Both => room.team.find(({ id }) => id === role)?.name ?? pmName(room);
+// How the PM itself stands in the header and on the first screen. VI: Dáng của chính PM ở đầu trang và trên màn đầu.
+export const poseOf = (room: RoomNow, away?: boolean): Pose => (away || room.pm.state === 'limit' ? 'sleep' : waitsForYou(room) ? 'ask' : 'wait');
+// The button over a job that the app shows, as the computer would take it; none for one it has not begun, that is over, or that another chat leads.
+// VI: Nút cho một việc, đúng theo điều máy tính sẽ nhận; không có với việc chưa bắt đầu, đã kết thúc, hoặc do chat khác dẫn.
+export const turnOf = ({ state, lead, asks }: JobNow): 'pause' | 'on' | 'again' | undefined =>
+   lead || ['queue', 'done', 'stopped'].includes(state) ? undefined : state === 'paused' ? 'on' : state === 'broken' && !asks.length ? 'again' : 'pause';
+
+// A bot at work for the PM, which a phone allows one command at a time. VI: Bot đang làm việc cho PM, điện thoại chỉ cho nó chạy từng lệnh một.
+export const isBotOfPm = (view: HomeView | undefined, chatId: string) =>
+   roomsOf(view).some((room) => liveIn(room).some(({ id, lead }) => !lead && view!.flows?.runs.find((run) => run.id === id)?.steps.some((step) => step.chatId === chatId)));
+
 // The card a job waits with. VI: Thẻ mà một việc đang chờ cùng.
 export const cardOn = ({ asks, waits }: JobNow) => asks[0]?.id ?? waits?.[0]?.approval.approvalId;
 
@@ -76,10 +97,10 @@ export function readOn<T extends { n: number }>(had: T[] | undefined, more: T[])
 const SHOWN = 3;
 // The jobs over the talk: the first three, the others behind a line; only the one that matters most while the person writes.
 // VI: Các việc nằm trên phần trò chuyện: ba việc đầu, các việc khác nằm sau một dòng; khi người dùng đang gõ thì chỉ còn việc quan trọng nhất.
-export function stripOf(room: RoomNow, all: boolean, typing: boolean): { jobs: JobNow[]; rest: JobNow[] } {
+export function stripOf(room: RoomNow, all: boolean, typing: boolean, most = SHOWN): { jobs: JobNow[]; rest: JobNow[] } {
    const live = liveIn(room);
    if (typing) return { jobs: [live.find(needsYou) ?? live[0]].filter((job) => !!job), rest: [] };
-   return all ? { jobs: live, rest: [] } : { jobs: live.slice(0, SHOWN), rest: live.slice(SHOWN) };
+   return all ? { jobs: live, rest: [] } : { jobs: live.slice(0, most), rest: live.slice(most) };
 }
 
 const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
@@ -113,7 +134,9 @@ export const cardIn = (item: Shown) => (item.kind === 'plan' ? (item.open ? item
 // What a bot of a plan may do. `auto` of Claude and `edit` of Codex are what the project chose with "run commands by themselves". While that is not
 // chosen yet nothing is said of it. VI: Bot trong một kế hoạch được làm gì. `auto` của Claude và `edit` của Codex chính là lựa chọn "tự chạy lệnh" của dự án. Khi dự án chưa
 // VI: chọn thì không nói gì về điều đó.
-export function rightsOf({ kind, agent, access }: PhonePlan['steps'][number], choose?: boolean) {
+// A model by its short name; one this does not know is shown as it is. VI: Model theo tên ngắn; không nhận ra thì hiện nguyên.
+export const modelWord = (id?: string) => id?.replace(/^claude-([a-z])([a-z]+)-(\d+)-(\d{1,2})(?!\d).*$/, (_, first: string, rest: string, major: string, minor: string) => `${first.toUpperCase()}${rest} ${major}.${minor}`);
+export function rightsOf({ kind, agent, access }: Pick<PhonePlan['steps'][number], 'kind' | 'agent' | 'access'>, choose?: boolean) {
    const runs = kind === 'code' || kind === 'test';
    if (choose && runs) return '';
    if (runs && ((agent === 'claude' && access === 'auto') || (agent === 'codex' && access === 'edit'))) return t('runs commands by itself in its own branch');

@@ -3,8 +3,8 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf } from '../src/room.ts';
-import { commandsFor } from '../src/places.ts';
+import { botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf } from '../src/room.ts';
+import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
 setLanguage('en');
@@ -95,4 +95,27 @@ assert.equal(shownFor(roomOf(view([room({ plans: [plan('p', { rev: 2, hash: 'i' 
 // What a bot may do is said only once the project has chosen it. VI: Bot được làm gì chỉ được nói khi dự án đã chọn.
 const step = plan('p').steps[0];
 assert.deepEqual([rightsOf(step), rightsOf(step, true), rightsOf({ ...step, agent: 'codex', access: 'edit' }), rightsOf({ ...step, access: 'ask' }), rightsOf({ ...step, kind: 'rc', access: 'read' }, true)], ['runs commands by itself in its own branch', '', 'runs commands by itself in its own branch', 'ask first', 'read only']);
+
+// The first screen has a card for a project whose PM was used or waits, though nothing is open there; a PM nobody wrote to gives none, and the
+// project stays among those to open. VI: Màn đầu có thẻ cho dự án mà PM đã được dùng hoặc đang chờ, dù không mở gì; PM chưa ai nhắn thì không có thẻ, và dự án vẫn nằm trong nhóm để mở.
+const fresh = { agent: 'claude', state: 'new' };
+const bare = (pm, more) => view([room({ ...(pm && { pm }), ...more })], { projects: [{ id: 'r::main', name: 'Shop', repos: [{ id: 'r' }], tabs: [], tiles: [] }] });
+const shownAt = (home) => [desksOf('h', home).filter(({ id }) => id === 'r::main').length, projectsOf(home).filter(({ id }) => id === 'r::main').length];
+assert.deepEqual([bare(undefined), bare(fresh), bare(fresh, { plans: [plan('p')] })].map((home) => shownAt(home)), [[1, 0], [0, 1], [1, 0]]);
+assert.deepEqual(shownAt({ ...bare(undefined), rooms: undefined }), [0, 1], 'an older computer has no PM');
+assert.equal(countsOf(roomOf(bare(fresh, { plans: [plan('p')] }), 'r::main')).en, '1 for you');
+assert.deepEqual(['claude-opus-5-6', 'claude-haiku-4-5-20251001', 'gpt-5.6-codex', undefined].map(modelWord), ['Opus 5.6', 'Haiku 4.5', 'gpt-5.6-codex', undefined]);
+// The PM goes by the name the person gave it; a computer from before that sends none. VI: PM mang tên người dùng đặt; máy tính bản trước không gửi tên.
+assert.deepEqual([botName(five).en, botName({ ...five, pm: { ...five.pm, name: { vi: 'Nam', en: 'Nam' } } }, 'nobody').en], ['PM', 'Nam']);
+assert.equal(countsOf(five).en, '5 jobs, 2 running, 1 for you');
+assert.deepEqual([routeName({ name: 'room', hostId: 'h', desk: 'r::main' }, busy).title, routeName({ name: 'room', hostId: 'h', desk: 'r::main', job: 'KV-2' }, busy).title], ['PM · Shop', 'KV-2']);
+
+// The button of a job is the one the computer takes. VI: Nút của một việc đúng là nút mà máy tính nhận.
+assert.deepEqual(['queue', 'run', 'ask', 'paused', 'broken', 'done', 'stopped'].map((state) => turnOf(job('1', state))), [undefined, 'pause', 'pause', 'on', 'again', undefined, undefined]);
+assert.deepEqual([turnOf(job('1', 'run', { lead: 'own' })), turnOf(job('1', 'broken', { asks: [ask] }))], [undefined, 'pause']);
+// Only a bot of the PM is held to one command at a time. VI: Chỉ bot của PM mới bị giới hạn từng lệnh một.
+assert.deepEqual([isBotOfPm(busy, 'bot'), isBotOfPm(busy, 'own'), isBotOfPm(view(undefined), 'bot')], [true, false, false]);
+// The PM and each role have their own row of the picture. VI: PM và mỗi vai có hàng riêng trong hình.
+assert.deepEqual([botIn(room(), undefined, 'sleep'), botIn(room(), 'code', 'sleep')].map(([pose]) => pose), [0, 0]);
+assert.notEqual(botIn(room(), undefined, 'sleep')[1], botIn(room(), 'code', 'sleep')[1]);
 console.log('ok: room');

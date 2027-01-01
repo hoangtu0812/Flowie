@@ -5,14 +5,16 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { View } from 'react-native';
+import { Bot } from './bot';
 import { useChecksLine } from './checks';
 import { Ring } from './effects';
-import { isBroken, nowOf } from './flows';
+import { isBroken, nowOf, say } from './flows';
 import { groupOf, problemText, type Row } from './places';
 import { useProcessesLine } from './processes';
 import type { PhoneChanges, PhoneFlowRun } from './protocol';
+import { botIn, botName, countsOf, liveIn, poseOf, waitsForYou, type RoomNow } from './room';
 import { Rows } from './rows';
-import { call, listen, navigate, show, useStore, watch } from './store';
+import { call, listen, navigate, openRoom, show, useStore, watch } from './store';
 import { BranchLine, ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
@@ -104,6 +106,24 @@ export function FlowRow({ hostId, runs, byBranch }: { hostId: string; runs: Phon
          attention={waits}
          right={<Text style={{ fontSize: 13, lineHeight: 17, color: waits ? colors.attention : broken ? colors.error : first.waiting ? colors.muted : state === 'run' ? colors.caution : state === 'done' ? colors.added : colors.muted }}>{word}</Text>}
          onPress={() => navigate({ name: 'flow', hostId, worktreeId: first.worktreeId, runId: first.id })}
+      />
+   );
+}
+
+// The PM of a desk's project, in the place of its flow: how many jobs there are and what waits, and the way to its room (DTD-2431).
+// VI: PM của dự án trên bàn, đứng ở chỗ của dòng Quy trình: có bao nhiêu việc, điều gì đang chờ, và lối vào phòng của nó (DTD-2431).
+export function PmRow({ hostId, room }: { hostId: string; room: RoomNow }) {
+   const { colors } = useColors();
+   const waits = waitsForYou(room);
+   return (
+      <ListRow
+         here
+         icon={<Bot cell={botIn(room, undefined, liveIn(room).length || waits ? poseOf(room) : 'sleep')} />}
+         title={say(botName(room))}
+         about={say(countsOf(room))}
+         attention={waits}
+         right={<Icon name="ChevronRight" size={16} color={colors.muted} />}
+         onPress={() => openRoom(hostId, room.desk)}
       />
    );
 }

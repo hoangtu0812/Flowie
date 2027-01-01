@@ -15,17 +15,20 @@ import { MONO, useColors } from './theme';
 // Whose files the words speak of, so a path in them opens, and what holding a link does: a link takes the touch from the message around it.
 // VI: Chữ đang nói về file của đâu, để đường dẫn trong đó mở được, và việc xảy ra khi giữ một liên kết: liên kết nhận cú chạm thay cho tin nhắn chứa nó.
 export const FilesOf = createContext<{ hostId: string; worktreeId: string } | undefined>(undefined);
+// Takes a link that leads to a place in the app, and says whether it did. VI: Nhận liên kết dẫn tới một chỗ trong app, và cho biết đã nhận chưa.
+export const Jump = createContext<((to: string) => boolean) | undefined>(undefined);
 const Hold = createContext<(() => void) | undefined>(undefined);
 
 // `inside` a link the words are only drawn: a press goes where the link itself goes. VI: Khi nằm `inside` một liên kết thì chữ chỉ được vẽ: chạm vào là mở đích của chính liên kết đó.
-function Spans({ text, inside }: { text: string; inside?: boolean }) {
+export function Spans({ text, inside }: { text: string; inside?: boolean }) {
    const { colors } = useColors();
    const read = useReading();
    const files = useContext(FilesOf);
    const hold = useContext(Hold);
+   const jump = useContext(Jump);
    return spansOf(text, files?.worktreeId).map(({ kind, text: words, to }, index) => {
       if (kind === 'text') return words;
-      const link = !!to && !inside && ({ accessibilityRole: 'link', accessibilityLabel: words.replace(/[`*]/g, ''), onPress: () => openWritten(to, words, files), onLongPress: hold } as const);
+      const link = !!to && !inside && ({ accessibilityRole: 'link', accessibilityLabel: words.replace(/[`*]/g, ''), onPress: () => void (jump?.(to) || openWritten(to, words, files)), onLongPress: hold } as const);
       const ink = !!to && ({ color: colors.link, textDecorationLine: 'underline' } as const);
       return kind === 'code' ? (
          <Text key={index} {...link} style={[{ fontFamily: MONO, fontSize: read(14), backgroundColor: colors.subtle }, ink]}>

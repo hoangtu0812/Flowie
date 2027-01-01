@@ -81,8 +81,9 @@ const folded = async (count) => {
 const first = () => propose('Lọc đơn theo ngày', 'Thêm bộ lọc theo ngày vào trang Đơn hàng.');
 const begun = async () => {
    if ((await runs()).length) return;
-   await first();
-   const { id, rev, hash } = (await call('pm.rooms')).find(({ desk }) => desk === work.worktreeId).plans.find(({ task }) => task.title === 'Lọc đơn theo ngày');
+   const open = async () => (await call('pm.rooms')).find(({ desk }) => desk === work.worktreeId)?.plans.find(({ task }) => task.title === 'Lọc đơn theo ngày');
+   if (!(await open())) await first();
+   const { id, rev, hash } = await open();
    await call('pm.send', work.worktreeId, 'làm đi', [], { id, rev, hash }, 'alone');
    await until('the job began', async () => (await runs()).length === 1);
 };
