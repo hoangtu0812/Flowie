@@ -21,11 +21,15 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Desktop: the PM of a project answers how many tasks are open, which are late and what to do first. It reads the open tasks of the linked Flowie project itself, with the connection of the person on that computer, and can change none of them. Without a link, a valid token or a network it says which of these is missing instead of guessing. Asked from a phone, it no longer asks for a picture the phone cannot send. Works with the server as it is. (DTD-2463, #874)
+  VI: Desktop: PM của dự án trả lời được còn bao nhiêu task chưa làm, task nào quá hạn và nên làm việc nào trước. PM tự đọc các task chưa xong của dự án Flowie đã liên kết, bằng kết nối của người dùng trên máy đó, và không sửa được task nào. Chưa liên kết, token hết hạn hay mất mạng thì PM nói đúng lý do, không đoán số. Khi được hỏi từ điện thoại, PM không còn xin ảnh mà điện thoại không gửi được. Không cần cập nhật server.
 - Phone app: start a chat with one person or a group from the list of chats, and open a chat's details to mute it, search in it, see its members, files and linked tasks, rename or leave a group, and add people or take them out. Typing @ in a message offers the names of the chat, and a button beside the box offers emoji. Leaving a page while the server is still answering no longer moves you elsewhere, and a refusal is still told. Not for use yet, as with the rest of Chat: a phone cannot sign in to Flowie for it. (DTD-2336, #872)
   VI: App điện thoại: tạo chat với một người hoặc một nhóm từ danh sách chat, và mở thông tin cuộc trò chuyện để tắt báo, tìm trong đó, xem thành viên, tệp và task liên quan, đổi tên hoặc rời nhóm, thêm người hoặc đưa ra. Gõ @ trong tin thì có gợi ý tên, và nút cạnh ô soạn mở bảng biểu tượng cảm xúc. Chưa dùng được, như phần còn lại của Chat: điện thoại chưa đăng nhập Flowie được.
 
 ### Fixed
 
+- Desktop: when the Flowie window on the computer is closed, a phone that asks for tasks or worktrees is told so, instead of a message about worktrees only. (DTD-2463, #874)
+  VI: Desktop: khi cửa sổ Flowie trên máy tính đang đóng, điện thoại hỏi task hay worktree được báo đúng điều đó, thay vì một câu chỉ nói về worktree.
 - Phone app, Chat with colleagues (still hidden): a file chosen from an Android phone is no longer refused now and then as one that could not be read. (DTD-2336, #872)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): tệp chọn từ máy Android không còn thỉnh thoảng bị báo là chưa đọc được.
 
