@@ -125,17 +125,21 @@ function ChartTab({ room, job }: { room: RoomNow; job: JobNow }) {
    if (!job.steps.length) return <Hint icon="Clock">{t('It has not begun, so there is no chart yet.')}</Hint>;
    return (
       <View>
-         {job.steps.map(({ id, role, kind, name, state }, at) => (
+         {job.steps.map(({ id, role, kind, name, state }, at) => {
+            // It goes on by itself, so it is not one for the person. VI: Nó tự đi tiếp, nên không phải bước chờ người dùng.
+            const alone = job.asks.some(({ step, until }) => step === id && until);
+            return (
             <View key={id} accessible style={{ flexDirection: 'row', gap: 13, paddingBottom: 22 }}>
                {at < job.steps.length - 1 && <View style={{ position: 'absolute', left: 14, top: 34, bottom: 3, width: 2, backgroundColor: state === 'done' ? colors.added : colors.border }} />}
-               <View style={{ width: 30, alignItems: 'center' }}>{kind === 'gate' || id === MERGE ? <You /> : <Bot cell={botIn(room, role, POSES[state] ?? 'sleep')} off={state === 'idle' || state === 'skip'} />}</View>
+               <View style={{ width: 30, alignItems: 'center' }}>{kind === 'gate' || id === MERGE ? <You /> : <Bot cell={botIn(room, role, (!alone && POSES[state]) || 'sleep')} off={state === 'idle' || state === 'skip'} />}</View>
                <View style={{ flex: 1 }}>
                   <Text prose style={{ fontSize: 16, lineHeight: 23, fontWeight: '500', color: colors.text }}>{id === MERGE ? t('You press Merge on the computer') : say(name)}</Text>
                   {state === 'run' && job.now?.step === id && <Text prose style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{say(job.now.words)}</Text>}
                </View>
-               <Text prose style={{ fontSize: 13, lineHeight: 23, color: inks[state] ?? colors.muted }}>{t(STEP_WORDS[state] ?? STEP_STATES[state])}</Text>
+               <Text prose style={{ fontSize: 13, lineHeight: 23, color: (!alone && inks[state]) || colors.muted }}>{alone ? t('goes on by itself') : t(STEP_WORDS[state] ?? STEP_STATES[state])}</Text>
             </View>
-         ))}
+            );
+         })}
       </View>
    );
 }

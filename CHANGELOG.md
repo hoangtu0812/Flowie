@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Phone app, the PM's room: it keeps up with the new room of the Desktop. A bot that goes on by itself at a set time says so and no longer counts as needing you, in the list, the numbers or the notifications of the phone. When the PM cannot run, a bot's question has a box on its card and your words go straight to that bot. The deploy card shows what the deploy bot will do, and a button the phone may not press is not shown. The phone gets no new rights. It needs a new Flowie Desktop; with an older one the app works as before. (DTD-2473, #899)
+  VI: App điện thoại, phòng PM: theo kịp phòng mới trên Desktop. Bot sẽ tự đi tiếp vào một giờ đã định thì thẻ ghi rõ, và không còn bị tính là cần bạn trong danh sách, số đếm hay thông báo của điện thoại. Khi PM không chạy được, câu hỏi của bot có ô trả lời ngay trên thẻ và chữ bạn viết tới thẳng bot đó. Thẻ deploy hiện bot deploy sẽ làm gì, và nút điện thoại không được bấm thì không hiện. Điện thoại không có thêm quyền nào. Cần Flowie Desktop bản mới; với bản cũ hơn thì app chạy như trước.
+
 ## [0.60.0] — 2027-01-02 04:46 +07
 
 ### Changed

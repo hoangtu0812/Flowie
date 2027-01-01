@@ -11,9 +11,11 @@ export const say = (words: { vi: string; en: string }) => words[language()];
 export const STEP_STATES: Record<PhoneFlowState, string> = { idle: w('Not its turn yet'), run: w('Working'), ask: w('Needs you'), done: w('Done'), fail: w('Not good enough'), skip: w('Passed over'), limit: w('Out of usage') };
 
 const repoOf = (worktreeId: string) => worktreeId.split('::')[0];
+// A step that goes on by itself calls nobody. VI: Bước tự đi tiếp thì không gọi ai.
+export const callsYou = ({ asks }: PhoneFlowRun) => asks.some(({ until }) => !until);
 // The runs of a project, or all on the shared desk, as Desktop lists them: those that go on first, of these the ones that need the person.
 // VI: Các lần chạy của một dự án, hoặc tất cả ở Bàn chung, theo thứ tự như Desktop: lần còn chạy đứng trước, trong đó lần cần người dùng đứng đầu.
-const order = (one: PhoneFlowRun, other: PhoneFlowRun) => Number(!!one.endedAt) - Number(!!other.endedAt) || Number(!!other.asks.length) - Number(!!one.asks.length) || other.startedAt - one.startedAt;
+const order = (one: PhoneFlowRun, other: PhoneFlowRun) => Number(!!one.endedAt) - Number(!!other.endedAt) || Number(callsYou(other)) - Number(callsYou(one)) || other.startedAt - one.startedAt;
 export const runsAt = (runs: PhoneFlowRun[], worktreeId: string) => runs.filter((run) => worktreeId === SHARED || repoOf(run.worktreeId) === repoOf(worktreeId)).sort(order);
 
 // A run that stands still because a step of it could not go on, which the computer sends as one still running. A check that is not satisfied
@@ -42,7 +44,7 @@ export const taskName = ({ task }: PhoneFlowRun) => [task.identifier, task.title
 // What the runs of a computer wait for, as requests of the first screen. VI: Những gì các lần chạy của một máy đang chờ, thành yêu cầu trên màn đầu.
 export const flowNeeds = ({ flows, worktrees }: Pick<HomeView, 'flows' | 'worktrees'>): NeedItem[] =>
    (flows?.runs ?? []).flatMap((run) =>
-      run.asks.map((ask): NeedItem => ({ kind: 'flow', runId: run.id, askId: ask.id, worktreeId: run.worktreeId, worktree: worktrees.find(({ id }) => id === run.worktreeId)?.repo ?? '', task: taskName(run), detail: ask.title, at: ask.at }))
+      run.asks.filter(({ until }) => !until).map((ask): NeedItem => ({ kind: 'flow', runId: run.id, askId: ask.id, worktreeId: run.worktreeId, worktree: worktrees.find(({ id }) => id === run.worktreeId)?.repo ?? '', task: taskName(run), detail: ask.title, at: ask.at }))
    );
 
 // The runs each desk shows on the first screen: those of its worktree, for a day after their end. One whose worktree has no desk stands on
