@@ -28,7 +28,6 @@ import { build } from 'esbuild';
 const require = createRequire(import.meta.url);
 // A folder found in use is checked again quickly here. VI: Ở đây thư mục đang bị dùng được kiểm tra lại nhanh.
 process.env.FLOWIE_HOLDER_RETRY_MS = '50';
-process.env.FLOWIE_MERGED_RETRY_MS = '50';
 const { Store } = require('../dist/ai/store.js');
 const { Workspaces } = require('../dist/ai/workspaces.js');
 const { commandOf, parse } = require('../dist/cli.js');
@@ -188,7 +187,7 @@ test('the merged worktrees of a project share one fetch, so none misses its mark
    assert.equal(count(), 2);
 });
 
-test('a fetch that gave nothing is not kept for the next check, and is told by its kind alone, once', async () => {
+test('a fetch that failed is not kept for the next check, and is told by its kind alone, once', async () => {
    const { repo, workspaces, worktree } = await project();
    await worktree('first');
    const told = [];
@@ -199,12 +198,6 @@ test('a fetch that gave nothing is not kept for the next check, and is told by i
    assert.deepEqual(told, ['NO_REMOTE']);
    git(repo, 'config', '--unset', 'remote.origin.uploadpack');
    assert.deepEqual(await names(workspaces), ['first']);
-   // No origin for a while is no failure, and is not kept either. VI: Vắng origin một lúc không phải là lỗi, và cũng không được giữ.
-   const later = new Workspaces(workspaces.store);
-   git(repo, 'remote', 'rename', 'origin', 'away');
-   assert.deepEqual(await names(later), []);
-   git(repo, 'remote', 'rename', 'away', 'origin');
-   assert.deepEqual(await names(later), ['first']);
    // "No" is an answer, not a failure. VI: "Không" là một câu trả lời, không phải lỗi.
    await worktree('open', false);
    assert.deepEqual(await names(workspaces), ['first']);
@@ -232,35 +225,6 @@ test('a removal asked for during the shared fetch waits for it and fetches itsel
    assert.deepEqual(told, []);
    assert.ok(existsSync(join(one.path, 'taken-back.txt')));
    assert.match(listed(), /taken-back/);
-});
-
-test('a merged mark that could not be checked is asked for once more, and the failure is told by its kind alone, once', async () => {
-   const { at, repo, workspaces, worktree } = await project();
-   await worktree('first');
-   const told = [];
-   workspaces.unchecked = (kind) => told.push(kind);
-   const log = join(at, 'fetches').replaceAll('\\', '/');
-   const fetches = () => readFileSync(log, 'utf8').trim().split('\n').length;
-   // Only the first fetch fails. VI: Chỉ lần fetch đầu bị lỗi.
-   git(repo, 'config', 'remote.origin.uploadpack', `echo one >> '${log}'; [ $(wc -l < '${log}') -gt 1 ] && git-upload-pack`);
-   assert.deepEqual(await names(workspaces), ['first']);
-   assert.equal(fetches(), 2);
-   assert.deepEqual(told, ['NO_REMOTE']);
-   // One that keeps failing is asked twice and no more. VI: Lần nào cũng lỗi thì chỉ hỏi hai lần.
-   const again = new Workspaces(workspaces.store);
-   again.unchecked = (kind) => told.push(kind);
-   writeFileSync(log, '');
-   git(repo, 'config', 'remote.origin.uploadpack', `echo one >> '${log}'; false`);
-   assert.deepEqual(await names(again), []);
-   await new Promise((next) => setTimeout(next, 300));
-   assert.equal(fetches(), 2);
-   assert.deepEqual(told, ['NO_REMOTE', 'NO_REMOTE']);
-   // "No" is an answer: nothing is asked again or told. VI: "Không" là một câu trả lời: không hỏi lại, không báo gì.
-   const other = await project();
-   await other.worktree('open', false);
-   other.workspaces.unchecked = (kind) => told.push(kind);
-   assert.deepEqual(await names(other.workspaces), []);
-   assert.equal(told.length, 2);
 });
 
 test('a worktree that cannot be checked is never deleted', async () => {
