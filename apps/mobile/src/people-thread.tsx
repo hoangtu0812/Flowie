@@ -345,7 +345,8 @@ const Bubble = memo(function Bubble({ message, mine, me, readOnly, called, names
    return (
       <View style={{ flexDirection: 'row', gap: 8, justifyContent: mine ? 'flex-end' : 'flex-start' }}>
          {!mine && (first ? <Face name={author.name} /> : <View style={{ width: 32 }} />)}
-         <Pressable accessible={false} disabled={!!deletedAt} delayLongPress={HOLD_MS} onLongPress={() => hold(message.id)} style={{ flexShrink: 1, maxWidth: mine ? '84%' : '88%', gap: 4, alignItems: mine ? 'flex-end' : 'flex-start' }}>
+         {/* No stop of its own for a screen reader, which would say the message twice. VI: Không là một điểm dừng riêng của trình đọc màn hình, nếu không tin bị đọc hai lần. */}
+         <Pressable accessible={false} focusable={false} disabled={!!deletedAt} delayLongPress={HOLD_MS} onLongPress={() => hold(message.id)} style={{ flexShrink: 1, maxWidth: mine ? '84%' : '88%', gap: 4, alignItems: mine ? 'flex-end' : 'flex-start' }}>
             {first && (mine ? time : <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, maxWidth: '100%' }}><Text prose numberOfLines={1} style={[SMALL, { flexShrink: 1, fontWeight: '600', color: colors.text }]}>{author.name}</Text>{time}</View>)}
             {deletedAt ? <View style={{ paddingHorizontal: 13, paddingVertical: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 16 }}><Text prose style={{ fontSize: 14, lineHeight: 20, fontStyle: 'italic', color: colors.muted }}>{t('Message deleted.')}</Text></View> : (
                <>
