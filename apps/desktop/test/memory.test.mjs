@@ -24,7 +24,7 @@ const given = async (begin) => {
 };
 const chatAt = (place) => given(async () => {
    const chatId = randomUUID();
-   await call('chat.open', chatId, place, 'claude');
+   await call('chat.open', chatId, place, 'claude', place.split('::')[1]);
    await call('chat.message', chatId, 'hello');
 });
 
