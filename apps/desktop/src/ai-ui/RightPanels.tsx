@@ -32,7 +32,7 @@ import {
    Share2,
 } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
+import type { AgentId, Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
 import { readGit } from './git-status';
@@ -44,7 +44,7 @@ import { isViewed, useReview } from './review';
 import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
 import { useSharing } from './ChatMove';
-import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, unseen, useApp, useSay } from './store';
+import { AGENT_NAMES, confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, unseen, useApp, useSay } from './store';
 import { InTile, PaneBar, Where } from './Tile';
 import { shareDiff, shareFile, useCanShare } from './share';
 import { Button, cn, Dialog, IconButton, Popover, Running } from './ui';
@@ -102,7 +102,11 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
          clearInterval(slow);
       };
    }, [worktreeId]);
-   // Generate: the default agent writes the message from the diff. VI: Generate: agent mặc định viết message từ diff.
+   // Generate: an agent writes the message from the diff; which one depends on the settings (commit-message.ts). VI: Generate: một agent viết message từ diff; agent nào thì theo cài đặt (commit-message.ts).
+   const chosen = useApp((state) => state.settings?.defaultAgent);
+   const agents = useApp((state) => state.settings?.agents);
+   const [writer, setWriter] = useState<AgentId>();
+   useEffect(() => void api.git.writer().then(setWriter, () => {}), [chosen, agents]);
    const generate = () => {
       setWriting(true);
       void api.git
@@ -203,9 +207,19 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                   onClick={generate}
                >
                   <Sparkles className={cn('size-4', writing && 'animate-pulse')} />
-                  {writing ? say({ vi: 'Đang viết…', en: 'Writing…' }) : 'Generate'}
+                  <span title={writer && say({ vi: `${AGENT_NAMES[writer]} viết lời commit từ các thay đổi`, en: `${AGENT_NAMES[writer]} writes the message from the changes` })}>
+                     {writing ? say({ vi: 'Đang viết…', en: 'Writing…' }) : 'Generate'}
+                  </span>
                </Button>
             </div>
+            {writer && chosen && writer !== chosen && (
+               <p className="m-0 text-xs text-muted-foreground">
+                  {say({
+                     vi: `Generate dùng ${AGENT_NAMES[writer]}: Flowie chưa bảo đảm được ${AGENT_NAMES[chosen]} chỉ viết mà không chạy lệnh.`,
+                     en: `Generate uses ${AGENT_NAMES[writer]}: Flowie cannot yet make sure that ${AGENT_NAMES[chosen]} only writes and runs no command.`,
+                  })}
+               </p>
+            )}
             </>}
             {pull && pull.hosting !== 'none' && (!pull.pr || pull.pr.state === 'closed' || pull.pr.state === 'merged') ? (
                <Button disabled={busy || !status.commits.length} onClick={() => setCreating(true)}>
