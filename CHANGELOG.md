@@ -30,7 +30,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Documentation: the nginx configuration for serving Flowie under a path now lets the WebSocket of notifications and Chat through, and says how to check it. Followed as it was, new messages came late. A proxy that already passes WebSockets needs no change. (DTD-2336)
+- Documentation: the nginx configuration for serving Flowie under a path now lets the WebSocket of notifications and Chat through, and says how to check it. Followed as it was, new messages came late. A proxy that already passes WebSockets needs no change. (DTD-2336, #895)
   VI: Tài liệu: cấu hình nginx để chạy Flowie dưới một đường dẫn nay cho WebSocket của thông báo và Chat đi qua, kèm cách kiểm tra. Làm theo bản cũ thì tin mới tới chậm. Proxy đã cho WebSocket đi qua thì không cần đổi gì.
 - Flowie Desktop, the PM's room: a job no longer stops at its merge card when GitHub or Azure DevOps merged the pull request but the connection failed just then. Flowie looks again and goes on to the deploy by itself. (DTD-2453, #892)
   VI: Flowie Desktop, phòng PM: việc không còn đứng lại ở thẻ gộp khi GitHub hoặc Azure DevOps đã gộp pull request mà đúng lúc đó mất kết nối. Flowie tự xem lại rồi đi tiếp tới bước deploy.
