@@ -28,6 +28,8 @@ interface UiPreferencesState {
    syncReload: number;
    reloadAccountPreferences: () => void;
    locale: Locale;
+   /** Set once somebody picks a language in this browser. VI: Có khi đã có người chọn ngôn ngữ trong trình duyệt này. */
+   localeChosen?: boolean;
    timezone: string | null;
    weekStart: 0 | 1 | 6;
    autoAssignSelf: boolean;
@@ -84,7 +86,7 @@ export const useUiPreferencesStore = create<UiPreferencesState>()(
          setWeekStart: (weekStart) => set({ weekStart }),
          setAutoAssignSelf: (autoAssignSelf) => set({ autoAssignSelf }),
          commentSubmitMode: 'modifier-enter',
-         setLocale: (locale) => set({ locale }),
+         setLocale: (locale) => set({ locale, localeChosen: true }),
          setCommentSubmitMode: (commentSubmitMode) => set({ commentSubmitMode }),
          lastSeenReleaseVersion: null,
          setLastSeenReleaseVersion: (lastSeenReleaseVersion) => set({ lastSeenReleaseVersion }),
