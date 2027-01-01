@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, openSync, readFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
-import { app, safeStorage } from 'electron';
+import { app } from 'electron';
 import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
@@ -20,6 +20,7 @@ import type { Spawned, SpawnOptions } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import type { AgentId, ChatAnswer, ChatAttachment, ChatMove, ChatOrder, ChatSnapshot, ChatTask, MobileStatus, MoveDone, MoveLook, AgentStatus, OpenedChat, Spent } from './ai/types';
 import { recordCrash } from './crash-log';
+import { seal, unseal } from './keychain';
 import { daemonFile, gone, holderOf, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 type Message = Record<string, unknown> & { type: string };
@@ -158,7 +159,7 @@ export class Daemon {
          const text = raw.toString('utf8');
          const key = text.startsWith('plain:')
             ? text.slice(6)
-            : (await this.keychain(safeStorage.decryptStringAsync(raw))).result;
+            : await this.keychain(unseal(raw));
          // A late answer does not replace the key of a daemon started meanwhile. VI: Câu trả lời muộn không thay khoá của daemon mở trong lúc chờ.
          this.key ??= key;
       } catch (cause) {
@@ -177,7 +178,7 @@ export class Daemon {
       this.refused = false;
       this.unsaved = true;
       const started = startDaemon(key);
-      void this.keychain(safeStorage.encryptStringAsync(key))
+      void this.keychain(seal(key))
          .then((sealed) => {
             if (this.key !== key) return;
             writeWhole(keyFile(), sealed);

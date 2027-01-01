@@ -22,7 +22,7 @@ import { still } from './motion';
 import { useBots } from './pm-bots';
 import { OneFile, useChanges } from './PmChanges';
 import { PmSide, type Open } from './PmSide';
-import { cardInSight, countsOf, enter, inWords, itemsOf, linkJobs, liveIn, low, meetsOf, nameOfTask, needsYou, opened, pmName, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, tookWords, usePm, whereOf, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
+import { cardInSight, countsOf, enter, inView, inWords, itemsOf, linkJobs, liveIn, low, meetsOf, nameOfTask, needsYou, opened, pmName, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, tookWords, usePm, whereOf, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
 import { agentWord, openSettings, showProblem, useApp, useSay, useUsableAgents, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
@@ -196,8 +196,7 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
    const inSight = (id: string) => {
       const card = feed.current?.querySelector(`[data-card="${CSS.escape(id)}"]`)?.getBoundingClientRect();
       const box = feed.current?.getBoundingClientRect();
-      const middle = card && card.top + card.height / 2;
-      return !!box && middle !== undefined && middle > box.top && middle < box.bottom && !(small && open);
+      return !!box && !!card && inView({ y: card.top, height: card.height }, { top: box.top, tall: box.height }) && !(small && open);
    };
    return (
       <div ref={root} onFocus={({ target }) => void (last.current = target)} data-pm-room={desk} data-beat={4} className="relative flex min-h-0 flex-1 leading-normal">
