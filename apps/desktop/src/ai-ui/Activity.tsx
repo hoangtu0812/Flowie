@@ -121,8 +121,8 @@ export function ActivityPage() {
             {showTodo && !!waiting && (
                <>
                   <Heading>To do</Heading>
-                  {asks.map(({ run, ask, open }) => (
-                     <Row key={ask.id} agent={run.steps.find(({ id }) => id === ask.step)?.agent} title={say(ask.title)} detail={[run.task.identifier, run.task.title].filter(Boolean).join(' · ')} place={placeOf(run.worktreeId)} at={ask.at} unread onClick={open} />
+                  {asks.map(({ id, title, task, place, agent, at, open }) => (
+                     <Row key={id} agent={agent} title={say(title)} detail={[task.identifier, task.title].filter(Boolean).join(' · ')} place={placeOf(place)} at={at} unread onClick={open} />
                   ))}
                   {reports.map(({ worker, said, words, open }) => (
                      <Row key={worker.id} agent={worker.agent} title={worker.name} detail={words} place={placeOf(worker.worktreeId)} at={said.at} unread onClick={open} />
@@ -177,7 +177,7 @@ function Row({
    title: string;
    detail?: string;
    place: string;
-   at: number;
+   at?: number;
    unread: boolean;
    onClick: () => void;
 }) {
@@ -201,7 +201,7 @@ function Row({
             )}
             {place && <span className="truncate text-xs text-muted-foreground">{place}</span>}
          </span>
-         <span className="shrink-0 text-xs text-muted-foreground">{shortTimeAgo(at)}</span>
+         <span className="shrink-0 text-xs text-muted-foreground">{at && shortTimeAgo(at)}</span>
       </button>
    );
 }

@@ -22,7 +22,7 @@ export async function fakePeople() {
    let turn = 0;
    let made = 0;
    // `away`: 502 to everything; `gone`: the line is cut; `gate`: a promise the paths that match wait for. VI: `away`: trả 502 cho mọi thứ; `gone`: đứt đường truyền; `gate`: lời hứa mà các đường dẫn khớp phải chờ.
-   // `page`: how many messages make a page; `older`: what the pages before a message wait for, or 'fail'; `newer`: what the pages after one wait for. VI: `page`: một trang có bao nhiêu tin; `older`: thứ mà các trang trước một tin phải chờ, hoặc 'fail'; `newer`: thứ mà các trang sau một tin phải chờ.
+   // `page`: how many messages make a page; `older`: what the pages before a message wait for, or 'fail'; `newer`: the same for the pages after one. VI: `page`: một trang có bao nhiêu tin; `older`: thứ mà các trang trước một tin phải chờ, hoặc 'fail'; `newer`: cũng vậy với các trang sau một tin.
    // `across`: as since DTD-2434, every workspace at once, each named by its slug; its tasks are of a third one. VI: `across`: như từ DTD-2434, mọi workspace cùng lúc, có slug của từng cái; task thì thuộc một workspace thứ ba.
    // `staff`: the people of each workspace; `down`: the one whose people cannot be read. VI: `staff`: người của từng workspace; `down`: workspace không đọc được người.
    // `merged`: old ids of direct chats, and the chat each is a part of now. VI: `merged`: id cũ của các chat riêng, và cuộc mà mỗi id nay thuộc về.
@@ -222,7 +222,7 @@ export async function fakePeople() {
       const limit = Number(url.searchParams.get('limit') ?? site.page);
       const at = Object.fromEntries(['before', 'after', 'around'].map((key) => [key, url.searchParams.has(key) ? Number(url.searchParams.get(key)) : undefined]));
       if (at.before !== undefined && (await site.older) === 'fail') return wrong(500);
-      if (at.after !== undefined) await site.newer;
+      if (at.after !== undefined && (await site.newer) === 'fail') return wrong(500);
       const all = one.messages;
       const from = at.after !== undefined ? all.findIndex(({ seq }) => seq > at.after) : at.around !== undefined ? Math.max(0, at.around - Math.floor(limit / 2)) : Math.max(0, (at.before ?? all.length + 1) - 1 - limit);
       const part = from < 0 ? [] : all.slice(from, at.before !== undefined ? Math.min(at.before - 1, from + limit) : from + limit);

@@ -5,7 +5,7 @@
 // `gh pr merge` and `gh run rerun` are recorded too. VI: `gh pr merge` và `gh run rerun` cũng được ghi lại.
 // With `real` in its state, a pull request is at the commit its branch has on origin. VI: Khi trạng thái có `real`, pull request nằm ở commit mà nhánh của nó đang có trên origin.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const file = process.env.FAKE_GH_STATE;
@@ -107,8 +107,9 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
 } else if (args[0] === 'run' && args[1] === 'view') {
    process.stdout.write(state.log ?? '');
 } else if (args[0] === 'api') {
-   state.asked = [...(state.asked ?? []), args];
-   save();
+   // Kept apart: the app asks in the background while it merges, and a state written back then would take the new pull request away (DTD-2453).
+   // VI: Ghi riêng: app hỏi ở phía sau cả trong lúc gộp, và trạng thái ghi trả lại lúc đó sẽ làm mất pull request vừa tạo (DTD-2453).
+   appendFileSync(`${file}.asked`, `${JSON.stringify(args)}\n`);
    console.log(JSON.stringify(args[1] === 'graphql' ? (args.some((arg) => arg.includes('fragment row')) ? state.rows : state.threads) : (state.annotations ?? [])));
 } else if (args[0] === 'run' && args[1] === 'rerun') {
    state.reruns = [...(state.reruns ?? []), args.slice(2)];

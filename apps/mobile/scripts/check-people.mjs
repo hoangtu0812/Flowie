@@ -155,6 +155,63 @@ assert.deepEqual((await people.sentFiles('an')).files.map(({ messageId, filename
 assert.deepEqual((await people.linkedTasks('release')).map(({ title, messageId }) => [title, !!messageId]), [['Sửa nút Tải thêm', true], ['Hộp thư tải chậm khi có nhiều thông báo', true]]);
 assert.deepEqual((await people.inCommon('an', 'an')).map(({ id }) => id), ['release']);
 
+// Messages that could not be read before one's own was sent are not passed over: the chat says there is more, and nothing after the hole counts as read.
+// VI: Tin chưa đọc được trước khi tin của mình được gửi thì không bị bỏ qua: cuộc trò chuyện báo còn tin, và không gì sau chỗ hở bị coi là đã đọc.
+await people.markRead('release');
+await settled();
+const seqs = () => thread().messages.map(({ seq }) => seq);
+const whole = () => seqs().every((seq, at) => !at || seq === seqs()[at - 1] + 1);
+server.down.push('messages');
+server.says('release', 'an', 'Tin một trong lúc mất mạng.');
+server.says('release', 'an', 'Tin hai trong lúc mất mạng.');
+people.setDraft('release', { text: 'Mình trả lời đây' });
+people.sendMessage('release');
+await settled();
+assert.ok(whole(), `no hole between the messages: ${seqs().slice(-5)}`);
+assert.deepEqual([thread().hasNewer, now().outgoing.length], [true, 0]);
+server.down.length = 0;
+await people.loadNewer('release');
+assert.ok(whole());
+assert.equal(thread().messages.at(-1).content, 'Mình trả lời đây');
+
+// A chat that is opened again begins at its end, or at what came since, whatever it was opened at before. It is left as the page that shows it goes.
+// VI: Mở lại một cuộc trò chuyện thì bắt đầu ở cuối, hoặc ở phần mới tới, bất kể lần trước mở ở đâu. Rời đi là khi trang đang hiện nó biến mất.
+await people.markRead('release');
+let leave = people.seeThread('release');
+people.jumpTo('release', thread().messages.at(-20).id);
+assert.ok(thread().target);
+leave();
+assert.deepEqual([thread().target, thread().newAfter], [undefined, undefined]);
+const readTo = thread().conversation.lastReadSeq;
+server.says('release', 'an', 'Tới khi chat đã đóng.');
+await settled();
+assert.equal(thread().newAfter, readTo, 'the line stands before what came while it was closed');
+leave = people.seeThread('release');
+await people.markRead('release');
+leave();
+assert.equal(thread().newAfter, undefined, 'read by now');
+// What comes while it is looked at gets no line. VI: Tin tới lúc đang xem thì không có vạch.
+leave = people.seeThread('release');
+server.says('release', 'an', 'Tới khi đang xem.');
+await settled();
+assert.equal(thread().newAfter, undefined);
+leave();
+// Left unread, it begins there the next time; read on another device, it does not. VI: Rời đi khi chưa đọc thì lần sau bắt đầu ở đó; đã đọc ở thiết bị khác thì không.
+assert.equal(thread().newAfter, thread().messages.at(-2).seq);
+server.tells({ type: 'chat.read', conversationId: 'release', userId: 'me', seq: thread().messages.at(-1).seq });
+people.seeThread('release')();
+assert.equal(thread().newAfter, undefined);
+
+// A message that cannot be led to says so. VI: Không đưa tới được một tin thì phải báo.
+server.down.push('conversation', 'message', 'messages');
+people.jumpTo('release', 'not loaded');
+await settled();
+assert.match(told.pop() ?? '', /did not answer/);
+server.down.length = 0;
+
+// A mark that turns the writing round ends a link, so what is shown is what opens. VI: Ký tự đảo chiều chữ làm liên kết kết thúc, để chữ hiện ra đúng là nơi sẽ mở.
+assert.deepEqual(text.partsOf('xem https://example.com/\u202Egpj.exe', []).map(({ kind, text: words }) => [kind, words]), [['text', 'xem '], ['link', 'https://example.com/'], ['text', '\u202Egpj.exe']]);
+
 // A session that ended keeps what was written for the same person; signing out takes everything. VI: Phiên hết hạn thì giữ phần đã viết cho đúng người đó; đăng xuất thì bỏ hết.
 const signedIn = now().state;
 people.setDraft('an', { text: 'viết dở' });

@@ -149,6 +149,23 @@ test('the head and the strip say what really runs, with the jobs in the order of
    assert.match(await jobs().last().innerText(), /begins after KV-131/);
 });
 
+test('a job with a long name still shows what it does, in Vietnamese and English, wide and narrow (DTD-2457)', async () => {
+   const title = 'Rà lại toàn bộ cách tính phí giao hàng cho đơn nhiều kho và sửa các chỗ làm tròn sai trong báo cáo đối soát cuối tháng';
+   await put({ ...ROOMS.working, jobs: ROOMS.working.jobs.map((job) => ({ ...job, task: { ...job.task, title } })) });
+   for (const lang of ['vi', 'en']) {
+      await work.theme('light', lang);
+      for (const wide of [620, 1000, 1440]) {
+         await contentSize(work.app, work.pane, wide, 900);
+         const seen = () => work.pane.locator('[data-pm-jobs]:visible [data-job] > button').evaluateAll((rows) => rows.map((row) => {
+            const words = [...row.querySelectorAll('span.truncate')].at(-1);
+            return words.scrollWidth <= words.clientWidth + 1 || words.clientWidth >= 120;
+         }));
+         await until(`the state is read at ${wide} (${lang})`, async () => { const all = await seen(); return all.length > 0 && all.every(Boolean); });
+      }
+   }
+   await work.theme('light', 'en');
+});
+
 test('a plan is agreed to by its button, or by words written while its card is in sight', async () => {
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
    await card('plan-152').waitFor();
@@ -895,15 +912,17 @@ test('narrow, the thread lies over the room; nothing moves while the room is out
    // As the app says when its window is put away. VI: Như app báo khi cửa sổ được cất đi.
    const seen = (on) => work.app.evaluate(({ webContents }, shown) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:shown', shown), on);
    await seen(false);
-   // A slow machine draws one more step before the word arrives, so the mark is taken once nothing moved between two readings.
-   // VI: Máy chậm còn vẽ thêm một nhịp trước khi lời báo tới, nên chỉ lấy mốc khi hai lần đọc liền nhau đã như nhau.
+   // A slow machine draws one more step before the word arrives, so the mark is taken once nothing moved for eight beats (beat.ts), counted in the page: a page that is
+   // busy is late with these too, while a clock outside it would take that for standing still. VI: Máy chậm còn vẽ thêm một nhịp trước khi lời báo tới, nên chỉ lấy mốc khi đã
+   // VI: qua tám nhịp (beat.ts) mà không gì chuyển động, đếm ngay trong trang: trang bận thì các nhịp này cũng trễ theo, còn đồng hồ bên ngoài sẽ tưởng là đã đứng yên.
+   const beats = () => work.pane.evaluate(() => new Promise((done) => { let left = 8; const timer = setInterval(() => { if (--left) return; clearInterval(timer); done(); }, 125); }));
    let still;
    await until('the dots stop', async () => {
       const before = await time();
-      await work.pane.waitForTimeout(700);
+      await beats();
       return (still = await time()) === before;
    });
-   await work.pane.waitForTimeout(1500);
+   await beats();
    assert.equal(await time(), still);
    await seen(true);
    await until('they move again', async () => (await time()) !== still);

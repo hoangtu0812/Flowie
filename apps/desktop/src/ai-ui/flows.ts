@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { FlowEntry } from '../ai/flow-log';
+import type { Words } from '../ai/flow';
 import type { PmRoom } from '../ai/flow-plan';
 import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
@@ -240,10 +241,26 @@ export const toggleFollow = (tile: Tab) => {
    setFollow(tile.id, { on: !on, opened: opened && leavesBy(tile).ids.includes(opened) ? opened : undefined });
 };
 
-export type Waiting = { run: RunView; ask: RunView['asks'][number]; open: () => void };
+// All that waits for the person in the rooms: a question of a job, one of a bot, a plan without a yes, and a job that could not begin.
+// `approve`: it takes a yes, not an answer. VI: Mọi thứ đang chờ người dùng trong các phòng: câu hỏi của việc, câu hỏi của bot, kế hoạch chưa được
+// VI: đồng ý, và việc không bắt đầu được. `approve`: cần một lời đồng ý, không phải câu trả lời.
+export type Waiting = { id: string; title: Words; task: { identifier?: string; title: string }; place: string; agent?: AgentId; at?: number; approve?: boolean; open: () => void };
 export function useFlowAsks(): Waiting[] {
    const runs = useFlows((state) => state.runs);
-   return runs.flatMap((run) => run.asks.map((ask) => ({ run, ask, open: () => openFlow(run.desk, run.id) })));
+   const rooms = usePm((state) => state.rooms);
+   return [
+      ...runs.flatMap(({ id, desk, task, asks, steps }): Waiting[] => {
+         const one = { task, place: desk, open: () => openFlow(desk, id) };
+         return [
+            ...asks.map((ask) => ({ ...one, id: ask.id, title: ask.title, agent: steps.find((step) => step.id === ask.step)?.agent, at: ask.at, approve: ask.why === 'gate' || ask.why === 'start' })),
+            ...steps.flatMap(({ question, name, agent }) => (question ? [{ ...one, id: question.id, title: { vi: `${name.vi} hỏi: ${question.text}`, en: `${name.en} asks: ${question.text}` }, agent }] : [])),
+         ];
+      }),
+      ...(rooms ?? []).flatMap(({ desk, plans, jobs }): Waiting[] => [
+         ...plans.map(({ id, task, at }) => ({ id, task, at, title: { vi: `Kế hoạch: ${task.title}`, en: `Plan: ${task.title}` }, place: desk, approve: true, open: () => openFlow(desk, id) })),
+         ...jobs.flatMap(({ id, task, problem }) => (problem ? [{ id, task, title: { vi: `Chưa bắt đầu được: ${problem.vi}`, en: `Could not begin: ${problem.en}` }, place: desk, open: () => openFlow(desk, id) }] : [])),
+      ]),
+   ];
 }
 
 // Gives the task to the desk's room and opens it, also when the task waits there for its turn. VI: Giao task cho phòng của bàn rồi mở phòng, kể cả khi task phải chờ tới lượt ở đó.

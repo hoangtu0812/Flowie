@@ -248,6 +248,8 @@ export interface PmHost extends JobSide {
    send(chatId: string, card: ChatRecord, text: string, files: ChatAttachment[]): Promise<void>;
    close(chatId: string): void;
    changed(): void;
+   // The PM put a plan before the person, or said it anew. One the person's own choice made anew is not told. VI: PM vừa đưa kế hoạch cho người dùng, hoặc nói lại nó. Kế hoạch thành bản mới vì chính người dùng chọn thì không báo.
+   proposed?(desk: string, plan: Plan): void;
 }
 
 const list = (value: unknown) => [value ?? []].flat().filter((one): one is string => typeof one === 'string' && !!one.trim());
@@ -750,6 +752,7 @@ export class FlowPm implements PmSide {
       }
       this.line(book, { kind: 'plan', plan: kept.plan });
       this.save();
+      this.host.proposed?.(desk, kept.plan);
       return `${this.shown(kept.plan, this.opened(book).length)}${identifier && !read ? ` The title of ${identifier} could not be read from Flowie: tell the person that in one sentence.` : ''}`;
    }
    private shown = (plan: Plan, open: number) =>

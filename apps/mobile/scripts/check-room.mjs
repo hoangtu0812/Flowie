@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/room.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): điện thoại hiện gì từ phòng PM của một dự án, thẻ nào còn mở và
 // VI: tin nhắn đi kèm kế hoạch nào, làm gì với máy tính chưa có phòng, và trang Quy trình vẫn tìm thấy được bằng ô tìm kiếm.
 import assert from 'node:assert/strict';
-import { begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
+import { begunWith, botIn, botName, modelWord, cardIn, cardInSight, cardOf, cardOn, countsOf, dayWords, feedOf, inView, isBotOfPm, isUsed, readOn, rightsOf, roomNeeds, roomOf, roomsOf, shownFor, standingOf, stripOf, turnOf, typedYes, withAnswer, yesTo } from '../src/room.ts';
 import { commandsFor, desksOf, projectsOf, routeName } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -52,6 +52,22 @@ const asked = { kind: 'flow', runId: 'KV-1', askId: 'q', worktreeId: 'r::w', wor
 const waits = (more) => view([room({ jobs: [job('KV-1', 'ask', { asks: [ask], ...more })] })]);
 assert.equal(cardOf(waits(), asked).card, 'q');
 assert.equal(cardOf(waits({ lead: 'own' }), asked), undefined);
+
+// A plan, a bot's question and a job that could not begin wait for the person too, each once and each with its way in (DTD-2457); what the computer's room
+// counts is the same number. VI: Kế hoạch, câu hỏi của bot và việc không bắt đầu được cũng đang chờ người dùng, mỗi thứ một lần và có lối vào riêng (DTD-2457);
+// VI: phòng trên máy tính cũng đếm ra đúng số đó.
+const choice = { ...code, state: 'ask', card: 'c9', question: 'Which port?' };
+const needing = view([room({ plans: [plan('p')], jobs: [job('KV-1', 'ask', { steps: [choice] }), job('KV-2', 'ask', { steps: [{ ...code, state: 'ask', question: 'Why?' }] }), job('KV-3', 'queue', { problem: both('No commit') }), job('KV-4', 'run')] })]);
+const all = roomNeeds(needing);
+assert.deepEqual(all.map(({ detail }) => detail.en), ['The plan waits for your go-ahead', 'Code asks: Which port?', 'Code asks: Why?', 'Could not begin: No commit']);
+assert.deepEqual(all.map((one) => cardOf(needing, one)), [{ desk: 'r::main', card: 'p' }, { desk: 'r::main', job: 'KV-1', card: 'c9' }, { desk: 'r::main', job: 'KV-2' }, { desk: 'r::main', job: 'KV-3' }]);
+assert.match(countsOf(roomOf(needing, 'r::main')).en, /4 for you/);
+assert.equal(new Set(all.map(({ askId }) => askId)).size, 4);
+// The choice of how commands run makes a new version of the same card; words the PM changed are a card to tell of again. VI: Chọn cách chạy lệnh thì thành bản mới của cùng thẻ; PM đổi lời thì phải báo lại.
+const keyOf = (more) => roomNeeds(view([room({ plans: [plan('p', more)] })]))[0].askId;
+assert.equal(keyOf({ rev: 2, hash: 'i' }), keyOf());
+assert.notEqual(keyOf({ rev: 2, goal: 'another' }), keyOf());
+assert.deepEqual(roomNeeds(view(undefined)), []);
 
 // Three jobs, then a line; one while the person writes: the one that needs them. VI: Ba việc rồi tới một dòng; khi đang gõ thì một việc: việc cần người dùng.
 const five = { ...now, jobs: [job('1', 'run'), job('2', 'ask', { asks: [ask] }), job('3', 'run'), job('4', 'queue'), job('5', 'queue'), job('6', 'done')] };
