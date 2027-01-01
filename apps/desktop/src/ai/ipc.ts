@@ -618,7 +618,7 @@ export function answerPane(
    handle('flowie:comment', (id, words, key) => flowie.comment(text(id), text(words, 20_000), text(key, 128)));
    handle('flowie:move', (id, version, status, reason, key) => flowie.move({ id: text(id), version: Number(version), status: text(status), reason: text(reason) }, text(key, 128)));
    handle('flowie:create', (task, key) =>
-      flowie.create({ projectId: text(task?.projectId), teamId: text(task?.teamId), title: text(task?.title, 500), description: text(task?.description, 10_000), priority: task?.priority, assigneeId: text(task?.assigneeId) || null, dueDate: text(task?.dueDate) || null }, text(key, 128))
+      flowie.create({ projectId: text(task?.projectId), teamId: text(task?.teamId), title: text(task?.title, 500), description: text(task?.description, 10_000), priority: task?.priority, assigneeId: text(task?.assigneeId) || null, dueDate: text(task?.dueDate) || null }, text(key, 128)).then(({ id }) => id)
    );
    // Where a token is made: the MCP page of the connected workspace, else the server's first page, which signs in first.
    // VI: Nơi tạo token: trang MCP của workspace đang kết nối, không thì trang đầu của server, nơi đăng nhập trước.

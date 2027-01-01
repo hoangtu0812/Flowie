@@ -65,7 +65,7 @@ test('the PM answers from the state Flowie gives it, runs only its own commands,
 
 test('a plan the person agrees to runs step by step to its end, without its PM', async () => {
    const room = async () => (await call('pm.rooms')).find(({ pm }) => pm.chatId);
-   await write('làm giúp mình phần ghi chú', ['flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"']);
+   await write('làm giúp mình phần ghi chú', ['flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"']);
    const [proposed] = (await ran()).slice(-1);
    assert.ok(!proposed.failed, JSON.stringify(proposed));
    const { plans: [plan] } = await room();
@@ -110,7 +110,7 @@ test('the PM reads a file the person attached, and not the one beside it', async
 test('a job that waits in the queue begins after Flowie and its daemon were closed, before anyone opens the room', async () => {
    const room = async () => (await call('pm.rooms')).find(({ pm }) => pm.chatId);
    const jobOf = async (title) => (await room()).jobs.find(({ task }) => task.title === title);
-   const plans = (title) => `flowie plan propose --task "${title}" --goal "${title}" --flow "Đường ngắn" --brief "c1: Write" --brief "rc: Read" --brief "dep: Open the pull request"`;
+   const plans = (title) => `flowie plan propose --task "${title}" --goal "${title}" --do "Do it" --flow "Đường ngắn" --brief "c1: Write" --brief "rc: Read" --brief "dep: Open the pull request"`;
    const agreed = async (title, does = []) => {
       await write(`làm ${title}`, [plans(title), ...does]);
       const [{ id, rev, hash }] = (await room()).plans;

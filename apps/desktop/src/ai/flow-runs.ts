@@ -111,6 +111,7 @@ export type Told = { id: string; step: string; text: string; by?: 'pm' };
 type Led = {
    consent: Consent;
    goal: string;
+   mind?: string[];
    // By step: what the PM asks of it, and the access the person agreed to. VI: Theo từng bước: PM giao gì cho nó, và mức quyền người dùng đã đồng ý.
    briefs: Record<string, string>;
    access: Record<string, StepAccess>;
@@ -166,7 +167,7 @@ export type RunView = {
    startedAt: number;
    endedAt?: number;
    note?: Words;
-   steps: { id: string; kind: StepKind; name: Words; icon: string; agent?: AgentId; model?: string; access: StepAccess; what: string; state: StepState; note?: Words; startedAt?: number; endedAt?: number; workerId?: string; chatId?: string; worktreeId?: string; optional?: boolean }[];
+   steps: { id: string; kind: StepKind; name: Words; icon: string; agent?: AgentId; model?: string; access: StepAccess; what: string; state: StepState; note?: Words; startedAt?: number; endedAt?: number; workerId?: string; chatId?: string; worktreeId?: string; optional?: boolean; quiet?: number }[];
    // `active`: work it sent back is being put right, by `to` when that is not the step it leads to. VI: `active`: phần việc nó trả lại đang được sửa, bởi `to` khi đó không phải bước nó chỉ tới.
    links: { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string }[];
    asks: Ask[];
@@ -178,8 +179,12 @@ export type RunView = {
    rests?: true;
    pull?: Pull;
    overlaps?: { job: string; task: Run['task']; files: string[] }[];
+   // The last round before the person is asked; what they agreed to. VI: Vòng cuối trước khi hỏi người dùng; điều họ đã đồng ý.
+   rounds: number;
+   goal?: string;
+   mind?: string[];
 };
-type FlowWorker = { id: string; chatId: string; worktreeId: string; agent: AgentId; model?: string; status: string };
+type FlowWorker = { id: string; chatId: string; worktreeId: string; agent: AgentId; model?: string; status: string; active?: number };
 export interface FlowHost {
    git(folder: string, ...args: string[]): Promise<string>;
    folderOf(worktreeId: string): string;
@@ -232,6 +237,16 @@ const DATABASE = /(^|\/)migrations?\/|\.sql$|schema\.prisma$/i;
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
 const MOST_FILES = 40;
 const MOST_TOLD = 20;
+// A bot with nothing new for so long is said to be quiet. VI: Bot không có gì mới lâu chừng này thì được báo là im lặng.
+const QUIET = Number(process.env.FLOWIE_QUIET_MS) || 5 * 60_000;
+// The first sentence of a report that says something, without its marks. VI: Câu đầu tiên có nội dung của một báo cáo, bỏ các dấu định dạng.
+export function firstWords(report: string) {
+   const lines = report.split('\n');
+   // A heading only when there is nothing else. VI: Chỉ lấy tiêu đề khi không còn gì khác.
+   const line = [...lines.filter((one) => !/^\s*#/.test(one)), ...lines].map((one) => one.replace(/^[\s#>*\-\d.)]+/, '').replace(/[*`_]{1,3}/g, '').trim()).find((one) => /\p{L}/u.test(one)) ?? '';
+   const said = /^.{20,}?[.!?](?=\s|$)/u.exec(line)?.[0] ?? line;
+   return said.length > 280 ? `${said.slice(0, 280)}…` : said && !/[.!?…]$/.test(said) ? `${said}.` : said;
+}
 const same = (text: string): Words => ({ vi: text, en: text });
 const text = (value: unknown, most = 8000) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
 const short = (commit?: string) => (commit ?? '').slice(0, 7);
@@ -707,9 +722,11 @@ export class FlowRuns {
 
    private sendBack(run: Run, targets: FlowStep[], links: string[]) {
       if (run.led) {
-         const found = run.flow.steps.filter(({ id }) => run.steps[id]!.verdict === 'fail').map((one) => `### ${nameOf(one).en}\n${run.steps[one.id]!.summary ?? ''}`);
-         if (found.length) for (const { id } of targets) this.noteTo(run, id, `This was not good enough. Put it right:\n\n${found.join('\n\n')}`);
+         const found = run.flow.steps.filter(({ id }) => run.steps[id]!.verdict === 'fail');
+         if (found.length) for (const { id } of targets) this.noteTo(run, id, `This was not good enough. Put it right:\n\n${found.map((one) => `### ${nameOf(one).en}\n${run.steps[one.id]!.summary ?? ''}`).join('\n\n')}`);
          run.led.tries = {};
+         // For the room, before the results are taken off their steps. Only a check that sent it back, not the person. VI: Cho phòng, trước khi kết quả bị gỡ khỏi bước. Chỉ khi bước kiểm trả lại, không phải người dùng.
+         for (const link of links.length ? found : []) this.host.note?.(run.desk ?? run.worktreeId, { kind: 'back', job: run.id, task: run.task, by: nameOf(link), why: firstWords(run.steps[link.id]!.summary ?? ''), round: this.round(run), of: this.mostRounds(run) });
       }
       for (const { id } of targets) {
          for (const later of after(run.flow, id)) if (run.steps[later]!.state !== 'skip') this.clear(run, later);
@@ -972,6 +989,8 @@ export class FlowRuns {
          ...(step.kind === 'dep' ? [option === 'pr' ? `The person allowed only a pull request for commit ${head}: open it and stop there. Do not deploy or merge.` : `The person approved the deploy of commit ${head} and of nothing else. Stop and ask if the commit is another one.`] : []),
          ...(told.length ? [`${saidBy(told[0]!)}\n${told.map(({ text }) => text).join('\n\n')}`] : []),
          ...(judged ? ['Say whether it is good enough: `flowie worker done --verdict pass|fail --summary "<findings, each with its file and line>"`. A wrong, risky or untested change is `fail`.'] : []),
+         // The room shows that sentence when the work goes back. VI: Phòng hiện câu đó khi việc bị trả lại.
+         ...(judged && run.led ? [`When it is not, begin the summary with one short sentence for a person who reads no code, in the language of this goal: what is wrong. The goal: ${run.led.goal}`] : []),
       ].join('\n');
    }
 
@@ -1399,12 +1418,12 @@ export class FlowRuns {
       const gone = deploying(flow);
       const forced = steps.find((step) => {
          const { skip } = shown(step)!;
-         return typeof skip === 'string' ? skip && step.when !== 'lead' && !into(flow, step.id).some(({ kind }) => kind === 'if') : skip && !gone.includes(step.id);
+         return skip && !gone.includes(step.id) && (typeof skip !== 'string' || (step.when !== 'lead' && !into(flow, step.id).some(({ kind }) => kind === 'if')));
       });
       if (forced) throw new Problem(`Không được bỏ qua ${nameOf(forced).vi}.`, `${nameOf(forced).en} cannot be passed over.`);
       if (needsChoice(plan.steps, this.teamAt(desk).commands)) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh trước, rồi mới bắt đầu sửa code.', 'Choose first whether the bots run commands by themselves or ask each time; then the code may be changed.');
       const by = <T>(value: (step: (typeof plan.steps)[number]) => T) => Object.fromEntries(plan.steps.map((step) => [step.id, value(step)]));
-      return { consent, goal: plan.goal, briefs: by(({ brief }) => brief), access: by(({ access }) => access), notes: {}, tries: {} };
+      return { consent, goal: plan.goal, ...(plan.mind?.length && { mind: plan.mind }), briefs: by(({ brief }) => brief), access: by(({ access }) => access), notes: {}, tries: {} };
    }
 
    // What the person agreed to, and never more than the Team panel lets this bot have now. VI: Mức người dùng đã đồng ý, và không bao giờ hơn mức bảng Đội cho bot này lúc này.
@@ -2119,6 +2138,10 @@ export class FlowRuns {
    }
 
    private round = (run: Run) => 1 + Math.max(0, ...Object.values(run.returns));
+   private mostRounds(run: Run) {
+      const lines = run.flow.links.filter(({ kind }) => kind === 'fail');
+      return Math.max(this.round(run), ...(lines.length ? lines : [{ id: '' }]).map((link) => this.limitOf(run, link)));
+   }
 
    private broken = ({ steps, flow, asks, endedAt }: Run) =>
       !endedAt && !asks.length && flow.steps.some(({ id }) => steps[id]!.state === 'fail' && !steps[id]!.verdict) && !flow.steps.some(({ id, kind }) => kind !== 'in' && ['run', 'limit'].includes(steps[id]!.state));
@@ -2132,6 +2155,8 @@ export class FlowRuns {
          id: run.id, rev: run.rev, flow: { name: run.flow.name }, task: run.task, worktreeId: run.worktreeId, desk: run.desk ?? run.worktreeId, ...(this.broken(run) && { broken: true }), branch: run.branch, lead: run.lead, agent: run.agent,
          state: run.stopped ? 'stopped' : run.endedAt ? 'done' : run.asks.length ? 'ask' : 'run',
          round: this.round(run),
+         rounds: this.mostRounds(run),
+         ...(run.led && { goal: run.led.goal, ...(run.led.mind && { mind: run.led.mind }) }),
          ...(commit !== run.base && { commit }),
          startedAt: run.startedAt, endedAt: run.endedAt, note: run.stopped,
          steps: run.flow.steps.map((step) => {
@@ -2146,6 +2171,8 @@ export class FlowRuns {
                note: asks ? { vi: 'Chờ bạn trả lời trong phiên', en: 'Waits for you in its session' } : (at.note ?? (line && settled(at) ? same(line) : line && at.state === 'fail' ? same(line) : undefined)),
                startedAt: at.startedAt, endedAt: at.endedAt, workerId: at.workerId, chatId, worktreeId: step.kind === 'in' ? run.worktreeId : worker?.worktreeId,
                ...(step.when === 'lead' && { optional: true }),
+               // Only at work, and not while it waits for the person. VI: Chỉ khi đang làm, và không phải lúc chờ người dùng.
+               ...(at.state === 'run' && !asks && worker?.active && Date.now() - worker.active > QUIET && { quiet: worker.active }),
             };
          }),
          links: run.flow.links.map((link) => ({
@@ -2163,6 +2190,17 @@ export class FlowRuns {
    }
    // Whether the work a check sent back is still being put right. VI: Phần việc bị bước kiểm trả lại có còn đang được sửa không.
    private returning = (run: Run, id: string) => [...before(run.flow, id)].some((early) => changes(find(run.flow, early)!) && find(run.flow, early)!.kind !== 'in' && ['idle', 'run', 'limit', 'fail'].includes(run.steps[early]!.state));
+
+   // The app made the task of a job that had none; its branch keeps its name. VI: App vừa tạo task cho một việc chưa có mã; nhánh của nó giữ nguyên tên.
+   async named(runId: string, identifier: string) {
+      await this.ready;
+      const run = this.runs.find(({ id }) => id === runId);
+      if (!run) return;
+      await this.alone(run, async () => {
+         run.task = { identifier, title: run.task.title };
+         this.save(run);
+      });
+   }
 
    views = (): RunView[] => (this.proven ? this.runs.map((run) => this.view(run)) : []);
 }

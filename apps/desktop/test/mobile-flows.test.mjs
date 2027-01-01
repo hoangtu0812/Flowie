@@ -213,7 +213,7 @@ test('“làm đi” from a phone reaches the PM and stands in the room, and is 
    const { chatId } = await daemon('pm.open', main.id);
    const { flows } = await daemon('flow.saved', main.id, 'en');
    const briefs = (flows.find((one) => one.main) ?? flows[0]).steps.filter(({ kind }) => kind !== 'in' && kind !== 'gate').map(({ id }) => `--brief "${id}: Do it"`);
-   await writeFile(wish, `flowie plan propose --task "Write the notes" --goal "Notes for readers" ${briefs.join(' ')}`);
+   await writeFile(wish, `flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" ${briefs.join(' ')}`);
    await daemon('pm.send', main.id, 'Please write the notes', []);
    const [plan] = await until('a plan waits', async () => ((await here()).plans.length && (await said()) ? (await here()).plans : undefined), 60_000);
    const [before, answers] = [await given(), await said()];

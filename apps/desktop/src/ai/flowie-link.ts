@@ -221,8 +221,19 @@ export class FlowieLink {
       return { version: done.version, statusName: done.status.name, category: done.status.category };
    }
 
-   async create({ description, ...task }: NewFlowieTask, key: string): Promise<string> {
-      return (await this.change<{ id: string }>('create_issue', key, { ...task, description: description || null })).id;
+   async create({ description, ...task }: NewFlowieTask, key: string) {
+      return this.change<{ id: string; identifier: string }>('create_issue', key, { ...task, description: description || null });
+   }
+
+   // The task of a plan the person agreed to (flow-pm.ts). Sent again with the same key, it is the same task.
+   // VI: Task của một kế hoạch mà người dùng đã đồng ý (flow-pm.ts). Gửi lại với cùng key thì vẫn là task đó.
+   async createFor(repoId: string, { title, description }: { title: string; description: string }, key: string) {
+      const link = this.repo(repoId).flowie;
+      if (!link || link.address !== this.connection?.address) throw new Problem('Dự án này không còn liên kết với Flowie.', 'This project is no longer linked to Flowie.');
+      const teams = link.teamId ? [] : await this.teams();
+      const teamId = link.teamId ?? (teams.length === 1 ? teams[0]!.id : undefined);
+      if (!teamId) throw new Problem('Dự án này mở cho nhiều team nên Flowie không biết tạo task ở team nào. Hãy tạo task ở trang Việc.', 'This project is open to several teams, so Flowie does not know in which one to make the task. Make it in the Tasks page.');
+      return (await this.create({ projectId: link.projectId, teamId, title, description, priority: 'NONE', assigneeId: null, dueDate: null }, key)).identifier;
    }
 
    // One task in full, for its card and for the brief an agent gets. VI: Một task đầy đủ, cho thẻ của nó và cho bản tóm tắt gửi agent.

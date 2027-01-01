@@ -48,10 +48,11 @@ import { BUILDERS, propose, readGuides } from './ai/flow-propose';
 import { FlowLogs } from './ai/flow-log';
 import { FlowPm } from './ai/flow-pm';
 import { jobNamed, jobsOf, teamOf } from './ai/flow-jobs';
-import type { Agreed, JobSide, RoomLine } from './ai/flow-plan';
+import type { Agreed, JobSide, Protection, RoomLine } from './ai/flow-plan';
 import { FlowRooms } from './ai/flow-rooms';
 import { FlowRuns } from './ai/flow-runs';
 import { FlowShelf } from './ai/flow-saved';
+import { PmSources } from './ai/pm-source';
 import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
 import { Ptys } from './ai/pty';
@@ -88,7 +89,7 @@ import { mergesItself, readsGuide, runsFlow, unwrapped } from './ai/flowie-comma
 import { onlyReads, type Reader } from './ai/read-only';
 import { isChatAgent, isCustom } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
-import { checkFailure, hostingKnown, hostingOf, landBranch, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
+import { checkFailure, hostingKnown, hostingOf, landBranch, mergeWays, protectionOf, pullEvents, reviewNotes } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
 import { cliRuntime, cmdShim } from './ai/node-path';
@@ -428,7 +429,7 @@ function serve(home: string, appKey: string, pipe: string) {
          // The PM starts no worker, so it is not told how. VI: PM không mở worker, nên không được chỉ cách.
          flowieEnv({ FLOWIE_CHAT_ID: chatId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`chat:${chatId}`), ...(pm.deskOf(chatId) && { FLOWIE_ORCHESTRATION: '' }) }),
       (state): ChatRules => {
-         const folder = folders.get(state.worktreeId);
+         const folder = state.folder ?? folders.get(state.worktreeId);
          const reads = (reader: Reader) => (toolName: string, input: Record<string, unknown>) => (!!folder && onlyReads(toolName, input, folder, reader)) || 'never';
          // The PM of a room is held as a step that may only read, with its own commands (flow-pm.ts). VI: PM của phòng bị giữ như một bước chỉ được đọc, với các lệnh của chính nó (flow-pm.ts).
          // Beside the project it reads the files the person attached in this room. VI: Ngoài dự án, nó đọc được các file người dùng đã đính kèm trong phòng này.
@@ -521,10 +522,10 @@ function serve(home: string, appKey: string, pipe: string) {
          throw new Problem('Worktree này đang được xoá.', 'This worktree is being deleted.');
       }
    };
-   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string, change?: ChatChange) => {
+   const openChat = (chatId: string, worktreeId: string, agent: AgentId, folder: string, change?: ChatChange, own?: string) => {
       notRemoving(worktreeId);
       folders.set(worktreeId, folder);
-      chats.open(chatId, worktreeId, agent);
+      chats.open(chatId, worktreeId, agent, own);
       if (change) void chats.configure(chatId, change);
    };
    // Chats in a turn whose end has not been told yet. VI: Các chat đang trong lượt mà việc kết thúc chưa được báo.
@@ -697,7 +698,10 @@ function serve(home: string, appKey: string, pipe: string) {
       work: (folder, ...args) => gitWork(folder, args),
       secret: isSecret,
       folderOf: (id) => worktreePath(id),
-      worker: (id) => orchestration.workers().find((worker) => worker.id === id),
+      worker: (id) => {
+         const worker = orchestration.workers().find((one) => one.id === id);
+         return worker && { ...worker, active: orchestration.activeAt(worker.chatId) };
+      },
       stop: (id) => orchestration.halt(id),
       interrupt: (id) => {
          const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
@@ -760,12 +764,19 @@ function serve(home: string, appKey: string, pipe: string) {
    });
    // What was asked before this start was told then. VI: Điều đã hỏi trước lần mở này thì đã báo từ lúc đó.
    void flows.ready.then(() => (notices.flows(flows.views(), false), event('flow:changed')), () => {});
+   // Time alone makes a bot quiet, so the windows are told when one becomes so or works again. VI: Chỉ thời gian trôi là bot thành im lặng, nên báo cho các cửa sổ khi có bot như vậy hoặc bot làm việc lại.
+   let quiet = '';
+   const tellQuiet = () => {
+      const now = flows.views().flatMap(({ steps }) => steps.flatMap(({ workerId, quiet: since }) => (since ? [`${workerId} ${since}`] : []))).join();
+      if (now !== quiet) event('flow:changed');
+      quiet = now;
+   };
    // One tick at a time: git may be slow on a busy machine. VI: Mỗi lúc một nhịp: git có thể chậm khi máy bận.
    let ticking = false;
    setInterval(() => {
       if (ticking) return;
       ticking = true;
-      void flows.tick().finally(() => (savedWorkspace(), rooms.look(), pm.tick(), (ticking = false)));
+      void flows.tick().finally(() => (savedWorkspace(), rooms.look(), pm.tick(), pruneSources(), tellQuiet(), (ticking = false)));
    }, Number(process.env.FLOWIE_FLOW_TICK_MS) || 20_000).unref();
    const flowAgents = async () => (await phoneAgents()).map(({ id }) => id).filter((id) => !isCustom(id));
    // The project a worktree belongs to, whose flows it uses. VI: Dự án của một worktree, nơi có các quy trình nó dùng.
@@ -826,12 +837,12 @@ function serve(home: string, appKey: string, pipe: string) {
 
    // A job that Flowie leads: in a worktree of its own, with the PM of its room for the chat its bots ask. No chat is opened for it.
    // VI: Một việc do Flowie dẫn: trong worktree riêng, và chat mà các bot hỏi là PM của phòng. Không mở chat nào cho nó.
-   const startJob = async ({ agreed, flow, desk, queued }: { agreed: Pick<Agreed, 'plan' | 'consent'>; flow: Agreed['flow']; desk: string; queued: string }) => {
+   // `task` is the plan's, with the id it got on the yes (DTD-2441). VI: `task` là của kế hoạch, kèm mã nhận được khi người dùng đồng ý (DTD-2441).
+   const startJob = async ({ agreed, flow, task, desk, queued }: { agreed: Pick<Agreed, 'plan' | 'consent'>; flow: Agreed['flow']; task: Agreed['plan']['task']; desk: string; queued: string }) => {
       await flows.ready;
       // The last chat of the PM, open or not: a job needs no PM at work. VI: Chat gần nhất của PM, đang mở hay không: việc không cần PM đang làm.
       const lead = pm.part(desk).pm.chatId;
       if (!lead) throw new Problem('Phòng này chưa có PM.', 'This room has no PM yet.');
-      const { task } = agreed.plan;
       flows.mayLead({ ...agreed, flow }, desk);
       const place = (await ask('worktree.create', [{ from: desk, name: [task.identifier, task.title].filter(Boolean).join(': ').slice(0, 60), fresh: true }])) as { id: string; path: string };
       folders.set(place.id, place.path);
@@ -850,15 +861,40 @@ function serve(home: string, appKey: string, pipe: string) {
          const { flows: known } = await shelf.of(projectOf(desk), 'vi', await flowAgents());
          return { most: rooms.mostOf(desk), ...(set.commands && { commands: set.commands }), team: teamOf(known, jobs, set), jobs };
       },
-      begin: async (desk, agreed) => {
+      begin: async (desk, agreed, identifier) => {
          await Promise.all([flows.ready, rooms.ready]);
          const { plan, flow, consent } = agreed;
          if (!plan.job) throw new Problem('Kế hoạch chưa có mã việc.', 'The plan has no id for its job.');
          if (rooms.waiting(desk).some(({ id }) => id === plan.job) || flows.cameFrom(plan.job)) return;
          flows.mayLead(agreed, desk);
-         await rooms.give(desk, { task: plan.task, flow, desk, worktreeId: desk, agreed: { plan, consent } });
+         await rooms.give(desk, { task: { ...plan.task, ...(identifier && { identifier }) }, flow, desk, worktreeId: desk, agreed: { plan, consent } });
+      },
+      named: async (desk, job, identifier) => {
+         await rooms.ready;
+         await rooms.named(desk, job, identifier);
+         await flows.named(job, identifier);
       },
    };
+   // The code each PM reads, and whether the branch it is from takes a direct push (DTD-2444). That is asked of the service now and then, and
+   // nothing waits for it. VI: Code mà mỗi PM đọc, và nhánh gốc của nó có nhận lệnh đẩy thẳng không (DTD-2444). Điều sau thỉnh thoảng mới hỏi dịch vụ, và
+   // VI: không gì phải chờ nó.
+   const sources = new PmSources(join(home, 'pm-source'));
+   const locks = new Map<string, { at: number; branch: string; locked?: Protection }>();
+   const lookAtLock = (repo: { id: string; path: string }, branch: string) => {
+      const last = locks.get(repo.id);
+      if (!branch || (last && last.branch === branch && Date.now() - last.at < 10 * 60_000)) return;
+      const entry: { at: number; branch: string; locked?: Protection } = { at: Date.now(), branch, locked: last?.locked };
+      locks.set(repo.id, entry);
+      void protectionOf(repo.path, branch).then((locked) => {
+         entry.locked = locked;
+         event('flow:changed');
+      });
+   };
+   const pruneSources = () => {
+      const { repos } = savedWorkspace();
+      if (repos) void sources.prune(repos.map(({ id }) => id));
+   };
+   pruneSources();
    // The standing PM of each project (DTD-2428). VI: PM cố định của mỗi dự án (DTD-2428).
    const pm: FlowPm = new FlowPm(join(home, 'flow-pm.json'), sealKey, new FlowLogs<RoomLine>(join(home, 'flow-pm-logs'), sealKey), {
       ...jobSide,
@@ -872,7 +908,15 @@ function serve(home: string, appKey: string, pipe: string) {
       resets: (agent) => resetsOf(agent),
       deskOf: (place) => deskAt(place),
       // Asks first whatever the person's own default for new chats is. VI: Luôn hỏi trước, dù mặc định của người dùng cho chat mới là gì.
-      open: (chatId, desk, agent, model) => openChat(chatId, desk, agent, worktreePath(desk), { permissionMode: 'default', ...(model && { model }) }),
+      open: (chatId, desk, agent, model, folder) => openChat(chatId, desk, agent, worktreePath(desk), { permissionMode: 'default', ...(model && { model }) }, folder),
+      source: async (desk, again) => {
+         const repo = gitRepos().find(({ id }) => id === projectOf(desk))!;
+         const source = await sources.of(repo, again);
+         if (source.why !== 'local') lookAtLock(repo, source.branch);
+         return source;
+      },
+      taskProject: async (desk) => flowieOf(desk),
+      makeTask: async (desk, task, key) => (await ask('task.create', [projectOf(desk), task, key])) as string,
       isOpen: (chatId) => !!chats.stateOf(chatId),
       send: (chatId, card, text, files) => chats.notify(chatId, card, text, undefined, [], files),
       close: (chatId) => chats.close(chatId),
@@ -926,10 +970,18 @@ function serve(home: string, appKey: string, pipe: string) {
       return Promise.all(desks.map(async (desk) => {
          // First, as it waits for the key that opens the books: before that, `part` would call every room new. VI: Đọc trước, vì nó chờ khoá mở các sổ: trước lúc đó `part` sẽ coi phòng nào cũng là mới.
          const facts = await jobSide.facts(desk);
-         return { desk, ...pm.part(desk), ...facts };
+         const part = pm.part(desk);
+         const [locked, flowie] = [locks.get(projectOf(desk))?.locked, flowieOf(desk)];
+         return { desk, ...(flowie && { flowie }), ...part, ...(part.source && { source: { ...part.source, ...(locked && { locked }) } }), ...facts };
       }));
    };
    const phoneRoom = roomCalls({ pm, roomAt, jobsAt, onJob, logOf: async (job, after) => (await Promise.all([flows.ready, rooms.ready]), logs.read(job, after)) });
+   // The project of Flowie a repository is linked to, on the server that is connected. VI: Dự án Flowie mà repository được liên kết, trên máy chủ đang kết nối.
+   const flowieOf = (desk: string) => {
+      const { repos = [], settings } = savedWorkspace();
+      const link = repos.find(({ id }) => id === projectOf(desk))?.flowie;
+      return link && link.address === settings?.flowie?.address ? link.name : undefined;
+   };
    const gitRepos = () => (savedWorkspace().repos ?? []).filter(({ kind }) => kind !== 'folder');
    const flowAsk = new FlowAsk({
       chat: (chatId) => {
@@ -1292,6 +1344,8 @@ function serve(home: string, appKey: string, pipe: string) {
       'pm.choose': (desk, agent, model) => pm.choose(roomAt(desk), agent, model),
       'pm.agree': (desk, shown, commands) => pm.agree(roomAt(desk), shown, commands ?? undefined),
       'pm.drop': (desk, plan) => pm.drop(roomAt(desk), String(plan)),
+      'pm.newTask': (desk, plan, on) => pm.newTask(roomAt(desk), String(plan), on === true),
+      'pm.source': async (desk) => void (await pm.look(roomAt(desk), true)),
       'pm.log': (desk, after) => pm.log(roomAt(desk), Number(after) || 0),
       // The room of a project's PM: only the window calls these (PM_CALLS in ai/flow-plan.ts). VI: Phòng PM của một dự án: chỉ cửa sổ gọi được (PM_CALLS trong ai/flow-plan.ts).
       'pm.rooms': () => pmRooms(),
@@ -1335,10 +1389,10 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Điều điện thoại thấy đầu tiên: mỗi worktree có tab đang mở, các chat và terminal cùng trạng thái, đọc
    // VI: từ những gì app đã lưu, nên vẫn chạy khi app đóng.
    type Saved = {
-      repos?: { id: string; displayName: string; path: string; project?: string; kind?: string; flowie?: { address: string; projectId: string }; worktreeBaseRef?: string }[];
+      repos?: { id: string; displayName: string; path: string; project?: string; kind?: string; flowie?: { address: string; projectId: string; name?: string }; worktreeBaseRef?: string }[];
       session?: Partial<WorkspaceSession>;
       worktreeMeta?: Record<string, { lastActivityAt?: number }>;
-      settings?: { usage?: Partial<Record<string, boolean>>; defaultAgent?: string | null };
+      settings?: { usage?: Partial<Record<string, boolean>>; defaultAgent?: string | null; flowie?: { address: string } };
    };
    function savedWorkspace(): Saved {
       try {

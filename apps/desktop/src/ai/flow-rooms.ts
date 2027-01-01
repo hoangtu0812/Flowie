@@ -158,6 +158,15 @@ export class FlowRooms {
       return back[0] ? { run: back[0] } : items[0] && { item: items[0] };
    }
 
+   // The app made the task of a job that still waits here. VI: App vừa tạo task cho một việc còn đang chờ ở đây.
+   async named(desk: string, id: string, identifier: string) {
+      if (!this.room(desk).queue.some((one) => one.id === id)) return;
+      await this.change(desk, ({ queue }) => {
+         const item = queue.find((one) => one.id === id);
+         if (item) item.given = { ...item.given, task: { identifier, title: taskOf(item.given).title } };
+      });
+   }
+
    // Gives a task to a desk: it begins at once when nothing waits and there is a place, else it waits at the end of the queue.
    // VI: Giao một task cho bàn: bắt đầu ngay khi không có gì chờ và còn chỗ, không thì đứng cuối hàng chờ.
    async give(desk: string, given: Record<string, unknown>): Promise<{ run?: RunView; waiting?: string }> {

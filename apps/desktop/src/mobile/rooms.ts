@@ -4,7 +4,7 @@
 // VI: không thì ai/flow-pm.ts xét, với điện thoại cũng như với cửa sổ.
 import type { FlowEntry } from '../ai/flow-log';
 import type { FlowPm } from '../ai/flow-pm';
-import { needsChoice, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
+import { asWords, needsChoice, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Answering, RunView } from '../ai/flow-runs';
 import { Problem } from '../ai/git';
 import { HIDDEN, piecesOf } from '../ai/secrets';
@@ -14,8 +14,8 @@ import { newest } from './server';
 
 const MOST_LINES = 200;
 
-const phonePlan = ({ id, rev, hash, at, task, goal, flow, steps, after }: Plan, commands?: Commands): PhonePlan => ({
-   id, rev, hash, at, task, goal, flow, ...(after && { after }), ...(needsChoice(steps, commands) && { choose: true }),
+const phonePlan = ({ id, rev, hash, at, task, goal, todo, mind, newTask, flow, steps, after }: Plan, commands?: Commands): PhonePlan => ({
+   id, rev, hash, at, task, goal, ...(todo && { todo }), ...(mind && { mind }), ...(newTask && { newTask }), flow, ...(after && { after }), ...(needsChoice(steps, commands) && { choose: true }),
    steps: steps.map(({ id, kind, name, agent, access, brief, skip }) => ({ id, kind, name, agent, access, brief, ...(skip && { skip: true }) })),
 });
 const phoneJob = ({ flow: _flow, ...job }: Job): PhoneJob => job;
@@ -26,7 +26,7 @@ export const phoneRooms = (rooms: PmRoom[]): PhoneRoom[] =>
 
 // A phone that opens the room gets its end; what it reads on from there is whole. VI: Điện thoại mở phòng thì nhận phần cuối; phần đọc tiếp từ đó thì trọn vẹn.
 export const phoneLines = (lines: RoomLine[], after: number, desk: string, jobs: Job[] = []): PhoneRoomLine[] =>
-   newest(unplaced((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line)), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
+   newest(unplaced((after ? lines : lines.slice(-MOST_LINES)).map((line): PhoneRoomLine => (line.kind === 'plan' ? { ...line, plan: phonePlan(line.plan) } : line.kind === 'back' || line.kind === 'task' ? { kind: 'note', n: line.n, at: line.at, job: line.job, words: asWords(line) } : line)), [desk, ...jobs.map(({ worktreeId }) => worktreeId)].map(folderOf)));
 
 // What was said in a job. Bots quote output of commands and files there, so what looks like a key is hidden first, and only then is a long text cut, so
 // no half of a key is left at its end. A line never fails for its length: one over the limit ends in "…".

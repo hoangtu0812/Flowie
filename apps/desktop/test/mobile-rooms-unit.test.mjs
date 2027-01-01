@@ -59,7 +59,7 @@ async function begin(commands = 'ask') {
    };
    all.propose = async (task = 'KV-152') => {
       const { chatId } = await it.open(DESK);
-      await it.command('plan.propose', { task, goal: 'Add a filter by day', flow: 'Short', brief: ['c1: Add the filter', 'rc: Read the change', 'dep: Open the pull request'] }, chatId);
+      await it.command('plan.propose', { task, goal: 'Add a filter by day', do: ['Add the filter'], flow: 'Short', brief: ['c1: Add the filter', 'rc: Read the change', 'dep: Open the pull request'] }, chatId);
       const { id, rev, hash } = it.part(DESK).plans.at(-1);
       return { id, rev, hash };
    };
@@ -165,6 +165,10 @@ test('a phone gets the room without the folders and chats of the computer, and t
    assert.deepEqual([sent.jobs[0].worktreeId, sent.jobs[0].asks[0].text.en, sent.jobs[0].asks[0].merge], [job.worktreeId, 'See shop-j/src/a.ts', { into: 'main' }]);
    assert.ok(!('chatId' in sent.pm) && !('flow' in sent.jobs[0]) && !('files' in sent.plans[0]));
    assert.deepEqual(sent.plans[0].steps.map(({ id, brief }) => [id, brief])[0], ['c1', 'Add the filter']);
+   assert.deepEqual(sent.plans[0].todo, ['Add the filter']);
+   // A kind of line an older phone does not know comes as words. VI: Loại dòng mà điện thoại cũ chưa biết thì gửi thành chữ.
+   const [told] = rooms.phoneLines([{ n: 1, at: 1, kind: 'task', plan: 'p', job: 'j', identifier: 'KV-9' }], 0, DESK);
+   assert.deepEqual(told, { kind: 'note', n: 1, at: 1, job: 'j', words: { vi: 'Đã tạo task KV-9 trong Flowie.', en: 'The task KV-9 was made in Flowie.' } });
 
    const lines = Array.from({ length: 450 }, (_, at) => ({ n: at + 1, at, kind: 'said', text: 'Read C:/work/shop/a.ts' }));
    assert.deepEqual([rooms.phoneLines(lines, 0, DESK).map(({ n }) => n)].map((all) => [all.length, all[0], all.at(-1)]), [[200, 251, 450]]);

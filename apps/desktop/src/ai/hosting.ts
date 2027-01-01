@@ -13,6 +13,7 @@ import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathOfPerson } from './agents';
 import { programInShim } from './agent-path';
+import type { Protection } from './flow-plan';
 import { git, gitWork, Problem, silent } from './git';
 import { linuxOf } from './wsl';
 import { isAsleep } from './wsl-program';
@@ -56,6 +57,32 @@ export async function hostingKnown(root: string): Promise<Hosting | undefined> {
    if (/dev\.azure\.com|\.visualstudio\.com|ssh\.dev\.azure\.com/i.test(url)) return 'azure';
    return 'none';
 }
+// Whether a branch is closed to a direct push, as the service says it to the person's own program. What could not be read is `unknown`, never `no`.
+// shortcut: for GitHub's older protection this says only that there is one, since its details need an administrator; people let past it are not seen.
+// VI: Nhánh có bị khoá với lệnh đẩy thẳng không, theo lời dịch vụ trả cho chương trình của chính người dùng. Không đọc được thì là `unknown`, không bao giờ là `no`.
+// VI: shortcut: với kiểu khoá cũ của GitHub, câu trả lời chỉ cho biết là có khoá, vì chi tiết cần quyền quản trị; không thấy được ai được bỏ qua khoá.
+export async function protectionOf(root: string, branch: string): Promise<Protection> {
+   try {
+      const hosting = await hostingKnown(root);
+      if (hosting === 'github') {
+         const at = encodeURIComponent(branch);
+         const rules = answerOf(await call('gh', root, ['api', `repos/{owner}/{repo}/rules/branches/${at}`])) as { type?: string }[];
+         if (rules.some(({ type }) => type === 'pull_request' || type === 'update')) return 'yes';
+         const { protected: old } = answerOf(await call('gh', root, ['api', `repos/{owner}/{repo}/branches/${at}`])) as { protected?: boolean };
+         return old === true ? 'yes' : old === false ? 'no' : 'unknown';
+      }
+      if (hosting === 'azure') {
+         const { id } = answerOf(await call('az', root, ['repos', 'show', '--repository', await azureRepo(root), '--output', 'json'])) as { id: string };
+         const policies = answerOf(await call('az', root, ['repos', 'policy', 'list', '--repository-id', id, '--branch', branch, '--output', 'json'])) as { isEnabled?: boolean; isBlocking?: boolean }[];
+         return policies.some(({ isEnabled, isBlocking }) => isEnabled && isBlocking) ? 'yes' : 'no';
+      }
+   } catch (cause) {
+      console.error('[hosting] the protection of the main branch:', (cause as Error).message);
+   }
+   return 'unknown';
+}
+// The last part of origin's address is its repository there. VI: Phần cuối địa chỉ của origin là repository ở đó.
+const azureRepo = async (root: string) => decodeURIComponent((await git(root, 'remote', 'get-url', 'origin')).trim().replace(/\/$/, '').split('/').at(-1)!);
 export const hostingOf = async (root: string): Promise<Hosting> => (await hostingKnown(root)) ?? 'none';
 
 // The person's program, as their terminal finds it; a pinned path first (tests pin a stand-in).

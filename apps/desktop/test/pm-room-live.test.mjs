@@ -50,7 +50,7 @@ const give = async (app, holds) => {
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    // This brief makes the played agent leave a file, so there is a commit to merge. VI: Đề bài này làm agent đóng giả để lại một file, nên có commit để gộp.
-   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: It is port 8080" --brief "rc: Read them" --brief "dep: Open the pull request"');
+   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --do "Do it" --flow "Đường ngắn" --brief "c1: It is port 8080" --brief "rc: Read them" --brief "dep: Open the pull request"');
    await here.locator('[data-pm-input]').click();
    await pane.keyboard.type('Please write the notes');
    await pane.keyboard.press('Enter');

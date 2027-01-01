@@ -434,6 +434,11 @@ export type PhonePlan = PhonePlanShown & {
    at: number;
    task: PhoneFlowRun['task'];
    goal: string;
+   // What will be done and what to weigh, and the project of Flowie in which a yes makes a task (DTD-2444). The card shows all three: they are part of what is agreed to.
+   // VI: Những gì sẽ làm và điều cần cân nhắc, và dự án Flowie mà lời đồng ý sẽ tạo task trong đó (DTD-2444). Thẻ hiện cả ba: chúng là một phần của điều được đồng ý.
+   todo?: string[];
+   mind?: string[];
+   newTask?: string;
    flow: string;
    steps: { id: string; kind: string; name: Both; agent?: string; access: string; brief: string; skip?: boolean }[];
    after?: string;
@@ -449,7 +454,12 @@ export type PhoneJob = {
    after?: string;
    problem?: Both;
    steps: { id: string; role: string; kind: string; name: Both; state: PhoneFlowState }[];
-   now?: { step: string; role: string; words: Both; since: number };
+   // `quiet`: when its bot last showed a sign of work, only once that is some minutes ago. VI: `quiet`: lần cuối bot của nó có dấu hiệu đang làm, chỉ có khi đã qua vài phút.
+   now?: { step: string; role: string; words: Both; since: number; quiet?: number };
+   goal?: string;
+   mind?: string[];
+   round?: number;
+   rounds?: number;
    asks: PhoneRoomAsk[];
    overlaps?: { job: string; task: PhoneFlowRun['task']; files: string[] }[];
    branch?: string;

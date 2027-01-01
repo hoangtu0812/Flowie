@@ -78,6 +78,26 @@ test('a card written anew by the first yes itself is shown once, as given out; o
    assert.deepEqual(kindsOf(older, chosen, 'dropped'), ['changed', 'dropped']);
 });
 
+test('the task in Flowie turned on or off leaves one card; a job sent back and its task are lines of the room', () => {
+   const { itemsOf } = room;
+   const first = { ...plan('152', 'Lọc đơn theo ngày'), newTask: 'Shop' };
+   const { newTask, ...off } = { ...first, rev: 2, hash: 'hash-152-2' };
+   const lines = (next) => [{ n: 1, at: 1, kind: 'plan', plan: first }, { n: 2, at: 2, kind: 'plan-end', plan: first.id, how: 'changed' }, { n: 3, at: 2, kind: 'plan', plan: next }];
+   assert.deepEqual(itemsOf({ ...ROOMS.first, plans: [off] }, lines(off)).map(({ open }) => open), [true]);
+   const other = { ...off, goal: 'Another goal' };
+   assert.deepEqual(itemsOf({ ...ROOMS.first, plans: [other] }, lines(other)).map(({ open }) => open), [false, true]);
+   const notes = itemsOf(ROOMS.first, [
+      { n: 1, at: 1, kind: 'back', job: 'j', task: { title: 'x' }, by: { vi: 'Review', en: 'Review' }, why: 'Huỷ hai lần thì tính hai lần.', round: 2, of: 3 },
+      { n: 2, at: 2, kind: 'task', plan: 'p', job: 'j', identifier: 'KV-9' },
+      { n: 3, at: 3, kind: 'task', plan: 'p', job: 'j', why: { vi: 'Bạn không có quyền.', en: 'No right.' } },
+   ]);
+   assert.deepEqual(notes.map(({ kind, words }) => [kind, words.vi]), [
+      ['note', 'Review chưa cho qua: Huỷ hai lần thì tính hai lần. Đang sửa, vòng 2 trên 3.'],
+      ['note', 'Đã tạo task KV-9 trong Flowie.'],
+      ['note', 'Chưa tạo được task trong Flowie: Bạn không có quyền. Việc vẫn chạy, không cần mã.'],
+   ]);
+});
+
 test('a job whose bot waits for the person comes first and is not counted as running', () => {
    const { withBots, countsOf, standingOf, roleIn } = room;
    const ask = { job: 'job-131', step: 'rc', chatId: 'c', agent: 'claude', approval: { id: 'a' }, words: { vi: 'xin chạy lệnh: npm test', en: 'asks to run: npm test' } };

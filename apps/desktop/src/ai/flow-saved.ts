@@ -1,9 +1,9 @@
 // The flows each project keeps (DTD-2282), in the app's own data and never in the project: a copy of a project cannot bring a flow
-// along, and an agent that writes to the file is not believed (sealed.ts). A project that saved none has the two samples.
+// along, and an agent that writes to the file is not believed (sealed.ts). A project that saved none has the samples.
 // VI: Các quy trình mỗi dự án giữ (DTD-2282), nằm trong dữ liệu của app chứ không trong dự án: bản sao của một dự án không mang theo
-// VI: quy trình nào, và agent tự ghi vào file thì không được tin (sealed.ts). Dự án chưa lưu gì thì có hai quy trình mẫu.
+// VI: quy trình nào, và agent tự ghi vào file thì không được tin (sealed.ts). Dự án chưa lưu gì thì có các quy trình mẫu.
 import { copyFileSync, readFileSync } from 'node:fs';
-import { checkFlow, inLang, sampleFlows, type Flow, type Words } from './flow';
+import { checkFlow, inLang, sampleFlows, SMALL, type Flow, type Words } from './flow';
 import { Problem } from './git';
 import { sealHolds, sealOf } from './sealed';
 import type { AgentId, ChatPermissionMode } from './types';
@@ -22,7 +22,8 @@ function checkPm(given: unknown): Pm {
    return { agent: agent as AgentId, permission: permission as ChatPermissionMode, ...(typeof model === 'string' && model.trim() && { model: model.trim().slice(0, 200) }) };
 }
 // `rev` goes up with each save; 0 is a project that saved none. VI: `rev` tăng sau mỗi lần lưu; 0 là dự án chưa lưu gì.
-export type SavedFlows = { flows: Flow[]; rev: number; note?: Words; pm?: Pm };
+// `small`: saved since the flow for small jobs is there (DTD-2444), so without one it was taken out. VI: `small`: được lưu từ khi đã có quy trình Việc nhỏ (DTD-2444), nên không có nó nghĩa là đã bị bỏ.
+export type SavedFlows = { flows: Flow[]; rev: number; note?: Words; pm?: Pm; small?: true };
 const failure = (cause: unknown) => (cause as NodeJS.ErrnoException).code;
 
 export class FlowShelf {
@@ -52,11 +53,14 @@ export class FlowShelf {
    async of(repoId: string, lang: keyof Words, installed: AgentId[]): Promise<SavedFlows> {
       const { all, broken } = this.read(await this.unlocked());
       const own = Object.hasOwn(all, repoId) ? all[repoId] : undefined;
-      if (own) return { ...own, flows: own.flows.map((one) => inLang(one, lang)) };
+      if (own) {
+         const has = own.small || own.flows.length >= MOST || own.flows.some(({ name }) => Object.values(SMALL).includes(name));
+         return { ...own, flows: [...own.flows.map((one) => inLang(one, lang)), ...(has ? [] : sampleFlows(lang, installed).filter(({ name }) => name === SMALL[lang]))] };
+      }
       return {
          flows: sampleFlows(lang, installed),
          rev: 0,
-         ...(broken && { note: { vi: 'File quy trình đã lưu bị hỏng hoặc bị sửa ngoài Flowie nên không được dùng. Đây là hai quy trình mẫu. Khi bạn lưu, file cũ được giữ lại bên cạnh.', en: 'The file with the saved flows is damaged or was changed outside Flowie, so it is not used. These are the two samples. When you save, the old file is kept beside the new one.' } }),
+         ...(broken && { note: { vi: 'File quy trình đã lưu bị hỏng hoặc bị sửa ngoài Flowie nên không được dùng. Đây là các quy trình mẫu. Khi bạn lưu, file cũ được giữ lại bên cạnh.', en: 'The file with the saved flows is damaged or was changed outside Flowie, so it is not used. These are the samples. When you save, the old file is kept beside the new one.' } }),
       };
    }
 
@@ -79,7 +83,7 @@ export class FlowShelf {
       const now = Object.hasOwn(all, repoId) ? all[repoId]!.rev : 0;
       if (now !== rev) throw new Problem('Quy trình của dự án này vừa được lưu ở nơi khác. Bấm Bỏ thay đổi để tải bản mới nhất.', 'The flows of this project were just saved elsewhere. Press Discard to load the latest.');
       const pm = chosen ?? (now ? all[repoId]!.pm : undefined);
-      const own = { flows: flows.map(({ main: _, ...one }, index) => (index === main ? { ...one, main: true } : one)), rev: now + 1, ...(pm && { pm }) };
+      const own = { flows: flows.map(({ main: _, ...one }, index) => (index === main ? { ...one, main: true } : one)), rev: now + 1, small: true as const, ...(pm && { pm }) };
       // Never written over: the person may still want what it held. VI: Không ghi đè: người dùng có thể vẫn cần những gì nó chứa.
       if (broken) copyFileSync(this.file, `${this.file}.damaged-${Date.now()}`);
       const text = JSON.stringify({ ...all, [repoId]: own });
