@@ -48,7 +48,7 @@ export async function fakePeople() {
       const fresh = one.messages.filter(({ seq, author }) => seq > one.read[me] && author.id !== me);
       return {
          id: one.id, workspaceId: one.workspaceId, ...(site.across && { workspaceSlug: `${one.workspaceId}-team` }), readOnly: !!one.readOnly, kind: one.kind, name: one.name, createdBy: 'me', ownerId: one.owner ?? 'me', createdAt: '2026-12-01T00:00:00', lastMessageAt: last?.createdAt ?? '2026-12-01T00:00:00', lastSeq: last?.seq ?? 0,
-         lastReadSeq: one.read[me], unread: fresh.length, mentioned: fresh.some(({ mentionIds }) => mentionIds.includes(me)), muted: one.muted, memberCount: one.members.length, onlineCount: 1,
+         lastReadSeq: one.read[me], unread: fresh.length, mentioned: fresh.some(({ mentionIds }) => mentionIds.includes(me)), muted: one.muted, memberCount: one.members.length, onlineCount: one.readOnly ? 0 : one.members.filter((id) => site.online.includes(id)).length,
          members: one.members.filter((id) => all || id !== me).slice(0, all ? 99 : 4).map((id) => ({ ...person(id), active: !one.readOnly || id === me, isOnline: site.online.includes(id) && !one.readOnly, lastReadSeq: one.read[id] })),
          lastMessage: last ? { id: last.id, authorId: last.author.id, authorName: last.author.name, excerpt: last.content.slice(0, 200), filename: null, deleted: !!last.deletedAt, createdAt: last.createdAt } : null,
       };
