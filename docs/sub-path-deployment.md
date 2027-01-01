@@ -72,6 +72,10 @@ nginx picks the longest matching prefix, so `/flowie/api/` and `/flowie/mcp/`
 take precedence over `/flowie`. Do not add these as NPM **Custom locations**
 pointing at the same paths at the same time; one definition per path.
 
+Tell the API which proxy to believe with `FORWARDED_ALLOW_IPS`, or it records the
+proxy's address for everyone: see "Addresses behind a reverse proxy" in
+`browser-session-security.md`.
+
 The sign-in cookies use path `/`, so the home page on the same host also
 receives them. They are `HttpOnly` and only the Flowie API reads them.
 

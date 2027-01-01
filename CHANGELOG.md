@@ -24,6 +24,13 @@ pull request and commit references, which are for us.
 - Phone app: Chat with colleagues has its own screens, with the list of chats, search, and a chat with quotes, pictures, files, tasks and unread messages. It reads and sends by the same rules as Flowie Desktop and needs no computer that is on. Not for use yet: signing in comes next. (DTD-2336)
   VI: App điện thoại: Chat với đồng nghiệp có màn hình riêng, gồm danh sách, tìm kiếm, và khung chat có trích dẫn, ảnh, tệp, task và tin chưa đọc. App đọc và gửi theo đúng luật của Flowie Desktop và không cần máy tính nào đang bật. Chưa dùng được: phần đăng nhập làm tiếp theo.
 
+### Fixed
+
+- Behind a reverse proxy, the device list, the sign-in history and the hourly limits per address can use each person's own address instead of the proxy's. The person who runs the server sets `FORWARDED_ALLOW_IPS` to the address at which the API sees the proxy, then runs `docker compose --profile app up -d api`; nothing is rebuilt. Without the setting nothing changes. `docs/browser-session-security.md` says how to find the value and which values never to use. (DTD-2455, #858)
+  VI: Khi có reverse proxy, danh sách thiết bị, lịch sử đăng nhập và các giới hạn mỗi giờ theo địa chỉ dùng được địa chỉ của từng người thay cho địa chỉ của proxy. Người vận hành đặt `FORWARDED_ALLOW_IPS` bằng địa chỉ mà API thấy proxy gọi tới, rồi chạy `docker compose --profile app up -d api`; không cần build lại gì. Không đặt thì mọi thứ như cũ. `docs/browser-session-security.md` hướng dẫn cách tìm giá trị và những giá trị không được dùng.
+- Flowie Desktop and the phone: the commit message is written by your default agent when that is Antigravity too, not by Claude Code. OpenCode and agents you added cannot yet be held to only writing, so Claude Code writes for them, or Codex where only Codex is installed. The app says which agent writes, and what to do when that agent is missing. Settings now says that a chat tab is named after your first request, as it always was. Needs a new Desktop installer and phone app. (DTD-2454, #857)
+  VI: Flowie Desktop và điện thoại: lời commit do đúng agent mặc định viết cả khi đó là Antigravity, không còn là Claude Code. OpenCode và agent bạn tự thêm chưa giữ được ở mức chỉ viết, nên Claude Code viết thay, hoặc Codex trên máy chỉ cài Codex. App ghi rõ agent nào viết, và cần làm gì khi máy thiếu agent đó. Settings nay ghi đúng là tên tab chat lấy từ yêu cầu đầu tiên, như app vẫn làm. Cần bộ cài Desktop và app điện thoại mới.
+
 ### Changed
 
 - Desktop tests: the played GitHub writes its state whole and fails with a reason when it cannot read it, instead of going on as if it were empty; a slow service during a merge has a test of its own. Nothing to rebuild. (DTD-2453, #856)

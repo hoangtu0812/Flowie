@@ -378,6 +378,7 @@ export const api = {
       reviewNotes: (id: string) => call<ReviewNote[]>('git:review-notes', id),
       createPullRequest: (id: string, options: { title: string; body: string; draft: boolean }) =>
          call<PullRequestView>('git:create-pr', id, options),
+      writer: () => call<AgentId>('git:writer'),
       generate: (id: string) => call<string>('git:generate', id),
    },
    files: {
