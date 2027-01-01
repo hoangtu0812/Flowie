@@ -46,6 +46,8 @@ export const icons = {
    MessageCircle: require('./art/MessageCircle.png'),
    GitMerge: require('./art/GitMerge.png'),
    MessagesSquare: require('./art/MessagesSquare.png'),
+   Reply: require('./art/Reply.png'),
+   Link: require('./art/Link.png'),
    BellOff: require('./art/BellOff.png'),
    ArrowDown: require('./art/ArrowDown.png'),
    ArrowLeftRight: require('./art/ArrowLeftRight.png'),
@@ -270,6 +272,7 @@ export function Composer({
    row,
    label = t('Message'),
    off,
+   wake,
 }: {
    value: string;
    onChange: (value: string) => void;
@@ -295,6 +298,8 @@ export function Composer({
    row?: boolean;
    label?: string;
    off?: boolean;
+   // A new value puts the caret in the box, such as the message being answered. VI: Giá trị mới thì đưa con trỏ vào ô, ví dụ tin đang được trả lời.
+   wake?: string;
 }) {
    const { colors, frost, seasonal } = useColors();
    const box = useRef<ComponentRef<typeof NativeInput>>(null);
@@ -305,6 +310,9 @@ export function Composer({
       const hidden = Keyboard.addListener('keyboardDidHide', () => box.current?.blur());
       return () => hidden.remove();
    }, [hard]);
+   useEffect(() => {
+      if (wake) box.current?.focus();
+   }, [wake]);
    const active = useContext(InTile)?.active;
    const top = useTop();
    // With a real keyboard the chosen tile is typed in at once. VI: Có bàn phím thật thì gõ được ngay vào ô đang chọn.

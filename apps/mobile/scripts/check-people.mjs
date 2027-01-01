@@ -94,6 +94,26 @@ people.sendMessage('release');
 await settled();
 assert.deepEqual(thread().messages.at(-1).attachments.map(({ filename }) => filename), ['ke-hoach.pdf'], 'a message may be a file only');
 
+// A reaction whose answer is lost is not given again, which would take it back: the message is read instead. Changing and deleting show at once.
+// VI: Cảm xúc mất câu trả lời thì không thả lại, vì làm vậy là bỏ nó đi: app đọc lại tin. Sửa và xoá hiện ra ngay.
+const last = () => thread().messages.at(-1);
+server.next.push('lost');
+people.react(last(), '👍');
+await settled();
+assert.equal(server.calls.filter(([name]) => name === 'react').length, 1);
+assert.match(told.pop(), /did not answer/);
+assert.deepEqual(last().reactions.map(({ emoji, reacted }) => [emoji, reacted]), [['👍', true]]);
+people.setDraft('release', { text: 'Gửi lúc 9 giờ', replyTo: last() });
+people.sendMessage('release');
+await settled();
+assert.equal(last().replyTo.id, thread().messages.at(-2).id);
+await people.editMessage(last(), 'Gửi lúc 10 giờ', []);
+assert.deepEqual([last().content, !!last().editedAt], ['Gửi lúc 10 giờ', true]);
+server.next.push({ status: 403, message: 'Too late.' });
+await assert.rejects(people.removeMessage(last()), /Too late/);
+await people.removeMessage(last());
+assert.ok(last().deletedAt);
+
 // A session that ended keeps what was written for the same person; signing out takes everything. VI: Phiên hết hạn thì giữ phần đã viết cho đúng người đó; đăng xuất thì bỏ hết.
 const signedIn = now().state;
 people.setDraft('an', { text: 'viết dở' });
