@@ -2,7 +2,8 @@
 // VI: "Giao task cho quy trình" (DTD-2281): task nào, theo quy trình nào, và làm ở đâu. Mở từ một chat thì chat đó làm trưởng nhóm.
 import { SlidersHorizontal, Star, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { nameOf, type Flow } from '../ai/flow';
+import { leadName, nameOf, type Flow } from '../ai/flow';
+import { pmName } from './pm-room';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type ChatPermissionMode } from '../ai/types';
 import { api, RequestFailed } from './api';
@@ -236,7 +237,7 @@ function Form({ giving }: { giving: Giving }) {
                   </label>
                )}
                <label className="flex min-w-0 flex-col gap-1.5">
-                  {'PM'}
+                  <span className="truncate">{say(pmName({ pm: { name: leadName(flows ?? []) } }))}</span>
                   <span className="relative">
                      <AgentLogo agent={agent} className="pointer-events-none absolute top-[11px] left-2.5 size-3.5" />
                      <select value={agent} onChange={(event) => setChosen({ ...chosen, agent: event.target.value as AgentId })} className={`${FIELD} pl-8`}>

@@ -15,6 +15,7 @@ let folder;
 let flow;
 let rooms;
 let logs;
+let ofJobs;
 let count = 0;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-rooms-unit-'));
@@ -23,13 +24,33 @@ before(async () => {
       await build({ entryPoints: [`src/ai/${name}.ts`], bundle: true, format: 'esm', platform: 'node', outfile: file, logLevel: 'silent' });
       return import(pathToFileURL(file).href);
    };
-   [flow, rooms, logs] = [await load('flow'), await load('flow-rooms'), await load('flow-log')];
+   [flow, rooms, logs, ofJobs] = [await load('flow'), await load('flow-rooms'), await load('flow-log'), await load('flow-jobs')];
 });
 after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 
 const DESK = 'repo::C:/work/shop';
 const soon = () => new Promise((done) => setTimeout(done, 20));
 const refused = (promise, words) => assert.rejects(promise, (cause) => words.test(cause.en) || assert.fail(`refused for another reason: ${cause.en}`));
+
+test('the name of the PM is the first its flows give it, the usual flow before the others', () => {
+   const flows = (one, other) => [{ steps: [{ kind: 'in', name: one }] }, { main: true, steps: [{ kind: 'code', name: 'Binh' }, { kind: 'in', name: other }] }];
+   assert.equal(flow.leadName(flows('', '')), undefined);
+   assert.deepEqual(flow.leadName(flows('An', '')), { vi: 'An', en: 'An' });
+   assert.equal(flow.leadName(flows('An', 'Chi')).vi, 'Chi');
+   assert.equal(flow.leadName([]), undefined);
+});
+
+test('the model of a PM is told only once its own chat said it', () => {
+   const models = [{ value: 'default', label: 'Default' }, { value: 'gpt-x', label: 'GPT X' }];
+   const chat = (more) => ({ agent: 'codex', model: 'default', models, ...more });
+   assert.equal(ofJobs.modelSaid(undefined, 'codex'), undefined);
+   assert.equal(ofJobs.modelSaid(chat(), 'codex'), undefined, 'nothing is guessed');
+   assert.equal(ofJobs.modelSaid(chat({ runs: 'gpt-x' }), 'codex'), 'GPT X');
+   assert.equal(ofJobs.modelSaid(chat({ runs: 'gpt-y' }), 'codex'), 'gpt-y');
+   assert.equal(ofJobs.modelSaid(chat({ runs: 'gpt-x' }), 'claude'), undefined, 'the chat of the agent before');
+   assert.equal(ofJobs.modelSaid({ agent: 'claude', model: 'default', models: [], named: 'claude-opus-5-6' }, 'claude'), 'claude-opus-5-6');
+});
+
 // One at a time unless a test says otherwise; a new room has two places. VI: Mỗi lúc một task trừ khi bài thử nói khác; phòng mới có hai chỗ.
 async function begin(most = 1) {
    const home = join(folder, `h${(count += 1)}`);

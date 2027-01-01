@@ -153,6 +153,23 @@ test('an access the person chose for a bot stays when the project lets commands 
    assert.equal((await chosen()).model, 'opus');
 });
 
+test('a name saved for the PM is in the room at once, and the model its chat reported stands beside the choice', async () => {
+   const pm = async () => (await callDaemon(work.profile, work.app, 'pm.rooms')).find(({ desk }) => desk === work.worktreeId).pm;
+   assert.deepEqual([(await pm()).name, (await pm()).runs], [undefined, 'claude-opus-5-6']);
+   const tile = work.pane.locator('[data-flow]:visible');
+   await work.pane.locator('[data-pm-side]:visible').getByRole('button', { name: 'See and change the flows' }).click();
+   await tile.locator('[data-team-tab]').click();
+   await tile.locator('[data-team-bot="@lead"]').click();
+   await tile.getByRole('button', { name: 'Model: As the agent is set · claude-opus-5-6' }).waitFor();
+   await tile.getByLabel('Name', { exact: true }).fill('An');
+   await tile.getByRole('button', { name: 'Save', exact: true }).click();
+   await until('it is kept', async () => (await pm()).name?.en === 'An');
+   // Nothing else happens meanwhile that would have the window read the room again. VI: Trong lúc đó không có gì khác khiến cửa sổ đọc lại phòng.
+   await tile.getByRole('button', { name: 'Back to the room' }).click();
+   await until('the head has it', async () => (await room().locator('[data-pm-name]').innerText()) === 'An', 5000);
+   assert.equal(await room().locator('[data-pm-input]').getAttribute('placeholder'), 'Message An');
+});
+
 // As a job looks that was begun before there was a PM: a chat of its own leads it. VI: Đúng như một việc bắt đầu từ trước khi có PM: chat riêng dẫn nó.
 const ledByChat = async (app, title) => {
    const run = await callDaemon(app.profile, app.app, 'flow.start', { flow: full, task: { title }, worktreeId: app.worktreeId, desk: app.worktreeId, fresh: true, agent: 'claude', permissionMode: 'acceptEdits' });

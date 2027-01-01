@@ -53,8 +53,12 @@ pull request and commit references, which are for us.
   VI: Chỉ test của Flowie Desktop: bài thử nâng cấp chạy được khi bắt đầu từ bản 0.60.0 trở đi, là các bản mặc định chạy hai task của một dự án cùng lúc. Bài thử nay đặt một task mỗi lượt ở bản cũ, vì nó xét theo thứ tự các task bắt đầu, và giao task không qua biểu mẫu khi dự án có PM.
 - Tests of Flowie Desktop only: the test of a phone's selection handles waits until the page has scrolled after the finger moved, where a busy Mac was a moment late. (DTD-2433, #836)
   VI: Chỉ test của Flowie Desktop: bài thử tay nắm vùng chọn trên điện thoại chờ tới khi trang đã cuộn sau khi ngón tay di chuyển, vì máy Mac đang bận có lúc chậm một nhịp.
-- Tests only: the browser test of group chats waits for the "Seen by" line before it points at a message. The line moved the messages from under the resting pointer when it appeared, and the buttons of the message went away. (DTD-2434)
+- Tests only: the browser test of group chats waits for the "Seen by" line before it points at a message. The line moved the messages from under the resting pointer when it appeared, and the buttons of the message went away. (DTD-2434, #838)
   VI: Chỉ test: bài thử chat nhóm trên trình duyệt chờ dòng "Đã xem" hiện rồi mới trỏ vào tin. Trước đây dòng này hiện ra đẩy các tin khỏi con trỏ đang để yên, làm các nút của tin biến mất.
+- Flowie Desktop: the name you give the PM of a project is shown everywhere in its room, in the list on the left and while you type, as soon as it is saved, and a long name is cut. The line under it says when the PM is answering, out of usage, failed its last turn, or has a plan that waits for you, and no longer "free" at those times. Set-up names the model the PM runs when it follows the agent's own setting, once its chat has reported it. (DTD-2438, #839)
+  VI: Flowie Desktop: tên bạn đặt cho PM của dự án hiện ở mọi chỗ trong phòng, ở danh sách bên trái và ở ô nhập tin, ngay khi lưu; tên dài thì cắt bớt. Dòng bên dưới cho biết PM đang trả lời, hết hạn mức, lượt vừa rồi bị lỗi, hay có kế hoạch chờ bạn, không còn ghi "đang rảnh" vào những lúc đó. Khi để PM theo cài đặt của agent, trang Thiết lập ghi model đang chạy, sau khi chat của PM đã báo.
+- Flowie Desktop: in the list on the left, the branch and task of an agent in a terminal no longer lie over the time and the state. Such a row has two lines, as a chat has, and what does not fit in a row is cut, a long branch before the task. (DTD-2439, #839)
+  VI: Flowie Desktop: trong danh sách bên trái, nhánh và mã task của agent trong terminal không còn đè lên thời gian và trạng thái. Dòng này nay có hai hàng như chat, và phần nào không đủ chỗ thì cắt bớt, nhánh dài bị cắt trước mã task.
 
 ## [0.51.2] — 2027-01-01 09:45 +07
 

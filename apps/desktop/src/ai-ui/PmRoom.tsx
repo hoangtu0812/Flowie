@@ -20,7 +20,7 @@ import { act, roomOf, useFlows } from './flows';
 import { still } from './motion';
 import { useBots } from './pm-bots';
 import { PmSide, type Open } from './PmSide';
-import { cardInSight, countsOf, enter, itemsOf, linkJobs, liveIn, meetsOf, nameOfTask, needsYou, opened, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, usePm, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
+import { cardInSight, countsOf, enter, inWords, itemsOf, linkJobs, liveIn, meetsOf, nameOfTask, needsYou, opened, pmName, readLines, refreshRooms, roleIn, setWords, shownFor, standingOf, usePm, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
 import { agentWord, openSettings, showProblem, useApp, useSay, useUsableAgents, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
@@ -215,7 +215,7 @@ function Head({ tab, room, rooms, steps, small, open, onOpen, onChoose }: { tab:
          <Bot steps={steps} id={leadOf(steps)} pose={pose} className="size-11" />
          <div className="min-w-0 flex-1">
             <h2 className="m-0 flex min-w-0 items-center text-[15px] leading-5 font-semibold">
-               <span className="shrink-0">PM ·&nbsp;</span>
+               <span data-pm-name title={say(pmName(room))} className="max-w-[60%] shrink-0 truncate">{say(pmName(room))}</span><span aria-hidden className="shrink-0 whitespace-pre"> · </span>
                {rooms.length > 1 ? (
                   <select aria-label={say({ vi: 'Dự án', en: 'Project' })} value={room.desk} onChange={({ target }) => onChoose(target.value)} className="-ml-1 min-w-0 rounded-md bg-transparent font-semibold hover:bg-foreground/7">
                      {rooms.map(({ desk }) => <option key={desk} value={desk} className="bg-popover">{nameOf(desk)}</option>)}
@@ -280,6 +280,7 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: PmRoom; st
    const [most, setMost] = useState(LINES);
    useEffect(() => void (visible && readLines(desk)), [visible, desk, news]);
    const lines = all ?? NO_LINES;
+   const pm = inWords(pmName(room));
    const items = useMemo(() => (all ? itemsOf(room, all.slice(-most)) : []), [room, all, most]);
    const { box, inner, stuck, onScroll } = useTail();
    useEffect(() => void (outer.current = box.current));
@@ -298,7 +299,7 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: PmRoom; st
    let day = 0;
    const hello = !!all && !lines.some(({ kind }) => kind === 'say') && lines.length <= most;
    return (
-      <div ref={box} data-pm-feed data-find tabIndex={0} role="log" aria-label={say({ vi: 'Trò chuyện với PM', en: 'The talk with the PM' })} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-5 pt-2.5 pb-3.5 [overflow-anchor:none] outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[767px]/tile:px-3">
+      <div ref={box} data-pm-feed data-find tabIndex={0} role="log" aria-label={say({ vi: `Trò chuyện với ${pm.vi}`, en: `The talk with ${pm.en}` })} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-5 pt-2.5 pb-3.5 [overflow-anchor:none] outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[767px]/tile:px-3">
          <OpenJob.Provider value={open}><OpenFile.Provider value={desk}>
          <div ref={inner} className="mx-auto mt-auto flex w-full max-w-[720px] flex-col text-sm leading-[1.6]">
             {lines.length > most && <button type="button" data-older onClick={() => ((stuck.current = false), setMost(most + LINES))} className="mt-3 self-center rounded-lg px-3 py-1 text-xs font-medium text-hot hover:underline">{say({ vi: 'Xem tin cũ hơn', en: 'See earlier messages' })}</button>}
@@ -314,7 +315,7 @@ function Feed({ room, steps, visible, flash, outer, onOpen }: { room: PmRoom; st
                   </div>
                );
             })}
-            {room.pm.state === 'work' && <div data-pm-busy className="mt-5 flex items-center gap-[17px]"><Bot steps={steps} id={leadOf(steps)} pose="talk" /><Dots /><span className="sr-only">{say({ vi: 'PM đang trả lời', en: 'The PM is answering' })}</span></div>}
+            {room.pm.state === 'work' && <div data-pm-busy className="mt-5 flex items-center gap-[17px]"><Bot steps={steps} id={leadOf(steps)} pose="talk" /><Dots /><span className="sr-only">{say({ vi: `${pm.vi} đang trả lời`, en: room.pm.name ? `${pm.en} is answering` : 'The PM is answering' })}</span></div>}
          </div>
          </OpenFile.Provider></OpenJob.Provider>
       </div>
@@ -525,6 +526,7 @@ export function BotCard({ ask: { chatId, approval, root, agent }, steps, role, n
 
 function Hello({ room, steps }: { room: PmRoom; steps: Member[] }) {
    const say = useSay();
+   const named = room.pm.name;
    const name = useApp((state) => state.listings.find(({ repo }) => repo.id === room.desk.split('::')[0])?.repo.displayName ?? '');
    const { busy, run } = useBusy();
    const missing = useMissing(room.pm.agent);
@@ -536,7 +538,7 @@ function Hello({ room, steps }: { room: PmRoom; steps: Member[] }) {
    return (
       <div data-pm-hello className="flex flex-col items-center gap-1.5 pt-5 pb-1.5 text-center">
          <Bot steps={steps} id={leadOf(steps)} pose="talk" className="size-24" />
-         <h2 className="m-0 mt-1.5 text-[21px] leading-[1.35] font-semibold tracking-[-.012em]">{say({ vi: `Chào bạn, mình là PM của ${name}`, en: `Hello, I am the PM of ${name}` })}</h2>
+         <h2 className="m-0 mt-1.5 max-w-full [overflow-wrap:anywhere] text-[21px] leading-[1.35] font-semibold tracking-[-.012em]">{say(named ? { vi: `Chào bạn, mình là ${named.vi}, PM của ${name}`, en: `Hello, I am ${named.en}, the PM of ${name}` } : { vi: `Chào bạn, mình là PM của ${name}`, en: `Hello, I am the PM of ${name}` })}</h2>
          <p className="m-0 max-w-[470px] text-muted-foreground">{say({ vi: 'Cứ nhắn như với đồng nghiệp: hỏi một task, nhờ phân tích, hay giao việc. Mình chia cho đội rồi báo lại ở đây.', en: 'Write as you would to a colleague: ask about a task, have it analysed, or give it out. I share it among the team and report back here.' })}</p>
          <div className="mt-[18px] grid w-full max-w-[600px] grid-cols-3 gap-px overflow-hidden rounded-[14px] border border-border bg-border text-left @max-[767px]/tile:grid-cols-1">
             {rules.map(([icon, title, what]) => <div key={title.en} className="bg-background px-3.5 py-3 text-[13px] leading-normal"><b className="mb-[3px] flex items-center gap-[7px] font-semibold [&_svg]:size-3.5">{icon}{say(title)}</b><span className="text-muted-foreground">{say(what)}</span></div>)}
@@ -555,15 +557,16 @@ function PmBar({ room: { desk, pm } }: { room: PmRoom }) {
    const missing = useMissing(pm.agent);
    if (!missing && pm.state !== 'limit' && pm.state !== 'failed') return null;
    const name = agentWord(pm.agent);
+   const who = say(pm.name ?? { vi: 'PM', en: 'The PM' });
    const other = missing ? missing.other : pm.other;
    const till = pm.resetsAt ? timeOf(pm.resetsAt) : '';
    return (
       <div role="status" data-pm-bar={missing ? 'missing' : pm.state} className="mx-auto mb-2 flex min-h-9 w-[calc(100%-32px)] max-w-[752px] shrink-0 items-center gap-[9px] rounded-xl bg-agent-question/11 py-[7px] pr-2 pl-[13px] text-[13px]">
          <TriangleAlert aria-hidden className="size-[15px] shrink-0 text-agent-question" />
          <span className="min-w-0 flex-1">{missing ? (other
-            ? say({ vi: `PM đang dùng ${name}, nhưng máy này chưa cài hoặc đã tắt nó.`, en: `The PM runs on ${name}, which is not installed here or is turned off.` })
-            : say({ vi: 'PM cần Claude Code hoặc Codex. Hãy cài hoặc bật một trong hai. Các việc đang có vẫn xem, trả lời và dừng được.', en: 'The PM needs Claude Code or Codex. Install or turn on one of them. Jobs already here can still be read, answered and stopped.' })) : pm.state === 'limit' ? say({ vi: `PM hết hạn mức ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục.`, en: `The PM has no ${name} usage left${till && ` till ${till}`}. Running jobs go on.` }) : say({ vi: 'Lượt vừa rồi của PM bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để PM thử lại.', en: 'The PM’s last turn failed. Running jobs go on. Write again to have it try once more.' })}</span>
-         {other && <Press look="main" small disabled={busy} onClick={() => run(opened(desk).then(() => api.pm.choose(desk, other)))}>{say({ vi: `Đổi PM sang ${agentWord(other)}`, en: `Run the PM on ${agentWord(other)}` })}</Press>}
+            ? say({ vi: `${who} đang dùng ${name}, nhưng máy này chưa cài hoặc đã tắt nó.`, en: `${who} runs on ${name}, which is not installed here or is turned off.` })
+            : say({ vi: `${who} cần Claude Code hoặc Codex. Hãy cài hoặc bật một trong hai. Các việc đang có vẫn xem, trả lời và dừng được.`, en: `${who} needs Claude Code or Codex. Install or turn on one of them. Jobs already here can still be read, answered and stopped.` })) : pm.state === 'limit' ? say({ vi: `${who} hết hạn mức ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục.`, en: `${who} has no ${name} usage left${till && ` till ${till}`}. Running jobs go on.` }) : say({ vi: `Lượt vừa rồi của ${who} bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để ${who} thử lại.`, en: `${who}’s last turn failed. Running jobs go on. Write again to have it try once more.` })}</span>
+         {other && <Press look="main" small disabled={busy} onClick={() => run(opened(desk).then(() => api.pm.choose(desk, other)))}>{say({ vi: `Đổi ${who} sang ${agentWord(other)}`, en: `Run ${inWords(pmName({ pm })).en} on ${agentWord(other)}` })}</Press>}
          {missing && !other && <Press small onClick={() => openSettings('agents')}>{say({ vi: 'Mở Cài đặt', en: 'Open Settings' })}</Press>}
       </div>
    );
@@ -603,7 +606,7 @@ function Box({ room, input, inSight }: { room: PmRoom; input: React.RefObject<HT
          setBusy(false);
       }
    };
-   const label = say({ vi: 'Nhắn PM', en: 'Message the PM' });
+   const label = say({ vi: `Nhắn ${pmName(room).vi}`, en: `Message ${inWords(pmName(room)).en}` });
    const adds = say({ vi: 'Đính kèm file hoặc ảnh', en: 'Attach files or pictures' });
    return (
       <form onSubmit={(event) => (event.preventDefault(), void send())} className="mx-auto mb-3.5 w-[calc(100%-32px)] max-w-[752px] shrink-0 rounded-[18px] border border-border bg-card px-2.5 pt-2 pb-2 shadow-[0_1px_3px_rgb(0_0_0/0.06)] focus-within:border-ring/60 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--ring)_12%,transparent)] @max-[767px]/tile:mb-2.5 @max-[767px]/tile:w-[calc(100%-20px)]">
