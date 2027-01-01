@@ -303,8 +303,8 @@ export function Composer({
    row?: boolean;
    label?: string;
    off?: boolean;
-   // A new value puts the caret in the box, such as the message being answered. VI: Giá trị mới thì đưa con trỏ vào ô, ví dụ tin đang được trả lời.
-   wake?: string;
+   // Each new count puts the caret in the box, as when a reply is chosen. VI: Mỗi lần số này tăng thì đưa con trỏ vào ô, ví dụ khi chọn trả lời.
+   wake?: number;
    // The most letters that are taken. VI: Số chữ tối đa được nhận.
    most?: number;
 }) {
