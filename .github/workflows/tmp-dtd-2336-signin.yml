@@ -52,7 +52,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: phone, size: 1080x2340, density: 420 }
+          - { name: wide, size: 2560x1600, density: 320 }
+          - { name: small, size: 720x1600, density: 320 }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -80,7 +81,7 @@ jobs:
           adb install -r "$RUNNER_TEMP/apk/app-release.apk"
       - run: mkdir ws && cd ws && npm init -y > /dev/null && npm install --ignore-scripts ws@8
       - name: Try it
-        run: node trial/signin.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
+        run: node trial/door.mjs ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }}
       - if: ${{ failure() }}
         run: adb logcat -d -s ReactNativeJS:V AndroidRuntime:E | tail -n 80
       - if: ${{ always() }}
