@@ -85,7 +85,7 @@ import type { Flow } from '../ai/flow';
 import type { Proposal } from '../ai/flow-propose';
 import type { FlowEntry } from '../ai/flow-log';
 import type { RoomView } from '../ai/flow-rooms';
-import type { RunView } from '../ai/flow-runs';
+import type { Running, RunView } from '../ai/flow-runs';
 import type { Commands, PmRoom, RoleId, RoleSet, RoomLine, PlanShown } from '../ai/flow-plan';
 import type { Pm, SavedFlows } from '../ai/flow-saved';
 import type { Shown } from '../ai/orchestration';
@@ -211,6 +211,9 @@ export const api = {
       answer: (runId: string, askId: string, option: string, commit?: string, words?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit, words),
       changes: (runId: string) => call<{ text: string; cut?: true }>('daemon:call', 'flow.changes', runId),
       stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
+      // The commands of bots that have been quiet, and ending the turn of one. VI: Lệnh của các bot đang im lặng, và ngắt lượt của một bot.
+      running: (runId: string) => call<(Running & { step: string })[]>('daemon:call', 'flow.running', runId),
+      unstick: (runId: string, step: string, command: string) => call<void>('daemon:call', 'flow.unstick', runId, step, command),
       // Words for a bot that has not begun; its brief takes them along. VI: Lời gửi một bot chưa bắt đầu; đề bài của nó mang theo.
       tell: (runId: string, step: string, text: string) => call<void>('daemon:call', 'flow.tell', runId, step, text),
       untell: (runId: string, id: string) => call<void>('daemon:call', 'flow.untell', runId, id),

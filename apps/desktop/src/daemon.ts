@@ -87,6 +87,7 @@ import { accountOf, readTiers, tiersOf } from './ai/accounts';
 import { isSecret, needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePlaces, phoneProcesses, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneRunLog, phoneRuns, phoneRunSteps, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, reposBeside, type TabHost, taskSessions } from './mobile/phone';
 import { mergesItself, readsGuide, runsFlow, unwrapped } from './ai/flowie-command';
 import { onlyReads, type Reader } from './ai/read-only';
+import { isShell } from './ai/shell-tool';
 import { isChatAgent, isCustom } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
 import { checkFailure, hostingKnown, hostingOf, landBranch, mergeWays, protectionOf, pullEvents, reviewNotes } from './ai/hosting';
@@ -712,6 +713,15 @@ function serve(home: string, appKey: string, pipe: string) {
       interrupt: (id) => {
          const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
          if (chatId) void chats.stop(chatId).catch((cause: unknown) => console.error('[daemon] stopping a turn:', cause));
+      },
+      running: (id) => {
+         const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
+         if (!chatId || chats.stateOf(chatId)?.status !== 'working') return;
+         const at = chats.recordsOf(chatId).findLast((record) => record.kind === 'tool' && !record.done && isShell(record.name) && !!record.startedAt);
+         const command = at?.kind === 'tool' && [at.input.command].flat().join(' ').trim();
+         if (!command || at?.kind !== 'tool') return;
+         const last = at.result?.split('\n').findLast((line) => line.trim())?.trim().slice(0, 200);
+         return { id: at.id, command, since: at.startedAt!, ...(last && { last }) };
       },
       tellLead: (chatId, text, more) => void orchestration.tell(chatId, text, more),
       tellWorker: (id, text) => {
@@ -1363,6 +1373,9 @@ function serve(home: string, appKey: string, pipe: string) {
       'flow.answer': (runId, askId, option, commit, words) => flows.answer(String(runId), String(askId), String(option), typeof commit === 'string' ? commit : undefined, undefined, typeof words === 'string' ? words.slice(0, 6000) : ''),
       'flow.changes': (runId) => flows.changes(String(runId)),
       'flow.stop': (runId) => flows.stop(String(runId)),
+      // Only the window: a phone is not shown a bot's command here. VI: Chỉ cửa sổ: điện thoại không được xem lệnh của bot ở đây.
+      'flow.running': (runId) => flows.running(String(runId)),
+      'flow.unstick': (runId, step, command) => flows.unstick(String(runId), String(step), String(command)),
       'flow.tell': (runId, step, text) => flows.tell(String(runId), String(step), text),
       'flow.untell': (runId, id) => flows.untell(String(runId), String(id)),
       'flow.forget': async (runId) => {

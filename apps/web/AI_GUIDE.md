@@ -322,8 +322,8 @@ fraction)`, `StatusGearIcon`, `StatusCheckIcon`, `StatusXIcon`, …) and a categ
 - Wall-clock-dependent values (member local time, "joined x years ago", the timeline
   Today marker) are computed in `useEffect` after mount so SSR output stays
   deterministic.
-- `next/font` fetches Geist from Google Fonts at build time — offline builds must stub
-  it or set up a local font.
+- Fonts come from the `@fontsource` packages (`app/layout.tsx`, `app/globals.css`), never from
+  `next/font/google`: a build must not need Google.
 
 ## Commands
 
