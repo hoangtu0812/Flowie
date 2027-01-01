@@ -7,6 +7,8 @@ export type Member = Person & { active: boolean; isOnline: boolean; lastReadSeq:
 export type Conversation = {
    id: string;
    workspaceId: string;
+   // For links to the web; older servers do not send it. VI: Cho liên kết tới web; máy chủ cũ không gửi.
+   workspaceSlug?: string;
    kind: 'direct' | 'group';
    ownerId?: string | null;
    name: string | null;
@@ -23,7 +25,8 @@ export type Conversation = {
 };
 export type Quote = { id: string; authorId: string; authorName: string; excerpt: string; filename: string | null; deleted: boolean };
 export const quoteOf = ({ id, author, content, attachments, deletedAt }: Message): Quote => ({ id, authorId: author.id, authorName: author.name, excerpt: content.slice(0, 200), filename: attachments[0]?.filename ?? null, deleted: !!deletedAt });
-export type IssueCard = { identifier: string; accessible: boolean; title?: string; dueDate?: string | null; status?: { name: string; color: string }; assignee?: Person | null };
+// `id` and `workspaceSlug` only when accessible; the workspace may be another than the conversation's. VI: `id` và `workspaceSlug` chỉ có khi được xem; workspace có thể khác của cuộc trò chuyện.
+export type IssueCard = { id?: string; workspaceSlug?: string; identifier: string; accessible: boolean; title?: string; dueDate?: string | null; status?: { name: string; color: string }; assignee?: Person | null };
 export type Known = Person & { isOnline: boolean };
 export type SentFile = ChatFile & { createdAt: string; messageId: string; uploadedBy: Person };
 export type TaskPlace = { id: string; name: string; teamId: string; people: Person[] };
