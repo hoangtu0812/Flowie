@@ -11,7 +11,7 @@ import { Pressable } from './press';
 import { backTo, getState, navigate } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
-import { Button, Chip, Empty, Icon, Screen, SearchField, Segments, Skeleton, usePull } from './ui';
+import { Button, Empty, Icon, Screen, SearchField, Skeleton, usePull } from './ui';
 import { language, t } from './words';
 
 // One page shows the chosen conversation, so choosing another beside the list changes it in place. VI: Một trang duy nhất hiện cuộc trò chuyện đang chọn, nên chọn cuộc khác ở danh sách bên cạnh thì nó đổi ngay tại chỗ.
@@ -40,11 +40,13 @@ export function PeoplePage() {
          <View style={{ gap: 8, paddingHorizontal: 14, paddingBottom: 8 }}>
             <SearchField label={t('Search people, groups, messages')} value={query} change={setQuery} />
             {!words && (
-               <Segments>
+               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {([['all', t('All')], ['unread', unread ? `${t('Unread')} ${unread}` : t('Unread')], ['groups', t('Groups')]] as const).map(([value, label]) => (
-                     <Chip key={value} selected={only === value} label={label} onPress={() => setOnly(value)}>{label}</Chip>
+                     <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: only === value }} hitSlop={{ top: 6, bottom: 6 }} onPress={() => setOnly(value)} style={{ minHeight: 34, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, backgroundColor: only === value ? colors.text : undefined }}>
+                        <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '500', color: only === value ? colors.page : colors.muted }}>{label}</Text>
+                     </Pressable>
                   ))}
-               </Segments>
+               </View>
             )}
          </View>
          <ScrollView key={words ? 'found' : only} refreshControl={words ? undefined : pull} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 6, paddingBottom: words ? 16 : 76 }}>
