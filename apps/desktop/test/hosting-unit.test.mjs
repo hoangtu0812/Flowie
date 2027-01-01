@@ -4,13 +4,14 @@
 // VI: Pull request trên Azure DevOps không cần app, với bản giả của `az`: nhánh được đẩy lên, pull request mở vào
 // VI: nhánh gốc với tiêu đề chứa ký tự shell được giữ nguyên, và các policy trở thành checks.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const require = createRequire(import.meta.url);
@@ -289,6 +290,19 @@ test('whether the main branch is closed to a direct push: yes, no, or not known,
    git(work, 'remote', 'set-url', 'origin', origin);
    process.env.FLOWIE_GIT_HOSTING = 'none';
    assert.equal(await protectionOf(work, 'main'), 'unknown');
+});
+
+test('a GitHub that cannot be read fails the merge, and two calls at once leave its state whole', async () => {
+   const { landBranch } = require('../dist/ai/hosting.js');
+   const fake = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
+   const file = join(home, 'gh-broken.json');
+   Object.assign(process.env, { FLOWIE_GIT_HOSTING: 'github', FLOWIE_GH_PATH: fake, FAKE_GH_STATE: file });
+   await writeFile(file, '{"created":[],"real":true}]}');
+   await assert.rejects(landBranch(join(home, 'work'), { branch: 'kv-7', commit: 'a'.repeat(40), into: 'main', title: 'x', body: '', since: Date.now() }), /state cannot be read or written/);
+   assert.equal(await readFile(file, 'utf8'), '{"created":[],"real":true}]}');
+   await writeFile(file, JSON.stringify({ created: [], real: true }));
+   await Promise.all(['a', 'b'.repeat(4000), 'c'].map((name) => promisify(execFile)(process.execPath, [fake, 'api', name])));
+   assert.equal(JSON.parse(await readFile(file, 'utf8')).real, true);
 });
 
 test('a job’s merge: that very commit is pushed and never into the main branch, its checks are waited for, and once is enough', async () => {
