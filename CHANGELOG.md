@@ -30,6 +30,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Tests: each check of the PM's cards brings its own job to where it needs it, so one that fails no longer takes the next ones with it, and the plan is in sight before the words that agree to it. (DTD-2444, #843)
+  VI: Bài thử: mỗi bài kiểm thẻ của PM tự đưa việc của mình tới chỗ cần, nên một bài hỏng không còn kéo theo các bài sau, và kế hoạch nằm trong tầm nhìn trước khi gõ lời đồng ý. (DTD-2444)
 - Tests: the check that nothing moves while the room is out of sight waits until the room has stopped before it measures, so a slow machine no longer fails it. (DTD-2444, #843)
   VI: Bài thử: bài kiểm phòng bị che thì không gì chuyển động nay đợi phòng dừng hẳn rồi mới đo, nên máy chậm không còn làm nó trượt. (DTD-2444)
 - Tests: the cards of a project's PM are checked on the real background service in both languages, light and dark, wide and narrow: words merge and deploy nothing, no code begins before the person chose how commands run, and that choice is kept only together with a yes. (DTD-2444, #843)

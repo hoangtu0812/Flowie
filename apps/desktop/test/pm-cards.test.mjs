@@ -9,7 +9,7 @@ import { mkdirSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './free-port.mjs';
 import { P, phone as pair } from './phone.mjs';
@@ -74,6 +74,27 @@ const folded = async (count) => {
    assert.equal(await button(GO.en, room()).count(), 0);
 };
 
+// Each test makes sure of the job it needs, so one that failed takes none of the next ones along. VI: Mỗi bài tự bảo đảm có việc mình cần, nên một bài hỏng không kéo theo các bài sau.
+const first = () => propose('Lọc đơn theo ngày', 'Thêm bộ lọc theo ngày vào trang Đơn hàng.');
+const begun = async () => {
+   if ((await runs()).length) return;
+   await first();
+   const { id, rev, hash } = (await call('pm.rooms')).find(({ desk }) => desk === work.worktreeId).plans.find(({ task }) => task.title === 'Lọc đơn theo ngày');
+   await call('pm.send', work.worktreeId, 'làm đi', [], { id, rev, hash }, 'alone');
+   await until('the job began', async () => (await runs()).length === 1);
+};
+let merged = false;
+const toMerge = async () => {
+   await begun();
+   const ask = await until('it asks to merge', async () => (await runs())[0].asks.find(({ merge }) => merge), 90_000);
+   await question(ask.id).waitFor();
+   return ask;
+};
+const merge = async (ask) => {
+   await button('Merge', question(ask.id)).click();
+   merged = true;
+};
+
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-pm-cards-'));
    [wish, pulls] = [join(bin, 'wish'), join(bin, 'gh.json')];
@@ -107,8 +128,15 @@ after(async () => {
    await rm(bin, { recursive: true, force: true });
 });
 
+beforeEach(async () => {
+   await writeFile(wish, '');
+   await work.theme('light', 'en');
+   await contentSize(work.app, work.pane, 1440, 900);
+   await room().locator('[data-pm-input]').fill('');
+});
+
 test('until the person chose how commands run, neither the button nor words begin the plan, in any look', async () => {
-   await propose('Lọc đơn theo ngày', 'Thêm bộ lọc theo ngày vào trang Đơn hàng.');
+   await first();
    const go = (lang) => button(GO[lang], plan());
    const choice = () => plan().locator('[data-plan-choice]');
    await looks('ke-hoach', go);
@@ -134,6 +162,8 @@ test('until the person chose how commands run, neither the button nor words begi
    await type('Có cần đổi trang giỏ hàng không?');
    assert.deepEqual([await commands(), (await runs()).length], [undefined, 0]);
    assert.equal(await choice().getAttribute('data-plan-choice'), 'alone', 'it stays on the card');
+   // Words count only for a card in sight, and the answers above may have moved this one out of it. VI: Lời gõ chỉ tính cho thẻ đang trong tầm nhìn, mà các câu trả lời ở trên có thể đã đẩy thẻ này ra ngoài.
+   await plan().evaluate((node) => node.scrollIntoView({ block: 'center' }));
    await type('làm đi');
    await until('the job began', async () => (await runs()).length === 1);
    assert.equal(await commands(), 'alone');
@@ -141,16 +171,16 @@ test('until the person chose how commands run, neither the button nor words begi
 });
 
 test('no words merge: the card waits for the press, in every look', async () => {
-   const ask = await until('it asks to merge', async () => (await runs())[0].asks.find(({ merge }) => merge), 90_000);
-   await question(ask.id).waitFor();
+   const ask = await toMerge();
    await looks('gop', (lang) => button({ vi: 'Gộp', en: 'Merge' }[lang], question(ask.id)));
    for (const words of ['gộp đi', 'merge it', 'làm đi']) await type(words);
    assert.deepEqual((await runs())[0].asks.map(({ id }) => id), [ask.id]);
    assert.deepEqual(JSON.parse(await readFile(pulls, 'utf8')).created, [], 'GitHub was asked for nothing');
-   await button('Merge', question(ask.id)).click();
+   await merge(ask);
 });
 
 test('no words deploy: the card waits for the press, in every look, and the job ends with one result', async () => {
+   if (!merged) await merge(await toMerge());
    const ask = await until('it asks for the deploy', async () => (await runs())[0].asks.find(({ deploy }) => deploy), 90_000);
    await question(ask.id).waitFor();
    await looks('deploy', (lang) => button({ vi: 'Cho deploy', en: 'Deploy' }[lang], question(ask.id)));
@@ -166,6 +196,7 @@ test('no words deploy: the card waits for the press, in every look, and the job 
 });
 
 test('once commands were chosen, the typed yes begins the one plan in sight', async () => {
+   await begun();
    await propose('Nhớ cách sắp xếp', 'Bảng đơn giữ cách sắp xếp lần trước.');
    assert.equal(await plan().locator('[data-plan-choice]').count(), 0, 'it is asked once for the project');
    await type('làm đi');
