@@ -4,7 +4,7 @@
 // VI: tính nhận từ điện thoại: gộp và cách bot chạy lệnh vẫn ở máy tính, và deploy chỉ đi khi máy tính cho phép.
 import { useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
-import { Bot } from './bot';
+import { Bot, You } from './bot';
 import { asksAgain, barred, say } from './flows';
 import { MERGE } from './flow.generated';
 import { buzz } from './haptics';
@@ -74,7 +74,7 @@ export function TaskName({ task: { identifier, title } }: Pick<JobNow, 'task'>) 
    const { colors } = useColors();
    return (
       <>
-         {!!identifier && <Text style={{ fontFamily: MONO, fontWeight: '400', color: colors.muted }}>{`${identifier}  `}</Text>}
+         {!!identifier && <Text style={{ fontFamily: MONO, fontWeight: '400', color: colors.muted }}>{`${identifier} `}</Text>}
          {title}
       </>
    );
@@ -136,7 +136,7 @@ export function PlanCard({ hostId, room, item, open }: { hostId: string; room: R
             const words = step.skip ? t('left out') : step.kind === 'gate' ? t('before it goes on') : step.brief;
             return (
                <View key={step.id} style={{ flexDirection: 'row', gap: 11, opacity: step.skip ? 0.6 : 1 }}>
-                  <Bot size={26} cell={cellOf(plan.steps as Member[], step.id, step.skip ? 'sleep' : 'wait')} />
+                  {step.kind === 'gate' ? <You size={26} /> : <Bot size={26} cell={cellOf(plan.steps as Member[], step.id, step.skip ? 'sleep' : 'wait')} />}
                   <View style={{ flex: 1 }}>
                      <Words>
                         <Text style={{ fontWeight: '600' }}>{say(step.name)}</Text>
