@@ -84,7 +84,7 @@ test('the question stands in the talk and in the thread, and the press of an ans
    assert.deepEqual([await open.getByRole('heading').innerText(), await open.getByRole('button').allInnerTexts()], [QUESTION, ['Như đất liền', 'Để trống, báo sau']]);
    assert.equal(await feed().locator(`[data-ask-job="${job}"]`).innerText(), 'KV-140 needs an answer from you.');
    const row = room().locator(`[data-job="${job}"]`);
-   await row.getByText('Code has a question for you').waitFor();
+   await row.getByText('Code 1 has a question for you', { exact: true }).waitFor();
    assert.match(await room().locator('[data-pm-counts]').innerText(), /1 job, 1 for you$/);
    await button('Answer KV-140', row).click();
    await until('the card has the keyboard', () => open.evaluate((node) => node === document.activeElement));
