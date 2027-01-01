@@ -1197,7 +1197,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'chat.message': (chatId, text, attachments, _mentions, now, task) => {
          browser.messaged(String(chatId));
          // Written in the PM's own chat, with no card on the screen: it goes to the PM and is never a yes. VI: Viết thẳng trong chat của PM, không kèm thẻ đang hiện: tin tới PM và không bao giờ là lời đồng ý.
-         const room = pm.deskOf(String(chatId));
+         const room = pm.roomOf(String(chatId));
          if (room) return pm.send(room, String(text ?? ''), Array.isArray(attachments) ? attachments : []);
          notRemoving(chats.stateOf(String(chatId))?.worktreeId);
          flowAsk.sent(String(chatId), String(text ?? ''), Array.isArray(attachments) && attachments.length > 0, task ? String(task) : undefined);
@@ -2328,7 +2328,7 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') browser.messaged(String(args[0]));
-         const room = method === 'chat.message' && pm.deskOf(String(args[0]));
+         const room = method === 'chat.message' && pm.roomOf(String(args[0]));
          if (room) return pm.send(room, String(args[1] ?? ''), images.take(args[0], args[2]), undefined, by);
          if (method === 'chat.message') flowAsk.sent(String(args[0]), String(args[1] ?? ''), Array.isArray(args[2]) && args[2].length > 0, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]), false, taskIdIn(String(args[3] ?? '')));
