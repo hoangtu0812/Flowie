@@ -77,6 +77,23 @@ people.retryMessage(now().outgoing[0].clientKey);
 await settled();
 assert.equal(now().outgoing.length, 0);
 
+// A chosen file goes up at once and with the message; one taken out while it goes up is taken back; one too large never leaves the phone.
+// VI: Tệp đã chọn được tải lên ngay và đi cùng tin; tệp bị bỏ khi đang tải thì được rút lại; tệp quá lớn không bao giờ rời điện thoại.
+const file = (name, size, type = 'application/pdf') => ({ name, type, size, arrayBuffer: async () => new ArrayBuffer(Math.min(size, 8)) });
+const waitingFiles = () => now().drafts.release?.files ?? [];
+people.attachFiles('release', [file('ke-hoach.pdf', 8), file('qua-lon.zip', people.FILE_MOST + 1)]);
+assert.deepEqual(waitingFiles().map(({ file: { name } }) => name), ['ke-hoach.pdf']);
+assert.match(told.pop(), /qua-lon\.zip is over 10 MB/);
+await settled();
+assert.ok(waitingFiles()[0].done);
+people.attachFiles('release', [file('bo-di.pdf', 8)]);
+people.detachFile('release', waitingFiles()[1].key);
+await settled();
+assert.equal(server.calls.filter(([name]) => name === 'takeBack').length, 1);
+people.sendMessage('release');
+await settled();
+assert.deepEqual(thread().messages.at(-1).attachments.map(({ filename }) => filename), ['ke-hoach.pdf'], 'a message may be a file only');
+
 // A session that ended keeps what was written for the same person; signing out takes everything. VI: Phiên hết hạn thì giữ phần đã viết cho đúng người đó; đăng xuất thì bỏ hết.
 const signedIn = now().state;
 people.setDraft('an', { text: 'viết dở' });

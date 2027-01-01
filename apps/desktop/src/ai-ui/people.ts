@@ -316,8 +316,8 @@ export function setDraft(id: string, change: Partial<Draft>) {
 }
 
 // What the server allows. VI: Mức máy chủ cho phép.
-const MOST_FILES = 10;
-const FILE_MOST = 10 * 1024 * 1024;
+export const MOST_FILES = 10;
+export const FILE_MOST = 10 * 1024 * 1024;
 // Files the person chose, dropped or pasted. Each goes to the server at once, where only this person can open it until a message carries it.
 // VI: Các tệp người dùng chọn, kéo thả hoặc dán. Mỗi tệp lên máy chủ ngay, nơi chỉ người này mở được cho tới khi có tin nhắn mang nó.
 export function attachFiles(id: string, chosen: File[]) {

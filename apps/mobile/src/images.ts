@@ -25,17 +25,21 @@ const PATIENCE = 60_000;
 
 // A JPEG drawn anew: upright, at most LONGEST on its long side, without the photo's EXIF (place, device).
 // VI: Một JPEG được vẽ lại: đúng chiều, cạnh dài tối đa LONGEST, không còn EXIF của ảnh (vị trí, thiết bị).
-async function shrink(uri: string) {
+export async function redraw(uri: string, base64 = false) {
    const context = ImageManipulator.manipulate(uri, { maxWidth: LONGEST, maxHeight: LONGEST });
    const image = await context.renderAsync();
    try {
-      const { base64 } = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.75, base64: true });
-      if (!base64) throw new Error();
-      return base64;
+      return await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.75, base64 });
    } finally {
       image.release();
       context.release();
    }
+}
+
+async function shrink(uri: string) {
+   const { base64 } = await redraw(uri, true);
+   if (!base64) throw new Error();
+   return base64;
 }
 
 // A connection that died quietly never answers. VI: Kết nối chết lặng lẽ thì không bao giờ trả lời.
@@ -96,18 +100,19 @@ export function upload(hostId: string, chatId: string, image: DraftImage) {
    });
 }
 
-export async function addImages(hostId: string, chatId: string, from: 'library' | 'camera', terminal?: boolean) {
-   const held = getState().drafts[`${hostId}:${chatId}`]?.images.length ?? 0;
-   const room = MOST_IMAGES - held;
+// The photos the person chose or took, at most `room`; none when they turned back or it cannot be done, which is said here.
+// VI: Các ảnh người dùng đã chọn hoặc chụp, nhiều nhất `room`; không có ảnh nào khi họ quay lại hoặc không làm được, và lý do được báo ngay ở đây.
+export async function choosePhotos(from: 'library' | 'camera', room: number): Promise<ImagePicker.ImagePickerAsset[]> {
    let result: ImagePicker.ImagePickerResult;
    await panelsGone();
    try {
       if (from === 'camera') {
          if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-            return question(t('Camera is off for Flowie AI'), t('Allow the camera in the system settings to take a photo.'), [
+            question(t('Camera is off for Flowie AI'), t('Allow the camera in the system settings to take a photo.'), [
                { text: t('Cancel'), style: 'cancel' },
                { text: t('Open settings'), onPress: () => void Linking.openSettings() },
             ]);
+            return [];
          }
          result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'] });
       } else {
@@ -119,10 +124,16 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
          });
       }
    } catch (cause) {
-      return toast(`${from === 'camera' ? t('Could not take a photo') : t('Could not open the photo library')}: ${(cause as Error).message}`);
+      toast(`${from === 'camera' ? t('Could not take a photo') : t('Could not open the photo library')}: ${(cause as Error).message}`);
+      return [];
    }
    // An old Android picker ignores the limit. VI: Bộ chọn ảnh của Android cũ bỏ qua giới hạn.
-   for (const image of waiting(hostId, chatId, (result.assets ?? []).slice(0, room), terminal)) upload(hostId, chatId, image);
+   return (result.assets ?? []).slice(0, room);
+}
+
+export async function addImages(hostId: string, chatId: string, from: 'library' | 'camera', terminal?: boolean) {
+   const held = getState().drafts[`${hostId}:${chatId}`]?.images.length ?? 0;
+   for (const image of waiting(hostId, chatId, await choosePhotos(from, MOST_IMAGES - held), terminal)) upload(hostId, chatId, image);
 }
 
 // Puts images in a chat's message box, on their way to the computer. VI: Đặt ảnh vào ô nhập của một chat, đang trên đường tới máy tính.
