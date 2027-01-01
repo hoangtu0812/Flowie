@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop and the phone app: groundwork for the PM's room on a phone. A paired phone can read what was said in one job of a project's PM, read-only: the newest 200 lines, without folders of the computer, with anything that looks like a key hidden, and only for jobs of the project it asked about. The screens that show it come in the next change; they need the Flowie Desktop released after 0.60.1 for these messages and 0.60.0 for the room itself. (DTD-2431, #830)
-  VI: Flowie Desktop và app điện thoại: phần nền cho phòng PM trên điện thoại. Điện thoại đã ghép đọc được trao đổi trong một việc của PM dự án, chỉ đọc: 200 dòng mới nhất, không kèm thư mục của máy tính, chỗ giống khoá được che, và chỉ với việc thuộc đúng dự án đã hỏi. Màn hình hiện các trao đổi này nằm ở thay đổi kế tiếp; phần trao đổi cần Flowie Desktop phát hành sau 0.60.1, còn phòng PM cần từ 0.60.0.
+- Flowie Desktop and the phone app: groundwork for the PM's room on a phone. A paired phone can read what was said in one job of a project's PM, read-only: the newest 200 lines, without folders of the computer, with anything that looks like a key hidden, and only for jobs of the project it asked about. The screens that show it come in the next change; they need the Flowie Desktop released after 0.60.1 for these messages and 0.60.0 for the room itself. A test with a paired phone in the real app covers reading a job in which the flow leaves a step out. (DTD-2431, #830)
+  VI: Flowie Desktop và app điện thoại: phần nền cho phòng PM trên điện thoại. Điện thoại đã ghép đọc được trao đổi trong một việc của PM dự án, chỉ đọc: 200 dòng mới nhất, không kèm thư mục của máy tính, chỗ giống khoá được che, và chỉ với việc thuộc đúng dự án đã hỏi. Màn hình hiện các trao đổi này nằm ở thay đổi kế tiếp; phần trao đổi cần Flowie Desktop phát hành sau 0.60.1, còn phòng PM cần từ 0.60.0. Một bài thử trong app thật với điện thoại đã ghép kiểm việc đọc một việc có bước bị quy trình bỏ qua.
 
 ### Fixed
 
