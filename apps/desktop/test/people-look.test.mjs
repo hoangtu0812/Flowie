@@ -119,6 +119,8 @@ test('in a smaller window the details lie over the conversation and Escape close
    await size(1000);
    await details().waitFor({ state: 'detached' });
    const stream = page().locator('[data-people-stream]');
+   const edges = async (place) => { const { x, width } = await box(place); return [Math.round(x), Math.round(x + width)]; };
+   assert.deepEqual(await edges(stream.locator('[role=log]')), await edges(page().locator('[data-people-box]')), 'the messages and the box are in line');
    const before = await box(stream);
    await page().getByRole('button', { name: 'Details' }).first().click();
    await details().waitFor();
