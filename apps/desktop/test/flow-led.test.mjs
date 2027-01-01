@@ -66,15 +66,23 @@ test('the PM proposes, words begin nothing before the choice of how commands run
    await until('the PM answered again', async () => (await lines('said')).length === 2, 60_000);
    assert.deepEqual([(await room()).jobs, await workers()], [[], 0]);
 
-   // The bot asks in its first turn, and the PM passes the answer on. VI: Bot hỏi ngay lượt đầu, và PM chuyển câu trả lời.
-   await writeFile(wish, 'flowie job tell KV-7 --step c1 --text "It is port 8080"');
+   // The bot asks in its first turn, and the PM passes it on with answers to press. VI: Bot hỏi ngay lượt đầu, và PM chuyển câu hỏi kèm các câu trả lời để bấm.
+   await writeFile(wish, 'flowie job ask KV-7 --step c1 --text "Which port?" --option "8080" --option "9090" --option "8080"');
    await call('pm.agree', work.worktreeId, shown, 'ask');
    const [said] = (await lines('plan-end')).filter(({ how }) => how === 'agreed');
    assert.deepEqual([said.consent.how, (await room()).commands, (await room()).plans], ['button', 'ask', []]);
    await assert.rejects(call('pm.agree', work.worktreeId, shown, 'ask'), /no longer open/);
 });
 
-test('a bot asks, the PM answers it, and a job closed in the middle goes on with the same bot', async () => {
+test('a bot asks, the person presses an answer, the PM passes it on, and a job closed in the middle goes on with the same bot', async () => {
+   const asked = await until('the PM asked the person', async () => (await ran()).find(({ command }) => command.startsWith('flowie job ask')), 60_000);
+   assert.ok(!asked.failed, asked.content);
+   const [{ card, job: about, options }] = await lines('choices');
+   assert.deepEqual([options, (await job()).state, (await job()).steps.find(({ id }) => id === 'c1').card], [['8080', '9090'], 'ask', card]);
+   await writeFile(wish, 'flowie job tell KV-7 --step c1 --text "It is port 8080"');
+   await call('pm.pick', work.worktreeId, about, card, 0);
+   await assert.rejects(call('pm.pick', work.worktreeId, about, card, 1), /closed|đã đóng/);
+   assert.deepEqual((await lines('say')).filter((line) => line.card).map((line) => [line.text, line.card]), [['8080', card]]);
    const told = await until('the PM told the bot', async () => (await ran()).find(({ command }) => command.startsWith('flowie job tell')), 60_000);
    assert.ok(!told.failed, told.content);
    await writeFile(wish, '');

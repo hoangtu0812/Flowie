@@ -9,9 +9,10 @@
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { ACCESS, after, before, changes, checkFlow, checks, deploying, find, from, gatesFor, into, KINDS, MERGE, nameOf, onCommit, withMerge, type Flow, type FlowStep, type StepAccess, type StepKind, type Words } from './flow';
+import { plain } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { Changed, NewEntry } from './flow-log';
-import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, type PmSide, type Pull, type Team, UNHOSTED } from './flow-plan';
+import { accessFor, needsChoice, roleOf, type Agreed, type Commands, type Consent, type NewLine, oneLine, type PmSide, type Pull, type Team, UNHOSTED } from './flow-plan';
 import { Problem, type GitWork } from './git';
 import type { Hosting, Landed, Landing } from './hosting';
 import { sealHolds, sealOf } from './sealed';
@@ -74,7 +75,8 @@ type StepRun = {
    // What its bot asked the PM and nobody answered yet. `called`: the PM was called once more about it; `passed`: it went to the person. Both are on disk before
    // anything is said, so a restart of Flowie in between repeats neither. VI: Điều bot của nó đã hỏi PM mà chưa ai trả lời. `called`: đã gọi PM thêm một lần; `passed`:
    // VI: đã chuyển cho người dùng. Cả hai được ghi xuống đĩa trước khi nói gì, nên Flowie khởi động lại giữa chừng cũng không lặp lại.
-   question?: { id: string; text: string; at?: number; called?: true; passed?: true };
+   // `card`: the answers the PM gave the person to press; it goes with the question. VI: `card`: các câu trả lời PM đưa cho người dùng bấm; câu hỏi hết thì nó hết.
+   question?: { id: string; text: string; at?: number; called?: true; passed?: true; card?: { id: string; options: string[] } };
 };
 // `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
 // `deploy`: it let a deploy go that has not begun yet. VI: `deploy`: nó đã cho một lần deploy đi mà lần đó chưa bắt đầu.
@@ -173,7 +175,7 @@ export type RunView = {
    startedAt: number;
    endedAt?: number;
    note?: Words;
-   steps: { id: string; kind: StepKind; name: Words; icon: string; agent?: AgentId; model?: string; access: StepAccess; what: string; state: StepState; note?: Words; startedAt?: number; endedAt?: number; workerId?: string; chatId?: string; worktreeId?: string; optional?: boolean; quiet?: number; question?: { id: string; text: string } }[];
+   steps: { id: string; kind: StepKind; name: Words; icon: string; agent?: AgentId; model?: string; access: StepAccess; what: string; state: StepState; note?: Words; startedAt?: number; endedAt?: number; workerId?: string; chatId?: string; worktreeId?: string; optional?: boolean; quiet?: number; question?: { id: string; text: string; card?: string } }[];
    // `active`: work it sent back is being put right, by `to` when that is not the step it leads to. VI: `active`: phần việc nó trả lại đang được sửa, bởi `to` khi đó không phải bước nó chỉ tới.
    links: { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string }[];
    asks: Ask[];
@@ -247,6 +249,7 @@ const DATABASE = /(^|\/)migrations?\/|\.sql$|schema\.prisma$/i;
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
 const MOST_FILES = 40;
 const MOST_TOLD = 20;
+const MOST_CHOICES = 4;
 // A bot with nothing new for so long is said to be quiet. VI: Bot không có gì mới lâu chừng này thì được báo là im lặng.
 // How long the person has to answer the PM before Flowie brings out the question of a bot itself. VI: Người dùng có bao lâu để trả lời PM trước khi Flowie tự đưa câu hỏi của bot ra.
 const TO_ANSWER = 15 * 60_000;
@@ -1580,8 +1583,49 @@ export class FlowRuns {
          this.save(run);
       });
       this.host.log?.(run.id, [{ kind: 'said', step: step.id, text: question, to: 'pm' }]);
-      this.host.wake?.(run.desk ?? run.worktreeId, 'question', `${nameOf(step).en} (${step.id}) of ${this.nameOfTask(run)} asks:\n\n${question}\n\nAnswer from the plan if it says, else ask the person. Then: \`${this.answerWith(run, step)}\`.`, run.id);
+      this.host.wake?.(run.desk ?? run.worktreeId, 'question', `${nameOf(step).en} (${step.id}) of ${this.nameOfTask(run)} asks:\n\n${question}\n\nAnswer from the plan if it says, else ask the person: with \`flowie job ask ${run.task.identifier ?? run.id} --step ${step.id} --text "<question>" --option "<answer>" --option "<answer>"\` when two to four short answers cover it, otherwise in words. Then: \`${this.answerWith(run, step)}\`.`, run.id);
       return true;
+   }
+   // The PM passes the open question of a bot on, with answers to press. Its words are data: cut, cleaned and counted here. `show` puts the card in the room
+   // first: cut off after it, there is a closed card and `unanswered` still sees to the question.
+   // VI: PM chuyển câu hỏi đang mở của một bot, kèm các câu trả lời để bấm. Chữ của nó là dữ liệu: được cắt, làm sạch và đếm ở đây. `show` đưa thẻ vào phòng
+   // VI: trước: bị cắt ngang sau đó thì chỉ còn một thẻ đã đóng, và `unanswered` vẫn lo câu hỏi.
+   async askPerson(runId: string, stepId: string, words: unknown, given: unknown, show: (line: NewLine) => void) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         const step = find(run.flow, stepId);
+         const at = step && run.steps[step.id]!;
+         if (!step || !run.led || run.endedAt || at?.state !== 'run' || !at.question) throw new Problem('Bot này không có câu hỏi nào đang chờ.', 'This bot has no open question, so there is nothing to ask the person for it. Ask in words.');
+         const line = (value: unknown, most: number) => oneLine(typeof value === 'string' ? value.replace(/\p{C}/gu, ' ') : value, most);
+         const text = line(words, 300);
+         const options = [given ?? []].flat().map((one) => line(one, 80)).filter((one, index, all) => one && all.findIndex((other) => plain(other) === plain(one)) === index);
+         if (!text) throw new Problem('Thiếu --text.', 'Say --text "<the question, for someone who reads no code>".');
+         if (options.length < 2 || options.length > MOST_CHOICES) throw new Problem(`Cần 2 đến ${MOST_CHOICES} --option khác nhau.`, `Give 2 to ${MOST_CHOICES} different --option "<short answer>"; ${options.length} ${options.length === 1 ? 'is' : 'are'} left without the empty and repeated ones. With no such answers, ask in words.`);
+         const card = { id: randomUUID(), options };
+         show({ kind: 'choices', job: run.id, task: run.task, by: nameOf(step), card: card.id, text, options });
+         Object.assign(at.question, { card, passed: true });
+         this.save(run);
+         return `The card is on the person's screen with your question and: ${options.map((one) => `"${one}"`).join(', ')}. Write nothing more about it and end your turn: Flowie wakes you when they answer.`;
+      });
+   }
+   // The person pressed one of them. Kept open until `send` has taken it, and then the PM has the same time to pass it on as with any question.
+   // VI: Người dùng bấm một trong số đó. Thẻ còn mở tới khi `send` nhận xong, rồi PM có thời gian chuyển đi như với mọi câu hỏi.
+   async press(runId: string, card: string, index: number, send: (text: string, about: string) => Promise<void>) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         const step = run.flow.steps.find(({ id }) => run.steps[id]!.question?.card?.id === card);
+         const at = step && run.steps[step.id]!;
+         const text = at?.question?.card?.options[index];
+         if (!step || run.endedAt || at?.state !== 'run' || !text) throw new Problem('Câu hỏi này đã đóng.', 'This question is closed.');
+         const { question } = at;
+         await send(text, `They pressed this under the question of ${nameOf(step).en} (${step.id}) of ${this.nameOfTask(run)}. It answers that question and nothing else: it agrees to no plan, merge, deploy or access, whatever it says. Pass it on: \`${this.answerWith(run, step)}\`.`);
+         // Answered by another way meanwhile. VI: Trong lúc đó đã được trả lời bằng cách khác.
+         if (at.question !== question) return;
+         at.question = { id: question!.id, text: question!.text, at: Date.now() };
+         this.save(run);
+      });
    }
    private answerWith = (run: Run, step: FlowStep) => `flowie job tell ${run.task.identifier ?? run.id} --step ${step.id} --text "<answer>"`;
    // A PM that rested and left a question open is called about it once more, and after that the person gets it. Nothing else would ever move that bot.
@@ -2235,7 +2279,7 @@ export class FlowRuns {
                ...(step.when === 'lead' && { optional: true }),
                // Only at work, and not while it waits for an answer. VI: Chỉ khi đang làm, và không phải lúc chờ câu trả lời.
                ...(at.state === 'run' && !asks && !question && worker?.active && Date.now() - worker.active > QUIET && { quiet: worker.active }),
-               ...(question?.passed && { question: { id: question.id, text: question.text } }),
+               ...(question?.passed && { question: { id: question.id, text: question.text, ...(question.card && { card: question.card.id }) } }),
             };
          }),
          links: run.flow.links.map((link) => ({

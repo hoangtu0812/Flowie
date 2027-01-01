@@ -458,7 +458,8 @@ export type PhoneJob = {
    after?: string;
    problem?: Both;
    starting?: true;
-   steps: { id: string; role: string; kind: string; name: Both; state: PhoneFlowState }[];
+   // `card`: the open card of `choices` with the question of its bot. VI: `card`: thẻ `choices` đang mở, mang câu hỏi của bot ở bước đó.
+   steps: { id: string; role: string; kind: string; name: Both; state: PhoneFlowState; card?: string }[];
    // `quiet`: when its bot last showed a sign of work, only once that is some minutes ago. VI: `quiet`: lần cuối bot của nó có dấu hiệu đang làm, chỉ có khi đã qua vài phút.
    now?: { step: string; role: string; words: Both; since: number; quiet?: number };
    goal?: string;
@@ -486,14 +487,19 @@ export type PhoneRoom = {
    jobs: PhoneJob[];
 };
 export type PhoneRoomLine = { n: number; at: number } & (
-   | { kind: 'say'; text: string; files?: number; by?: string }
+   // `card`: pressed on that card of `choices`. VI: `card`: được bấm trên thẻ `choices` đó.
+   | { kind: 'say'; text: string; files?: number; by?: string; card?: string }
    | { kind: 'said'; text: string }
    | { kind: 'plan'; plan: PhonePlan }
    | { kind: 'plan-end'; plan: string; how: 'agreed' | 'dropped' | 'changed'; consent?: { how: 'words' | 'button'; words?: string; by: string } }
    | { kind: 'job'; job: string; task: PhoneFlowRun['task']; what: 'began' | 'waits' | 'paused' | 'on' | 'done' | 'stopped' | 'merged' }
    | { kind: 'ask'; job: string; ask: PhoneRoomAsk }
    | { kind: 'answer'; job: string; ask: string; label?: Both; by: string }
-   | { kind: 'note'; words: Both; job?: string }
+   // `choices`, in Flowie Desktop 0.62.0 and newer: a bot's question with the answers the PM suggests, which `words` say too. The card is open while a step of
+   // its job names `card`; the `say` line with that `card` is the answer that was pressed. Only the computer has the buttons, so a phone answers in words.
+   // VI: `choices`, có từ Flowie Desktop 0.62.0: câu hỏi của một bot kèm các câu trả lời PM gợi ý, `words` cũng đã nói đủ. Thẻ còn mở khi một bước của việc còn
+   // VI: nêu `card`; dòng `say` mang `card` đó là câu trả lời đã bấm. Chỉ máy tính có nút, nên điện thoại trả lời bằng chữ.
+   | { kind: 'note'; words: Both; job?: string; choices?: { card: string; by: Both; text: string; options: string[] } }
 );
 
 // One line of what was said in a job: `mobile.job(desk, job, after)`, in Flowie Desktop 0.60.2 and newer, returns those after that number, the newest 200

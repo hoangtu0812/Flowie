@@ -974,6 +974,8 @@ function serve(home: string, appKey: string, pipe: string) {
          if (!job.steps.some(({ id }) => id === step)) throw new Problem('Không có bước này.', `Name the step with --step: ${job.steps.map(({ id }) => id).join(', ')}.`);
          await flows.tell(job.id, step, options.text, 'pm');
          pm.answered(desk, job.id, step);
+      } else if (what === 'ask') {
+         return await flows.askPerson(job.id, String(options.step ?? ''), options.text, options.option, (line) => pm.asks(desk, line));
       } else if (what === 'pause' || what === 'resume' || what === 'first') await onJob(desk, job.id, what);
       const now = jobNamed(jobsAt(desk), job.id);
       return now.state === 'queue' ? `${now.task.identifier ?? now.id} waits in the queue, number ${now.place}${now.problem ? `: ${now.problem.en}` : ''}.` : `${now.paused ? 'This job is paused.\n' : ''}${flows.words(now.id)}`;
@@ -1382,6 +1384,12 @@ function serve(home: string, appKey: string, pipe: string) {
       'pm.choose': (desk, agent, model) => pm.choose(roomAt(desk), agent, model),
       'pm.agree': (desk, shown, commands) => pm.agree(roomAt(desk), shown, commands ?? undefined),
       'pm.drop': (desk, plan) => pm.drop(roomAt(desk), String(plan)),
+      'pm.pick': async (desk, job, card, index) => {
+         const room = roomAt(desk);
+         await flows.ready;
+         if (!jobsAt(room).some(({ id }) => id === job)) throw new Problem('Không có việc này.', 'There is no such job.');
+         await flows.press(String(job), String(card), Number(index), (text, about) => pm.send(room, text, [], undefined, undefined, undefined, { id: String(card), about }));
+      },
       'pm.newTask': (desk, plan, on) => pm.newTask(roomAt(desk), String(plan), on === true),
       'pm.source': async (desk) => void (await pm.look(roomAt(desk), true)),
       'pm.log': (desk, after) => pm.log(roomAt(desk), Number(after) || 0),

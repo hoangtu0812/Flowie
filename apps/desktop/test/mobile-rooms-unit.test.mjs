@@ -152,7 +152,7 @@ test('a phone never chooses how commands run, and is told where to', async () =>
 
 test('a phone reaches no call of the window, and only pauses a job or lets it go on', async () => {
    const room = await begin();
-   for (const method of ['pm.merge', 'pm.team', 'pm.commands', 'pm.agree', 'pm.send', 'pm.choose', 'flow.answer']) assert.equal(await room.call(method, [DESK]), 'Not allowed.');
+   for (const method of ['pm.merge', 'pm.team', 'pm.commands', 'pm.agree', 'pm.send', 'pm.pick', 'pm.choose', 'flow.answer']) assert.equal(await room.call(method, [DESK]), 'Not allowed.');
    assert.equal(await room.call('mobile.pauseJob', [DESK, 'j']), 'ok');
    assert.equal(await room.call('mobile.resumeJob', [DESK, 'j']), 'ok');
    assert.deepEqual(room.did, [[DESK, 'j', 'pause'], [DESK, 'j', 'resume']]);
@@ -193,6 +193,9 @@ test('a phone gets the room without the folders and chats of the computer, and t
    // A kind of line an older phone does not know comes as words. VI: Loại dòng mà điện thoại cũ chưa biết thì gửi thành chữ.
    const [told] = rooms.phoneLines([{ n: 1, at: 1, kind: 'task', plan: 'p', job: 'j', identifier: 'KV-9' }], 0, DESK);
    assert.deepEqual(told, { kind: 'note', n: 1, at: 1, job: 'j', words: { vi: 'Đã tạo task KV-9 trong Flowie.', en: 'The task KV-9 was made in Flowie.' } });
+   const card = { card: 'card-1', by: { vi: 'Code', en: 'Code' }, text: 'Which port?', options: ['8080', `ghp_${'b'.repeat(36)}`] };
+   const [asked] = rooms.phoneLines([{ n: 1, at: 1, kind: 'choices', job: 'j', task: { identifier: 'KV-9', title: 'x' }, ...card }], 0, DESK);
+   assert.deepEqual(asked, { kind: 'note', n: 1, at: 1, job: 'j', words: { vi: 'Code (KV-9) hỏi: Which port? Gợi ý: “8080”, “[hidden]”. Bạn trả lời ở ô nhắn.', en: 'Code (KV-9) asks: Which port? Suggested: “8080”, “[hidden]”. Answer in the message box.' }, choices: { ...card, options: ['8080', '[hidden]'] } });
 
    // What a bot quotes may hold a key; the numbers a yes names stay as they are. VI: Điều bot trích có thể chứa khoá; các số mà lời đồng ý nêu thì giữ nguyên.
    const secret = `ghp_${'a'.repeat(36)}`;

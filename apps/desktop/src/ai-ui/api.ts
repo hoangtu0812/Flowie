@@ -236,6 +236,8 @@ export const api = {
       choose: (desk: string, agent: AgentId, model?: string) => call<void>('daemon:call', 'pm.choose', desk, agent, model),
       agree: (desk: string, shown: PlanShown, commands?: Commands) => call<void>('daemon:call', 'pm.agree', desk, shown, commands),
       drop: (desk: string, plan: string) => call<void>('daemon:call', 'pm.drop', desk, plan),
+      // `index`: which answer of the card. VI: `index`: câu trả lời thứ mấy trên thẻ.
+      pick: (desk: string, job: string, card: string, index: number) => call<void>('daemon:call', 'pm.pick', desk, job, card, index),
       newTask: (desk: string, plan: string, on: boolean) => call<void>('daemon:call', 'pm.newTask', desk, plan, on),
       source: (desk: string) => call<void>('daemon:call', 'pm.source', desk),
       team: (desk: string, role: RoleId, set: RoleSet) => call<void>('daemon:call', 'pm.team', desk, role, set),

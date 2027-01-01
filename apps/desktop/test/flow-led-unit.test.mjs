@@ -609,6 +609,71 @@ test('a person the PM has asked gets the time to answer before Flowie asks for i
    assert.equal(asked(), 2);
 });
 
+test('the PM passes a question on with answers to press: the card lives as long as the question (DTD-2444)', async () => {
+   const all = await begin(small());
+   const code = await all.bot('c1');
+   const shown = [];
+   const offer = (options, text = 'Which currency?', step = 'c1') => all.it.askPerson(all.id, step, text, options, (line) => shown.push(line));
+   const sent = [];
+   const pick = (card, index = 0, send = async (...what) => void sent.push(what)) => all.it.press(all.id, card, index, send);
+
+   await refused(offer(['Euro', 'Pound']), /no open question/);
+   all.it.asksPm(code.id, 'EUR or GBP in `price.ts`?');
+   await until(() => all.at('c1').note, 'the question is kept');
+   assert.match(all.woken[0].text, /flowie job ask KV-7 --step c1[\s\S]*flowie job tell KV-7 --step c1/);
+   // What an agent wrote is cleaned, and refused when too little or too much is left. VI: Chữ của agent được làm sạch, và bị từ chối khi còn quá ít hoặc quá nhiều.
+   for (const wrong of [undefined, 'Euro', ['Euro', ' euro '], ['Euro', '', ' \u200b\n'], [{}, 7, 'Euro'], ['a', 'b', 'c', 'd', 'e']]) await refused(offer(wrong), /Give 2 to 4 different/);
+   await refused(offer(['Euro', 'Pound'], ' \n '), /--text/);
+   for (const step of ['rc', 'g', 'nothing']) await refused(offer(['Euro', 'Pound'], 'Which?', step), /no open question/);
+   assert.deepEqual([shown, all.at('c1').state, all.at('c1').question], [[], 'run', undefined]);
+
+   assert.match(await offer(['  Euro\nplease ', 'EURO PLEASE', '', `Pound ${'x'.repeat(200)}`]), /on the person's screen[\s\S]*end your turn/);
+   const { card, ...line } = shown[0];
+   assert.deepEqual(line, { kind: 'choices', job: all.id, task: all.view().task, by: all.at('c1').name, text: 'Which currency?', options: ['Euro please', `Pound ${'x'.repeat(74)}`] });
+   assert.deepEqual([all.at('c1').state, all.at('c1').question.card], ['ask', card]);
+   // The person has it: the PM at rest is not called, and nothing is said again, also after a restart.
+   // VI: Người dùng đã có câu hỏi: PM đang nghỉ không bị gọi, và không nói lại gì, kể cả sau khi mở lại.
+   all.rests = true;
+   all.open();
+   await all.it.ready;
+   for (let at = 0; at < 2; at += 1) await all.it.tick();
+   assert.deepEqual([all.woken.length, all.notes.filter(({ kind }) => kind === 'note').length, all.at('c1').question.card], [1, 0, card]);
+
+   for (const index of [-1, 2, NaN]) await refused(pick(card, index), /closed/);
+   await refused(pick('another'), /closed/);
+   // Not taken: it stays open. VI: Gửi chưa được thì thẻ vẫn mở.
+   await assert.rejects(pick(card, 0, () => Promise.reject(new Error('too many wait'))), /too many/);
+   assert.equal(all.at('c1').question.card, card);
+   const twice = await Promise.allSettled([pick(card), pick(card, 1)]);
+   assert.deepEqual([twice.map(({ status }) => status), sent.map(([text]) => text)], [['fulfilled', 'rejected'], ['Euro please']]);
+   assert.match(sent[0][1], /agrees to no plan, merge, deploy or access[\s\S]*flowie job tell KV-7 --step c1/);
+   // The bot has no answer yet: a PM that forgets is called once more. VI: Bot chưa có câu trả lời: PM quên thì được gọi thêm một lần.
+   assert.deepEqual([all.at('c1').state, all.at('c1').note.en, all.told.length], ['run', 'Waits for the PM to answer', 0]);
+   await all.it.tick();
+   assert.deepEqual(all.woken.map(({ why }) => why), ['question', 'unanswered']);
+
+   // Each way the question ends closes its card. VI: Mỗi cách câu hỏi kết thúc đều đóng thẻ của nó.
+   const opened = async (question) => {
+      all.it.asksPm(code.id, question);
+      await until(() => all.woken.at(-1).text.includes(question) && all.at('c1').note, question);
+      await offer(['Yes', 'No']);
+      return shown.at(-1).card;
+   };
+   for (const [question, ends] of [
+      ['Told by the PM?', () => all.it.tell(all.id, 'c1', 'Euro', 'pm')],
+      ['Written to the bot?', () => all.it.heard(code.chatId ?? 'chat-w1', 'say', 'Euro')],
+      ['Asked something else?', () => (all.it.asksPm(code.id, 'And the bank?'), all.it.tell(all.id, 'rc', 'x'))],
+      ['Stopped?', () => all.it.stop(all.id)],
+   ]) {
+      const open = await opened(question);
+      assert.equal(all.at('c1').question.card, open);
+      await ends();
+      assert.equal(all.at('c1').question?.card, undefined, question);
+      await refused(pick(open), /closed/);
+   }
+   assert.equal(sent.length, 1);
+});
+
 test('after a restart a bot whose words are lost is given them again, and the person is asked when it stays still (DTD-2423)', async (t) => {
    const all = await begin(small());
    await all.bot('c1');

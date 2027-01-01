@@ -152,7 +152,8 @@ export type Job = {
    starting?: true;
    flow: string;
    // One for each step, in the order of the flow. VI: Mỗi bước một mục, theo thứ tự của quy trình.
-   steps: { id: string; role: RoleId; kind: StepKind; name: Words; state: StepState }[];
+   // `card`: the open card of `choices` with the question of its bot. VI: `card`: thẻ `choices` đang mở, mang câu hỏi của bot ở bước đó.
+   steps: { id: string; role: RoleId; kind: StepKind; name: Words; state: StepState; card?: string }[];
    // What goes on now, and since when. VI: Đang làm gì, từ lúc nào.
    // `quiet`: when its bot last showed a sign of work, only once that is some minutes ago. VI: `quiet`: lần cuối bot của nó có dấu hiệu đang làm, chỉ có khi đã qua vài phút.
    now?: { step: string; role: RoleId; words: Words; since: number; quiet?: number };
@@ -226,7 +227,8 @@ export type PmRoom = {
 // VI: Những gì cửa sổ vẽ thành một cuộc trò chuyện liền mạch, dù đến từ chat nào của PM. Chỉ ghi thêm; không gì được quyết định dựa vào nó.
 export type RoomLine = { n: number; at: number } & NewLine;
 export type NewLine =
-   | { kind: 'say'; text: string; files?: number; by?: string }
+   // `card`: pressed on that card of `choices`, and so an answer to its question and nothing else. VI: `card`: được bấm trên thẻ `choices` đó, nên chỉ là câu trả lời cho câu hỏi của thẻ.
+   | { kind: 'say'; text: string; files?: number; by?: string; card?: string }
    | { kind: 'said'; text: string }
    | { kind: 'plan'; plan: Plan }
    // How a plan ended. VI: Một kế hoạch đã kết thúc ra sao.
@@ -234,6 +236,8 @@ export type NewLine =
    | { kind: 'job'; job: string; task: RoomTask; what: 'began' | 'waits' | 'paused' | 'on' | 'done' | 'stopped' | 'merged' }
    | { kind: 'ask'; job: string; ask: Ask }
    | { kind: 'answer'; job: string; ask: string; label?: Words; by: string }
+   // A bot's question with answers to press. It is open while a step of its job names `card`. VI: Câu hỏi của một bot kèm các câu trả lời để bấm. Thẻ còn mở khi một bước của việc còn nêu `card`.
+   | { kind: 'choices'; job: string; task: RoomTask; by: Words; card: string; text: string; options: string[] }
    // A check was not satisfied: why, in the first words of its report, and the round that begins. VI: Một bước kiểm chưa đạt: vì sao, theo những chữ đầu của báo cáo, và vòng vừa bắt đầu.
    // `step`, `to`: the bot that puts it right; older lines do not say. VI: `step`, `to`: bot sửa lại; dòng cũ không ghi.
    | { kind: 'back'; job: string; task: RoomTask; by: Words; why: string; round: number; of: number; step?: string; to?: Words }
@@ -242,12 +246,19 @@ export type NewLine =
    // Something Flowie itself did, such as starting a bot again. VI: Điều chính Flowie đã làm, như cho một bot chạy lại.
    | { kind: 'note'; words: Words; job?: string };
 
-// The two lines that are no more than words for a phone. VI: Hai loại dòng mà với điện thoại chỉ là chữ.
-export function asWords(line: Extract<NewLine, { kind: 'back' | 'task' }>): Words {
+// The lines that are words for a phone. VI: Những loại dòng mà với điện thoại là chữ.
+export function asWords(line: Extract<NewLine, { kind: 'back' | 'task' | 'choices' }>): Words {
+   if (line.kind === 'choices') {
+      const [task, options] = [line.task.identifier ?? line.task.title, line.options.map((one) => `“${one}”`).join(', ')];
+      return { vi: `${line.by.vi} (${task}) hỏi: ${line.text} Gợi ý: ${options}. Bạn trả lời ở ô nhắn.`, en: `${line.by.en} (${task}) asks: ${line.text} Suggested: ${options}. Answer in the message box.` };
+   }
    if (line.kind === 'back') return { vi: `${line.by.vi} chưa cho qua: ${line.why} ${line.to ? `Trả lại ${line.to.vi}` : 'Đã trả lại'}, vòng ${line.round} trên ${line.of}.`, en: `${line.by.en} sent it back: ${line.why} ${line.to ? `Back to ${line.to.en}` : 'Sent back'}, round ${line.round} of ${line.of}.` };
    if (line.identifier) return { vi: `Đã tạo task ${line.identifier} trong Flowie.`, en: `The task ${line.identifier} was made in Flowie.` };
    return { vi: `Chưa tạo được task trong Flowie: ${line.why?.vi ?? ''} Việc vẫn chạy, không cần mã.`, en: `The task was not made in Flowie: ${line.why?.en ?? ''} The job runs on without an id.` };
 }
+
+// Words an agent gives for one line of the screen. VI: Chữ do agent đưa cho một dòng trên màn hình.
+export const oneLine = (value: unknown, most: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, most) : '');
 
 /* ---- calls ---- */
 // What the window may ask of the daemon about rooms, beside the `flow.` calls that stay as they are. The daemon tells of every change with
@@ -268,6 +279,9 @@ export const PM_CALLS = [
    // VI: chọn được ghi, kế hoạch được tính lại theo đó, rồi bản mới được đồng ý. Chỉ quyền chạy lệnh được khác đi.
    'pm.agree',
    'pm.drop',
+   // A press on a card of `choices`: the job, the card and which answer. It reaches the PM as the person's words and is never a yes to anything.
+   // VI: Một lần bấm trên thẻ `choices`: việc, thẻ và câu trả lời thứ mấy. Nó tới PM như lời người dùng và không bao giờ là đồng ý điều gì.
+   'pm.pick',
    // Whether the app makes a task in Flowie for an open plan, which makes the plan anew; for an agreed one whose task could not be made, tries again.
    // VI: App có tạo task trong Flowie cho một kế hoạch đang mở không, và kế hoạch được lập lại theo đó; với kế hoạch đã đồng ý mà chưa tạo được task thì thử lại.
    'pm.newTask',
@@ -296,6 +310,7 @@ export const PM_COMMANDS = {
    'room show': 'flowie room show',
    'job show': 'flowie job show <job>',
    'job tell': 'flowie job tell <job> --step <step> --text "<what the person wants changed>"',
+   'job ask': 'flowie job ask <job> --step <step> --text "<the question>" --option "<short answer>" --option "<another>"...',
    'job pause': 'flowie job pause <job>',
    'job resume': 'flowie job resume <job>',
    'job first': 'flowie job first <job>',
