@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie Desktop: Claude Code and OpenCode that Flowie opens in a terminal tile get SOUL.md and the book of their own project, as chats do. Claude Code gets them when a session starts, after it compacts, and when a resumed session has an older version; OpenCode when its tile opens. Nothing is written in the project or in the agents' settings, and a command you type yourself is left alone. Codex and Antigravity in a terminal tile do not get them yet. Needs the next Flowie Desktop. (DTD-2472, #887)
+  VI: Flowie Desktop: Claude Code và OpenCode do Flowie mở trong ô Terminal nhận SOUL.md và sổ của đúng dự án mình, giống chat. Claude Code nhận khi phiên bắt đầu, sau khi nén ngữ cảnh, và khi phiên mở lại đang giữ bản cũ hơn; OpenCode nhận lúc mở ô. Không ghi gì vào dự án hay cài đặt của agent, và lệnh bạn tự gõ thì được để yên. Codex và Antigravity trong ô Terminal chưa nhận. Cần bản Flowie Desktop kế tiếp.
+
 ### Fixed
 
 - Phone app, Chat with colleagues (still hidden): on a tablet on its side, creating a task, starting a chat, a chat's details and the search in it stand in one column in the middle, like the chat itself, instead of across the whole width. (DTD-2336, #886)

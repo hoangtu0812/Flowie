@@ -3,9 +3,9 @@
 // VI: Sổ nhớ của người dùng trong app thật (DTD-2466), với agent đóng giả: chat, worktree và PM của một dự án nhận SOUL.md cùng sổ của dự án đó, dự
 // VI: án khác chỉ nhận sổ của mình, và chỉ cửa sổ của app đọc hay đổi được sổ.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +33,16 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-memory-'));
    log = join(bin, 'claude.log');
    await writeFile(join(bin, 'wish'), '');
+   // An OpenCode that only says what it was given. VI: Một OpenCode chỉ nói lại những gì nó được đưa.
+   await writeFile(join(bin, 'opencode.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';
+const config = process.env.OPENCODE_CONFIG_CONTENT;
+appendFileSync(process.env.FAKE_CLAUDE_LOG, \`opened \${JSON.stringify({ config, argv: process.argv.slice(2), said: config ? readFileSync(JSON.parse(config).instructions[0], 'utf8') : '' })}\\n\`);
+`);
+   if (process.platform === 'win32') await writeFile(join(bin, 'opencode.cmd'), `@node "${join(bin, 'opencode.mjs')}" %*\r\n`);
+   else {
+      await writeFile(join(bin, 'opencode'), `#!/bin/sh\nexec node "${join(bin, 'opencode.mjs')}" "$@"\n`);
+      await chmod(join(bin, 'opencode'), 0o755);
+   }
    work = await openWorkspaceApp({
       env: { ...(await claudeOnPath(bin)), FAKE_CLAUDE_LOG: log, FAKE_FLOW_PM: join(bin, 'wish') },
       settings: { defaultAgent: 'claude', usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
@@ -98,4 +108,43 @@ test('no command of an agent and no other client reads or changes a book', async
    assert.ok(cli, 'there is no such command');
    assert.deepEqual(await call('memory.read', 'soul'), before_);
    for (const place of ['desk', 'gone::C:/x', '../stock::x', undefined]) await assert.rejects(call('memory.add', place, 'x'), String(place));
+});
+
+test('Claude Code and OpenCode that Flowie opens in a terminal have the same notes, and a claude the person runs has none', async () => {
+   const told = async (word) => (await readFile(log, 'utf8')).split('\n').filter((line) => line.startsWith(`${word} `)).map((line) => JSON.parse(line.slice(word.length + 1)));
+   const terminals = [];
+   const open = async (place, command, agent) => {
+      const word = agent === 'opencode' ? 'opened' : 'started';
+      const before_ = (await told(word)).length;
+      const { id } = await call('pty.spawn', { worktreeId: place, cwd: place.split('::')[1], paneKey: `${randomUUID()}:main`, cols: 120, rows: 30, command, agent });
+      terminals.push(id);
+      return until(`${command} opens`, async () => (await told(word))[before_], 60_000);
+   };
+   const [shop, other, own, code, otherCode] = [
+      await open(work.worktreeId, 'claude', 'claude'),
+      await open(stock, 'claude', 'claude'),
+      await open(work.worktreeId, 'claude'),
+      await open(work.worktreeId, 'opencode', 'opencode'),
+      await open(stock, 'opencode', 'opencode'),
+   ];
+   for (const { said } of [shop, code]) {
+      assert.match(said, /Soul line[^]*Shop line/);
+      assert.doesNotMatch(said, /Stock line/);
+   }
+   for (const { said } of [other, otherCode]) {
+      assert.match(said, /Soul line[^]*Stock line/);
+      assert.doesNotMatch(said, /Shop line/);
+   }
+   assert.equal(own.said, '');
+   // Resumed: nothing again until the notes change. VI: Mở lại: không đưa lại cho tới khi sổ đổi.
+   const again = `claude --resume ${shop.sessionId}`;
+   assert.equal((await open(work.worktreeId, again, 'claude')).said, '');
+   await call('memory.add', work.worktreeId, 'Newer line');
+   assert.match((await open(work.worktreeId, again, 'claude')).said, /Newer line/);
+   assert.match(await readFile(JSON.parse(code.config).instructions[0], 'utf8'), /Newer line/);
+   // The words are in no command, on no screen and in no project. VI: Chữ của sổ không có trong lệnh nào, màn hình nào hay dự án nào.
+   for (const { argv, config } of [shop, other, code, otherCode]) assert.doesNotMatch(JSON.stringify([argv, config]), / line/);
+   for (const id of terminals) assert.doesNotMatch(JSON.stringify(await call('pty.read', id, 200)), /(Soul|Shop|Stock|Newer) line/);
+   for (const id of terminals) await call('pty.kill', id);
+   for (const place of [work.worktreeId, stock]) assert.equal(execFileSync('git', ['status', '--porcelain', '--ignored'], { cwd: place.split('::')[1], encoding: 'utf8' }), '');
 });
