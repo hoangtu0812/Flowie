@@ -14,6 +14,7 @@ import { isImage, isOneOf, textOf } from './attachments';
 import { bare, ID, IDS, plain, QUOTED } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
+import { wordsOf } from './flow-rooms';
 import { accessFor, asksStill, asWords, needsChoice, oneLine, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSource, type PmSide, type PmState, type RoomLine, type Commands, type Team, UNHOSTED } from './flow-plan';
 import { LIMIT, type Answering } from './flow-runs';
 import type { Source } from './pm-source';
@@ -250,9 +251,12 @@ export interface PmHost extends JobSide {
 }
 
 const list = (value: unknown) => [value ?? []].flat().filter((one): one is string => typeof one === 'string' && !!one.trim());
-const wordsOf = (cause: unknown): Words => {
-   const text = cut(String((cause as Error)?.message ?? cause), 300);
-   return cause instanceof Problem ? { vi: cause.vi, en: cause.en } : { vi: text, en: text };
+const ended = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+// The agent has no account to work with. Only the person can sign in, so they are told where. VI: Agent chưa có tài khoản để làm việc. Chỉ người dùng đăng nhập được, nên nói cho họ biết làm ở đâu.
+const SIGNED_OUT = /not logged in|run \/login|invalid api key|authentication|unauthorized/i;
+const SIGN_IN: Record<string, Words> = {
+   claude: { vi: 'Claude Code chưa đăng nhập. Mở một ô Terminal, chạy `claude` rồi gõ `/login`.', en: 'Claude Code is not signed in. Open a Terminal tile, run `claude` and type `/login`.' },
+   codex: { vi: 'Codex chưa đăng nhập. Mở một ô Terminal rồi chạy `codex login`.', en: 'Codex is not signed in. Open a Terminal tile and run `codex login`.' },
 };
 const CUT_OFF: Words = { vi: 'Flowie đóng lại đúng lúc đang bắt đầu việc này, nên việc chưa chạy. Hãy đồng ý lại nếu bạn vẫn muốn làm.', en: 'Flowie closed just as this job was beginning, so it did not run. Agree again if you still want it.' };
 const UNSHOWN: Words = { vi: 'bạn đồng ý từ điện thoại, mà thẻ ở đó chưa hiện phần tạo task. Bạn có thể tạo từ máy tính.', en: 'you agreed on a phone, whose card does not show this yet. You can make it from the computer.' };
@@ -544,7 +548,6 @@ export class FlowPm implements PmSide {
          this.line(book, { kind: 'task', plan: id, job: job!, identifier: made });
       } catch (cause) {
          const why = wordsOf(cause);
-         const ended = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
          this.line(book, { kind: 'task', plan: id, job: job!, why: { vi: ended(why.vi), en: ended(why.en) } });
       } finally {
          this.making.delete(id);
@@ -914,7 +917,7 @@ export class FlowPm implements PmSide {
       Object.assign(live, { lastAt: Date.now(), context: context ?? live.context });
       if (failed && !stopped) {
          const { agent } = book;
-         if (!LIMIT.test(error ?? '')) return this.broke(desk, book, wordsOf(new Error(error?.split('\n')[0] || 'The agent stopped.')));
+         if (!LIMIT.test(error ?? '')) return this.broke(desk, book, (SIGNED_OUT.test(error ?? '') && SIGN_IN[agent]) || wordsOf(new Error(error?.split('\n')[0] || 'The agent stopped.')));
          live.stale = true;
          const limit: NonNullable<Book['limit']> = (book.limit = {});
          this.save();
@@ -944,7 +947,7 @@ export class FlowPm implements PmSide {
          delete live.busy;
       }
       book.failed = true;
-      this.line(book, { kind: 'note', words: { vi: `PM bị lỗi: ${why.vi}. Tin của bạn vẫn còn; gửi tin mới để thử lại.`, en: `The PM failed: ${why.en}. Your message is kept; write again to retry.` } });
+      this.line(book, { kind: 'note', words: { vi: `PM bị lỗi: ${ended(why.vi)} Tin của bạn vẫn còn; gửi tin mới để thử lại.`, en: `The PM failed: ${ended(why.en)} Your message is kept; write again to retry.` } });
       this.save();
    }
 

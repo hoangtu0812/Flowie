@@ -6,10 +6,12 @@
 // VI: ghi vào đó không bao giờ được chạy.
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { ACCESS, checkFlow, KINDS, type StepKind, type Words } from './flow';
 import type { Agreed, Commands, RoleId, RoleSet, Team } from './flow-plan';
 import type { RunView } from './flow-runs';
 import { Problem } from './git';
+import { HIDDEN, homeless, piecesOf } from './secrets';
 import { sealHolds, sealOf } from './sealed';
 import type { AgentId } from './types';
 import { writeWhole } from './whole-file';
@@ -48,9 +50,13 @@ export interface RoomHost {
    changed(): void;
 }
 const CUT: Words = { vi: 'Flowie đóng lại đúng lúc đang mở task này.', en: 'Flowie closed just as it was starting this task.' };
-const wordsOf = (cause: unknown): Words => {
-   const plain = cause instanceof Error ? cause.message : String(cause);
-   return cause instanceof Problem ? { vi: cause.vi, en: cause.en } : { vi: plain, en: plain };
+// Why something failed, in the words of git or an agent when Flowie has none of its own: what looks secret is hidden and the home folder is not named.
+// VI: Vì sao không được, bằng lời của git hoặc agent khi Flowie không có lời riêng: chỗ giống bí mật bị che và thư mục nhà không được nêu.
+export const wordsOf = (cause: unknown): Words => {
+   if (cause instanceof Problem) return { vi: cause.vi, en: cause.en };
+   const text = homeless(String((cause as Error)?.message ?? cause), homedir());
+   const shown = (mark: string) => piecesOf(text, [], mark).map((one) => one.text).join('').slice(0, 300);
+   return { vi: shown(HIDDEN.vi), en: shown(HIDDEN.en) };
 };
 const taskOf = ({ task }: Record<string, unknown>) => (task ?? {}) as RunView['task'];
 
