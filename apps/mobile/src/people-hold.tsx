@@ -57,7 +57,7 @@ export function MessageSheet({ message, draw, me, readOnly, gone, close, answer 
    // The message stands raised over the sheet, its first lines when it is long, and only to be seen. VI: Tin được nâng lên trên bảng, tin dài thì thấy các dòng đầu, và chỉ để nhìn.
    const raised = (lit: boolean) => (
       <View accessible accessibilityLabel={`${one.author.name}, ${briefOf(quoteOf(one))}`} pointerEvents="none" style={{ maxHeight: height * 0.3, overflow: 'hidden', paddingHorizontal: lit ? 12 : 4, paddingBottom: 10 }}>
-         <View importantForAccessibility="no-hide-descendants">{draw(one, lit)}</View>
+         <View aria-hidden>{draw(one, lit)}</View>
       </View>
    );
    const after = (act: () => void) => () => {

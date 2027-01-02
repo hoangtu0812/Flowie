@@ -79,7 +79,7 @@ export function FlowChart({ run, press }: { run: PhoneFlowRun; press: (step: Pho
       <View onLayout={({ nativeEvent }) => setWidth(Math.floor(nativeEvent.layout.width))} style={{ minHeight: chart?.height ?? 200 }}>
          {chart && (
             <View style={{ width: chart.width, height: chart.height, alignSelf: 'center' }}>
-               <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', inset: 0 }}>
+               <View pointerEvents="none" aria-hidden style={{ position: 'absolute', inset: 0 }}>
                   {chart.lines.map(({ id, d, look }) => (
                      <Wire key={`${id} ${look}`} d={d} {...wire(looks[look])} />
                   ))}

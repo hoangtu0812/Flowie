@@ -520,7 +520,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                <Button variant="primary" label={t('Done')} onPress={closeFind} />
             </View>
          ) : (
-            <View pointerEvents={bare ? 'none' : 'auto'} importantForAccessibility={bare ? 'no-hide-descendants' : 'auto'} style={bare ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : { borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+            <View pointerEvents={bare ? 'none' : 'auto'} aria-hidden={bare} style={bare ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : { borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
                {more && !bare && (
                   <View style={{ flexDirection: side ? 'row' : 'column', gap: 4, paddingTop: 4, paddingHorizontal: 4 }}>
                      <View style={{ flex: side ? 8 : undefined, flexDirection: 'row', gap: 4 }}>

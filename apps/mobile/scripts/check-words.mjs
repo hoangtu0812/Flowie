@@ -11,8 +11,11 @@ const SHOWN = new Set(['label', 'title', 'subtitle', 'placeholder', 'accessibili
 const folder = new URL('../src/', import.meta.url);
 const keys = new Set();
 const bare = [];
+const halfHidden = [];
 for (const name of readdirSync(folder).filter((one) => /\.tsx?$/.test(one) && !one.includes('.generated.'))) {
-   const file = ts.createSourceFile(name, readFileSync(new URL(name, folder), 'utf8'), ts.ScriptTarget.Latest, true);
+   const source = readFileSync(new URL(name, folder), 'utf8');
+   if (/no-hide-descendants|accessibilityElementsHidden/.test(source)) halfHidden.push(name);
+   const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);
    const place = (node) => `${name}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.getText().trim()}`;
    const visit = (node) => {
       if (ts.isCallExpression(node) && ['t', 'w', 'many'].includes(node.expression.getText())) {
@@ -30,6 +33,9 @@ for (const name of readdirSync(folder).filter((one) => /\.tsx?$/.test(one) && !o
 }
 if (process.argv.includes('--list')) console.log(JSON.stringify([...keys].filter((key) => !(key in VI)), null, 1));
 assert.deepEqual(bare, [], 'Words shown without t()');
+// Each of these works on one system only: VoiceOver went on reading the page under the one in front. `aria-hidden` covers both.
+// VI: Mỗi thuộc tính này chỉ có tác dụng trên một hệ: VoiceOver vẫn đọc trang nằm dưới trang đang hiện. `aria-hidden` có tác dụng trên cả hai.
+assert.deepEqual(halfHidden, [], 'Hidden from one screen reader only: use aria-hidden');
 assert.deepEqual([...keys].filter((key) => !(key in VI)), [], 'Words with no Vietnamese');
 // The state of a chat comes from the computer (`ChatStatus`), so no screen spells it out. VI: Trạng thái của chat do máy tính gửi (`ChatStatus`), nên không màn hình nào viết sẵn chữ đó.
 assert.deepEqual(['Idle', 'Starting', 'Working', 'Failed'].filter((key) => !(key in VI)), [], 'States of a chat with no Vietnamese');

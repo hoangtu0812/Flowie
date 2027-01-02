@@ -99,6 +99,12 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
       },
       // The bot is in a turn from then on, as chatChanged tells (orchestration.ts). VI: Từ lúc đó bot ở trong lượt, như chatChanged báo (orchestration.ts).
       goOn: (id, text) => (all.wentOn.push([id, text]), all.deaf || all.it.resumed(id)),
+      // What the bot has not read, as orchestration keeps it. VI: Những gì bot chưa đọc, như orchestration giữ.
+      withdraw: (id, only) => {
+         const gone = (all.unread ??= []).filter((mail) => mail.to === id && (!only || only.includes(mail.text)));
+         all.unread = all.unread.filter((mail) => !gone.includes(mail));
+         return gone.map(({ text }) => text);
+      },
       down: () => !!all.down,
       told: (desk, job, step) => (all.settled ??= []).push([job, step]),
       lower: async (id, mode) => (all.lowered.push([id, mode]), !!all.keeps),
@@ -582,6 +588,12 @@ test('the PM cannot run: a question goes to the person in the bot’s own words 
    await all.it.press(all.id, card, 0, send);
    assert.match(all.told.at(-1)[1], /Yes$/);
    assert.deepEqual([sent.length, all.told.length, all.settled.length, cards().filter(({ options }) => !options.length).length], [1, 3, 3, 1]);
+   // A phone writes in the bot's own chat, where it may write anyway: that answers the card too. VI: Điện thoại viết vào chat của chính bot, nơi nó vốn được viết: cũng là trả lời thẻ đó.
+   all.it.asksPm(code.id, 'Which bank?');
+   await all.it.tick();
+   const open = all.at('c1').question.card;
+   all.it.heard(code.chatId ?? 'chat-w1', 'say', 'Any bank');
+   assert.deepEqual([all.at('c1').question, all.at('c1').state, all.notes.at(-1).text, all.notes.at(-1).card], [undefined, 'run', 'Any bank', open]);
 });
 
 test('branches of bots that wrote at once are merged by Flowie; a conflict goes back to the bot with the merge open in its worktree', async () => {
@@ -1571,4 +1583,107 @@ test('a job whose task is made just while it is being opened begins with the id'
    await all.it.named(all.id, 'KV-9');
    await starts;
    assert.equal(all.it.views().find(({ id }) => id === all.id).task.identifier, 'KV-9');
+});
+
+// A bot whose usage is back was just called, but its turn has not begun. VI: Bot vừa được gọi vì có lại hạn mức, nhưng lượt của nó chưa bắt đầu.
+async function called(t) {
+   const all = await begin(small());
+   const clock = clocked(t);
+   all.resets = Date.now() + 90 * MIN;
+   const code = await all.bot('c1');
+   all.it.broke(code.id, "You've hit your usage limit");
+   await until(() => all.ask(), 'the card');
+   clock.later = 91 * MIN;
+   all.deaf = true;
+   await all.it.tick();
+   assert.equal(all.wentOn.length, 1);
+   all.unread = [{ to: code.id, text: all.wentOn[0][1] }];
+   return { all, clock, code };
+}
+
+test('another agent takes over just as the bot was called: the old one is stopped, and what it never read is taken back (DTD-2473)', async (t) => {
+   const { all, code } = await called(t);
+   all.unread.push({ to: code.id, text: 'The person wrote this to you. It approves nothing:\nUse euro' });
+   await all.say('agent:codex');
+   const next = await all.bot('c1', 2);
+   assert.deepEqual([next.agent, next.id !== code.id, all.halted, all.unread], ['codex', true, [code.id], []]);
+   assert.match(next.brief, /Use euro/, 'the words of the person are not lost');
+   assert.doesNotMatch(next.brief, /usage is available/);
+});
+
+test('a job paused or stopped just as its bot was called: nothing is left to wake it, and one that wakes all the same is stopped (DTD-2473)', async (t) => {
+   const { all, code } = await called(t);
+   all.unread.push({ to: code.id, text: 'The person wrote this to you. It approves nothing:\nUse euro' });
+   await all.it.pause(all.id, 'person');
+   assert.deepEqual(all.unread.map(({ text }) => text.split('\n').at(-1)), ['Use euro'], 'the words of the person stay');
+   assert.deepEqual(all.halted, []);
+   // Resumed before it woke: called at the next look, not minutes later. VI: Chạy tiếp trước khi nó dậy: được gọi ở lần xem kế tiếp, không phải vài phút sau.
+   await all.it.resume(all.id);
+   await all.it.tick();
+   assert.equal(all.wentOn.length, 2);
+   await all.it.pause(all.id, 'person');
+   all.it.resumed(code.id);
+   assert.deepEqual([all.halted, all.view().paused], [[code.id], 'person']);
+   all.it.broke(code.id, 'interrupted');
+   await all.it.resume(all.id);
+   assert.match(all.wentOn.at(-1)[1], /^This job was paused/);
+   await all.it.stop(all.id);
+   assert.deepEqual(all.unread, []);
+});
+
+test('a bot that cannot be woken when its usage is back becomes a question to the person (DTD-2473)', async (t) => {
+   const { all, clock, code } = await called(t);
+   for (let at = 0; at < 6; at += 1) {
+      clock.later += 6 * MIN;
+      await all.it.tick();
+   }
+   assert.deepEqual([all.wentOn.length, all.ask().why, all.ask().until, all.opened.length, all.unread], [3, 'stuck', undefined, 1, []]);
+   assert.match(all.ask().text.en, /could not be woken/);
+   await all.say('again');
+   assert.equal((await all.bot('c1', 2)).id, code.id);
+});
+
+test('a turn that begins while the time of the limit is looked up is not written over (DTD-2473)', async () => {
+   const all = await begin(small());
+   const code = await all.bot('c1');
+   let tell;
+   Object.defineProperty(all, 'resets', { get: () => new Promise((done) => (tell = done)) });
+   all.it.broke(code.id, "You've hit your usage limit");
+   await until(() => tell, 'the time is asked');
+   all.it.resumed(code.id);
+   tell(undefined);
+   await all.it.tick();
+   assert.deepEqual([all.at('c1').state, all.view().asks], ['run', []]);
+});
+
+test('a step that is done anew leaves no older call to go on for its bot, and keeps what the person wrote to it (DTD-2473)', async () => {
+   const all = await begin(small());
+   const code = await all.bot('c1');
+   await all.it.pause(all.id, 'person');
+   await all.it.resume(all.id);
+   const words = 'The person wrote this to you. It approves nothing:\nUse euro';
+   all.unread = [{ to: code.id, text: all.wentOn.at(-1)[1] }, { to: code.id, text: words }];
+   all.it.broke(code.id, 'the agent crashed');
+   assert.equal((await all.bot('c1', 2)).id, code.id, 'the same bot goes again');
+   assert.deepEqual(all.unread.map(({ text }) => text), [words]);
+});
+
+test('a turn the person began in the chat of a bot goes on while the job is paused, and only that one (DTD-2473)', async (t) => {
+   // A picture alone has no words. VI: Chỉ gửi ảnh thì tin không có chữ.
+   for (const words of ['Use euro', '']) {
+      const { all, code } = await called(t);
+      await all.it.pause(all.id, 'person');
+      all.it.heard(`chat-${code.id}`, 'say', words);
+      all.it.resumed(code.id);
+      all.it.resumed(code.id);
+      assert.deepEqual([all.halted, all.at('c1').state, all.view().paused], [[], 'run', 'person']);
+      // The next turn is not theirs, whatever it says. VI: Lượt sau không phải của họ, dù nó nói gì.
+      await all.it.resume(all.id);
+      all.it.broke(code.id, 'usage limit reached');
+      await until(() => all.at('c1').state === 'limit', 'out again');
+      await all.it.pause(all.id, 'person');
+      all.it.resumed(code.id);
+      assert.deepEqual(all.halted, [code.id]);
+      t.mock.restoreAll();
+   }
 });

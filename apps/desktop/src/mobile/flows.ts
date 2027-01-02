@@ -40,8 +40,9 @@ export function unplaced<T>(value: T, folders: string[]): T {
    return plain(value) as T;
 }
 
-const phoneRun = ({ rev: _rev, desk: _desk, broken: _broken, steps, ...run }: RunView): PhoneFlowRun =>
-   unplaced({ ...run, steps: steps.map(({ workerId: _worker, ...step }) => step) }, [run.worktreeId, ...steps.map(({ worktreeId }) => worktreeId)].map(folderOf));
+// What a deploy was told to do goes with the room only, where keys are hidden as well (rooms.ts). VI: Lời giao cho bước deploy chỉ đi cùng phòng, nơi khoá cũng được che (rooms.ts).
+const phoneRun = ({ rev: _rev, desk: _desk, broken: _broken, steps, asks, ...run }: RunView): PhoneFlowRun =>
+   unplaced({ ...run, asks: asks.map(({ brief: _brief, ...ask }) => ask), steps: steps.map(({ workerId: _worker, ...step }) => step) }, [run.worktreeId, ...steps.map(({ worktreeId }) => worktreeId)].map(folderOf));
 
 // A task that waits in the room of its desk (ai/flow-rooms.ts), as a run of one step whose note says which it is in the queue and what holds
 // it, so an app from before the rooms shows it too. It sorts behind the runs that go on, in the order of the queue, as the phone puts the

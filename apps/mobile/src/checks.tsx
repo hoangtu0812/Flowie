@@ -401,7 +401,7 @@ export function RunPage({ hostId, worktreeId, repo, hosting, run }: RunAt) {
                   </View>
                </View>
                {jobs.length > 1 && (
-                  <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ flexDirection: 'row', gap: jobs.length > 20 ? 2 : 4, paddingHorizontal: 2, paddingTop: 10 }}>
+                  <View aria-hidden style={{ flexDirection: 'row', gap: jobs.length > 20 ? 2 : 4, paddingHorizontal: 2, paddingTop: 10 }}>
                      {jobs.map(({ id, state }) => (
                         <Breath key={id} on={state === 'pending'} style={{ flex: 1, height: 5, borderRadius: 2 /* off the scale: a bar 5 dp high */, backgroundColor: inks[state] }} />
                      ))}

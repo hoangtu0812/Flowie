@@ -26,26 +26,51 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- The PM room of the Desktop says more of what happens: the quit dialog tells that a PM's job stops after the step its bot is at, a plan says at once when `gh` or `az` is missing or not signed in, "Give up" is there for every job that is not over, the first fetch of the code is shown, and the card of a deploy has what its bot was told. Needs a new Desktop. (DTD-2473, #897)
+- Flowie Desktop: when the folder that holds a project's worktrees is refused as a link or not a folder, the log now says what Windows, macOS or Linux reported it to be, to find out why this was once seen with a folder Flowie had made itself. (DTD-2474, #905)
+  VI: Flowie Desktop: khi thư mục chứa worktree của dự án bị từ chối vì là liên kết hoặc không phải thư mục, log giờ ghi hệ điều hành báo đó là loại gì, để tìm ra vì sao lỗi này từng xảy ra với chính thư mục Flowie tạo.
+
+### Fixed
+
+- Phone app on iPhone and iPad: VoiceOver reads only the page in front. It also went through the pages lying under it, the tiles that are covered, and the letters inside a colleague's round picture. TalkBack on Android already left them out. (DTD-2336, #906)
+  VI: App điện thoại trên iPhone và iPad: VoiceOver chỉ đọc trang đang hiện. Trước đây nó đọc cả các trang nằm bên dưới, các ô đang bị che và chữ cái trong ảnh tròn của đồng nghiệp. TalkBack trên Android vốn đã bỏ qua những phần này.
+- Flowie Desktop: on a busy computer, the background process that holds terminals and agents no longer ends by mistake while the app is connecting to it at the start. (DTD-2473, #903)
+  VI: Flowie Desktop: trên máy đang bận, tiến trình nền giữ terminal và agent không còn tự thoát nhầm đúng lúc app đang kết nối tới nó khi khởi động.
+
+## [0.60.1] — 2027-01-02 05:07 +07
+
+### Changed
+
+- Phone app, the PM's room: it keeps up with the new room of the Desktop. A bot that goes on by itself at a set time says so and no longer counts as needing you, in the list, the numbers or the notifications of the phone. When the PM cannot run, a bot's question has a box on its card and your words go straight to that bot. The deploy card shows what the deploy bot will do, and a button the phone may not press is not shown. The phone gets no new rights. It needs a new Flowie Desktop; with an older one the app works as before. (DTD-2473, #899, 749039be)
+  VI: App điện thoại, phòng PM: theo kịp phòng mới trên Desktop. Bot sẽ tự đi tiếp vào một giờ đã định thì thẻ ghi rõ, và không còn bị tính là cần bạn trong danh sách, số đếm hay thông báo của điện thoại. Khi PM không chạy được, câu hỏi của bot có ô trả lời ngay trên thẻ và chữ bạn viết tới thẳng bot đó. Thẻ deploy hiện bot deploy sẽ làm gì, và nút điện thoại không được bấm thì không hiện. Điện thoại không có thêm quyền nào. Cần Flowie Desktop bản mới; với bản cũ hơn thì app chạy như trước.
+
+## [0.60.0] — 2027-01-02 04:46 +07
+
+### Changed
+
+- The PM room of the Desktop says more of what happens: the quit dialog tells that a PM's job stops after the step its bot is at, a plan says at once when `gh` or `az` is missing or not signed in, "Give up" is there for every job that is not over, the first fetch of the code is shown, and the card of a deploy has what its bot was told. Needs a new Desktop. (DTD-2473, #897, 2ec4450f)
   VI: Phòng PM trên Desktop nói rõ hơn điều đang diễn ra: hộp thoát báo việc của PM sẽ dừng sau bước bot đang làm, kế hoạch báo ngay khi thiếu `gh` hoặc `az` hay chưa đăng nhập, việc nào chưa xong cũng có nút "Bỏ việc", lần đầu lấy code có hiện ra, và thẻ deploy có lời đã giao cho bot. Cần bản Desktop mới.
 
 ### Fixed
 
-- Chat with colleagues: searching messages is much faster for someone with many of them: about 25 ms instead of 650 ms with 20,000 messages, and under half a second for a word most messages have. It finds the same as before. Rebuild `api`; no migration. (DTD-2336, #900)
+- Flowie Desktop: what a deploy was told to do no longer travels to a paired phone in the list of flows, which hides the folders of the computer but not keys. It goes with the PM's room only, where keys are hidden too. The phone app shown today is not changed. It needs a new Flowie Desktop; nothing to do on the server. (DTD-2473, #904, 9439c38c)
+  VI: Flowie Desktop: lời đã giao cho bước deploy không còn đi sang điện thoại đã ghép trong danh sách quy trình, nơi chỉ bỏ thư mục của máy chứ không che khoá. Lời đó chỉ đi cùng phòng PM, nơi khoá cũng được che. App điện thoại hiện nay không đổi. Cần Flowie Desktop bản mới; không phải làm gì trên server.
+- Flowie Desktop, the PM's room: a bot that goes on by itself no longer starts at the wrong moment. Pausing, stopping or giving the step to another agent also takes back the message that was about to wake the bot, and stops it if it woke already, unless you have just written in its chat yourself; what you wrote and it had not read goes to the agent that takes over. An answer you gave is not passed on twice when the PM's turn breaks off, the PM is told when you answered a bot yourself meanwhile, and a bot that cannot be woken after its usage is back asks you after 15 minutes instead of waiting for ever. (DTD-2473, #901, 31ab870c, #902, 1a994d0e)
+  VI: Flowie Desktop, phòng PM: bot tự đi tiếp không còn chạy sai lúc. Tạm dừng, dừng hẳn hoặc giao bước cho agent khác cũng rút lại tin sắp đánh thức bot, và dừng bot nếu nó đã dậy, trừ khi chính bạn vừa viết trong chat của nó; lời bạn viết mà bot chưa đọc được chuyển cho agent làm thay. Câu trả lời của bạn không bị chuyển hai lần khi lượt của PM đứt giữa chừng, PM được báo khi bạn đã tự trả lời bot trong lúc đó, và bot không gọi dậy được sau khi có lại hạn mức sẽ hỏi bạn sau 15 phút thay vì chờ mãi.
+- Chat with colleagues: searching messages is much faster for someone with many of them: about 25 ms instead of 650 ms with 20,000 messages, and under half a second for a word most messages have. It finds the same as before. Rebuild `api`; no migration. (DTD-2336, #900, 94570a8c)
   VI: Chat với đồng nghiệp: tìm tin nhắn nhanh hơn nhiều với người có nhiều tin: khoảng 25 ms thay vì 650 ms khi có 20.000 tin, và dưới nửa giây với từ có trong hầu hết các tin. Kết quả tìm vẫn như trước. Cần build lại `api`; không có migration.
-- Flowie Desktop, the PM's room: a bot that loses the network goes on by itself. Flowie tries again after 1, 4 and 10 minutes, the card says when and has a Try now button, and only then are you asked. An agent that is not signed in asks you at once. (DTD-2473, #894)
-  VI: Flowie Desktop, phòng PM: bot bị mất mạng sẽ tự đi tiếp. Flowie thử lại sau 1, 4 và 10 phút, thẻ ghi rõ giờ và có nút Thử ngay, sau đó mới hỏi bạn. Agent chưa đăng nhập thì hỏi bạn ngay. (DTD-2473, #894)
-- Flowie Desktop, the PM's room: a bot that runs out of usage goes on by itself when its usage is back, in the same session and with the same access. The card says the time and still lets you choose another agent or stop. A deploy never goes on by itself. (DTD-2473, #894)
-  VI: Flowie Desktop, phòng PM: bot hết lượt dùng sẽ tự làm tiếp khi có lại, trong đúng phiên cũ và cùng quyền chạy lệnh. Thẻ ghi giờ và vẫn cho bạn đổi agent hoặc dừng. Bước deploy không bao giờ tự chạy tiếp. (DTD-2473, #894)
-- Flowie Desktop, the PM's room: while the PM cannot run, a bot's question comes to you in the bot's own words with a box to answer it, instead of waiting for the PM for ever. The PM does not answer it again later. (DTD-2473, #894)
-  VI: Flowie Desktop, phòng PM: khi PM không chạy được, câu hỏi của bot tới thẳng bạn bằng đúng lời của bot và có ô trả lời, thay vì chờ PM mãi. PM chạy lại cũng không trả lời lần nữa. (DTD-2473, #894)
-- Flowie Desktop, the PM's room: when the PM's turn failed there is a Try again button, and Open a terminal when its agent is not signed in. Nothing has to be written again. (DTD-2473, #894)
-  VI: Flowie Desktop, phòng PM: lượt của PM bị lỗi thì có nút Thử lại, và nút Mở Terminal khi agent chưa đăng nhập. Bạn không phải viết lại gì. (DTD-2473, #894)
-- Phone app, Chat with colleagues (still hidden): a screen reader says which messages are yours. (DTD-2336, #898)
+- Flowie Desktop, the PM's room: a bot that loses the network goes on by itself. Flowie tries again after 1, 4 and 10 minutes, the card says when and has a Try now button, and only then are you asked. An agent that is not signed in asks you at once. (DTD-2473, #894, f29e1e8f)
+  VI: Flowie Desktop, phòng PM: bot bị mất mạng sẽ tự đi tiếp. Flowie thử lại sau 1, 4 và 10 phút, thẻ ghi rõ giờ và có nút Thử ngay, sau đó mới hỏi bạn. Agent chưa đăng nhập thì hỏi bạn ngay. (DTD-2473, #894, f29e1e8f)
+- Flowie Desktop, the PM's room: a bot that runs out of usage goes on by itself when its usage is back, in the same session and with the same access. The card says the time and still lets you choose another agent or stop. A deploy never goes on by itself. (DTD-2473, #894, f29e1e8f)
+  VI: Flowie Desktop, phòng PM: bot hết lượt dùng sẽ tự làm tiếp khi có lại, trong đúng phiên cũ và cùng quyền chạy lệnh. Thẻ ghi giờ và vẫn cho bạn đổi agent hoặc dừng. Bước deploy không bao giờ tự chạy tiếp. (DTD-2473, #894, f29e1e8f)
+- Flowie Desktop, the PM's room: while the PM cannot run, a bot's question comes to you in the bot's own words with a box to answer it, instead of waiting for the PM for ever. The PM does not answer it again later. (DTD-2473, #894, f29e1e8f)
+  VI: Flowie Desktop, phòng PM: khi PM không chạy được, câu hỏi của bot tới thẳng bạn bằng đúng lời của bot và có ô trả lời, thay vì chờ PM mãi. PM chạy lại cũng không trả lời lần nữa. (DTD-2473, #894, f29e1e8f)
+- Flowie Desktop, the PM's room: when the PM's turn failed there is a Try again button, and Open a terminal when its agent is not signed in. Nothing has to be written again. (DTD-2473, #894, f29e1e8f)
+  VI: Flowie Desktop, phòng PM: lượt của PM bị lỗi thì có nút Thử lại, và nút Mở Terminal khi agent chưa đăng nhập. Bạn không phải viết lại gì. (DTD-2473, #894, f29e1e8f)
+- Phone app, Chat with colleagues (still hidden): a screen reader says which messages are yours. (DTD-2336, #898, b774ca81)
   VI: App điện thoại, Chat với đồng nghiệp (còn ẩn): trình đọc màn hình nói tin nào là của bạn.
-- Flowie Desktop: a project whose folder has no Git now shows its PM in the list, marked needs Git. Pressing it says why, opens a terminal there, and checks again once you made the Git project and its first commit. You need not add the folder again. (DTD-2473, #896)
-  VI: Flowie Desktop: dự án có thư mục không có Git nay vẫn hiện PM trong danh sách, kèm chữ cần Git. Bấm vào thì có lý do, nút mở Terminal ở thư mục đó, và nút kiểm tra lại sau khi bạn tạo dự án Git cùng commit đầu tiên. Bạn không phải thêm lại thư mục. (DTD-2473, #896)
-- Documentation: the nginx configuration for serving Flowie under a path now lets the WebSocket of notifications and Chat through, and says how to check it. Followed as it was, new messages came late. A proxy that already passes WebSockets needs no change. (DTD-2336, #895)
+- Flowie Desktop: a project whose folder has no Git now shows its PM in the list, marked needs Git. Pressing it says why, opens a terminal there, and checks again once you made the Git project and its first commit. You need not add the folder again. (DTD-2473, #896, 550d0b67)
+  VI: Flowie Desktop: dự án có thư mục không có Git nay vẫn hiện PM trong danh sách, kèm chữ cần Git. Bấm vào thì có lý do, nút mở Terminal ở thư mục đó, và nút kiểm tra lại sau khi bạn tạo dự án Git cùng commit đầu tiên. Bạn không phải thêm lại thư mục. (DTD-2473, #896, 550d0b67)
+- Documentation: the nginx configuration for serving Flowie under a path now lets the WebSocket of notifications and Chat through, and says how to check it. Followed as it was, new messages came late. A proxy that already passes WebSockets needs no change. (DTD-2336, #895, 8e7ac784)
   VI: Tài liệu: cấu hình nginx để chạy Flowie dưới một đường dẫn nay cho WebSocket của thông báo và Chat đi qua, kèm cách kiểm tra. Làm theo bản cũ thì tin mới tới chậm. Proxy đã cho WebSocket đi qua thì không cần đổi gì.
 
 ## [0.59.0] — 2027-01-02 02:49 +07

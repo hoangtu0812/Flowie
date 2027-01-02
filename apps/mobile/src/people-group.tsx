@@ -321,7 +321,7 @@ function FileKind({ name }: { name: string }) {
    const { colors } = useColors();
    const kind = (/\.([a-z0-9]{1,4})$/i.exec(name)?.[1] ?? '').toLowerCase();
    const ink = /^(?:png|jpe?g|gif|webp|avif|pdf)$/.test(kind) ? colors.error : /^(?:xlsx?|csv)$/.test(kind) ? colors.added : /^(?:docx?|txt|md)$/.test(kind) ? colors.link : colors.muted;
-   return <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: mix(ink, colors.card, 0.16) }}>{kind ? <Text maxFontSizeMultiplier={1} style={{ fontSize: 11 /* off the scale: the ending of a file in a 40 dp tile */, fontWeight: '600', color: ink }}>{kind.toUpperCase()}</Text> : <Icon name="FileText" size={18} color={ink} />}</View>;
+   return <View accessible={false} aria-hidden style={{ width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: mix(ink, colors.card, 0.16) }}>{kind ? <Text maxFontSizeMultiplier={1} style={{ fontSize: 11 /* off the scale: the ending of a file in a 40 dp tile */, fontWeight: '600', color: ink }}>{kind.toUpperCase()}</Text> : <Icon name="FileText" size={18} color={ink} />}</View>;
 }
 
 // A name on its way to the server keeps the sheet, as a changed message does (people-hold.tsx). VI: Tên đang được lưu thì bảng ở lại, như khi sửa tin (people-hold.tsx).

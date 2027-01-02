@@ -207,6 +207,33 @@ test('a daemon that is leaving takes no more work on its old pipe', async () => 
    await until('the daemon gone', () => daemon.exitCode !== null || daemon.signalCode !== null, 15_000);
 });
 
+test('a daemon that stood still longer than it waits for the app still greets whoever connected meanwhile (DTD-2473)', async () => {
+   const file = join(home, 'daemon.json');
+   rmSync(file, { force: true });
+   // Stands still right after it says where it listens, as on a busy computer. VI: Đứng yên ngay sau khi báo nơi nó nghe, như trên máy đang bận.
+   const still = join(home, 'still.cjs');
+   writeFileSync(still, `const { readFileSync } = require('node:fs');
+const look = setInterval(() => {
+   try {
+      if (JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8')).pid !== process.pid) return;
+   } catch { return; }
+   clearInterval(look);
+   for (const end = Date.now() + 6500; Date.now() < end; );
+}, 20);`);
+   const key = randomBytes(32).toString('hex');
+   daemon = start(key, { FLOWIE_MOBILE_PORT: String(await freePort()), NODE_OPTIONS: `--require "${still.replaceAll('\\', '/')}"` });
+   await until('daemon.json', () => existsSync(file));
+   await new Promise((next) => setTimeout(next, 500));
+   const asked = Date.now();
+   const app = link(JSON.parse(readFileSync(file, 'utf8')).pipe, key);
+   await app.welcomed;
+   assert.ok(Date.now() - asked > 3000, 'it stood still');
+   assert.ok(Array.isArray(await app.call('pm.rooms')));
+   // With nobody there it still leaves by itself. VI: Không còn ai thì nó vẫn tự rời đi.
+   app.socket.destroy();
+   await until('it leaves', () => over(daemon), 15_000);
+});
+
 // One that stays without listening keeps daemon.lock, and no app gets a daemon until a person ends it.
 // VI: Daemon ở lại mà không nghe vẫn giữ daemon.lock, và không app nào có daemon cho tới khi có người kết thúc nó.
 test('a daemon that cannot start, or cannot write as it leaves, still ends', async () => {
