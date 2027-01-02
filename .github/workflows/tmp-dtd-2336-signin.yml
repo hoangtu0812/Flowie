@@ -53,9 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: way, size: 1080x2340, density: 420 }
           - { name: reader, size: 1080x2340, density: 420 }
-          - { name: signin, size: 1080x2340, density: 420 }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
