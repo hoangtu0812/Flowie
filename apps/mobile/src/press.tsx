@@ -15,12 +15,18 @@ export function Pressable({ style, onPressIn, onPressOut, ...rest }: Omit<Pressa
       <Moving
          unstable_pressDelay={60}
          {...rest}
+         onPress={(event) => {
+            ((globalThis as any).felt ??= []).push(['press', rest.accessibilityLabel, Date.now()]);
+            rest.onPress?.(event);
+         }}
          onPressIn={(event) => {
+            ((globalThis as any).felt ??= []).push(['in', rest.accessibilityLabel, Date.now()]);
             if (isFn) setPressed(true);
             if (mayMove()) run(scale, 0.97, 60, SETTLE);
             onPressIn?.(event);
          }}
          onPressOut={(event) => {
+            ((globalThis as any).felt ??= []).push(['out', rest.accessibilityLabel, Date.now()]);
             if (isFn) setPressed(false);
             // After the way down, which a quick tap would cut off. VI: Sau khi co xong, vì chạm nhanh sẽ cắt ngang lúc co.
             if (mayMove()) run(scale, 0.97, 40, SETTLE, () => run(scale, 1, 160, SPRING));

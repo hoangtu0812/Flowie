@@ -82,7 +82,7 @@ final class Drive: XCTestCase {
          case "turn": XCUIDevice.shared.orientation = (want["side"] as? Bool ?? false) ? .landscapeLeft : .portrait
          case "state": answer["state"] = app.state.rawValue
          case "tap": point.tap()
-         case "hold": point.press(forDuration: 1.0)
+         case "hold": point.press(forDuration: want["for"] as? Double ?? 1.0)
          case "drag": point.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: want["toX"] as? Double ?? 0, dy: want["toY"] as? Double ?? 0)))
          case "type":
             // Nothing to write in ends the whole test, so it is looked for first; about ten letters a second, as a quick person does.

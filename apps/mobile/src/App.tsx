@@ -317,6 +317,7 @@ function Screens({ stack, left, width, shown, active }: { stack: Route[]; left: 
                   aria-hidden={!isTop}
                   onStartShouldSetResponderCapture={() => {
                      touch(route);
+                     ((globalThis as any).felt ??= []).push(['page', route.name, Date.now()]);
                      return false;
                   }}
                   style={[
