@@ -47,7 +47,7 @@ function Pips({ job }: { job: JobNow }) {
    const stands = needsYou(job) ? colors.attention : colors.muted;
    const inks: Partial<Record<JobNow['steps'][number]['state'], string>> = { done: colors.added, run: STATE.working, ask: stands, fail: colors.attention, limit: stands };
    return (
-      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ flexDirection: 'row', flexShrink: 0, gap: 3, paddingRight: 6 }}>
+      <View accessible={false} aria-hidden style={{ flexDirection: 'row', flexShrink: 0, gap: 3, paddingRight: 6 }}>
          {job.steps.map(({ id, state }) => <View key={id} style={{ width: 10, height: 4, borderRadius: 999, backgroundColor: inks[state] ?? mix(colors.text, colors.subtle, 0.17) }} />)}
       </View>
    );

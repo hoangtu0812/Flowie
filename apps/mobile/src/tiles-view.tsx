@@ -86,7 +86,7 @@ export function Tiles({ page }: { page: (pane: Pane, at: { left: number; width: 
                   <View
                      key={pane.id}
                      pointerEvents={seen ? 'auto' : 'none'}
-                     importantForAccessibility={seen ? 'auto' : 'no-hide-descendants'}
+                     aria-hidden={!seen}
                      // Whatever is touched or typed in is the chosen tile, before the touch does anything. VI: Chạm hay gõ vào đâu thì đó là ô được chọn, trước khi cú chạm làm gì.
                      // `active` is of the last drawing, and two quick touches come before the next one. VI: `active` là của lần vẽ trước, mà hai cú chạm nhanh tới trước lần vẽ kế tiếp.
                      onStartShouldSetResponderCapture={() => {
