@@ -12,8 +12,8 @@ permissions:
 
 env:
   # The run whose app is used again; empty builds it. VI: Lượt có bản app được dùng lại; để trống thì dựng mới.
-  FROM: ''
-  KINDS: iPhone iPad
+  FROM: '53218315399'
+  KINDS: iPhone
 
 concurrency:
   group: tmp-dtd-2336-ios
