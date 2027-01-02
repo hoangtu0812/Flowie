@@ -12,7 +12,7 @@ permissions:
 
 env:
   # The run whose app is used again; empty builds it. VI: Lượt có bản app được dùng lại; để trống thì dựng mới.
-  FROM: ''
+  FROM: '53231643162'
   KINDS: iPhone
   ONLY: press
 
