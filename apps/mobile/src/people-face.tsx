@@ -1,6 +1,7 @@
 // The round faces of people and of their conversations, and the count of what is not read (DTD-2336), as on Desktop. A screen reader gets the name from
 // what stands beside the face. VI: Các mặt tròn của người và của cuộc trò chuyện, và số tin chưa đọc (DTD-2336), như trên Desktop. Trình đọc màn hình lấy
 // VI: tên từ phần đứng cạnh mặt.
+import { useContext, useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 import { useBeat } from './motion';
 import { mix } from './palette';
@@ -8,7 +9,7 @@ import { usePeople } from './people.generated';
 import { faceOf, initials, othersIn, type Conversation } from './people-text.generated';
 import { Text } from './text';
 import { useColors } from './theme';
-import { Icon } from './ui';
+import { Here, Icon } from './ui';
 import { t } from './words';
 
 // `gone`: no longer in the workspace. VI: `gone`: không còn trong workspace.
@@ -58,11 +59,21 @@ export function Dots() {
    );
 }
 
-// Over the list and a chat while the server is not reached. VI: Nằm trên danh sách và khung chat khi chưa tới được máy chủ.
+// Over the list and a chat while the server is not reached. Said after a few seconds only, since the connection is made anew now and then by itself, and
+// not in a chat that stands beside the list, which says it already.
+// VI: Nằm trên danh sách và khung chat khi chưa tới được máy chủ. Chỉ báo sau vài giây, vì kết nối thỉnh thoảng tự làm lại, và không báo ở chat đứng cạnh
+// VI: danh sách, vì danh sách đã báo.
 export function Offline() {
    const { colors } = useColors();
-   const online = usePeople(({ state }) => state.online);
-   if (online) return null;
+   const { beside } = useContext(Here);
+   const online = usePeople(({ state }) => state.online || state.stage !== 'open');
+   const [shown, setShown] = useState(false);
+   useEffect(() => {
+      if (online) return setShown(false);
+      const timer = setTimeout(() => setShown(true), 3000);
+      return () => clearTimeout(timer);
+   }, [online]);
+   if (!shown || online || beside) return null;
    return (
       <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.subtle }}>
          <Icon name="WifiOff" size={16} color={colors.muted} />

@@ -20,7 +20,9 @@ import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
 import { NewChat } from './new-chat';
-import { listenToPeople } from './people.generated';
+import { listenToPeople, usePeople } from './people.generated';
+import './people-kept';
+import { signedIn } from './people-server';
 import { PickPage, TalkFindPage, TalkInfoPage } from './people-group';
 import { PeoplePage } from './people-list';
 import { TaskFromPage } from './people-task';
@@ -33,7 +35,7 @@ import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { askAll, back, checkUpdate, closeDrawer, closeProject, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
+import { askAll, back, checkUpdate, closeDrawer, closeProject, load, navigate, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
@@ -173,8 +175,10 @@ function Screens({ stack, left, width, shown, active }: { stack: Route[]; left: 
    const { colors } = useColors();
    const turn = useStore((state) => (active ? state.turn : undefined));
    const tablet = useTablet();
-   const list = tablet && width >= BESIDE_FROM ? listIn(stack) : -1;
    const top = stack[stack.length - 1];
+   // The way into Chat takes all the room: there is nothing to choose beside it, and the list and the talk would each show it. VI: Lối vào Chat dùng hết chỗ: bên cạnh nó không có gì để chọn, và danh sách với khung chat sẽ cùng hiện nó.
+   const shut = usePeople(({ state }) => state.stage !== 'open') && (top.name === 'people' || top.name === 'talk');
+   const list = tablet && width >= BESIDE_FROM && !shut ? listIn(stack) : -1;
    const spot = useSpot(top);
    const [before, setBefore] = useState(stack);
    const [leaving, setLeaving] = useState<{ route: Route; turn?: 1 | -1 }>();
@@ -467,12 +471,14 @@ export function App() {
          share(url);
          paired(url);
          asked(url);
+         if (signedIn(url)) navigate({ name: 'people' });
       });
       void Linking.getInitialURL().then((url) => {
          if (url === startedWith) return;
          startedWith = url;
          if (url) share(url);
          if (url) asked(url);
+         if (url && signedIn(url)) navigate({ name: 'people' });
          try {
             if (url && pairingFrom(url)) paired(url);
          } catch {

@@ -16,7 +16,8 @@ export type Given = { who: string; at: string; content: string; brief: string };
 export type File = { name: string; type: string; size: number; uri?: string; arrayBuffer: () => Promise<ArrayBuffer> };
 
 export const api = { people: server };
-export const crypto = { randomUUID: newOnce };
+// With letters an address takes, as people-does.generated.ts refuses any other key. VI: Dùng ký tự mà địa chỉ nhận được, vì people-does.generated.ts từ chối khoá khác.
+export const crypto = { randomUUID: () => newOnce().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') };
 export const showFailure = (words: { vi: string; en: string }) => toast(say(words).trim());
 export const showProblem = (cause: unknown) => toast(cause instanceof Error ? cause.message : String(cause));
 

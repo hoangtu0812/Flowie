@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Phone app: Chat with colleagues is open to everyone, from the Chat button of a computer's page, or of the first page of a phone with no computer yet. The phone signs in to Flowie by itself, on the page of its own browser and in the app's language, so Chat works while the computers are off and the app never sees your password. On a tablet that step has the whole page to itself. The session is kept in the phone's safe store, and signing out removes it with everything of the chats. What you wrote and did not send is still there when the system ends the app, and losing the network while the session is renewed does not sign you out. New messages are not announced while the app is closed. The Flowie server has to be updated first. (DTD-2336, #880)
+  VI: App điện thoại: Chat với đồng nghiệp mở cho mọi người, từ nút Chat ở trang của một máy tính, hoặc ở trang đầu tiên khi điện thoại chưa ghép máy tính nào. Điện thoại tự đăng nhập Flowie trên trang của trình duyệt trong máy, theo ngôn ngữ của app, nên Chat dùng được khi máy tính tắt và app không bao giờ thấy mật khẩu của bạn. Trên máy tính bảng, bước này dùng cả trang. Phiên nằm trong kho an toàn của điện thoại; đăng xuất thì xoá phiên và mọi thứ của chat. Những gì bạn viết mà chưa gửi vẫn còn khi hệ điều hành tắt app, và mất mạng đúng lúc phiên được làm mới thì bạn không bị đăng xuất. Khi app đóng thì chưa có thông báo tin mới. Cần cập nhật máy chủ Flowie trước.
+
 ### Changed
 
 - Flowie Desktop: when the folder that holds a project's worktrees is refused as a link or not a folder, the log now says what Windows, macOS or Linux reported it to be, to find out why this was once seen with a folder Flowie had made itself. (DTD-2474, #905)

@@ -33,7 +33,7 @@ export function create<T extends object>(first: () => T) {
       now = { ...(whole ? ({} as T) : now), ...(typeof more === 'function' ? more(now) : more) };
       watchers.forEach((told) => told());
    };
-   return Object.assign(use, { getState: () => now, setState });
+   return Object.assign(use, { getState: () => now, setState, subscribe: watch });
 }
 
 export const useApp = { getState: () => ({ lang: language() }) };
